@@ -1,4 +1,5 @@
 import { assertDeliveryExecution } from './delivery-grant.js';
+import { checkReportedCommit, commitNotInRepositoryMessage } from './commit-check.js';
 import { assertExecutionAuthority, assertWorkToken } from './work-execution.js';
 import { LATE_RUN_REFUSED_MESSAGE, lateRunAllowance, lateRunReason } from './late-run.js';
 import { snapshotContract, SHA_PATTERN } from './evidence-contract.js';
@@ -56,14 +57,25 @@ export async function reportRun(
   prisma: PrismaClient,
   input: ReportRunInput,
   actor: WriteActor,
-): Promise<{ run: WorkRun; work: Issue; followupsMissing: boolean }> {
+): Promise<{ run: WorkRun; work: Issue; followupsMissing: boolean; commitUnverified: boolean }> {
   if (input.followups && String(input.status ?? '').toUpperCase() !== 'COMPLETED') throw createValidationError(RUN_FOLLOWUPS_NOT_COMPLETED_MESSAGE);
   if (input.commitSha != null && !SHA_PATTERN.test(input.commitSha)) throw createValidationError('commitSha must be a lowercase full 40-character Git SHA');
   if (input.pullRequestNumber != null && (!Number.isSafeInteger(input.pullRequestNumber) || input.pullRequestNumber < 1)) throw createValidationError('pullRequestNumber must be a positive integer');
   const actorId = actor.actorId;
   if (!actorId) throw createValidationError(WORK_CLAIM_REQUIRES_ACTOR_MESSAGE);
 
-  return prisma.$transaction(async (transaction) => {
+  // A reported commit must exist in the work's repository (INV-2334): GitHub
+  // saying it does not refuses the report; no answer records it with a warning.
+  // Checked before the transaction, which must not wait on the network.
+  let commitUnverified = false;
+  if (input.commitSha) {
+    const target = await requireWork(prisma, input.workId);
+    const check = target.repository ? await checkReportedCommit(prisma, target.repository, input.commitSha) : 'unknown';
+    if (check === 'missing') throw createValidationError(commitNotInRepositoryMessage(input.commitSha, target.repository!));
+    commitUnverified = check === 'unknown';
+  }
+
+  const reported = await prisma.$transaction(async (transaction) => {
     const initial = await requireWork(transaction, input.workId);
     await transaction.$queryRaw`SELECT id FROM "Issue" WHERE id = ${initial.id}::uuid FOR UPDATE`;
     const work = await requireWork(transaction, initial.id);
@@ -375,6 +387,7 @@ export async function reportRun(
     }
     return { run, work: freshWork, followupsMissing };
   });
+  return { ...reported, commitUnverified };
 }
 
 export const RUN_RECEIPT_NEEDS_AUDIT_MESSAGE =

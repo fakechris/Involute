@@ -236,6 +236,7 @@ import {
 } from './claim-service.js';
 import { attachEvidence, reportRun, reviewWork } from './run-service.js';
 import { readRunFollowups, resolveFollowups, RUN_FOLLOWUPS_WARNING } from './run-followups.js';
+import { COMMIT_UNVERIFIED_WARNING } from './commit-check.js';
 import { noteReportBeyondHandoff, readHandoff } from './agent-request-handoff-card.js';
 import { clearWorkSchedule, setWorkSchedule } from './work-schedule.js';
 import { APP_ADMIN_ONLY_MESSAGE, githubConfigured, githubWebhookUrl, instanceAppTokenSource, loadInstanceApp, startAppManifest } from './github-app.js';
@@ -5407,7 +5408,7 @@ const resolvers = {
           ? await noteReportBeyondHandoff(context.prisma, { workId: existing.id, actorId: context.viewer.id, commitSha: input.commitSha, pullRequestNumber: input.pullRequestNumber }).catch(() => null)
           : null;
         const noLinks = input.status === 'completed' ? await deliveryLinksMissingWarning(context.prisma, existing.id).catch(() => null) : null;
-        const warnings = [...(result.followupsMissing ? [RUN_FOLLOWUPS_WARNING] : []), ...(beyond ? [beyond] : []), ...(noLinks ? [noLinks] : [])];
+        const warnings = [...(result.followupsMissing ? [RUN_FOLLOWUPS_WARNING] : []), ...(result.commitUnverified ? [COMMIT_UNVERIFIED_WARNING] : []), ...(beyond ? [beyond] : []), ...(noLinks ? [noLinks] : [])];
         return {
           issue: await getIssueById(context.prisma, result.work.id),
           run: result.run,
