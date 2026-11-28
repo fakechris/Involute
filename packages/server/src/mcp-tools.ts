@@ -73,6 +73,7 @@ import { amendmentChanges, proposeContractAmendment } from './contract-amendment
 import { dependencyHints } from './mention-links.js';
 import { RESEARCH_NO_ATTACHMENT_WARNING } from './research-closure.js';
 import { RUN_FOLLOWUPS_WARNING, resolveFollowups } from './run-followups.js';
+import { checkReportedCommit, COMMIT_UNVERIFIED_WARNING, commitNotInRepositoryMessage } from './commit-check.js';
 import { repositoryOfCall, resolveInboxRepository } from './inbox-project.js';
 import { noteReportBeyondHandoff, parseHandoff, readHandoff } from './agent-request-handoff-card.js';
 import { researchLacksAttachment, researchLacksDownstream } from './work-hygiene.js';
@@ -654,6 +655,16 @@ async function callMcpAction(
       if (intoReview && !hasFixedBugEvidence(fixed)) throw createValidationError(FIXED_BUG_EVIDENCE_REQUIRED_MESSAGE);
       if (!intoReview && hasFixedBugEvidence(fixed)) throw createValidationError(FIXED_BUG_EVIDENCE_WITHOUT_REVIEW_MESSAGE);
       validateFixedBugEvidence(fixed);
+      // The fix's commit must be in the repository before anything is filed (INV-2334).
+      let commitUnverified = false;
+      if (intoReview && fixed.commitSha) {
+        const placedBy = optionalString(args.parent_id) ?? optionalString(args.related_work_id);
+        const repository = optionalString(args.repository)
+          ?? (placedBy ? (await requireWork(context.prisma, placedBy).catch(() => null))?.repository ?? null : null);
+        const check = repository ? await checkReportedCommit(context.prisma, repository, fixed.commitSha) : 'unknown';
+        if (check === 'missing') throw createValidationError(commitNotInRepositoryMessage(fixed.commitSha, repository!));
+        commitUnverified = check === 'unknown';
+      }
       const bugActor = { ...writeActorFromViewer(context.viewer, 'mcp'), agentCredentialId: context.agentCredentialId ?? null };
       const created = await proposeWork(context.prisma, proposeInput, bugActor);
       const recorded = intoReview && created.commitmentStatus === 'COMMITTED'
@@ -667,6 +678,7 @@ async function callMcpAction(
       const parent = created.parentId
         ? await context.prisma.issue.findUnique({ where: { id: created.parentId }, select: { identifier: true, kind: true, title: true } })
         : null;
+      if (recorded && commitUnverified) notes.push(COMMIT_UNVERIFIED_WARNING);
       if (parent && !proposeInput.parentId) {
         notes.push(`No parent_id given: placed under ${parent.kind} ${parent.identifier} (${parent.title}), inherited from the related work (norm v1, INV-718). If that is the wrong place, move it with work_update(parent_id).`);
       }
@@ -965,6 +977,7 @@ async function callMcpAction(
           : []),
         ...(lacksAttachment ? [RESEARCH_NO_ATTACHMENT_WARNING] : []),
         ...(reported.followupsMissing ? [RUN_FOLLOWUPS_WARNING] : []),
+        ...(reported.commitUnverified ? [COMMIT_UNVERIFIED_WARNING] : []),
       ];
       // A delegated executor's report beyond its hand-off card is noted on the request (INV-1583).
       const actorId = context.viewer?.id;
@@ -974,7 +987,7 @@ async function callMcpAction(
       if (beyond) warnings.push(beyond);
       const noLinks = completed ? await deliveryLinksMissingWarning(context.prisma, work.id).catch(() => null) : null;
       if (noLinks) warnings.push(noLinks);
-      const { followupsMissing: _followupsMissing, ...result } = reported;
+      const { followupsMissing: _followupsMissing, commitUnverified: _commitUnverified, ...result } = reported;
       return warnings.length ? { ...result, warning: warnings.join(' ') } : result;
     }
     case 'work_views': {

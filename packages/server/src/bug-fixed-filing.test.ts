@@ -8,6 +8,7 @@ import { loadProjectEnvironment } from '../prisma/env.ts';
 import { startServer, type StartedServer } from './index.ts';
 import { hashAgentToken } from './agent-credentials.ts';
 import { testParentId } from './test-placement.ts';
+import { COMMIT_UNVERIFIED_WARNING, setCommitCheckerForTests } from './commit-check.ts';
 
 loadProjectEnvironment();
 
@@ -44,6 +45,7 @@ describe('a bug fixed before filing (INV-997)', () => {
     server = await startServer({ allowAdminFallback: true, prisma, authToken: 'unused-static-token', port: 0 });
   });
   afterEach(async () => {
+    setCommitCheckerForTests(null);
     await server.stop();
   });
 
@@ -66,6 +68,20 @@ describe('a bug fixed before filing (INV-997)', () => {
     const body = await response.json() as { error?: { message: string }; result?: { content: Array<{ text: string }> } };
     return body.error ? { error: body.error.message } : JSON.parse(body.result!.content[0]!.text);
   }
+
+  it('refuses a fix whose commit is not in the repository, before filing anything (INV-2334)', async () => {
+    setCommitCheckerForTests(async () => 'missing');
+    const result = await fileBug({ initial_state: 'REVIEW', commit_sha: 'b'.repeat(40), pr_number: 175 });
+    expect(result.error).toContain(`Commit ${'b'.repeat(40)} is not in fakechris/Involute on GitHub`);
+    expect(await prisma.issue.count({ where: { title: 'Search dropped two-character words' } })).toBe(0);
+  });
+
+  it('files a fix whose commit could not be checked, and says so (INV-2334)', async () => {
+    setCommitCheckerForTests(async () => 'unknown');
+    const result = await fileBug({ initial_state: 'REVIEW', commit_sha: 'c'.repeat(40), pr_number: 175 });
+    expect(result.commitmentStatus).toBe('COMMITTED');
+    expect(result.warning).toContain(COMMIT_UNVERIFIED_WARNING);
+  });
 
   it('records the completed run and its evidence, and tells the reviewer', async () => {
     const result = await fileBug({ initial_state: 'REVIEW', commit_sha: 'a'.repeat(40), pr_number: 175, summary: 'Escaped the wildcard; test added.' });
