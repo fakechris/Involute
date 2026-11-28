@@ -4,7 +4,9 @@ import { POLICY_AUDIT } from './autonomy-policy.js';
 import { AUTONOMY_GATE_SURFACE } from './service-actors.js';
 import { randomUUID } from 'node:crypto';
 import { assertExecutionAuthority, assertWorkToken, hashWorkToken, mintWorkToken } from './work-execution.js';
-import type { ActorKind, Issue, Prisma, PrismaClient, User, WorkClaim, WorkResolution, WorkLinkType } from '@prisma/client';
+import { snapshotContract } from './evidence-contract.js';
+import { LATE_RUN_WINDOW_MS } from './late-run.js';
+import type { ActorKind, Issue, Prisma, PrismaClient, User, WorkClaim, WorkResolution, WorkLinkType, WorkRun } from '@prisma/client';
 
 import {
   createNotFoundError,
@@ -1042,7 +1044,7 @@ export async function claimWork(
   id: string,
   input: ClaimWorkInput = {},
   actor: WriteActor = INTERNAL_WRITE_ACTOR,
-): Promise<{ claim: WorkClaim; work: Issue; claimToken: string | null }> {
+): Promise<{ claim: WorkClaim; work: Issue; claimToken: string | null; resumedRun: ResumedRun | null }> {
   assertActorCan(actor.actorKind, 'claim');
 
   if (!actor.actorId) {
@@ -1107,17 +1109,22 @@ export async function claimWork(
         if (!existing || existing.actorId !== actor.actorId || existing.leaseUntil <= new Date()) {
           throw createValidationError(WORK_IDEMPOTENCY_RESULT_UNAVAILABLE_MESSAGE);
         }
-        return { claim: existing, work: existing.work, claimToken: input.claimToken ?? null };
+        return { claim: existing, work: existing.work, claimToken: input.claimToken ?? null, resumedRun: null as ResumedRun | null };
       }
       idempotencyId = reservation.record.id;
     }
 
+    // The same agent back after its lease ran out — a machine that slept, a
+    // model quota that ran dry — picks its run up again instead of failing it
+    // and opening another (INV-2333).
+    const resumable = renewingOwnClaim ? null : await findResumableRun(transaction, work, actor.actorId as string, currentClaim);
+    const keep = resumable ? { id: { not: resumable.id } } : {};
     if (!renewingOwnClaim) {
       await transaction.workRun.updateMany({
-        where: { workId: work.id, status: { in: ['QUEUED', 'RUNNING', 'BLOCKED'] } },
+        where: { workId: work.id, status: { in: ['QUEUED', 'RUNNING', 'BLOCKED'] }, ...keep },
         data: { status: 'FAILED', endedAt: new Date(), summary: 'Execution lease expired; superseded by a new claim.' },
       });
-      await transaction.workRun.updateMany({ where: { workId: work.id, executionRevokedAt: null }, data: { executionRevokedAt: new Date() } });
+      await transaction.workRun.updateMany({ where: { workId: work.id, executionRevokedAt: null, ...keep }, data: { executionRevokedAt: new Date() } });
     }
     const leaseUntil = new Date(
       Date.now() + (input.leaseSeconds && input.leaseSeconds > 0
@@ -1127,7 +1134,7 @@ export async function claimWork(
     const claimToken = actor.actorKind === 'AGENT' ? (renewingOwnClaim ? input.claimToken! : mintWorkToken()) : null;
     const claim = await upsertWorkClaim(transaction, {
       executionTokenHash: claimToken ? hashWorkToken(claimToken) : null,
-      executionId: renewingOwnClaim ? currentClaim!.executionId : (input.executionId ?? randomUUID()),
+      executionId: renewingOwnClaim ? currentClaim!.executionId : (resumable?.executionId ?? input.executionId ?? randomUUID()),
       actorId: actor.actorId as string,
       conflict: 'throw',
       leaseUntil,
@@ -1135,6 +1142,26 @@ export async function claimWork(
     });
 
     if (idempotencyId) await completeWorkIdempotency(transaction, idempotencyId, work.id);
+
+    let resumedRun: ResumedRun | null = null;
+    if (resumable) {
+      const lapsedSince = resumable.endedAt ?? currentClaim?.leaseUntil ?? resumable.lastActivityAt;
+      const lapsedMinutes = Math.max(0, Math.round((Date.now() - lapsedSince.getTime()) / 60_000));
+      await transaction.workRun.update({
+        where: { id: resumable.id },
+        data: {
+          status: 'RUNNING',
+          endedAt: null,
+          executionRevokedAt: null,
+          claimId: claim.id,
+          executionId: claim.executionId,
+          executionTokenHash: claim.executionTokenHash,
+          lastActivityAt: new Date(),
+          summary: `Resumed by the same agent after its lease lapsed for ${lapsedMinutes} min (INV-2333).`,
+        },
+      });
+      resumedRun = { id: resumable.id, publicId: resumable.publicId, lapsedMinutes };
+    }
 
     let updatedWork = work;
     const currentState = await transaction.workflowState.findUnique({
@@ -1165,10 +1192,53 @@ export async function claimWork(
       workIdentifier: updatedWork.identifier,
     });
 
-    return { claim, work: updatedWork, claimToken };
+    if (resumedRun) {
+      await recordWorkAudit(transaction, {
+        actor: { ...actor, reason: `${resumedRun.publicId} resumed by the same agent after its lease lapsed for ${resumedRun.lapsedMinutes} min (INV-2333).` },
+        after: selectIssueSnapshot(updatedWork),
+        before: selectIssueSnapshot(work),
+        workId: work.id,
+      });
+    }
+
+    return { claim, work: updatedWork, claimToken, resumedRun };
   });
 
   return result;
+}
+
+export interface ResumedRun {
+  id: string;
+  publicId: string;
+  lapsedMinutes: number;
+}
+
+/** What the server's lease sweep writes on a run it fails (claim-expiry.ts, INV-991). */
+const SWEPT_LEASE_SUMMARY = /^Lease expired \d+ min ago without renewal/;
+
+/**
+ * The run an agent may pick up again when it claims work whose lease it let
+ * lapse (INV-2333): the work's latest run, this agent's, either still open
+ * under its own expired claim or failed by the lease sweep — not by someone
+ * else's claim — within the late-run window, under the same contract. A
+ * scheduled round is its own run and is never resumed.
+ */
+async function findResumableRun(
+  transaction: Prisma.TransactionClient,
+  work: Issue,
+  actorId: string,
+  currentClaim: WorkClaim | null,
+): Promise<WorkRun | null> {
+  const latest = await transaction.workRun.findFirst({ where: { workId: work.id }, orderBy: { startedAt: 'desc' } });
+  if (!latest || latest.actorId !== actorId || latest.scheduleRound !== null) return null;
+  const openUnderOwnExpiredClaim = ['QUEUED', 'RUNNING', 'BLOCKED'].includes(latest.status)
+    && currentClaim?.actorId === actorId && latest.claimId === currentClaim.id;
+  const failedBySweep = latest.status === 'FAILED' && SWEPT_LEASE_SUMMARY.test(latest.summary ?? '');
+  if (!openUnderOwnExpiredClaim && !failedBySweep) return null;
+  const since = latest.endedAt ?? currentClaim?.leaseUntil ?? latest.lastActivityAt;
+  if (Date.now() - since.getTime() > LATE_RUN_WINDOW_MS) return null;
+  if (snapshotContract(work).contractRevision !== latest.contractRevision) return null;
+  return latest;
 }
 
 async function upsertWorkClaim(
