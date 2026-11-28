@@ -75,4 +75,75 @@ describe('expired claims are swept (INV-991)', () => {
     expect((await prisma.issue.findUniqueOrThrow({ where: { id: work.id }, include: { state: true } })).state.type).toBe('REVIEW');
     expect(await prisma.workClaim.count({ where: { workId: work.id } })).toBe(0);
   });
+
+  describe('the same agent coming back picks its run up again (INV-2333)', () => {
+    const lapse = async (minutes = 7 * 60) => {
+      await prisma.workClaim.update({ where: { workId: work.id }, data: { leaseUntil: new Date(Date.now() - minutes * 60_000) } });
+      expect(await sweepExpiredClaims(prisma)).toBe(1);
+    };
+
+    it('reopens the run the sweep failed, under a new token, and audits the gap', async () => {
+      const first = await claimWork(prisma, work.id, {}, asAgent());
+      const { run } = await reportRun(prisma, { workId: work.id, status: 'running', summary: 'halfway', claimToken: first.claimToken }, asAgent());
+      await lapse();
+      expect((await prisma.workRun.findUniqueOrThrow({ where: { id: run.id } })).status).toBe('FAILED');
+
+      const back = await claimWork(prisma, work.id, {}, asAgent());
+
+      expect(back.resumedRun).toMatchObject({ id: run.id, publicId: run.publicId });
+      expect(back.resumedRun!.lapsedMinutes).toBeGreaterThanOrEqual(0);
+      expect(back.claimToken).not.toBe(first.claimToken);
+      const reopened = await prisma.workRun.findUniqueOrThrow({ where: { id: run.id } });
+      expect(reopened).toMatchObject({ status: 'RUNNING', endedAt: null, executionRevokedAt: null, claimId: back.claim.id });
+      const audit = await prisma.workAudit.findFirstOrThrow({ where: { workId: work.id }, orderBy: { createdAt: 'desc' } });
+      expect(audit.reason).toMatch(new RegExp(`${run.publicId} resumed by the same agent`));
+
+      // The old token is dead; the new one finishes the same run.
+      await expect(reportRun(prisma, { workId: work.id, status: 'running', claimToken: first.claimToken }, asAgent())).rejects.toThrow();
+      const done = await reportRun(prisma, { workId: work.id, status: 'completed', summary: 'finished', claimToken: back.claimToken, followups: { noneReason: 'nothing left' } }, asAgent());
+      expect(done.run.id).toBe(run.id);
+      expect(await prisma.workRun.count({ where: { workId: work.id } })).toBe(1);
+    });
+
+    it('resumes a run still open under its own expired claim, before any sweep', async () => {
+      const first = await claimWork(prisma, work.id, {}, asAgent());
+      const { run } = await reportRun(prisma, { workId: work.id, status: 'running', claimToken: first.claimToken }, asAgent());
+      await prisma.workClaim.update({ where: { workId: work.id }, data: { leaseUntil: new Date(Date.now() - 60_000) } });
+
+      const back = await claimWork(prisma, work.id, {}, asAgent());
+
+      expect(back.resumedRun?.id).toBe(run.id);
+      expect((await prisma.workRun.findUniqueOrThrow({ where: { id: run.id } })).status).toBe('RUNNING');
+    });
+
+    it('leaves the run failed when another agent takes the work', async () => {
+      const first = await claimWork(prisma, work.id, {}, asAgent());
+      const { run } = await reportRun(prisma, { workId: work.id, status: 'running', claimToken: first.claimToken }, asAgent());
+      await lapse();
+      const other = await prisma.user.create({ data: { email: 'other@agents.local', name: 'Other', actorKind: 'AGENT', ownerId: owner.id } });
+      await prisma.teamMembership.create({ data: { teamId: team.id, userId: other.id, role: 'EDITOR' } });
+
+      const taken = await claimWork(prisma, work.id, {}, { actorId: other.id, actorKind: 'AGENT', surface: 'mcp' });
+
+      expect(taken.resumedRun).toBeNull();
+      expect((await prisma.workRun.findUniqueOrThrow({ where: { id: run.id } })).status).toBe('FAILED');
+    });
+
+    it('starts a new run when the contract changed meanwhile, or the gap is past 72 hours', async () => {
+      const first = await claimWork(prisma, work.id, {}, asAgent());
+      const { run } = await reportRun(prisma, { workId: work.id, status: 'running', claimToken: first.claimToken }, asAgent());
+      await lapse();
+      await prisma.issue.update({ where: { id: work.id }, data: { acceptance: 'a different contract' } });
+      expect((await claimWork(prisma, work.id, {}, asAgent())).resumedRun).toBeNull();
+      expect((await prisma.workRun.findUniqueOrThrow({ where: { id: run.id } })).status).toBe('FAILED');
+    });
+
+    it('does not resume after the 72-hour window', async () => {
+      const first = await claimWork(prisma, work.id, {}, asAgent());
+      const { run } = await reportRun(prisma, { workId: work.id, status: 'running', claimToken: first.claimToken }, asAgent());
+      await lapse();
+      await prisma.workRun.update({ where: { id: run.id }, data: { endedAt: new Date(Date.now() - 73 * 60 * 60_000) } });
+      expect((await claimWork(prisma, work.id, {}, asAgent())).resumedRun).toBeNull();
+    });
+  });
 });

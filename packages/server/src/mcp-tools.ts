@@ -920,6 +920,13 @@ async function callMcpAction(
         work: result.work,
         claim_token: result.claimToken,
         suggested_branch: suggestedBranchName(result.work.identifier, result.work.title),
+        // Back after the lease lapsed: the same run continues (INV-2333).
+        ...(result.resumedRun
+          ? {
+            resumed_run: { id: result.resumedRun.id, public_id: result.resumedRun.publicId, lapsed_minutes: result.resumedRun.lapsedMinutes },
+            note: `Your lease had lapsed; ${result.resumedRun.publicId} is open again under this claim. Keep reporting on it with the new claim_token.`,
+          }
+          : {}),
       };
     }
     case 'run_report': {
