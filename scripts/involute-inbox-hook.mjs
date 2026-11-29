@@ -14,6 +14,7 @@
  * - Never writes or logs credentials.
  */
 
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -164,6 +165,46 @@ export function formatUnreadDecisionsLine(notifications) {
 }
 
 /**
+ * The 1-line reminder from the server's own summary (INV-2358): its count is
+ * the real total and its first group is a person's decisions, so a page of
+ * newer lease notices cannot hide them.
+ */
+export function formatUnreadSummaryLine(summary) {
+  if (!summary || typeof summary !== 'object' || !(summary.count > 0)) {
+    return null;
+  }
+  const count = summary.count;
+  const lead = Array.isArray(summary.latest) ? summary.latest[0] ?? {} : {};
+  const type = lead.type || 'decision';
+  const names = Array.isArray(lead.identifiers) && lead.identifiers.length ? lead.identifiers : [lead.identifier || 'work'];
+  const shown = names.slice(0, BATCH_NAMES);
+  const more = Math.max((typeof lead.count === 'number' ? lead.count : names.length) - shown.length, 0);
+  const rawTime = lead.at || '';
+  const hhmm = typeof rawTime === 'string' && rawTime.includes('T') ? rawTime.slice(11, 16) : '';
+  const latestDesc = `${shown.join(', ')}${more ? ` +${more} more` : ''} ${type}${hhmm ? ` ${hhmm}` : ''}`;
+  return `Involute: ${count} unread ${count === 1 ? 'decision' : 'decisions'} (latest ${latestDesc}) — read agent_inbox before stating any status.`;
+}
+
+/**
+ * owner/name of the working directory's `origin` remote, or null (INV-2358):
+ * the reminder is that project's, as tool calls are (INV-1545).
+ */
+export function repositoryFromRemote(url) {
+  if (typeof url !== 'string') return null;
+  const match = url.trim().match(/[:/]([^/:\s]+)\/([^/\s]+?)(?:\.git)?\/?$/);
+  return match ? `${match[1]}/${match[2]}` : null;
+}
+
+function currentRepository(cwd) {
+  try {
+    const url = execFileSync('git', ['-C', cwd, 'remote', 'get-url', 'origin'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 300 });
+    return repositoryFromRemote(url);
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Query Involute `/mcp/readonly` `agent_inbox` and return the Claude Code hook
  * stdout string (or `""` when there are no unread decisions or any error occurs).
  */
@@ -178,7 +219,7 @@ export async function runInvoluteInboxHook(options = {}) {
   const timeoutMs = Number.isFinite(rawTimeout) && rawTimeout > 0 ? Math.min(rawTimeout, MAX_TIMEOUT_MS) : DEFAULT_TIMEOUT_MS;
   const fetchImpl = options.fetchImpl ?? globalThis.fetch;
 
-  try {
+  const callInbox = async (args) => {
     const response = await fetchImpl(config.url, {
       method: 'POST',
       headers: {
@@ -190,26 +231,29 @@ export async function runInvoluteInboxHook(options = {}) {
         jsonrpc: '2.0',
         id: 'involute-inbox-hook',
         method: 'tools/call',
-        params: {
-          name: 'agent_inbox',
-          arguments: { first: 50 },
-        },
+        params: { name: 'agent_inbox', arguments: args },
       }),
       signal: AbortSignal.timeout(timeoutMs),
     });
-
-    if (!response.ok) {
-      return '';
-    }
-
+    if (!response.ok) return null;
     const rpc = await response.json();
     const text = rpc?.result?.content?.[0]?.text;
-    if (typeof text !== 'string' || !text.trim()) {
+    if (rpc?.error || rpc?.result?.isError || typeof text !== 'string' || !text.trim()) return null;
+    return JSON.parse(text);
+  };
+
+  try {
+    const repository = options.repository !== undefined ? options.repository : currentRepository(options.cwd ?? process.cwd());
+    let inbox = repository ? await callInbox({ first: 50, repository }) : null;
+    // A repository Involute does not track (or an older server refusing it): the whole inbox.
+    if (!inbox || inbox.unread_summary?.repository_tracked === false) {
+      inbox = await callInbox({ first: 50 });
+    }
+    if (!inbox) {
       return '';
     }
-
-    const inbox = JSON.parse(text);
-    const line = formatUnreadDecisionsLine(inbox?.notifications);
+    // The server's summary when it sends one (INV-2358); the page itself from an older server.
+    const line = inbox.unread_summary ? formatUnreadSummaryLine(inbox.unread_summary) : formatUnreadDecisionsLine(inbox.notifications);
     if (!line) {
       return '';
     }

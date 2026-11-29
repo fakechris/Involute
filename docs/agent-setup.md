@@ -206,7 +206,11 @@ The hook reuses `mcpServers.involute` from `~/.claude.json`, calls `/mcp/readonl
 `agent_inbox` with a ≤2s timeout, never marks notifications read (`readAt` stays
 `null`), injects a 1-line `additionalContext` summary only when `count > 0`, and
 outputs 0 bytes (exit 0) when there are no unread decisions or on network/timeout
-errors. Remove the hook entry from `~/.claude/settings.json` at any time to
+errors. The line comes from the server's `unread_summary` (INV-2358): the real
+unread count and a person's decisions first, the whole batch named, so newer
+lease notices cannot push them out. It is scoped to the working directory's
+`origin` repository when Involute tracks that repository, and covers the whole
+inbox otherwise. Remove the hook entry from `~/.claude/settings.json` at any time to
 uninstall.
 
 ### Cursor

@@ -67,7 +67,7 @@ import {
   FIXED_BUG_EVIDENCE_WITHOUT_REVIEW_MESSAGE,
 } from './errors.js';
 import { NOTIFICATION_NOT_FOUND_MESSAGE, TEAM_WRITE_FORBIDDEN_MESSAGE } from './errors.js';
-import { markNotificationRead, markNotificationsReadBefore, readUnreadDecisionsSummary, readUnreadNotifications, settleOvertakenNotifications } from './notification-service.js';
+import { markNotificationRead, markNotificationsReadBefore, readUnreadDecisionsSummary, readUnreadNotifications, settleOvertakenNotifications, UNREAD_DECISIONS_HINT } from './notification-service.js';
 import { createComment, mentionTexts, updateIssue } from './issue-service.js';
 import { amendmentChanges, proposeContractAmendment } from './contract-amendment.js';
 import { dependencyHints } from './mention-links.js';
@@ -1168,6 +1168,18 @@ async function callMcpAction(
           })
         : null;
       if (!readonly) await settleOvertakenNotifications(context.prisma, { userId: actorId });
+      // The same reminder other tools carry, on the read-only endpoint too,
+      // so a turn-start hook ranks and counts on the server instead of
+      // guessing from one page (INV-2358).
+      const inboxTeamId = context.authMode === 'agent-token' ? context.agentTeamId ?? null : null;
+      const summary = await readUnreadDecisionsSummary(context.prisma, { repository, teamId: inboxTeamId, userId: actorId, workWhere: buildReadableIssueWhere(context) });
+      const repositoryTracked = repository
+        ? Boolean(await context.prisma.issue.findFirst({ where: { kind: 'PROJECT', repository: { equals: repository, mode: 'insensitive' } }, select: { id: true } }))
+        : null;
+      const unreadSummary = {
+        ...(summary ?? { count: 0, latest: [], hint: UNREAD_DECISIONS_HINT }),
+        ...(repository ? { repository, repository_tracked: repositoryTracked } : {}),
+      };
       const page = await readAgentInbox(context.prisma, {
         actorId,
         repository,
@@ -1179,6 +1191,7 @@ async function callMcpAction(
       return {
         cursor: page.cursor,
         ...(ackedBefore !== null ? { acked: ackedBefore } : {}),
+        unread_summary: unreadSummary,
         requests: page.items.map((item) => ({
           body: item.body,
           claimed_by: item.claimedBy,
