@@ -148,3 +148,15 @@ describe('the turn-start hook line (INV-2341)', () => {
     expect(line).toBe('Involute: 5 unread decisions (latest INV-3, INV-2, INV-1 work.committed 15:30) — read agent_inbox before stating any status.');
   });
 });
+
+describe('the hook batches like the server (INV-2341)', () => {
+  it('chains rows ten minutes apart into one batch', async () => {
+    const { formatUnreadDecisionsLine } = await import('../../../scripts/involute-inbox-hook.mjs');
+    const line = formatUnreadDecisionsLine([
+      { type: 'work.committed', work_identifier: 'INV-3', created_at: '2026-11-28T12:18:00.000Z' },
+      { type: 'work.committed', work_identifier: 'INV-2', created_at: '2026-11-28T12:09:00.000Z' },
+      { type: 'work.committed', work_identifier: 'INV-1', created_at: '2026-11-28T12:00:00.000Z' },
+    ]);
+    expect(line).toContain('latest INV-3, INV-2, INV-1 work.committed');
+  });
+});

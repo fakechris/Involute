@@ -292,7 +292,7 @@ export type UnreadDecisionsSummary = {
     type: string;
     /** When the newest of the group arrived. */
     at: string;
-    /** How many unread notifications the group holds. */
+    /** How many unread notifications the group holds (among the 200 newest of its tier). */
     count: number;
     /** Every item of the group, newest first (at most 20). */
     identifiers: string[];

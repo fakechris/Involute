@@ -1942,7 +1942,7 @@ const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
       type: 'object',
       properties: {
         ack: { type: 'array', items: { type: 'string' }, description: 'Notification ids from a previous agent_inbox you have acted on; they are marked read before this page is built (not on the read-only endpoint).' },
-        ack_before: { type: 'string', description: 'ISO-8601: mark read every notification of yours that arrived at or before this time — only this project\'s when `repository` is given (INV-2341). Use it once you have read the page, with the newest created_at you saw.' },
+        ack_before: { type: 'string', description: 'ISO-8601: mark read every notification of yours that arrived at or before this time — only this project\'s when `repository` is given (INV-2341). It clears rows you have not seen too (a page shows at most 50): use it to drop an old backlog; use `ack` for what you read.' },
         since: { type: 'string', description: 'ISO-8601; only requests created after this instant' },
         cursor: { type: 'string', description: 'Opaque cursor from a previous page' },
         first: { type: 'integer', description: 'Page size, 1-50 (default 20)' },

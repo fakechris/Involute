@@ -144,10 +144,17 @@ export function formatUnreadDecisionsLine(notifications) {
   const type = lead.type || 'decision';
   const name = (row) => row.work_identifier || row.identifier || row.work_id || 'work';
   const time = (row) => Date.parse(row.created_at || row.at || '');
-  const leadTime = time(lead);
-  const batch = notifications.filter(
-    (row) => row === lead || (row?.type === type && Number.isFinite(leadTime) && Math.abs(leadTime - time(row)) <= BATCH_WINDOW_MS),
-  );
+  // Rows are newest first; like the server, a row joins while it arrived
+  // within ten minutes of the oldest row already in the batch.
+  const batch = [lead];
+  let oldest = time(lead);
+  for (const row of notifications.slice(notifications.indexOf(lead) + 1)) {
+    if (row?.type !== type) continue;
+    const at = time(row);
+    if (!Number.isFinite(oldest) || !Number.isFinite(at) || oldest - at > BATCH_WINDOW_MS) break;
+    batch.push(row);
+    oldest = at;
+  }
   const names = [...new Set(batch.map(name))];
   const shown = names.slice(0, BATCH_NAMES).join(', ') + (names.length > BATCH_NAMES ? ` +${names.length - BATCH_NAMES} more` : '');
   const rawTime = lead.created_at || lead.at || '';
