@@ -176,6 +176,10 @@ export const WORK_NOT_READY_MESSAGE = 'Work is not ready to be claimed.';
 // would have made it ready.
 export const WORK_NOT_READY_STATE_MESSAGE =
   'Work is not ready to be claimed: it is not in Ready or In Progress (for example it is in Backlog). Move it to Ready first: MCP work_update with state "UNSTARTED", or the state menu in the web app.';
+export const WORK_NOT_READY_REVIEW_MESSAGE =
+  'Work is In Review and cannot be claimed: a person put it there, not a pull request. Review work is claimable only when a pull request moved it there and no run on it has completed (INV-2348); otherwise a person accepts it or returns it to In Progress.';
+export const WORK_NOT_READY_REVIEW_RUN_IN_MESSAGE =
+  'Work is In Review and cannot be claimed: a run on it has already completed, so it waits for a person to accept it or return it to In Progress (INV-2348).';
 export const WORK_NOT_READY_ACCEPTANCE_MESSAGE =
   'Work is not ready to be claimed: it has no acceptance criteria. Add them first (work_update acceptance).';
 export const WORK_NOT_READY_OWNER_MESSAGE =
@@ -444,6 +448,8 @@ const exposedErrorCodes = new Map<string, string>([
   [WORK_ALREADY_CLAIMED_MESSAGE, 'BAD_USER_INPUT'],
   [WORK_NOT_READY_MESSAGE, 'BAD_USER_INPUT'],
   [WORK_NOT_READY_STATE_MESSAGE, 'BAD_USER_INPUT'],
+  [WORK_NOT_READY_REVIEW_MESSAGE, 'BAD_USER_INPUT'],
+  [WORK_NOT_READY_REVIEW_RUN_IN_MESSAGE, 'BAD_USER_INPUT'],
   [WORK_NOT_READY_ACCEPTANCE_MESSAGE, 'BAD_USER_INPUT'],
   [WORK_NOT_READY_OWNER_MESSAGE, 'BAD_USER_INPUT'],
   [WORK_NOT_READY_BLOCKED_MESSAGE, 'BAD_USER_INPUT'],

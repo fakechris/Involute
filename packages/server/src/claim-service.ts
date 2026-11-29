@@ -1082,7 +1082,12 @@ export async function claimWork(
     const renewingOwnClaim = Boolean(
       currentClaim && currentClaim.actorId === actor.actorId && currentClaim.leaseUntil > new Date(),
     );
-    if (!renewingOwnClaim && !(await isWorkReadyForClaim(transaction, work.id))) {
+    // A pull request opened before anyone claimed the work moved it to Review
+    // (AGENTS.md §8.3); the agent that did it may still claim it there to
+    // record its run (INV-2348). The state stays In Review.
+    const ready = renewingOwnClaim || (await isWorkReadyForClaim(transaction, work.id));
+    const claimedInReview = !ready && (await isClaimableInReview(transaction, work));
+    if (!ready && !claimedInReview) {
       throw createValidationError(await explainWorkNotReady(transaction, work.id));
     }
 
@@ -1201,10 +1206,37 @@ export async function claimWork(
       });
     }
 
+    if (claimedInReview) {
+      await recordWorkAudit(transaction, {
+        actor: { ...actor, reason: CLAIMED_IN_REVIEW_REASON },
+        after: selectIssueSnapshot(updatedWork),
+        before: selectIssueSnapshot(work),
+        workId: work.id,
+      });
+    }
+
     return { claim, work: updatedWork, claimToken, resumedRun };
   });
 
   return result;
+}
+
+export const CLAIMED_IN_REVIEW_REASON =
+  'Claimed in Review: a pull request moved this work to Review before anyone claimed it (INV-2348).';
+
+/**
+ * Work a pull request moved to Review before anyone claimed it (INV-2348):
+ * claimable there, so the agent that did the work can record its run. Only
+ * while it is Review because of that PR (stateSourcePrId) and no run on it
+ * has completed — work a person put in Review, or whose run is already in,
+ * waits for the person's review.
+ */
+async function isClaimableInReview(transaction: Prisma.TransactionClient, work: Issue): Promise<boolean> {
+  if (!work.stateSourcePrId) return false;
+  const state = await transaction.workflowState.findUnique({ where: { id: work.stateId }, select: { type: true } });
+  if (state?.type !== 'REVIEW') return false;
+  const completed = await transaction.workRun.count({ where: { workId: work.id, status: 'COMPLETED' } });
+  return completed === 0;
 }
 
 export interface ResumedRun {

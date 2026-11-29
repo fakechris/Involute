@@ -23,6 +23,8 @@ import {
   WORK_NOT_READY_LABEL_MESSAGE,
   WORK_NOT_READY_MESSAGE,
   WORK_NOT_READY_OWNER_MESSAGE,
+  WORK_NOT_READY_REVIEW_MESSAGE,
+  WORK_NOT_READY_REVIEW_RUN_IN_MESSAGE,
   WORK_NOT_READY_STATE_MESSAGE,
   createNotFoundError,
 } from './errors.js';
@@ -333,9 +335,14 @@ export async function explainWorkNotReady(prisma: DatabaseClient, workId: string
       assignee: { select: { actorKind: true } },
       labels: { select: { name: true } },
       state: { select: { type: true } },
+      stateSourcePrId: true,
     },
   });
   if (!work) return WORK_NOT_READY_MESSAGE;
+  if (work.state.type === 'REVIEW') {
+    if (!work.stateSourcePrId) return WORK_NOT_READY_REVIEW_MESSAGE;
+    if (await prisma.workRun.count({ where: { workId, status: 'COMPLETED' } })) return WORK_NOT_READY_REVIEW_RUN_IN_MESSAGE;
+  }
   if (work.state.type !== 'UNSTARTED' && work.state.type !== 'STARTED') return WORK_NOT_READY_STATE_MESSAGE;
   if (work.acceptance === null) return WORK_NOT_READY_ACCEPTANCE_MESSAGE;
   if (work.assignee?.actorKind !== 'HUMAN') return WORK_NOT_READY_OWNER_MESSAGE;
