@@ -115,20 +115,51 @@ export function resolveInvoluteHookConfig(options = {}) {
   return null;
 }
 
+// What a person decided (INV-2341): named before information such as a lapsed lease.
+const PERSON_DECISION_TYPES = new Set([
+  'work.committed',
+  'work.rejected',
+  'work.uncommitted',
+  'work.accepted',
+  'work.review_rejected',
+  'contract.amendment_accepted',
+  'contract.amendment_rejected',
+  'delivery.approved',
+  'delivery.declined',
+]);
+const BATCH_WINDOW_MS = 10 * 60_000;
+const BATCH_NAMES = 10;
+
 /**
- * Format a 1-line summary for unread decisions.
+ * Format a 1-line summary for unread decisions. Leads with the newest
+ * decision a person made and names every item decided with it, so six items
+ * committed together are six names, not one (INV-2341).
  */
 export function formatUnreadDecisionsLine(notifications) {
   if (!Array.isArray(notifications) || notifications.length === 0) {
     return null;
   }
   const count = notifications.length;
-  const latest = notifications[0] ?? {};
-  const identifier = latest.work_identifier || latest.identifier || latest.work_id || 'work';
-  const type = latest.type || 'decision';
-  const rawTime = latest.created_at || latest.at || '';
+  const lead = notifications.find((row) => PERSON_DECISION_TYPES.has(row?.type)) ?? notifications[0] ?? {};
+  const type = lead.type || 'decision';
+  const name = (row) => row.work_identifier || row.identifier || row.work_id || 'work';
+  const time = (row) => Date.parse(row.created_at || row.at || '');
+  // Rows are newest first; like the server, a row joins while it arrived
+  // within ten minutes of the oldest row already in the batch.
+  const batch = [lead];
+  let oldest = time(lead);
+  for (const row of notifications.slice(notifications.indexOf(lead) + 1)) {
+    if (row?.type !== type) continue;
+    const at = time(row);
+    if (!Number.isFinite(oldest) || !Number.isFinite(at) || oldest - at > BATCH_WINDOW_MS) break;
+    batch.push(row);
+    oldest = at;
+  }
+  const names = [...new Set(batch.map(name))];
+  const shown = names.slice(0, BATCH_NAMES).join(', ') + (names.length > BATCH_NAMES ? ` +${names.length - BATCH_NAMES} more` : '');
+  const rawTime = lead.created_at || lead.at || '';
   const hhmm = typeof rawTime === 'string' && rawTime.includes('T') ? rawTime.slice(11, 16) : '';
-  const latestDesc = `${identifier} ${type}${hhmm ? ` ${hhmm}` : ''}`;
+  const latestDesc = `${shown} ${type}${hhmm ? ` ${hhmm}` : ''}`;
   return `Involute: ${count} unread ${count === 1 ? 'decision' : 'decisions'} (latest ${latestDesc}) — read agent_inbox before stating any status.`;
 }
 

@@ -1,4 +1,4 @@
-import type { Issue, Prisma, PrismaClient } from '@prisma/client';
+import { Prisma, type Issue, type PrismaClient } from '@prisma/client';
 
 import type { AttentionKind } from './attention-service.js';
 
@@ -280,10 +280,22 @@ export const UNREAD_DECISIONS_HINT =
 
 export type UnreadDecisionsSummary = {
   count: number;
+  /**
+   * Up to three groups, a person's decisions first (INV-2341). One group is
+   * one kind of notification arriving together — six items committed in one
+   * sitting are one group naming all six — so a batch is never cut to its
+   * newest row and a lease expiry never hides a decision.
+   */
   latest: Array<{
+    /** The newest item of the group. */
     identifier: string | null;
     type: string;
+    /** When the newest of the group arrived. */
     at: string;
+    /** How many unread notifications the group holds (among the 200 newest of its tier). */
+    count: number;
+    /** Every item of the group, newest first (at most 20). */
+    identifiers: string[];
   }>;
   hint: string;
   /** Set when the count is one project's (INV-1545): that project, and the unread total across all. */
@@ -292,9 +304,56 @@ export type UnreadDecisionsSummary = {
 };
 
 /**
+ * What a person decided about an agent's work (INV-2341): these lead the
+ * reminder, ahead of information such as a lapsed lease.
+ */
+export const PERSON_DECISION_TYPES: readonly string[] = [
+  'work.committed',
+  'work.rejected',
+  'work.uncommitted',
+  'work.accepted',
+  'work.review_rejected',
+  'contract.amendment_accepted',
+  'contract.amendment_rejected',
+  'delivery.approved',
+  'delivery.declined',
+];
+
+const SUMMARY_GROUPS = 3;
+const SUMMARY_GROUP_WINDOW_MS = 10 * 60_000;
+const SUMMARY_GROUP_IDENTIFIERS = 20;
+const SUMMARY_SCAN = 200;
+
+type SummaryRow = { createdAt: Date; type: string; work: { identifier: string } | null };
+
+function groupSummaryRows(rows: SummaryRow[]): UnreadDecisionsSummary['latest'] {
+  // Rows come newest first. A row joins the open group of its type while it
+  // arrived within ten minutes of that group's oldest row.
+  const groups: Array<UnreadDecisionsSummary['latest'][number] & { oldest: number }> = [];
+  const open = new Map<string, (typeof groups)[number]>();
+  for (const row of rows) {
+    const time = row.createdAt.getTime();
+    let group = open.get(row.type);
+    if (!group || group.oldest - time > SUMMARY_GROUP_WINDOW_MS) {
+      group = { at: row.createdAt.toISOString(), count: 0, identifier: row.work?.identifier ?? null, identifiers: [], oldest: time, type: row.type };
+      groups.push(group);
+      open.set(row.type, group);
+    }
+    group.count += 1;
+    group.oldest = time;
+    const identifier = row.work?.identifier;
+    if (identifier && !group.identifiers.includes(identifier) && group.identifiers.length < SUMMARY_GROUP_IDENTIFIERS) {
+      group.identifiers.push(identifier);
+    }
+  }
+  return groups.map(({ oldest: _oldest, ...group }) => group);
+}
+
+/**
  * Lightweight unread decision summary piggybacked on non-inbox MCP tool
- * responses (INV-1245): indexed count + up to 3 latest items without loading
- * payloads or marking anything read.
+ * responses (INV-1245): indexed count + up to 3 groups without loading
+ * payloads or marking anything read. A person's decisions come first, each
+ * batch whole (INV-2341).
  */
 export async function readUnreadDecisionsSummary(
   prisma: DatabaseClient,
@@ -308,28 +367,70 @@ export async function readUnreadDecisionsSummary(
   // A call about one project's work counts that project's; the total says how
   // much the shared identity has elsewhere (INV-1545).
   const total = input.repository ? await prisma.notification.count({ where: buildUnreadNotificationWhere({ ...input, repository: null }) }) : null;
-  const rows = await prisma.notification.findMany({
-    where,
-    select: {
-      createdAt: true,
-      type: true,
-      work: {
-        select: { identifier: true },
-      },
-    },
-    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    take: 3,
-  });
+  const select = { createdAt: true, type: true, work: { select: { identifier: true } } } as const;
+  const orderBy = [{ createdAt: 'desc' as const }, { id: 'desc' as const }];
+  const [decisions, others] = await Promise.all([
+    prisma.notification.findMany({ where: { AND: [where, { type: { in: [...PERSON_DECISION_TYPES] } }] }, select, orderBy, take: SUMMARY_SCAN }),
+    prisma.notification.findMany({ where: { AND: [where, { type: { notIn: [...PERSON_DECISION_TYPES] } }] }, select, orderBy, take: SUMMARY_SCAN }),
+  ]);
   return {
     count,
-    latest: rows.map((row) => ({
-      identifier: row.work?.identifier ?? null,
-      type: row.type,
-      at: row.createdAt.toISOString(),
-    })),
+    latest: [...groupSummaryRows(decisions), ...groupSummaryRows(others)].slice(0, SUMMARY_GROUPS),
     hint: UNREAD_DECISIONS_HINT,
     ...(input.repository && total !== null ? { repository: input.repository, total } : {}),
   };
+}
+
+/**
+ * Notifications whose news has been overtaken (INV-2341): "committed" and
+ * "your lease expired" stop being news once the recipient has claimed or run
+ * the work since, or the work has reached Review, Done or Canceled. They are
+ * marked read so the unread count says what still needs reading — before,
+ * hundreds of such rows kept an agent's count in the hundreds and it learned
+ * to ignore it. Scope to one recipient or one work item; the periodic sweep
+ * passes neither. Returns how many were marked.
+ */
+export const SETTLED_NOTIFICATION_TYPES: readonly string[] = ['work.committed', 'work.claim_expired'];
+
+export async function settleOvertakenNotifications(
+  prisma: DatabaseClient,
+  input: { userId?: string; workId?: string; now?: Date } = {},
+): Promise<number> {
+  const now = input.now ?? new Date();
+  const byUser = input.userId ? Prisma.sql`AND n."userId" = ${input.userId}::uuid` : Prisma.empty;
+  const byWork = input.workId ? Prisma.sql`AND n."workId" = ${input.workId}::uuid` : Prisma.empty;
+  return prisma.$executeRaw`
+    UPDATE "Notification" n SET "readAt" = ${now}
+    WHERE n."readAt" IS NULL
+      AND n."type" IN (${Prisma.join([...SETTLED_NOTIFICATION_TYPES])})
+      AND n."workId" IS NOT NULL
+      ${byUser} ${byWork}
+      AND (
+        EXISTS (
+          SELECT 1 FROM "Issue" i JOIN "WorkflowState" s ON s.id = i."stateId"
+          WHERE i.id = n."workId" AND s."type" IN ('REVIEW', 'COMPLETED', 'CANCELED')
+        )
+        OR EXISTS (SELECT 1 FROM "WorkClaim" c WHERE c."workId" = n."workId" AND c."actorId" = n."userId" AND c."createdAt" > n."createdAt")
+        OR EXISTS (SELECT 1 FROM "WorkRun" r WHERE r."workId" = n."workId" AND r."actorId" = n."userId" AND r."lastActivityAt" > n."createdAt")
+      )`;
+}
+
+/**
+ * Mark read every unread notification of the caller that arrived at or
+ * before `before` (INV-2341): `agent_inbox(ack_before)`. Same scope as the
+ * inbox read — one project's when `repository` is given — so a session
+ * clears its own project and leaves the others.
+ */
+export async function markNotificationsReadBefore(
+  prisma: DatabaseClient,
+  input: { before: Date; teamId: string | null; userId: string; workWhere?: Prisma.IssueWhereInput | undefined; repository?: string | null },
+): Promise<number> {
+  const where = buildUnreadNotificationWhere(input);
+  const { count } = await prisma.notification.updateMany({
+    where: { AND: [where, { createdAt: { lte: input.before } }] },
+    data: { readAt: new Date() },
+  });
+  return count;
 }
 
 /**

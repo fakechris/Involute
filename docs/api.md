@@ -1113,7 +1113,7 @@ carrying a root request id, a budget and a hop limit, not a relaxed check here.
 
 | Tool | Does |
 |---|---|
-| `agent_inbox(since?, cursor?, first?)` | Requests addressed to you that are still open, and `notifications`: your unread decisions (INV-968). Reading reserves nothing. |
+| `agent_inbox(since?, cursor?, first?, repository?, ack?, ack_before?)` | Requests addressed to you that are still open, and `notifications`: your unread decisions (INV-968). Reading reserves nothing. `ack` marks ids read; `ack_before` marks read everything up to that time, in that project when `repository` is given, and returns `acked` (INV-2341), rows not on the page included. Other tools' `unread_decisions.count` is your unread notifications on work you can read; `latest` is up to 3 groups, a person's decisions first, each one kind arriving within ten minutes with its `identifiers` (at most 20) and `count`. |
 | `notification_mark_read(id)` | Mark one of your notifications read (scope `read`). Same rule as `notificationMarkRead`: your own only, idempotent. |
 | `agent_request_claim(id, claim_token?)` | Take the claim, moving the request to `working`. Returns a `claim_token`. |
 | `agent_request_answer(id, claim_token, body, state?, evidence[]?)` | Post the answer and move the request. |

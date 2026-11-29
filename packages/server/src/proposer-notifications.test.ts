@@ -179,19 +179,20 @@ describe('the proposer hears the decision (INV-968)', () => {
     const searchRes = (await callMcpTool(asAgent(nova), 'work_search', { query: 'Batch candidate' }, false)) as Array<{
       identifier: string;
     }> & {
-      unread_decisions?: { count: number; latest: Array<{ identifier: string; type: string; at: string }>; hint: string };
+      unread_decisions?: { count: number; latest: Array<{ identifier: string; identifiers: string[]; count: number; type: string; at: string }>; hint: string };
     };
     expect(Array.isArray(searchRes)).toBe(true);
     expect(searchRes.length).toBeGreaterThanOrEqual(4);
     expect(searchRes.unread_decisions).toBeDefined();
     expect(searchRes.unread_decisions?.count).toBe(4);
-    expect(searchRes.unread_decisions?.latest).toHaveLength(3);
-    expect(searchRes.unread_decisions?.latest.map((item) => item.identifier)).toEqual([
-      c4.identifier,
-      c3.identifier,
-      c2.identifier,
-    ]);
-    expect(searchRes.unread_decisions?.latest.every((item) => item.type === 'work.committed')).toBe(true);
+    // Committed in one sitting: one group naming all four, newest first (INV-2341).
+    expect(searchRes.unread_decisions?.latest).toHaveLength(1);
+    expect(searchRes.unread_decisions?.latest[0]).toMatchObject({
+      count: 4,
+      identifier: c4.identifier,
+      identifiers: [c4.identifier, c3.identifier, c2.identifier, c1.identifier],
+      type: 'work.committed',
+    });
     expect(searchRes.unread_decisions?.hint).toContain('Read agent_inbox');
 
     const paginatedSearchRes = (await callMcpTool(asAgent(nova), 'work_search', { query: 'Batch candidate', paginate: true }, false)) as {
