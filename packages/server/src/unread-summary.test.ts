@@ -8,6 +8,7 @@ import { claimWork } from './claim-service.ts';
 import { createIssue } from './issue-service.ts';
 import { callMcpTool } from './mcp-tools.ts';
 import { readUnreadDecisionsSummary, settleOvertakenNotifications } from './notification-service.ts';
+import { testParentId } from './test-placement.ts';
 
 loadProjectEnvironment();
 const prisma = new PrismaClient();
@@ -158,5 +159,75 @@ describe('the hook batches like the server (INV-2341)', () => {
       { type: 'work.committed', work_identifier: 'INV-1', created_at: '2026-11-28T12:00:00.000Z' },
     ]);
     expect(line).toContain('latest INV-3, INV-2, INV-1 work.committed');
+  });
+});
+
+// INV-2358: the turn-start hook read the 50 newest raw notifications on
+// /mcp/readonly, so 50 newer lease notices hid 6 earlier commits entirely and
+// the count stopped at 50. It now reads the server's summary.
+describe('the turn-start hook reads the server summary (INV-2358)', () => {
+  let team: Team;
+  let agent: User;
+  let items: Issue[];
+  const context = () => ({
+    agentScopes: ['read'],
+    agentTeamId: team.id,
+    authMode: 'agent-token' as const,
+    isTrustedSystem: false,
+    prisma,
+    viewer: agent,
+  });
+
+  beforeEach(async () => {
+    await resetAndSeed(prisma);
+    team = await prisma.team.findUniqueOrThrow({ where: { key: DEFAULT_TEAM_KEY } });
+    const admin = await prisma.user.findUniqueOrThrow({ where: { email: DEFAULT_ADMIN_EMAIL } });
+    agent = await prisma.user.create({ data: { email: 'hooked@agents.local', name: 'Hooked', actorKind: 'AGENT', ownerId: admin.id } });
+    await prisma.teamMembership.create({ data: { teamId: team.id, userId: agent.id, role: 'EDITOR' } });
+    const ready = await prisma.workflowState.findFirstOrThrow({ where: { teamId: team.id, type: 'UNSTARTED' } });
+    items = [];
+    for (let index = 0; index < 8; index += 1) {
+      items.push(await createIssue(prisma, { teamId: team.id, title: `Hooked ${index}`, stateId: ready.id, assigneeId: admin.id, acceptance: 'done' }));
+    }
+    const base = Date.now() - 2 * 60 * 60_000;
+    const rows = [
+      ...items.slice(0, 6).map((item, index) => ({ createdAt: new Date(base + index * 1_000), type: 'work.committed', workId: item.id })),
+      ...Array.from({ length: 50 }, (_, index) => ({ createdAt: new Date(base + 60 * 60_000 + index * 1_000), type: 'work.claim_expired', workId: items[6 + (index % 2)]!.id })),
+    ];
+    await prisma.notification.createMany({ data: rows.map((row) => ({ ...row, teamId: team.id, userId: agent.id })) });
+  });
+
+  // The hook's fetch, answered by the read-only MCP tool itself.
+  const fetchImpl = async (_url: string, init: { body: string }) => {
+    const { params } = JSON.parse(init.body) as { params: { arguments: Record<string, unknown> } };
+    const result = await callMcpTool(context(), 'agent_inbox', params.arguments, true);
+    return { ok: true, json: async () => ({ result: { content: [{ text: JSON.stringify(result) }] } }) };
+  };
+  const hookEnv = { INVOLUTE_MCP_URL: 'http://involute.test/mcp', INVOLUTE_AGENT_TOKEN: 'unused' };
+
+  it('agent_inbox on /mcp/readonly carries the full count and the six commits first', async () => {
+    const inbox = (await callMcpTool(context(), 'agent_inbox', { first: 50 }, true)) as {
+      notifications: unknown[];
+      unread_summary: { count: number; latest: Array<{ type: string; identifiers: string[] }> };
+    };
+    expect(inbox.notifications).toHaveLength(50);
+    expect(inbox.unread_summary.count).toBe(56);
+    expect(inbox.unread_summary.latest[0]).toMatchObject({ type: 'work.committed', identifiers: items.slice(0, 6).map((item) => item.identifier).reverse() });
+  });
+
+  it('the hook names the six commits and counts 56, not 50', async () => {
+    const { runInvoluteInboxHook } = await import('../../../scripts/involute-inbox-hook.mjs');
+    const out = await runInvoluteInboxHook({ env: hookEnv, fetchImpl, format: 'text', repository: null });
+    const names = items.slice(0, 6).map((item) => item.identifier).reverse().join(', ');
+    expect(out).toContain(`Involute: 56 unread decisions (latest ${names} work.committed`);
+  });
+
+  it('a repository Involute does not track falls back to the whole inbox; a tracked one is scoped', async () => {
+    const { runInvoluteInboxHook } = await import('../../../scripts/involute-inbox-hook.mjs');
+    expect(await runInvoluteInboxHook({ env: hookEnv, fetchImpl, format: 'text', repository: 'someone/untracked' })).toContain('56 unread decisions');
+
+    // The seeded project's repository is tracked, and none of these items is in it: silent.
+    await testParentId(prisma, team.id, 'fakechris/Involute');
+    expect(await runInvoluteInboxHook({ env: hookEnv, fetchImpl, format: 'text', repository: 'fakechris/Involute' })).toBe('');
   });
 });
