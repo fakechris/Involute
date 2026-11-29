@@ -77,14 +77,27 @@ interface ColumnIssuesData {
 }
 
 /**
- * The items of every opened column. Asked again whenever the board's own
- * result changes (a save, a refetch, a return to the page), so the opened
- * columns follow the same data instead of keeping what they first saw.
+ * What the opened columns refresh on: the board's items and when each last
+ * changed. A save or a refetch that brings changes alters it; a new result
+ * object with the same items does not. The columns' own answers are written to
+ * the same cache, and fields that count down (an SLA's `remainingMs`) differ
+ * in every answer, so keying on the result object asked again on every answer:
+ * hundreds of requests a minute until the rate limit refused the person's
+ * saves (INV-2405).
+ */
+export function boardRefreshKey(boardIssues: readonly Pick<IssueSummary, 'id' | 'updatedAt'>[] | undefined): string | null {
+  return boardIssues ? boardIssues.map((issue) => `${issue.id}@${issue.updatedAt}`).join(',') : null;
+}
+
+/**
+ * The items of every opened column. Asked again whenever `refreshKey` changes
+ * (pass `boardRefreshKey` of the board's items), so the opened columns follow
+ * the same data instead of keeping what they first saw.
  */
 export function useColumnIssues(
   loads: ColumnLoads,
   board: BoardPageQueryVariables,
-  refreshKey: unknown,
+  refreshKey: string | null,
   enabled: boolean,
 ): { issues: IssueSummary[]; loading: ReadonlySet<string> } {
   const client = useApolloClient();

@@ -163,7 +163,7 @@ import { BulkActionBar, InlineError, LoadingState, SegmentedControl } from '../c
 import { WORK_FILTER_KEYS, WorkFilterBar, filtersToIql, hasWorkFilters, joinIql, useWorkFilters } from '../components/WorkFilterBar';
 import { isWorkIdentifier } from '../work/work-reference';
 import { RefusalNotice, nextFor, type ShownRefusal } from '../components/RefusalNotice';
-import { nextColumnLoad, readColumnLoads, useColumnIssues, withColumnIssues, writeColumnLoads, type ColumnLoads } from '../board/column-loads';
+import { boardRefreshKey, nextColumnLoad, readColumnLoads, useColumnIssues, withColumnIssues, writeColumnLoads, type ColumnLoads } from '../board/column-loads';
 
 const ISSUE_PAGE_SIZE = 200;
 const ERROR_MESSAGE = 'We could not save the issue changes. Please try again.';
@@ -407,7 +407,8 @@ export function BoardPage() {
   }, [queryData?.issueLabels.nodes]);
   // A column's own Load more (INV-1539): opened columns add their items to the board's page.
   const [columnLoads, setColumnLoads] = useState<ColumnLoads>(readColumnLoads);
-  const columnIssues = useColumnIssues(columnLoads, boardQueryVariables, data, Boolean(data) && !(pendingTeamKey && pendingTeamKey !== activeTeamKey));
+  const columnRefreshKey = useMemo(() => boardRefreshKey(data?.issues.nodes), [data]);
+  const columnIssues = useColumnIssues(columnLoads, boardQueryVariables, columnRefreshKey, Boolean(data) && !(pendingTeamKey && pendingTeamKey !== activeTeamKey));
   const baseIssues = useMemo(
     () => withColumnIssues(queryData?.issues.nodes ?? EMPTY_ISSUES, columnIssues.issues),
     [queryData, columnIssues.issues],
