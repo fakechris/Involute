@@ -8,6 +8,7 @@ import { sweepFollowUpDeadlines } from './follow-up-deadline.js';
 import { sendAttentionDigests } from './attention-digest.js';
 import { sweepOverdueReviews } from './review-wait.js';
 import { sweepExpiredClaims } from './claim-expiry.js';
+import { settleOvertakenNotifications } from './notification-service.js';
 import { sweepStaleRuns } from './run-staleness.js';
 import { fireDueSchedules } from './work-schedule.js';
 import { sweepExpiredTombstones } from './work-tombstone.js';
@@ -560,6 +561,16 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
   }, 5 * 60_000);
   claimExpiryTimer.unref();
 
+  // News overtaken by the work (INV-2341): "committed" and "lease expired"
+  // on work since claimed, run, reviewed or closed are marked read.
+  const settleNotificationsTimer = setInterval(() => {
+    void settleOvertakenNotifications(prisma).catch((error: unknown) => {
+      console.error('Failed to settle overtaken notifications.');
+      console.error(error);
+    });
+  }, 5 * 60_000);
+  settleNotificationsTimer.unref();
+
   // Daily retention sweep: read notifications older than 90 days and unread
   // notifications older than 180 days are removed.
   let retentionTimer: NodeJS.Timeout | undefined;
@@ -672,6 +683,7 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
         clearInterval(bugSlaTimer);
       }
       clearInterval(claimExpiryTimer);
+      clearInterval(settleNotificationsTimer);
       clearInterval(fieldIndexTimer);
       clearInterval(staleRunTimer);
       clearInterval(scheduleTimer);

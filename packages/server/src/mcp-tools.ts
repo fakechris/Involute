@@ -67,7 +67,7 @@ import {
   FIXED_BUG_EVIDENCE_WITHOUT_REVIEW_MESSAGE,
 } from './errors.js';
 import { NOTIFICATION_NOT_FOUND_MESSAGE, TEAM_WRITE_FORBIDDEN_MESSAGE } from './errors.js';
-import { markNotificationRead, readUnreadDecisionsSummary, readUnreadNotifications } from './notification-service.js';
+import { markNotificationRead, markNotificationsReadBefore, readUnreadDecisionsSummary, readUnreadNotifications, settleOvertakenNotifications } from './notification-service.js';
 import { createComment, mentionTexts, updateIssue } from './issue-service.js';
 import { amendmentChanges, proposeContractAmendment } from './contract-amendment.js';
 import { dependencyHints } from './mention-links.js';
@@ -401,6 +401,8 @@ export async function callMcpTool(
     context.viewer?.id &&
     (context.authMode !== 'agent-token' || Boolean(context.agentTeamId))
   ) {
+    // News overtaken by the caller's own work stops counting (INV-2341).
+    await settleOvertakenNotifications(context.prisma, { userId: context.viewer.id }).catch(() => 0);
     const unreadDecisions = await readUnreadDecisionsSummary(context.prisma, {
       teamId: context.authMode === 'agent-token' ? context.agentTeamId ?? null : null,
       userId: context.viewer.id,
@@ -1146,12 +1148,26 @@ async function callMcpAction(
       // Clearing what you have acted on is part of reading the inbox (INV-1046).
       const ack = Array.isArray(args.ack) ? args.ack.filter((item): item is string => typeof item === 'string') : [];
       if (readonly && ack.length > 0) throw new Error('agent_inbox(ack) is not available on the read-only MCP endpoint.');
+      const ackBefore = args.ack_before === undefined ? null : new Date(typeof args.ack_before === 'string' ? args.ack_before : Number.NaN);
+      if (ackBefore && Number.isNaN(ackBefore.getTime())) throw createValidationError('ack_before must be an ISO-8601 time.');
+      if (readonly && ackBefore) throw new Error('agent_inbox(ack_before) is not available on the read-only MCP endpoint.');
       for (const id of ack) {
         if (!(await markNotificationRead(context.prisma, { id, userId: actorId }))) throw createNotFoundError(NOTIFICATION_NOT_FOUND_MESSAGE);
       }
       // One project's inbox when the identity works in several (INV-1545).
       const repositoryArg = optionalString(args.repository);
       const repository = repositoryArg ? await resolveInboxRepository(context.prisma, repositoryArg) : null;
+      // Everything up to a time at once, in this project when one is named (INV-2341).
+      const ackedBefore = ackBefore
+        ? await markNotificationsReadBefore(context.prisma, {
+            before: ackBefore,
+            repository,
+            teamId: context.authMode === 'agent-token' ? context.agentTeamId ?? null : null,
+            userId: actorId,
+            workWhere: buildReadableIssueWhere(context),
+          })
+        : null;
+      if (!readonly) await settleOvertakenNotifications(context.prisma, { userId: actorId });
       const page = await readAgentInbox(context.prisma, {
         actorId,
         repository,
@@ -1162,6 +1178,7 @@ async function callMcpAction(
       });
       return {
         cursor: page.cursor,
+        ...(ackedBefore !== null ? { acked: ackedBefore } : {}),
         requests: page.items.map((item) => ({
           body: item.body,
           claimed_by: item.claimedBy,
@@ -1925,6 +1942,7 @@ const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
       type: 'object',
       properties: {
         ack: { type: 'array', items: { type: 'string' }, description: 'Notification ids from a previous agent_inbox you have acted on; they are marked read before this page is built (not on the read-only endpoint).' },
+        ack_before: { type: 'string', description: 'ISO-8601: mark read every notification of yours that arrived at or before this time — only this project\'s when `repository` is given (INV-2341). Use it once you have read the page, with the newest created_at you saw.' },
         since: { type: 'string', description: 'ISO-8601; only requests created after this instant' },
         cursor: { type: 'string', description: 'Opaque cursor from a previous page' },
         first: { type: 'integer', description: 'Page size, 1-50 (default 20)' },
