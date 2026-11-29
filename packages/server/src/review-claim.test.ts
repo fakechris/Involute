@@ -5,7 +5,7 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { DEFAULT_ADMIN_EMAIL, DEFAULT_TEAM_KEY, resetAndSeed } from '../prisma/seed-helpers.ts';
 import { loadProjectEnvironment } from '../prisma/env.ts';
 import { CLAIMED_IN_REVIEW_REASON, claimWork } from './claim-service.ts';
-import { WORK_ALREADY_CLAIMED_MESSAGE, WORK_NOT_READY_REVIEW_MESSAGE } from './errors.ts';
+import { WORK_ALREADY_CLAIMED_MESSAGE, WORK_NOT_READY_REVIEW_MESSAGE, WORK_NOT_READY_REVIEW_RUN_IN_MESSAGE } from './errors.ts';
 import { createIssue } from './issue-service.ts';
 import { reportRun } from './run-service-report.ts';
 
@@ -56,7 +56,7 @@ describe('work a pull request moved to Review before anyone claimed it (INV-2348
     expect(await stateType()).toBe('REVIEW');
 
     // Its run is in: the next claim waits for the person's review.
-    await expect(claimWork(prisma, work.id, {}, as(other))).rejects.toThrow(WORK_NOT_READY_REVIEW_MESSAGE);
+    await expect(claimWork(prisma, work.id, {}, as(other))).rejects.toThrow(WORK_NOT_READY_REVIEW_RUN_IN_MESSAGE);
   });
 
   it('is refused when a person, not a pull request, put the work in Review', async () => {
