@@ -407,7 +407,7 @@ export function BoardPage() {
   }, [queryData?.issueLabels.nodes]);
   // A column's own Load more (INV-1539): opened columns add their items to the board's page.
   const [columnLoads, setColumnLoads] = useState<ColumnLoads>(readColumnLoads);
-  const columnRefreshKey = useMemo(() => boardRefreshKey(data?.issues.nodes), [data]);
+  const columnRefreshKey = useMemo(() => boardRefreshKey(data?.issues.nodes, data?.issueStateCounts), [data]);
   const columnIssues = useColumnIssues(columnLoads, boardQueryVariables, columnRefreshKey, Boolean(data) && !(pendingTeamKey && pendingTeamKey !== activeTeamKey));
   const baseIssues = useMemo(
     () => withColumnIssues(queryData?.issues.nodes ?? EMPTY_ISSUES, columnIssues.issues),

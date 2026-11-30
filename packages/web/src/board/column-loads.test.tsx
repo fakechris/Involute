@@ -27,6 +27,9 @@ describe('opened columns refresh on changed items, not on a new result object (I
     const items = [{ id: 'a', updatedAt: '2026-11-29T10:00:00.000Z' }, { id: 'b', updatedAt: '2026-11-29T11:00:00.000Z' }];
     expect(boardRefreshKey(items.map((item) => ({ ...item })))).toBe(boardRefreshKey(items));
     expect(boardRefreshKey([items[0]!, { ...items[1]!, updatedAt: '2026-11-29T12:00:00.000Z' }])).not.toBe(boardRefreshKey(items));
+    // Another person deleted an older item only an opened column showed: the page is the same, its column's count is not.
+    expect(boardRefreshKey(items, [{ stateId: 's', count: 9 }])).toBe(boardRefreshKey(items, [{ stateId: 's', count: 9 }]));
+    expect(boardRefreshKey(items, [{ stateId: 's', count: 8 }])).not.toBe(boardRefreshKey(items, [{ stateId: 's', count: 9 }]));
     expect(boardRefreshKey(undefined)).toBeNull();
   });
 
