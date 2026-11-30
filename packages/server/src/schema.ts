@@ -66,6 +66,7 @@ import {
   updateWorkflowState,
   type ServerFeature,
 } from './admin-settings.js';
+import { RATE_LIMIT_UNAVAILABLE_MESSAGE, rateLimitDiagnostics, saveRateLimitSettings } from './rate-limit-settings.js';
 import {
   GraphQLError,
   GraphQLScalarType,
@@ -497,6 +498,8 @@ const typeDefs = /* GraphQL */ `
     viewer: User
     viewerCapabilities: ViewerCapabilities!
     workspaceSettings: WorkspaceSettings!
+    """Rate limits in force and the last minutes of usage per identity and operation (INV-2406). Admins only."""
+    rateLimitDiagnostics(minutes: Int = 15): RateLimitDiagnostics!
     "Autonomy policy of one scope with its history and the workspace frame (INV-1489). Signed-in people only."
     autonomySettings(scope: AutonomyScope!, scopeId: String!): AutonomySettings!
     "Handled for you (INV-1491): automatic policy decisions of the last days on work you may read, newest first."
@@ -701,6 +704,8 @@ const typeDefs = /* GraphQL */ `
     userSuspend(id: String!, reason: String): UserAccessPayload!
     userReactivate(id: String!, reason: String): UserAccessPayload!
     workspaceSettingsUpdate(input: WorkspaceSettingsUpdateInput!): WorkspaceSettingsPayload!
+    """Override the environment's rate limits; null returns a field to the environment's value. Applies at once (INV-2406). Admins only."""
+    rateLimitSettingsUpdate(input: RateLimitSettingsUpdateInput!): RateLimitSettingsPayload!
     """Create a team; the creator becomes its Owner (INV-848). Admins, or members when allowed."""
     teamCreate(input: TeamCreateInput!): TeamLifecyclePayload!
     """Rename a team or change its visibility. Team Owner or Admin."""
@@ -3722,6 +3727,64 @@ const typeDefs = /* GraphQL */ `
     membersCanCreateTeams: Boolean
   }
 
+  enum RateLimitIdentityKind {
+    SESSION
+    TOKEN
+    ADDRESS
+  }
+
+  type RateLimitOperationUsage {
+    name: String!
+    accepted: Int!
+    refused: Int!
+  }
+
+  type RateLimitIdentityUsage {
+    kind: RateLimitIdentityKind!
+    """Who the identity is, once one of its requests was authenticated."""
+    label: String
+    """First 8 hex of the identity's hash: tells two sessions of one person apart."""
+    keyPrefix: String!
+    accepted: Int!
+    refused: Int!
+    lastRefusedAt: DateTime
+    """Requests it could make right now."""
+    remaining: Int!
+    operations: [RateLimitOperationUsage!]!
+  }
+
+  type RateLimitMinute {
+    at: DateTime!
+    accepted: Int!
+    refused: Int!
+  }
+
+  type RateLimitDiagnostics {
+    enabled: Boolean!
+    burst: Int!
+    refillPerMinute: Int!
+    defaultBurst: Int!
+    defaultRefillPerMinute: Int!
+    savedBurst: Int
+    savedRefillPerMinute: Int
+    windowMinutes: Int!
+    maxWindowMinutes: Int!
+    since: DateTime!
+    timeline: [RateLimitMinute!]!
+    identities: [RateLimitIdentityUsage!]!
+  }
+
+  input RateLimitSettingsUpdateInput {
+    burst: Int
+    refillPerMinute: Int
+  }
+
+  type RateLimitSettingsPayload {
+    success: Boolean!
+    message: String
+    diagnostics: RateLimitDiagnostics
+  }
+
   type WorkspaceSettingsPayload {
     success: Boolean!
     message: String
@@ -4081,6 +4144,11 @@ const resolvers = {
     workspaceSettings: async (_parent: unknown, _args: Record<string, never>, context: GraphQLContext) => {
       assertSettingsAdmin(context);
       return getWorkspaceSettings(context.prisma);
+    },
+    rateLimitDiagnostics: (_parent: unknown, args: { minutes?: number | null }, context: GraphQLContext) => {
+      assertSettingsAdmin(context);
+      if (!context.rateLimit) throw createValidationError(RATE_LIMIT_UNAVAILABLE_MESSAGE);
+      return rateLimitDiagnostics(context.rateLimit, args.minutes ?? 15);
     },
     issue: async (
       _parent: unknown,
@@ -5206,6 +5274,18 @@ const resolvers = {
         const user = await reactivateUser(context.prisma, { byActorId: viewer.id, reason: args.reason ?? null, userId: args.id });
         return { success: true as const, user };
       }, { success: false as const, user: null }),
+    rateLimitSettingsUpdate: async (
+      _parent: unknown,
+      args: { input: { burst?: number | null; refillPerMinute?: number | null } },
+      context: GraphQLContext,
+    ) =>
+      runMutationWithReason(async () => {
+        assertSettingsAdmin(context);
+        const control = context.rateLimit;
+        if (!control) throw createValidationError(RATE_LIMIT_UNAVAILABLE_MESSAGE);
+        await saveRateLimitSettings(context.prisma, control, args.input, context.viewer?.id ?? null);
+        return { diagnostics: rateLimitDiagnostics(control, 15), success: true as const };
+      }, { diagnostics: null, success: false as const }),
     workspaceSettingsUpdate: async (
       _parent: unknown,
       args: { input: { approvedDomains?: string[] | null; defaultTeamIds?: string[] | null; membersCanCreateTeams?: boolean | null; membersCanInvite?: boolean | null } },

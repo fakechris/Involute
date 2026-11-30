@@ -9,6 +9,7 @@ import { SettingsSectionHeader, SettingsShell } from '../components/SettingsShel
 import { SegmentedControl } from '../components/status';
 import { AdminAgentsTab, AdminMembersTab, AdminSecurityTab, AdminTeamsTab } from './AdministrationTabs';
 import { AdminAutonomyTab } from './AutonomyTab';
+import { AdminRateLimitsTab } from './RateLimitsTab';
 import { AdminFieldsTab } from './FieldsTab';
 import { EmailNotificationsField, LabelsTab, ServerFeaturesTab, ServiceActorForm } from './WorkspaceSettingsTabs';
 import { fetchSessionState, type SessionViewer } from '../lib/session';
@@ -19,7 +20,7 @@ import { readStoredTeamKey } from '../board/utils';
 import { ExtensionsTab } from './ExtensionsTab';
 import { GitHubSettingsTab } from './GitHubSettingsTab';
 
-type SettingsTab = 'profile' | 'preferences' | 'extensions' | 'github' | 'members' | 'teams' | 'agents' | 'security' | 'autonomy' | 'fields' | 'services' | 'labels' | 'features';
+type SettingsTab = 'profile' | 'preferences' | 'extensions' | 'github' | 'members' | 'teams' | 'agents' | 'security' | 'autonomy' | 'fields' | 'services' | 'labels' | 'features' | 'rate-limits';
 
 /** Settings → Administration (docs/permissions.md §7); the server refuses everyone else. */
 const ADMIN_TABS: ReadonlyArray<{ id: SettingsTab; label: string }> = [
@@ -32,6 +33,7 @@ const ADMIN_TABS: ReadonlyArray<{ id: SettingsTab; label: string }> = [
   { id: 'services', label: 'Service actors' },
   { id: 'labels', label: 'Labels' },
   { id: 'features', label: 'Server features' },
+  { id: 'rate-limits', label: 'Rate limits' },
 ];
 
 const THEME_STORAGE_KEY = 'involute.theme';
@@ -105,6 +107,7 @@ export function SettingsPage() {
       {tab === 'fields' && <AdminFieldsTab />}
       {tab === 'services' && <ServiceActorForm />}
       {tab === 'features' && <ServerFeaturesTab />}
+      {tab === 'rate-limits' && <AdminRateLimitsTab />}
     </SettingsShell>
   );
 }

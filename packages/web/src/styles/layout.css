@@ -632,6 +632,14 @@
   overflow-wrap: anywhere;
 }
 
+/* Too many requests (INV-2406): at the top, so it never covers a page's own error bar at the bottom. */
+.page-notice--rate-limited.page-notice--floating {
+  top: 16px;
+  bottom: auto;
+  width: max-content;
+  max-width: min(640px, calc(100vw - 2 * var(--content-gutter)));
+}
+
 .page-notice__dismiss {
   border: 0;
   background: none;
@@ -783,4 +791,32 @@ a.stat-tile:hover {
 /* Inside a flush body (Board), the bar floats over the bottom edge. */
 .page-body--flush .bulk-action-bar {
   margin: 0 var(--pad-x) 12px;
+}
+
+/* Settings → Rate limits (INV-2406): requests per minute as bars, the refused part in red. */
+.rate-limits__usage {
+  margin-top: 24px;
+}
+
+.rate-limits__toolbar {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.rate-limits__timeline {
+  display: block;
+  width: 100%;
+  height: 64px;
+  border-bottom: 1px solid var(--border);
+}
+
+.rate-limits__bar {
+  fill: var(--accent);
+  opacity: 0.7;
+}
+
+.rate-limits__bar-refused {
+  fill: var(--danger);
 }

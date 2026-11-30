@@ -40,11 +40,15 @@ import {
 import { handleMcpRequest } from './mcp.js';
 import {
   getRateLimitOptions,
+  identityKeyFromHeaders,
+  OPERATION_NAME_HEADER,
+  operationNameFromHeader,
   requestIdentityKey,
+  RateLimitControl,
   RateLimitLogger,
-  TokenBucketRateLimiter,
   type RateLimitOptions,
 } from './rate-limit.js';
+import { loadRateLimitOverride } from './rate-limit-settings.js';
 import { createGraphQLSchema } from './schema.js';
 import { getServerEnvironment, loadServerEnvironment, type ServerEnvironment } from './environment.js';
 import { getUploadsDirectory } from './uploads.js';
@@ -74,6 +78,12 @@ export interface StartServerOptions {
   webDistDir?: string | null;
   /** Per-identity token-bucket limits on /graphql, /mcp*, and /auth/*. */
   rateLimit?: RateLimitOptions | null;
+  /**
+   * Apply the limits an administrator saved in Settings at startup (INV-2406).
+   * Defaults to true unless `rateLimit` is passed, so a test's limits are not
+   * replaced by a row another test left behind.
+   */
+  loadSavedRateLimits?: boolean;
   allowAdminFallback?: boolean;
   authToken?: string;
   googleOAuth?: Partial<GoogleOAuthConfiguration>;
@@ -133,20 +143,41 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
     }
   }
 
+  // Rate limits (INV-2406): the environment's, replaced by what an
+  // administrator saved in Settings; usage is counted even when limiting is off.
+  const rateLimitOptions =
+    'rateLimit' in options ? options.rateLimit : getRateLimitOptions();
+  const rateLimitControl = new RateLimitControl(rateLimitOptions ?? { ...getRateLimitOptions({}), enabled: false });
+  if (options.loadSavedRateLimits ?? !('rateLimit' in options)) {
+    try {
+      rateLimitControl.applyOverride(await loadRateLimitOverride(prisma));
+    } catch (error: unknown) {
+      console.warn('[rate-limit] could not read the saved limits; using the environment\'s.', error);
+    }
+  }
+  const rateLimitLogger = new RateLimitLogger();
+
   const yoga = createYoga({
     cors: {
       credentials: true,
       origin: getAllowedBrowserOrigins(options.appOrigin ?? environment.appOrigin),
     },
-    context: async ({ request }) =>
-      createGraphQLContext({
+    context: async ({ request }) => {
+      const context = await createGraphQLContext({
         allowAdminFallback: options.allowAdminFallback ?? environment.allowAdminFallback,
         request,
         prisma,
         authToken: options.authToken ?? environment.authToken,
         semanticIndex,
         viewerAssertionSecret: options.viewerAssertionSecret ?? environment.viewerAssertionSecret,
-      }),
+      });
+      // Name the identity for the diagnosis page (INV-2406): its counts are keyed on a hash.
+      if (context.viewer) {
+        const key = identityKeyFromHeaders(request.headers.get('authorization'), request.headers.get('cookie'));
+        rateLimitControl.usage.nameIdentity(key, context.viewer.email ? `${context.viewer.name} <${context.viewer.email}>` : context.viewer.name);
+      }
+      return { ...context, rateLimit: rateLimitControl };
+    },
     graphqlEndpoint: '/graphql',
     logging: false,
     maskedErrors: {
@@ -192,12 +223,6 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
   });
 
   const uploadsDir = options.uploadsDir ?? getUploadsDirectory();
-  const rateLimitOptions =
-    'rateLimit' in options ? options.rateLimit : getRateLimitOptions();
-  const rateLimiter = rateLimitOptions?.enabled
-    ? new TokenBucketRateLimiter(rateLimitOptions)
-    : null;
-  const rateLimitLogger = new RateLimitLogger();
 
   // Set once the GitHub workers can start (below); the App callback calls it (INV-1677).
   let onGitHubConfigured: () => void = () => undefined;
@@ -231,10 +256,7 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
     // Per-identity rate limit on state-changing/API surfaces. GETs (docs,
     // health, uploads) stay unlimited; the bucket keys on bearer/session
     // identity, falling back to the remote address for anonymous probes.
-    if (
-      rateLimiter &&
-      (request.method === 'POST' || request.method === 'PUT' || request.method === 'PATCH')
-    ) {
+    if (request.method === 'POST' || request.method === 'PUT' || request.method === 'PATCH') {
       const limitedPath = getPathname(request.url);
       if (
         limitedPath === '/graphql' ||
@@ -242,8 +264,13 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
         limitedPath.startsWith('/auth/')
       ) {
         const identityKey = requestIdentityKey(request);
-        const decision = rateLimiter.take(identityKey);
-        if (!decision.allowed) {
+        const operation =
+          limitedPath === '/graphql'
+            ? (operationNameFromHeader(request.headers[OPERATION_NAME_HEADER]) ?? '(unnamed GraphQL)')
+            : limitedPath.startsWith('/mcp') ? 'MCP' : limitedPath;
+        if (!rateLimitControl.enabled) rateLimitControl.usage.record(identityKey, operation, true);
+        const decision = rateLimitControl.enabled ? rateLimitControl.take(identityKey, operation) : null;
+        if (decision && !decision.allowed) {
           rateLimitLogger.exceeded(identityKey, limitedPath, decision.retryAfterSeconds);
           response.statusCode = 429;
           response.setHeader('content-type', 'application/json; charset=utf-8');

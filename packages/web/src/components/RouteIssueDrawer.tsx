@@ -29,6 +29,7 @@ import { isBugIssue, supersededPrefill, useCloseReason, type WorkResolution } fr
 import type { ContractValues } from './ContractSection';
 import { IssueDetailDrawer } from './IssueDetailDrawer';
 import { IssueUpdateRefused, nextFor, type ShownRefusal } from './RefusalNotice';
+import { isRateLimitError, saveFailureMessage } from '../lib/rate-limit';
 
 const SAVE_ERROR = 'We could not save the issue changes. Please try again.';
 const CONFLICT_ERROR = 'The issue changed while you were editing. The latest version was reloaded; review it and retry.';
@@ -103,6 +104,12 @@ export function RouteIssueDrawer({ issueRef, onClose, returnFocusFallback }: {
       const reason = failure instanceof IssueUpdateRefused ? failure.reason : null;
       const next = failure instanceof IssueUpdateRefused ? failure.next : null;
       setShownRefusal(reason && next ? { message: reason, next } : null);
+      // Refused for too many requests: say so, and do not spend another request refetching (INV-2406).
+      if (isRateLimitError(failure)) {
+        setLocalIssue(previous);
+        setError(saveFailureMessage(failure, SAVE_ERROR));
+        return false;
+      }
       try {
         const refreshed = await refetch();
         setLocalIssue(refreshed.data?.issue ?? previous);
@@ -170,7 +177,7 @@ export function RouteIssueDrawer({ issueRef, onClose, returnFocusFallback }: {
           : value,
       );
     } catch (failure) {
-      setError(SAVE_ERROR);
+      setError(saveFailureMessage(failure, SAVE_ERROR));
       throw failure;
     } finally {
       setSaving(false);

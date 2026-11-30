@@ -2018,6 +2018,44 @@ export const WORKSPACE_SETTINGS_UPDATE_MUTATION = gql`
   }
 `;
 
+// --- Rate limits (INV-2406) ---
+
+const RATE_LIMIT_DIAGNOSTICS_FIELDS = `
+  enabled
+  burst
+  refillPerMinute
+  defaultBurst
+  defaultRefillPerMinute
+  savedBurst
+  savedRefillPerMinute
+  windowMinutes
+  maxWindowMinutes
+  since
+  timeline { at accepted refused }
+  identities {
+    kind
+    label
+    keyPrefix
+    accepted
+    refused
+    lastRefusedAt
+    remaining
+    operations { name accepted refused }
+  }
+`;
+
+export const RATE_LIMIT_DIAGNOSTICS_QUERY = gql`
+  query RateLimitDiagnostics($minutes: Int) {
+    rateLimitDiagnostics(minutes: $minutes) {${RATE_LIMIT_DIAGNOSTICS_FIELDS}}
+  }
+`;
+
+export const RATE_LIMIT_SETTINGS_UPDATE_MUTATION = gql`
+  mutation RateLimitSettingsUpdate($input: RateLimitSettingsUpdateInput!) {
+    rateLimitSettingsUpdate(input: $input) { success message }
+  }
+`;
+
 // --- Team pages (INV-850) ---
 
 export const TEAM_PAGE_QUERY = gql`
