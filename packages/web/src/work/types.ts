@@ -58,6 +58,8 @@ export interface CandidateWork {
   dependencyHints?: string[];
   /** False when the viewer may only read this work (a team Viewer): no Commit, Decline, Accept or Return. */
   viewerCanWrite?: boolean;
+  /** Files attached to it, without their text (INV-2482). */
+  attachments?: Array<{ id: string; filename: string; mimeType: string; size: number; url: string }>;
   team: {
     id: string;
     key: string;

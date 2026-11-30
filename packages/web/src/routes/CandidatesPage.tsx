@@ -672,6 +672,20 @@ export function CandidateCard({
       </header>
       <h2 className="observation-card__title">{candidate.title}</h2>
       {candidate.description ? <MarkdownRenderer content={candidate.description} clamp={6} size="sm" className="observation-card__body" /> : null}
+      {candidate.attachments?.length ? (
+        <div className="observation-card__files">
+          <span className="observation-card__meta">Files</span>
+          <ul role="list" aria-label={`Files on ${candidate.identifier}`}>
+            {candidate.attachments.map((file) => (
+              <li key={file.id}>
+                <a href={file.url} target="_blank" rel="noreferrer">{file.filename}</a>{' '}
+                <span className="observation-card__meta">{Math.max(1, Math.round(file.size / 1024))} KB</span>
+              </li>
+            ))}
+          </ul>
+          <Link to={`/issues/${candidate.identifier}`}>Preview files on the issue page</Link>
+        </div>
+      ) : null}
       <TriageSuggestions key={`${candidate.id}:${candidate.revision}`} workId={candidate.id} />
       {/* A team Viewer reads the card but cannot commit or decline it (INV-2159). */}
       <fieldset className="observation-fieldset" disabled={readOnly}>
