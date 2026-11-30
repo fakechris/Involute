@@ -205,6 +205,29 @@ describe('CandidatesPage', () => {
     }
   });
 
+  // INV-2482: a research candidate's acceptance says to open its report in Files, and the card showed no files.
+  it('lists the files attached to a candidate, each opening in a new tab, with the issue page for a preview', () => {
+    queryDataHolder.current = {
+      issues: {
+        nodes: [{ ...candidateItems[0]!, attachments: [{ id: 'f-1', filename: 'notion.md', mimeType: 'text/markdown', size: 17953, url: '/uploads/f-1/notion.md' }] }, candidateItems[1]!],
+        pageInfo: { endCursor: null, hasNextPage: false },
+      },
+      teams: { nodes: mockTeams },
+    };
+    try {
+      render(<MemoryRouter initialEntries={['/candidates']}><CandidatesPage /></MemoryRouter>);
+      const files = within(screen.getByRole('list', { name: 'Files on INV-40' }));
+      const link = files.getByRole('link', { name: 'notion.md' });
+      expect(link).toHaveAttribute('href', '/uploads/f-1/notion.md');
+      expect(link).toHaveAttribute('target', '_blank');
+      expect(files.getByText('18 KB')).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Preview files on the issue page' })).toHaveAttribute('href', '/issues/INV-40');
+      expect(screen.queryByRole('list', { name: 'Files on INV-21' })).not.toBeInTheDocument();
+    } finally {
+      queryDataHolder.current = null;
+    }
+  });
+
   it('renders project switcher tabs and filters by project', async () => {
     render(
       <MemoryRouter>

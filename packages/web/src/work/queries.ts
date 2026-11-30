@@ -42,6 +42,14 @@ export const CANDIDATE_WORK_FIELDS = gql`
     }
     dependencyHints
     viewerCanWrite
+    # A research candidate's report is a private file; whoever commits it opens it from the card (INV-2482).
+    attachments {
+      id
+      filename
+      mimeType
+      size
+      url
+    }
     team {
       id
       key

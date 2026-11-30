@@ -4181,6 +4181,19 @@ kbd {
   line-height: 1.45;
 }
 
+.observation-card__files {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  font-size: 13px;
+}
+
+.observation-card__files ul {
+  display: contents;
+  list-style: none;
+}
+
 .observation-card__actions {
   display: flex;
   gap: 8px;
