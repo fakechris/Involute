@@ -122,6 +122,7 @@
 | `WorkReference` `WorkReferenceText` `useWorkHoverCard`（+ `WorkReferenceProvider`，App 根部挂一次） | `components/WorkReference.tsx` + `work/work-reference.ts` + `styles/content.css` | 自写 `IDENTIFIER` 正则、手拼 `/issue/` 链接、纯文本工单号 |
 | `RefusalNotice`（`IssueUpdateRefused` / `nextFor`） | `components/RefusalNotice.tsx` + `styles/layout.css`（`.page-notice--floating`）/ `styles/app.css`（`.issue-panel__error`） | 被拒保存的纯文本错误条、页面顶部或右栏底部看不到的错误 |
 | `PullRequestList` / `PullRequestBadge` | `components/PullRequestLinks.tsx` + `styles/app.css`（`.pull-requests*`、`.pull-request-badge*`） | 在属性栏、卡片里各自拼 PR 链接和状态（INV-1703；数据用 `Issue.pullRequests`） |
+| `AttachmentChips` | `components/AttachmentChips.tsx` + `styles/app.css`（`.attachment-chip*`、`.attachment-reader__text`） | 卡片上的纯文本文件行；文本 / Markdown 附件在页内抽屉里阅读，其余新标签打开（INV-2489） |
 | `WorkLinks` | `components/WorkLinks.tsx` + `styles/app.css`（`.work-links__*`） | 在工单页 / 抽屉里各自拼 commit、PR、证据链接（INV-1673） |
 | `SafeImage` / `ImageViewer` | `components/SafeImage.tsx` + `components/ImageViewer.tsx` + `styles/content.css`（`.safe-image`、`.image-viewer*`） | 正文里的裸 `<img>`；只把本站上传和允许的对象存储地址渲染成图片。点击后在当前页放大，可左右旋转 90 度并缩放；不允许的地址仍是链接 |
 | `IssuePeek` | `components/IssuePeek.tsx` + `board/issue-peek-edit.ts` + `styles/app.css`（`.issue-peek__*`） | 看板速览卡片。描述用显式 Save / Cancel，冲突时并列服务器正文和草稿，切换或关闭保留未保存的草稿（INV-271） |

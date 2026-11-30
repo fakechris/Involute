@@ -205,26 +205,41 @@ describe('CandidatesPage', () => {
     }
   });
 
-  // INV-2482: a research candidate's acceptance says to open its report in Files, and the card showed no files.
-  it('lists the files attached to a candidate, each opening in a new tab, with the issue page for a preview', () => {
+  // INV-2482 / INV-2489: a research candidate's acceptance says to open its report in Files.
+  // The files sat under "Show more" as plain text, and reading one meant downloading it.
+  it('shows the files above the description as buttons, and reads a Markdown file in a drawer', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('# Proofable\n\nA **portable** receipt.', { status: 200 }));
     queryDataHolder.current = {
       issues: {
-        nodes: [{ ...candidateItems[0]!, attachments: [{ id: 'f-1', filename: 'notion.md', mimeType: 'text/markdown', size: 17953, url: '/uploads/f-1/notion.md' }] }, candidateItems[1]!],
+        nodes: [
+          { ...candidateItems[0]!, attachments: [
+            { id: 'f-1', filename: 'notion.md', mimeType: 'text/markdown', size: 17953, url: '/uploads/f-1/notion.md' },
+            { id: 'f-2', filename: 'shot.png', mimeType: 'image/png', size: 2048, url: '/uploads/f-2/shot.png' },
+          ] },
+          candidateItems[1]!,
+        ],
         pageInfo: { endCursor: null, hasNextPage: false },
       },
       teams: { nodes: mockTeams },
     };
     try {
       render(<MemoryRouter initialEntries={['/candidates']}><CandidatesPage /></MemoryRouter>);
+      const card = screen.getAllByRole('article')[0]!;
       const files = within(screen.getByRole('list', { name: 'Files on INV-40' }));
-      const link = files.getByRole('link', { name: 'notion.md' });
-      expect(link).toHaveAttribute('href', '/uploads/f-1/notion.md');
-      expect(link).toHaveAttribute('target', '_blank');
-      expect(files.getByText('18 KB')).toBeInTheDocument();
-      expect(screen.getByRole('link', { name: 'Preview files on the issue page' })).toHaveAttribute('href', '/issues/INV-40');
+      // Before the description, so a collapsed card still shows them.
+      expect(screen.getByRole('list', { name: 'Files on INV-40' }).compareDocumentPosition(within(card).getByText('Docker immutable build')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(files.getByRole('link', { name: /shot\.png/ })).toHaveAttribute('target', '_blank');
       expect(screen.queryByRole('list', { name: 'Files on INV-21' })).not.toBeInTheDocument();
+
+      fireEvent.click(files.getByRole('button', { name: /notion\.md/ }));
+      const drawer = await screen.findByRole('dialog', { name: 'notion.md' });
+      expect(await within(drawer).findByRole('heading', { name: 'Proofable' })).toBeInTheDocument();
+      expect(within(drawer).getByText('portable').tagName).toBe('STRONG');
+      expect(fetchMock).toHaveBeenCalledWith('/uploads/f-1/notion.md', expect.objectContaining({ credentials: 'same-origin' }));
+      expect(within(drawer).getByRole('link', { name: /Open original file/ })).toHaveAttribute('href', '/uploads/f-1/notion.md');
     } finally {
       queryDataHolder.current = null;
+      fetchMock.mockRestore();
     }
   });
 

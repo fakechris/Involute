@@ -2,6 +2,7 @@ import { DeliveryChangeQueue } from '../components/DeliveryPanel';
 import { useMutation, useQuery } from '@apollo/client/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { AttachmentChips } from '../components/AttachmentChips';
 import { MarkdownRenderer } from '../components/MarkdownRenderer';
 import { TriageSuggestions } from '../components/TriageSuggestions';
 
@@ -671,21 +672,9 @@ export function CandidateCard({
         <span className="observation-card__meta">rev {candidate.revision}</span>
       </header>
       <h2 className="observation-card__title">{candidate.title}</h2>
+      {/* Before the description, so a collapsed card still shows them (INV-2489). */}
+      <AttachmentChips files={candidate.attachments ?? []} label={`Files on ${candidate.identifier}`} />
       {candidate.description ? <MarkdownRenderer content={candidate.description} clamp={6} size="sm" className="observation-card__body" /> : null}
-      {candidate.attachments?.length ? (
-        <div className="observation-card__files">
-          <span className="observation-card__meta">Files</span>
-          <ul role="list" aria-label={`Files on ${candidate.identifier}`}>
-            {candidate.attachments.map((file) => (
-              <li key={file.id}>
-                <a href={file.url} target="_blank" rel="noreferrer">{file.filename}</a>{' '}
-                <span className="observation-card__meta">{Math.max(1, Math.round(file.size / 1024))} KB</span>
-              </li>
-            ))}
-          </ul>
-          <Link to={`/issues/${candidate.identifier}`}>Preview files on the issue page</Link>
-        </div>
-      ) : null}
       <TriageSuggestions key={`${candidate.id}:${candidate.revision}`} workId={candidate.id} />
       {/* A team Viewer reads the card but cannot commit or decline it (INV-2159). */}
       <fieldset className="observation-fieldset" disabled={readOnly}>
