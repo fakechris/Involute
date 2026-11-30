@@ -97,12 +97,14 @@ describe('board search asks once typing pauses', () => {
 
     // After the typed text has settled, a change that is not typing (a filter) applies at once,
     // and clearing the box with that filter on applies at once too.
-    fireEvent.change(search, { target: { value: '235' } });
-    await waitFor(() => expect(askedTexts().filter((text) => text === '235').length).toBeGreaterThan(1));
     const boardQueries = (from: number) => vi.mocked(apolloMocks.useQuery).mock.calls.slice(from)
       .filter(([document]) => (document as { loc?: { source?: { body?: string } } }).loc?.source?.body?.includes('query BoardPage'))
       .map(([, options]) => (options as { variables?: { query?: string; filter?: { text?: string } } }).variables);
     let from = vi.mocked(apolloMocks.useQuery).mock.calls.length;
+    fireEvent.change(search, { target: { value: '235' } });
+    // Settled: the board asked for 235 again after this change.
+    await waitFor(() => expect(boardQueries(from).at(-1)?.filter?.text).toBe('235'));
+    from = vi.mocked(apolloMocks.useQuery).mock.calls.length;
     fireEvent.change(screen.getByLabelText('Filter by priority'), { target: { value: '1' } });
     expect(boardQueries(from).at(-1)?.query).toBe('235 priority:1');
     from = vi.mocked(apolloMocks.useQuery).mock.calls.length;
