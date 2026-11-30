@@ -85,12 +85,28 @@ describe('board search asks once typing pauses', () => {
     expect(askedTexts()).not.toContain('2');
     expect(askedTexts()).not.toContain('23');
 
+    // Cleared, the board asks at once: no wait for the pause.
     const before = vi.mocked(apolloMocks.useQuery).mock.calls.length;
     fireEvent.change(search, { target: { value: '' } });
-    const last = vi.mocked(apolloMocks.useQuery).mock.calls.slice(before)
-      .map(([, options]) => (options as { variables?: { filter?: { text?: string } } } | undefined)?.variables?.filter)
-      .filter(Boolean)
-      .at(-1);
-    expect(last?.text).toBeUndefined();
+    const boardCalls = vi.mocked(apolloMocks.useQuery).mock.calls.slice(before)
+      .filter(([document]) => (document as { loc?: { source?: { body?: string } } }).loc?.source?.body?.includes('query BoardPage'));
+    expect(boardCalls.length).toBeGreaterThan(0);
+    const cleared = (boardCalls.at(-1)![1] as { variables?: { filter?: { text?: string } } }).variables?.filter;
+    expect(cleared).toBeDefined();
+    expect(cleared?.text).toBeUndefined();
+
+    // After the typed text has settled, a change that is not typing (a filter) applies at once,
+    // and clearing the box with that filter on applies at once too.
+    fireEvent.change(search, { target: { value: '235' } });
+    await waitFor(() => expect(askedTexts().filter((text) => text === '235').length).toBeGreaterThan(1));
+    const boardQueries = (from: number) => vi.mocked(apolloMocks.useQuery).mock.calls.slice(from)
+      .filter(([document]) => (document as { loc?: { source?: { body?: string } } }).loc?.source?.body?.includes('query BoardPage'))
+      .map(([, options]) => (options as { variables?: { query?: string; filter?: { text?: string } } }).variables);
+    let from = vi.mocked(apolloMocks.useQuery).mock.calls.length;
+    fireEvent.change(screen.getByLabelText('Filter by priority'), { target: { value: '1' } });
+    expect(boardQueries(from).at(-1)?.query).toBe('235 priority:1');
+    from = vi.mocked(apolloMocks.useQuery).mock.calls.length;
+    fireEvent.change(search, { target: { value: '' } });
+    expect(boardQueries(from).at(-1)?.query).toBe('priority:1');
   });
 });

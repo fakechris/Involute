@@ -315,7 +315,12 @@ export function BoardPage() {
   // 235 waited behind it (INV-2488). The box shows each key; the board asks
   // once typing pauses. Anything else (a preset, a cleared box) asks at once.
   const [boardQueryTyped, setBoardQueryTyped] = useState(false);
-  const effectiveBoardQuery = useDebouncedValue(typedBoardQuery, BOARD_SEARCH_DEBOUNCE_MS, boardQueryTyped && typedBoardQuery.trim() !== '');
+  const effectiveBoardQuery = useDebouncedValue(typedBoardQuery, BOARD_SEARCH_DEBOUNCE_MS, boardQueryTyped && boardViewState.query.trim() !== '');
+  // Once the typed text has reached the board, the next change — a saved
+  // view, a filter chip — is not typing and applies at once.
+  useEffect(() => {
+    if (boardQueryTyped && effectiveBoardQuery === typedBoardQuery) setBoardQueryTyped(false);
+  }, [boardQueryTyped, effectiveBoardQuery, typedBoardQuery]);
   const boardQueryVariables = useMemo<BoardPageQueryVariables>(
     () => ({
       first: ISSUE_PAGE_SIZE,
