@@ -89,11 +89,11 @@ interface ColumnIssuesData {
  */
 export function boardRefreshKey(
   boardIssues: readonly Pick<IssueSummary, 'id' | 'updatedAt'>[] | undefined,
-  stateCounts: readonly { stateId: string; count: number }[] = [],
+  stateCounts?: readonly { stateId: string; count: number }[] | null,
 ): string | null {
   if (!boardIssues) return null;
   const items = boardIssues.map((issue) => `${issue.id}@${issue.updatedAt}`).join(',');
-  const counts = stateCounts.map(({ stateId, count }) => `${stateId}=${count}`).join(',');
+  const counts = (stateCounts ?? []).map(({ stateId, count }) => `${stateId}=${count}`).join(',');
   return `${items}|${counts}`;
 }
 
