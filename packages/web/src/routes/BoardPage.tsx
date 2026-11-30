@@ -129,6 +129,7 @@ import { SessionEndedContext } from '../components/SessionEndedNotice';
 import type { ContractValues } from '../components/ContractSection';
 import { getBoardBootstrapErrorMessage, isAuthenticationError } from '../lib/apollo';
 import { saveFailureMessage } from '../lib/rate-limit';
+import { useDebouncedValue } from '../lib/use-debounced-value';
 import { writeStoredShellIssues, writeStoredShellTeams } from '../lib/app-shell-state';
 import { SAVED_VIEWS_ACCOUNT_EVENT } from '../lib/saved-views-account';
 import { BoardCreateIssueDialog, DECISION_TEMPLATE, type CreatableKind } from '../components/BoardCreateIssueDialog';
@@ -167,6 +168,7 @@ import { RefusalNotice, nextFor, type ShownRefusal } from '../components/Refusal
 import { boardRefreshKey, nextColumnLoad, readColumnLoads, useColumnIssues, withColumnIssues, writeColumnLoads, type ColumnLoads } from '../board/column-loads';
 
 const ISSUE_PAGE_SIZE = 200;
+export const BOARD_SEARCH_DEBOUNCE_MS = 250;
 const ERROR_MESSAGE = 'We could not save the issue changes. Please try again.';
 const ISSUE_DELETE_ERROR_MESSAGE = 'We could not delete the issue. Please try again.';
 const COMMENT_DELETE_ERROR_MESSAGE = 'We could not delete the comment. Please try again.';
@@ -307,7 +309,18 @@ export function BoardPage() {
   // Type / kind / priority / owner / text from the shared filter bar (URL
   // params, INV-1077) join the board's own query as IQL, so the server filters.
   const workFilterState = useWorkFilters();
-  const effectiveBoardQuery = joinIql(boardViewState.query, filtersToIql(workFilterState.filters));
+  const typedBoardQuery = joinIql(boardViewState.query, filtersToIql(workFilterState.filters));
+  // Each key typed in the search box used to ask the server at once: typing
+  // 235 first asked for "2" — a full page of 200 items — and the answer for
+  // 235 waited behind it (INV-2488). The box shows each key; the board asks
+  // once typing pauses. Anything else (a preset, a cleared box) asks at once.
+  const [boardQueryTyped, setBoardQueryTyped] = useState(false);
+  const effectiveBoardQuery = useDebouncedValue(typedBoardQuery, BOARD_SEARCH_DEBOUNCE_MS, boardQueryTyped && boardViewState.query.trim() !== '');
+  // Once the typed text has reached the board, the next change — a saved
+  // view, a filter chip — is not typing and applies at once.
+  useEffect(() => {
+    if (boardQueryTyped && effectiveBoardQuery === typedBoardQuery) setBoardQueryTyped(false);
+  }, [boardQueryTyped, effectiveBoardQuery, typedBoardQuery]);
   const boardQueryVariables = useMemo<BoardPageQueryVariables>(
     () => ({
       first: ISSUE_PAGE_SIZE,
@@ -547,7 +560,8 @@ export function BoardPage() {
     );
   }, [setSearchParams]);
 
-  const writeBoardQuery = useCallback((query: string) => {
+  const writeBoardQuery = useCallback((query: string, typed = false) => {
+    setBoardQueryTyped(typed);
     setBoardViewState((current) => ({ ...current, query }));
     setActiveSavedBoardViewId('');
     replaceQueryParam(query);
@@ -1264,7 +1278,7 @@ export function BoardPage() {
         event.preventDefault();
         pendingSearchFocusRef.current = true;
         setFilterBarVisible(true);
-        writeBoardQuery(event.key);
+        writeBoardQuery(event.key, true);
       }
     }
 
@@ -3108,7 +3122,7 @@ export function BoardPage() {
         shortcut="/"
         blurOnEmptyEscape
         onChange={(query) => {
-          writeBoardQuery(query);
+          writeBoardQuery(query, true);
         }}
         trailing={(
           // Search across all work, including candidates outside this board.

@@ -224,9 +224,10 @@ describe('App issue creation', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Filter' }));
     fireEvent.change(screen.getByRole('textbox', { name: 'Search board issues' }), { target: { value: 'kind:PROJECT' } });
     await waitFor(() => expect(screen.queryByTestId('issue-card-local-creation')).not.toBeInTheDocument());
-    expect(apolloMocks.useMutation).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+    // The board asks once typing pauses (INV-2488), so the IQL options follow then.
+    await waitFor(() => expect(apolloMocks.useMutation).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
       refetchQueries: ['BoardPage'], awaitRefetchQueries: true,
-    }));
+    })));
   });
 
   it('starts from the last placement, marked "Last used", and submits with Cmd+Enter', async () => {
