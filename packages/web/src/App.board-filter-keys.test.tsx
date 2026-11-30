@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { boardQueryResult, renderApp } from './test/app-test-helpers';
+import { apolloMocks, boardQueryResult, renderApp } from './test/app-test-helpers';
 import { App } from './App';
 import { getDefaultBoardViewState, writeStoredBoardViewState } from './board/views';
 import { SHORTCUT_SECTIONS } from './app/KeyboardShortcutsDialog';
@@ -59,5 +59,38 @@ describe('board filter keys', () => {
   it('lists the new keys in the shortcut sheet', () => {
     const labels = SHORTCUT_SECTIONS.flatMap((section) => section.items.map((item) => item.label));
     expect(labels).toEqual(expect.arrayContaining(['Show / hide filters', 'Clear all filters']));
+  });
+});
+
+// INV-2488: each key typed asked the server at once — typing 235 first fetched
+// "2", a full page of 200 items, and the answer for 235 waited behind it.
+describe('board search asks once typing pauses', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  it('sends the typed text once, and a cleared box at once', async () => {
+    renderApp(App, { data: boardQueryResult, loading: false }, ['/?team=INV']);
+    await screen.findByRole('heading', { name: 'All issues' });
+    fireEvent.keyDown(window, { key: '2' });
+    const search = await screen.findByLabelText('Search board issues');
+    fireEvent.change(search, { target: { value: '23' } });
+    fireEvent.change(search, { target: { value: '235' } });
+    expect(search).toHaveValue('235');
+
+    const askedTexts = () => vi.mocked(apolloMocks.useQuery).mock.calls
+      .map(([, options]) => (options as { variables?: { filter?: { text?: string } } } | undefined)?.variables?.filter?.text)
+      .filter((text): text is string => typeof text === 'string');
+    await waitFor(() => expect(askedTexts()).toContain('235'));
+    expect(askedTexts()).not.toContain('2');
+    expect(askedTexts()).not.toContain('23');
+
+    const before = vi.mocked(apolloMocks.useQuery).mock.calls.length;
+    fireEvent.change(search, { target: { value: '' } });
+    const last = vi.mocked(apolloMocks.useQuery).mock.calls.slice(before)
+      .map(([, options]) => (options as { variables?: { filter?: { text?: string } } } | undefined)?.variables?.filter)
+      .filter(Boolean)
+      .at(-1);
+    expect(last?.text).toBeUndefined();
   });
 });

@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useMutation, useQuery } from '@apollo/client/react';
 import { Link } from 'react-router-dom';
 
+import { useDebouncedValue } from '../lib/use-debounced-value';
+
 import { BUG_REPORT_MUTATION, SERVER_BUILD_QUERY, SIMILAR_BUGS_QUERY } from '../board/queries';
 import type {
   BugReportMutationData,
@@ -50,15 +52,6 @@ interface ReportBugDialogProps {
   onReported?: () => void;
 }
 
-function useDebounced(value: string, delayMs: number): string {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const timer = window.setTimeout(() => setDebounced(value), delayMs);
-    return () => window.clearTimeout(timer);
-  }, [value, delayMs]);
-  return debounced;
-}
-
 /**
  * Report a bug (Bug route v1, INV-748/749). A bug says where it belongs — its
  * project, or a milestone in it — and is committed there; "not sure" sends it
@@ -93,7 +86,7 @@ export function ReportBugDialog({ isOpen, teamId, teamKey, projects, labels, boa
   // mutations; tolerate a missing state entry.
   const isSaving = bugReportMutationState?.loading ?? false;
 
-  const searchTitle = useDebounced(title.trim(), 300);
+  const searchTitle = useDebouncedValue(title.trim(), 300);
   const similar = useQuery<SimilarBugsQueryData, { teamId: string; title: string }>(SIMILAR_BUGS_QUERY, {
     variables: { teamId, title: searchTitle },
     skip: !isOpen || searchTitle.length < 3,
