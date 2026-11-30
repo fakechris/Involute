@@ -242,6 +242,7 @@ import { noteReportBeyondHandoff, readHandoff } from './agent-request-handoff-ca
 import { clearWorkSchedule, setWorkSchedule } from './work-schedule.js';
 import { APP_ADMIN_ONLY_MESSAGE, githubConfigured, githubWebhookUrl, instanceAppTokenSource, loadInstanceApp, startAppManifest } from './github-app.js';
 import { connectToken, listConnectionRepositories, startInstall } from './github-connections.js';
+import { attachmentBatcher } from './attachment-batcher.js';
 import { pullRequestBatcher } from './pull-requests.js';
 import { hasSecretKey } from './secret-box.js';
 
@@ -7189,8 +7190,14 @@ const resolvers = {
       const wait = (await loadReviewWaits(context.prisma, [parent.id])).get(parent.id);
       return wait ? { ...wait, since: wait.since.toISOString() } : null;
     },
-    attachments: (parent: IssueParent, _args: Record<string, never>, context: GraphQLContext) =>
-      context.prisma.attachment.findMany({ where: { issueId: parent.id }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] }),
+    attachments: (parent: IssueParent, _args: Record<string, never>, context: GraphQLContext) => {
+      let batcher = ATTACHMENT_BATCHERS.get(context);
+      if (!batcher) {
+        batcher = attachmentBatcher(context.prisma);
+        ATTACHMENT_BATCHERS.set(context, batcher);
+      }
+      return batcher(parent.id);
+    },
     followUpDeadline: async (parent: IssueParent, _args: Record<string, never>, context: GraphQLContext) => {
       if (parent.commitmentStatus !== 'COMMITTED' || parent.kind !== 'ISSUE') return null;
       // Batched by list reads: no link to an incident, no query.
@@ -8141,3 +8148,4 @@ async function viewerInTeam(context: GraphQLContext, teamId: string): Promise<bo
 
 /** One pull-request read per GraphQL request (INV-1703). */
 const PULL_REQUEST_BATCHERS = new WeakMap<object, ReturnType<typeof pullRequestBatcher>>();
+const ATTACHMENT_BATCHERS = new WeakMap<object, ReturnType<typeof attachmentBatcher>>();
