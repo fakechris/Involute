@@ -175,6 +175,7 @@ export const MUTATION_SURFACES: Record<string, HumanSurface> = {
   userInviteRevoke: { kind: 'web', doc: 'USER_INVITE_REVOKE_MUTATION', components: ['routes/AdministrationTabs.tsx'], label: 'Revoke invite', test: 'routes/AdministrationTabs.test.tsx' },
   userReactivate: { kind: 'web', doc: 'USER_REACTIVATE_MUTATION', components: ['routes/AdministrationTabs.tsx'], label: 'Reactivate', test: 'routes/AdministrationTabs.test.tsx' },
   userSuspend: { kind: 'web', doc: 'USER_SUSPEND_MUTATION', components: ['routes/AdministrationTabs.tsx'], label: 'Suspend', test: 'routes/AdministrationTabs.test.tsx' },
+  rateLimitSettingsUpdate: { kind: 'web', doc: 'RATE_LIMIT_SETTINGS_UPDATE_MUTATION', components: ['routes/RateLimitsTab.tsx'], label: 'Save rate limits', test: 'routes/RateLimitsTab.test.tsx' },
   workspaceSettingsUpdate: { kind: 'web', doc: 'WORKSPACE_SETTINGS_UPDATE_MUTATION', components: ['routes/AdministrationTabs.tsx'], label: 'Save security settings', test: 'routes/AdministrationTabs.test.tsx' },
   // Agents propose candidates; people create committed work directly (issueCreate)
   // or report bugs (bugReport). A person declares an incident through it

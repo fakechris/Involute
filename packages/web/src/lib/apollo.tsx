@@ -11,6 +11,7 @@ import { RetryLink } from '@apollo/client/link/retry';
 import type { PropsWithChildren } from 'react';
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { VIEWER_ASSERTION_HEADER } from '@turnkeyai/involute-shared';
+import { rateLimitRetryAfterSeconds, reportRateLimited, saveFailureMessage } from './rate-limit';
 import { readLocalStorageValue } from './storage';
 
 const DEFAULT_GRAPHQL_URL = import.meta.env.DEV
@@ -149,7 +150,7 @@ export const READ_ONLY_TEAM_MESSAGE = 'You can view this work but not change it.
 
 /** The message for a failed change: no edit access, or the page's own fallback. */
 export function changeErrorMessage(error: unknown, fallback: string): string {
-  return isForbiddenError(error) ? READ_ONLY_TEAM_MESSAGE : fallback;
+  return isForbiddenError(error) ? READ_ONLY_TEAM_MESSAGE : saveFailureMessage(error, fallback);
 }
 
 /**
@@ -157,6 +158,9 @@ export function changeErrorMessage(error: unknown, fallback: string): string {
  * request, or this session sent too much at once (429, INV-2312).
  */
 const TRANSIENT_STATUS_CODES = new Set([429, 502, 503, 504, 520, 521, 522, 523, 524]);
+
+/** The header the server counts each request under on its rate-limit diagnosis page (INV-2406). */
+export const OPERATION_NAME_HEADER = 'x-involute-operation';
 
 /** Longest wait before resending a read; a longer Retry-After shows the error instead of a frozen page. */
 const MAX_RETRY_DELAY_MS = 5_000;
@@ -194,7 +198,7 @@ export function createApolloClient(onAuthenticationError?: () => void) {
     uri: getGraphqlUrl(),
   });
 
-  const authLink = setContext((_, { headers }) => {
+  const authLink = setContext((operation, { headers }) => {
     const token = getAuthToken();
     const viewerHeaders = getViewerHeaders();
 
@@ -203,11 +207,16 @@ export function createApolloClient(onAuthenticationError?: () => void) {
         ...headers,
         ...(token ? { authorization: `Bearer ${token}` } : {}),
         ...viewerHeaders,
+        // Names the request on the server's rate-limit diagnosis page (INV-2406).
+        ...(operation.operationName ? { [OPERATION_NAME_HEADER]: operation.operationName } : {}),
       },
     };
   });
 
   const errorLink = new ErrorLink(({ error, operation }) => {
+    // Too many requests: every page says so and counts down (INV-2406).
+    const retryAfter = rateLimitRetryAfterSeconds(error);
+    if (retryAfter !== null) reportRateLimited(retryAfter);
     // A write may have an unsaved draft. Escalate failed reads, not writes.
     if (operation.operationType === 'query' && isAuthenticationError(error)) onAuthenticationError?.();
   });

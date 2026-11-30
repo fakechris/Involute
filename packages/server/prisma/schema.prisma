@@ -1009,6 +1009,16 @@ model WorkspaceSettings {
   updatedById           String?  @db.Uuid
 }
 
+/// Rate limits an administrator set in Settings (INV-2406). A single row, id "workspace";
+/// a null field keeps the environment's value (RATE_LIMIT_BURST / RATE_LIMIT_REFILL_PER_MINUTE).
+model RateLimitSettings {
+  id              String   @id
+  burst           Int?
+  refillPerMinute Int?
+  updatedAt       DateTime @default(now()) @updatedAt
+  updatedById     String?  @db.Uuid
+}
+
 model AppSequence {
   name  String @id
   value Int

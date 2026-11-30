@@ -1,4 +1,5 @@
 import { timingSafeEqual } from 'node:crypto';
+import type { RateLimitControl } from './rate-limit.js';
 import type { SemanticIndex } from './embeddings/semantic-index.js';
 
 import type { PrismaClient, User } from '@prisma/client';
@@ -23,6 +24,8 @@ export interface GraphQLContext {
   agentTeamId?: string | null;
   isTrustedSystem: boolean;
   prisma: PrismaClient;
+  /** The server's rate limiter, its usage and limits (INV-2406); absent outside the HTTP server. */
+  rateLimit?: RateLimitControl | null;
   /** Semantic search (INV-927); absent when embeddings are off. */
   semanticIndex?: SemanticIndex | null;
   /** What the viewer may reach through project shares (INV-832); resolved once per request. */

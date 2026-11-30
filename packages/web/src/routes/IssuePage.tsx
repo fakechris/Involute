@@ -59,6 +59,7 @@ import { toggleLabelId } from '../work/labels';
 import { mergeIssueWithPreservedComments } from '../board/utils';
 import { BootstrapErrorNotice } from '../components/BootstrapErrorNotice';
 import { getBoardBootstrapErrorMessage, isAuthenticationError } from '../lib/apollo';
+import { isRateLimitError, saveFailureMessage } from '../lib/rate-limit';
 import { fetchSessionState, type SessionViewer } from '../lib/session';
 import { writeStoredShellIssue } from '../lib/app-shell-state';
 import { IcoChevL, IcoChevR, IcoCopy, IcoMore, IcoLink, IcoClose } from '../components/Icons';
@@ -301,6 +302,12 @@ export function IssuePage() {
       const reason = mutationIssue instanceof IssueUpdateRefused ? mutationIssue.reason : null;
       const next = mutationIssue instanceof IssueUpdateRefused ? mutationIssue.next : null;
       setShownRefusal(reason && next ? { message: reason, next } : null);
+      // Refused for too many requests: say so, and do not spend another request refetching (INV-2406).
+      if (isRateLimitError(mutationIssue)) {
+        setLocalIssue(previousIssue);
+        setMutationError(saveFailureMessage(mutationIssue, ERROR_MESSAGE));
+        return false;
+      }
       try {
         const refreshed = await refetch();
         setLocalIssue(refreshed.data?.issue ?? previousIssue);
@@ -433,7 +440,7 @@ export function IssuePage() {
           : currentIssue,
       );
     } catch (mutationIssue) {
-      setMutationError(ERROR_MESSAGE);
+      setMutationError(saveFailureMessage(mutationIssue, ERROR_MESSAGE));
       throw mutationIssue;
     } finally {
       setIsSavingState(false);

@@ -202,6 +202,27 @@ remote address. Defaults: burst 300, refill 120/minute. Override with
 `RATE_LIMIT_ENABLED=false` disables entirely (not recommended for
 internet-facing deploys). Exceeded requests get `429` with `Retry-After`.
 
+**Settings → Rate limits (INV-2406).** An admin can override the burst and
+the refill per minute there; the values are stored in `RateLimitSettings`
+(one row), apply to the next request without a restart and are read again at
+startup. An empty box returns that value to the environment's. Saved values
+must be 30–100000 (burst) and 10–100000 (refill). `RATE_LIMIT_ENABLED` stays
+environment-only.
+
+The same page shows the last 5 / 15 / 60 minutes of limited requests, counted
+in memory by the server process (a restart clears them): accepted and refused
+per minute, and per browser session or token — named after the person or
+agent once one of its requests was authenticated, plus the first 8 hex of its
+hash — with the requests it has left and its busiest operations. The web
+client names each GraphQL request in the `x-involute-operation` header, so a
+refused request is counted by operation without reading its body; MCP requests
+count as `MCP`. GraphQL: `rateLimitDiagnostics(minutes)` and
+`rateLimitSettingsUpdate(input: { burst, refillPerMinute })`, admins only.
+
+**What a person sees.** A `429` shows a notice at the top of every page with
+the seconds left, and a refused save says it was refused for too many
+requests and when to try again, instead of the general "could not save".
+
 ## Ops alerts
 
 Dead-lettered webhook events and auto-disabled subscriptions always land as

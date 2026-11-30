@@ -128,6 +128,7 @@ import { BootstrapErrorNotice } from '../components/BootstrapErrorNotice';
 import { SessionEndedContext } from '../components/SessionEndedNotice';
 import type { ContractValues } from '../components/ContractSection';
 import { getBoardBootstrapErrorMessage, isAuthenticationError } from '../lib/apollo';
+import { saveFailureMessage } from '../lib/rate-limit';
 import { writeStoredShellIssues, writeStoredShellTeams } from '../lib/app-shell-state';
 import { SAVED_VIEWS_ACCOUNT_EVENT } from '../lib/saved-views-account';
 import { BoardCreateIssueDialog, DECISION_TEMPLATE, type CreatableKind } from '../components/BoardCreateIssueDialog';
@@ -2222,7 +2223,7 @@ export function BoardPage() {
       setIssueOverrides((currentOverrides) =>
         replaceIssueOverride(currentOverrides, issue.id, previousOverride ?? null),
       );
-      setMutationError(refusal ?? ERROR_MESSAGE);
+      setMutationError(refusal ?? saveFailureMessage(mutationIssue, ERROR_MESSAGE));
       void refetch();
       throw mutationIssue;
     } finally {
@@ -2390,7 +2391,7 @@ export function BoardPage() {
       setIssueOverrides((currentOverrides) =>
         replaceIssueOverride(currentOverrides, issue.id, previousOverride ?? null),
       );
-      setMutationError(ERROR_MESSAGE);
+      setMutationError(saveFailureMessage(mutationIssue, ERROR_MESSAGE));
       throw mutationIssue;
     } finally {
       setIsSavingState(false);

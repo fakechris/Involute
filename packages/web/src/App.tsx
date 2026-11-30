@@ -13,6 +13,7 @@ import { IssueDrawerHost } from './components/IssueDrawerHost';
 import { ShellTeamsSync } from './app/ShellTeamsSync';
 import { SignInPage } from './app/SignInPage';
 import { ImageHostConfig } from './components/ImageHostConfig';
+import { RateLimitNotice } from './components/RateLimitNotice';
 import { SessionEndedNotice, SessionEndedProvider } from './components/SessionEndedNotice';
 import { useSavedViewsSync } from './app/useSavedViewsSync';
 import { Avatar } from './components/Primitives';
@@ -1517,6 +1518,7 @@ export function App() {
       </div>
 
       <SessionEndedNotice floating />
+      <RateLimitNotice />
 
       {/* The sidebar's team list comes from the server, not only from the last board visit (INV-853). */}
       {session?.authenticated ? <ShellTeamsSync /> : null}
