@@ -830,6 +830,11 @@ async function handleUploadDownload(options: {
   const mimeTypes: Record<string, string> = {
     '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
     '.gif': 'image/gif', '.webp': 'image/webp',
+    // A report or a log reads in the browser instead of downloading (INV-2489).
+    // As plain text under the sandbox CSP and nosniff, it never runs as a page.
+    '.md': 'text/plain; charset=utf-8', '.markdown': 'text/plain; charset=utf-8',
+    '.txt': 'text/plain; charset=utf-8', '.log': 'text/plain; charset=utf-8',
+    '.json': 'text/plain; charset=utf-8',
   };
   const ext = extname(filename).toLowerCase();
   response.setHeader('cache-control', 'private, no-store');

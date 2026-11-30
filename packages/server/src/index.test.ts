@@ -128,6 +128,24 @@ describe('GraphQL server core', () => {
     expect(response.headers.get('x-content-type-options')).toBe('nosniff');
   });
 
+  // INV-2489: a Markdown report downloaded instead of opening, so nobody could just read it.
+  it('shows text uploads in the browser as plain text, still sandboxed', async () => {
+    await writeFile(join(uploadsDir, 'report.md'), '# Report\n<script>alert(1)</script>');
+    await prisma.attachment.create({
+      data: { filename: 'report.md', mimeType: 'text/markdown', size: 40, url: '/uploads/report.md', uploaderId: fixture.admin.id },
+    });
+    const response = await fetch(`${server.url}/uploads/report.md`, {
+      headers: { authorization: `Bearer ${TEST_AUTH_TOKEN}` },
+    });
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('text/plain; charset=utf-8');
+    expect(response.headers.get('content-disposition')).toBeNull();
+    expect(response.headers.get('content-security-policy')).toBe("sandbox; default-src 'none'");
+    expect(response.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(await response.text()).toContain('# Report');
+  });
+
   it('refuses to serve upload files without a database record', async () => {
     await writeFile(join(uploadsDir, 'orphan.png'), 'not-an-attachment');
     const response = await fetch(`${server.url}/uploads/orphan.png`, {

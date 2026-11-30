@@ -4181,17 +4181,52 @@ kbd {
   line-height: 1.45;
 }
 
-.observation-card__files {
+.attachment-chips {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 12px;
-  font-size: 13px;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.observation-card__files ul {
-  display: contents;
-  list-style: none;
+.attachment-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-raised);
+  color: var(--accent);
+  font: inherit;
+  font-size: 13px;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.attachment-chip:hover,
+.attachment-chip:focus-visible {
+  border-color: var(--accent);
+  background: var(--accent-weak);
+}
+
+.attachment-chip__name {
+  font-weight: 550;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.attachment-chip__size {
+  color: var(--fg-dim);
+  font-size: 12px;
+}
+
+.attachment-reader__text {
+  margin: 0;
+  white-space: pre-wrap;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 13px;
 }
 
 .observation-card__actions {
