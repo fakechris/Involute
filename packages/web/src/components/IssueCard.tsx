@@ -6,6 +6,7 @@ import type { Html5BoardDragPayload, IssueSummary } from '../board/types';
 import { createHtml5BoardDragPayload } from '../board/utils';
 import { BugSlaBadge, FollowUpDeadlineBadge } from './BugSlaBadge';
 import { PullRequestBadge } from './PullRequestLinks';
+import { ReviewDeliveryIcons, reviewDeliveryMissing } from './ReviewDeliveryIcons';
 import { ProjectBadge } from './ProjectBadge';
 import { PriorityIcon } from './Primitives';
 import { StatusIcon } from './StatusIcon';
@@ -90,7 +91,7 @@ export function IssueCard({
     <article
       ref={setNodeRef}
       style={style}
-      className={`issue-card${isDragging ? ' issue-card--dragging' : ''}${isSelected ? ' issue-card--selected' : ''}${isFocused ? ' issue-card--focused' : ''}`}
+      className={`issue-card${isDragging ? ' issue-card--dragging' : ''}${isSelected ? ' issue-card--selected' : ''}${isFocused ? ' issue-card--focused' : ''}${reviewDeliveryMissing(issue.reviewDelivery) ? ' issue-card--review-missing' : ''}`}
       aria-label={`${issue.identifier} ${issue.title}`}
       data-testid={`issue-card-${issue.id}`}
       data-issue-identifier={issue.identifier}
@@ -189,6 +190,7 @@ export function IssueCard({
               </span>
             ) : null}
             <PullRequestBadge pullRequests={issue.pullRequests} />
+            <ReviewDeliveryIcons delivery={issue.reviewDelivery} />
             <BugSlaBadge sla={issue.bugSla} />
             <FollowUpDeadlineBadge deadline={issue.followUpDeadline} />
             <ProjectBadge

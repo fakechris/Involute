@@ -225,4 +225,30 @@ describe('IssueCard', () => {
     render(<IssueCard issue={issue} />);
     expect(screen.queryByTestId('issue-repo-issue-1')).not.toBeInTheDocument();
   });
+
+  // INV-2813: an In Review card did not say whether the work had a finished run,
+  // a commit or a merge; a reviewer opened each one to find out. Room is short, so icons.
+  it('shows code and run as icons on an In Review card, and marks the card when either is missing', () => {
+    const review = { id: 'state-review', name: 'In Review', type: 'STARTED' as const, position: 3 };
+    const card = () => screen.getByTestId('issue-card-issue-1');
+
+    const { rerender } = render(<IssueCard issue={makeIssue({ state: review, reviewDelivery: { completedRun: true, commit: true, merged: true } })} />);
+    expect(screen.getByRole('img', { name: 'Merged' })).toHaveAttribute('title', 'Merged');
+    expect(screen.getByRole('img', { name: 'Agent run finished' })).toBeInTheDocument();
+    expect(card()).not.toHaveClass('issue-card--review-missing');
+
+    rerender(<IssueCard issue={makeIssue({ state: review, reviewDelivery: { completedRun: false, commit: true, merged: false } })} />);
+    expect(screen.getByRole('img', { name: 'Commit or pull request, not merged yet' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'No finished agent run' })).toBeInTheDocument();
+    expect(card()).toHaveClass('issue-card--review-missing');
+
+    rerender(<IssueCard issue={makeIssue({ state: review, reviewDelivery: { completedRun: true, commit: false, merged: false } })} />);
+    expect(screen.getByRole('img', { name: 'No commit or pull request' })).toBeInTheDocument();
+    expect(card()).toHaveClass('issue-card--review-missing');
+
+    // Outside In Review the server sends nothing, and the card shows nothing.
+    rerender(<IssueCard issue={makeIssue({ reviewDelivery: null })} />);
+    expect(screen.queryByRole('img', { name: /agent run/ })).not.toBeInTheDocument();
+    expect(card()).not.toHaveClass('issue-card--review-missing');
+  });
 });
