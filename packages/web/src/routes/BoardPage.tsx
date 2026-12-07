@@ -165,7 +165,7 @@ import { BulkActionBar, InlineError, LoadingState, SegmentedControl } from '../c
 import { WORK_FILTER_KEYS, WorkFilterBar, filtersToIql, hasWorkFilters, joinIql, useWorkFilters } from '../components/WorkFilterBar';
 import { isWorkIdentifier } from '../work/work-reference';
 import { RefusalNotice, nextFor, type ShownRefusal } from '../components/RefusalNotice';
-import { boardRefreshKey, nextColumnLoad, readColumnLoads, useColumnIssues, withColumnIssues, writeColumnLoads, type ColumnLoads } from '../board/column-loads';
+import { boardRefreshKey, nextColumnLoad, readColumnLoads, useColumnIssues, useUnloadedByState, withColumnIssues, writeColumnLoads, type ColumnLoads } from '../board/column-loads';
 
 const ISSUE_PAGE_SIZE = 200;
 export const BOARD_SEARCH_DEBOUNCE_MS = 250;
@@ -1372,11 +1372,7 @@ export function BoardPage() {
     for (const issue of baseIssues) loaded[issue.state.id] = (loaded[issue.state.id] ?? 0) + 1;
     return loaded;
   }, [baseIssues]);
-  const unloadedByState = useMemo(() => {
-    const totals = Array.isArray(queryData?.issueStateCounts) ? queryData.issueStateCounts : [];
-    if (!totals.length) return {} as Record<string, number>;
-    return Object.fromEntries(totals.map((row) => [row.stateId, Math.max(0, row.count - (loadedByState[row.stateId] ?? 0))]));
-  }, [queryData, loadedByState]);
+  const unloadedByState = useUnloadedByState(queryData?.issueStateCounts, baseIssues);
 
   // One click shows the rest of this column (up to a server page), and stays shown (INV-1539).
   function loadColumn(stateId: string) {

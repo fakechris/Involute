@@ -4,8 +4,8 @@ import { renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
-import { boardRefreshKey, useColumnIssues } from './column-loads';
-import type { BoardPageQueryVariables } from './types';
+import { boardRefreshKey, useColumnIssues, useUnloadedByState } from './column-loads';
+import type { BoardPageQueryVariables, IssueSummary } from './types';
 
 // INV-2405: the opened columns refreshed on every new board result object. The
 // columns' answers land in the same cache with a countdown (an SLA's
@@ -50,5 +50,41 @@ describe('opened columns refresh on changed items, not on a new result object (I
     // A save moved an item: its updatedAt changed, so the columns follow.
     rerender({ key: boardRefreshKey([{ id: 'a', updatedAt: '2026-11-29T10:05:00.000Z' }]) });
     await waitFor(() => expect(requests()).toBe(2));
+  });
+});
+
+// INV-2809: dragging a card from In Review to Done left both column totals as
+// they were. The cache moved the card at once; the server's count did not move
+// until the next answer, so "not loaded" absorbed the change.
+describe('column totals follow a card moved before the server counts again (INV-2809)', () => {
+  const card = (id: string, stateId: string) => ({ id, state: { id: stateId } }) as Pick<IssueSummary, 'id' | 'state'>;
+  const total = (unloaded: Record<string, number>, issues: Pick<IssueSummary, 'id' | 'state'>[], stateId: string) =>
+    issues.filter((issue) => issue.state.id === stateId).length + (unloaded[stateId] ?? 0);
+
+  it('moves one from the source total to the target total, then takes the next server count as it is', () => {
+    const counts = [{ stateId: 'review', count: 30 }, { stateId: 'done', count: 400 }];
+    const before = [card('a', 'review'), card('b', 'review'), card('c', 'done')];
+    const { result, rerender } = renderHook(({ stateCounts, issues }) => useUnloadedByState(stateCounts, issues), {
+      initialProps: { stateCounts: counts, issues: before },
+    });
+    expect(total(result.current, before, 'review')).toBe(30);
+    expect(total(result.current, before, 'done')).toBe(400);
+
+    // Dragged to Done: the cache moves the card; the counts are the same answer as before.
+    const moved = [card('a', 'done'), card('b', 'review'), card('c', 'done')];
+    rerender({ stateCounts: counts.map((row) => ({ ...row })), issues: moved });
+    expect(total(result.current, moved, 'review')).toBe(29);
+    expect(total(result.current, moved, 'done')).toBe(401);
+
+    // A column loads older items it already counted: the totals do not change.
+    const withOlder = [...moved, card('d', 'review')];
+    rerender({ stateCounts: counts, issues: withOlder });
+    expect(total(result.current, withOlder, 'review')).toBe(29);
+
+    // The server answers again, counting someone else's change too: its numbers stand.
+    const fresh = [{ stateId: 'review', count: 31 }, { stateId: 'done', count: 401 }];
+    rerender({ stateCounts: fresh, issues: withOlder });
+    expect(total(result.current, withOlder, 'review')).toBe(31);
+    expect(total(result.current, withOlder, 'done')).toBe(401);
   });
 });

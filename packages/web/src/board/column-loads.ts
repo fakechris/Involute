@@ -1,5 +1,5 @@
 import { useApolloClient } from '@apollo/client/react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { readLocalStorageValue } from '../lib/storage';
 import { BOARD_COLUMN_ISSUES_QUERY } from './queries';
@@ -179,4 +179,36 @@ export function withColumnIssues(boardIssues: IssueSummary[], columnIssues: Issu
     return true;
   });
   return extra.length ? [...boardIssues, ...extra] : boardIssues;
+}
+
+/**
+ * How many of each state's items the board has not loaded: the server's count
+ * (issueStateCounts) less the loaded items that were in that state when the
+ * server counted. A card moved here (drag, picker, undo) changes state in the
+ * cache at once while the server's count stays as it was until the next
+ * answer; counting the moved card where it now is made the not-loaded number
+ * absorb the move, and the column total stood still (INV-2809). Each new
+ * answer from the server is the new baseline.
+ */
+export function useUnloadedByState(
+  stateCounts: readonly { stateId: string; count: number }[] | null | undefined,
+  issues: readonly Pick<IssueSummary, 'id' | 'state'>[],
+): Record<string, number> {
+  const counts = Array.isArray(stateCounts) ? stateCounts : [];
+  const countsKey = counts.map(({ stateId, count }) => `${stateId}=${count}`).join(',');
+  const baseline = useRef<{ key: string; stateOf: Map<string, string> } | null>(null);
+  if (baseline.current?.key !== countsKey) {
+    baseline.current = { key: countsKey, stateOf: new Map(issues.map((issue) => [issue.id, issue.state.id])) };
+  }
+  const stateOf = baseline.current.stateOf;
+  return useMemo(() => {
+    if (counts.length === 0) return {};
+    const loadedWhenCounted: Record<string, number> = {};
+    for (const issue of issues) {
+      const stateId = stateOf.get(issue.id) ?? issue.state.id;
+      loadedWhenCounted[stateId] = (loadedWhenCounted[stateId] ?? 0) + 1;
+    }
+    return Object.fromEntries(counts.map(({ stateId, count }) => [stateId, Math.max(0, count - (loadedWhenCounted[stateId] ?? 0))]));
+    // countsKey stands for counts (a new array each answer); stateOf changes with it.
+  }, [countsKey, issues, stateOf]);
 }
