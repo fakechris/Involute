@@ -1805,6 +1805,11 @@ kbd {
   box-shadow: 0 0 0 1px var(--accent-border);
 }
 
+/* In Review work without a finished run or any commit (INV-2813). */
+.issue-card--review-missing {
+  border-left: 3px solid var(--warn);
+}
+
 .issue-card:hover {
   border-color: var(--border-strong);
 }
@@ -7947,4 +7952,29 @@ kbd {
   display: inline-flex;
   align-items: center;
   gap: 3px;
+}
+
+/* What an In Review card carries: code and agent run, as icons (INV-2813). */
+.review-delivery {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.review-delivery__icon {
+  display: inline-flex;
+  align-items: center;
+}
+
+.review-delivery__icon--ok {
+  color: var(--success);
+}
+
+.review-delivery__icon--pending {
+  color: var(--warn);
+}
+
+.review-delivery__icon--missing {
+  color: var(--danger);
+  opacity: 0.75;
 }

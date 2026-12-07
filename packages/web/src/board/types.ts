@@ -198,6 +198,8 @@ export interface IssueSummary {
   bugSla?: BugSlaSummary | null;
   /** One entry per pull request the work names (INV-1703). */
   pullRequests?: PullRequestLink[] | null;
+  /** A finished run, a commit or PR, a merge; null outside In Review (INV-2813). */
+  reviewDelivery?: { completedRun: boolean; commit: boolean; merged: boolean } | null;
   followUpDeadline?: FollowUpDeadlineSummary | null;
   createdAt: string;
   updatedAt: string;

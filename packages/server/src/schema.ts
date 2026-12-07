@@ -243,6 +243,7 @@ import { clearWorkSchedule, setWorkSchedule } from './work-schedule.js';
 import { APP_ADMIN_ONLY_MESSAGE, githubConfigured, githubWebhookUrl, instanceAppTokenSource, loadInstanceApp, startAppManifest } from './github-app.js';
 import { connectToken, listConnectionRepositories, startInstall } from './github-connections.js';
 import { attachmentBatcher } from './attachment-batcher.js';
+import { reviewDeliveryBatcher } from './review-delivery.js';
 import { pullRequestBatcher } from './pull-requests.js';
 import { hasSecretKey } from './secret-box.js';
 
@@ -815,6 +816,13 @@ const typeDefs = /* GraphQL */ `
     waitMs: Float!
     overdue: Boolean!
     thresholdMs: Float!
+  }
+
+  "What work in Review carries for its reviewer (INV-2813): a finished agent run, a commit or pull request, and whether it merged."
+  type ReviewDelivery {
+    completedRun: Boolean!
+    commit: Boolean!
+    merged: Boolean!
   }
 
   type BugSla {
@@ -1486,6 +1494,8 @@ const typeDefs = /* GraphQL */ `
     followUpDeadline: FollowUpDeadline
     "How long committed work has waited in Review; null outside Review (INV-1002). overdue is true for a bug past REVIEW_OVERDUE_MS (default 3 days)."
     reviewWait: ReviewWait
+    "What it carries for review: a finished run, a commit or pull request, a merge; null outside In Review (INV-2813)."
+    reviewDelivery: ReviewDelivery
     "Files attached to this work, newest first (INV-1003): research reports and other private material that never enters git or an image."
     attachments: [Attachment!]!
     "Hash of the current execution contract (scope, constraints, repository, acceptance); a run whose contractRevision differs ran against an older contract (INV-790)."
@@ -7190,6 +7200,15 @@ const resolvers = {
       const wait = (await loadReviewWaits(context.prisma, [parent.id])).get(parent.id);
       return wait ? { ...wait, since: wait.since.toISOString() } : null;
     },
+    reviewDelivery: (parent: IssueParent, _args: Record<string, never>, context: GraphQLContext) => {
+      if (parent.commitmentStatus !== 'COMMITTED') return null;
+      let batcher = REVIEW_DELIVERY_BATCHERS.get(context);
+      if (!batcher) {
+        batcher = reviewDeliveryBatcher(context.prisma);
+        REVIEW_DELIVERY_BATCHERS.set(context, batcher);
+      }
+      return batcher(parent.id);
+    },
     attachments: (parent: IssueParent, _args: Record<string, never>, context: GraphQLContext) => {
       let batcher = ATTACHMENT_BATCHERS.get(context);
       if (!batcher) {
@@ -8149,3 +8168,4 @@ async function viewerInTeam(context: GraphQLContext, teamId: string): Promise<bo
 /** One pull-request read per GraphQL request (INV-1703). */
 const PULL_REQUEST_BATCHERS = new WeakMap<object, ReturnType<typeof pullRequestBatcher>>();
 const ATTACHMENT_BATCHERS = new WeakMap<object, ReturnType<typeof attachmentBatcher>>();
+const REVIEW_DELIVERY_BATCHERS = new WeakMap<object, ReturnType<typeof reviewDeliveryBatcher>>();

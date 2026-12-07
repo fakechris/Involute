@@ -234,6 +234,11 @@ export function IcoCommit({ size = 14, ...rest }: IconProps) {
   return (<svg width={size} height={size} viewBox="0 0 14 14" fill="none" aria-hidden="true" {...rest}><circle cx="7" cy="7" r="2.3" stroke="currentColor" strokeWidth="1.2"/><path d="M1 7h3.7M9.3 7H13" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round"/></svg>);
 }
 
+/** An agent run on a piece of work (INV-2813). */
+export function IcoRun({ size = 14, ...rest }: IconProps) {
+  return (<svg width={size} height={size} viewBox="0 0 14 14" fill="none" aria-hidden="true" {...rest}><circle cx="7" cy="7" r="5.5" stroke="currentColor" strokeWidth="1.2"/><path d="M5.8 4.9v4.2L9.2 7z" fill="currentColor"/></svg>);
+}
+
 /** Opens outside Involute, in a new tab (INV-1703). */
 export function IcoExternal({ size = 14, ...rest }: IconProps) {
   return (<svg width={size} height={size} viewBox="0 0 14 14" fill="none" aria-hidden="true" {...rest}><path d="M8 2.5h3.5V6M11.5 2.5 6.5 7.5M10 8.5v2a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h2" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round"/></svg>);

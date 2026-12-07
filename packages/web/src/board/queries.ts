@@ -75,6 +75,8 @@ const BOARD_ISSUE_SELECTION = `
           budgetHours
         }
         pullRequests { repository number url title state mergeSha updatedAt }
+        # A finished run, a commit or PR, a merge: icons on an In Review card (INV-2813).
+        reviewDelivery { completedRun commit merged }
         followUpDeadline {
           status
           remainingMs
@@ -227,6 +229,8 @@ export const ISSUE_UPDATE_MUTATION = gql`
         revision
         title
         description
+        # A move into or out of In Review shows or drops the card's icons at once (INV-2813).
+        reviewDelivery { completedRun commit merged }
         priority
         severity
         impactStartedAt
