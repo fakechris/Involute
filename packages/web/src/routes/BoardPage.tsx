@@ -14,6 +14,7 @@ import {
   useSensors,
 } from '@dnd-kit/core';
 import { useApolloClient, useMutation, useQuery } from '@apollo/client/react';
+import { NetworkStatus } from '@apollo/client';
 import { canonicalStringify } from '@apollo/client/utilities';
 import { FormEvent, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
@@ -165,7 +166,7 @@ import { BulkActionBar, InlineError, LoadingState, SegmentedControl } from '../c
 import { WORK_FILTER_KEYS, WorkFilterBar, filtersToIql, hasWorkFilters, joinIql, useWorkFilters } from '../components/WorkFilterBar';
 import { isWorkIdentifier } from '../work/work-reference';
 import { RefusalNotice, nextFor, type ShownRefusal } from '../components/RefusalNotice';
-import { boardRefreshKey, nextColumnLoad, readColumnLoads, useColumnIssues, withColumnIssues, writeColumnLoads, type ColumnLoads } from '../board/column-loads';
+import { boardRefreshKey, nextColumnLoad, readColumnLoads, useColumnIssues, useUnloadedByState, withColumnIssues, writeColumnLoads, type ColumnLoads } from '../board/column-loads';
 
 const ISSUE_PAGE_SIZE = 200;
 export const BOARD_SEARCH_DEBOUNCE_MS = 250;
@@ -339,7 +340,7 @@ export function BoardPage() {
   );
   const location = useLocation();
   const isBacklogView = location.pathname === '/backlog';
-  const { data, previousData, error, fetchMore, loading, refetch } = useQuery<
+  const { data, previousData, error, fetchMore, loading, refetch, networkStatus } = useQuery<
     BoardPageQueryData,
     BoardPageQueryVariables
   >(
@@ -371,7 +372,7 @@ export function BoardPage() {
   const iqlMutationOptions = looksLikeIql(effectiveBoardQuery)
     ? { refetchQueries: ['BoardPage'], awaitRefetchQueries: true }
     : undefined;
-  const [runIssueUpdate] = useMutation<IssueUpdateMutationData, IssueUpdateMutationVariables>(
+  const [runIssueUpdateRequest] = useMutation<IssueUpdateMutationData, IssueUpdateMutationVariables>(
     ISSUE_UPDATE_MUTATION,
     iqlMutationOptions,
   );
@@ -765,6 +766,39 @@ export function BoardPage() {
   };
   const openCreateDialogRef = useRef(openCreateDialog);
   openCreateDialogRef.current = openCreateDialog;
+  // Each answer of the board query from the server: the counts it carries
+  // include every move sent before it (INV-2809).
+  const [boardAnswer, setBoardAnswer] = useState(0);
+  const lastNetworkStatus = useRef(networkStatus);
+  useEffect(() => {
+    if (networkStatus === NetworkStatus.ready && lastNetworkStatus.current !== NetworkStatus.ready) setBoardAnswer((answer) => answer + 1);
+    lastNetworkStatus.current = networkStatus;
+  }, [networkStatus]);
+  // The cards as the columns show them: a move sent is already shown here
+  // (issueOverrides) before the cache has the server's answer.
+  const issuesAsShown = useMemo(
+    () => (Object.keys(issueOverrides).length === 0 ? baseIssues : baseIssues.map((issue) => issueOverrides[issue.id] ?? issue)),
+    [baseIssues, issueOverrides],
+  );
+  const { unloaded: unloadedByState, recordMove } = useUnloadedByState(queryData?.issueStateCounts, issuesAsShown, boardAnswer);
+  const issuesForMovesRef = useRef(issuesAsShown);
+  issuesForMovesRef.current = issuesAsShown;
+  // Every state change on the board is an issueUpdate: record the move as it
+  // is sent, so the column totals follow it before the server counts again.
+  const runIssueUpdate = useCallback<typeof runIssueUpdateRequest>(async (options) => {
+    const id = options?.variables?.id;
+    const to = options?.variables?.input?.stateId;
+    const from = id ? issuesForMovesRef.current.find((issue) => issue.id === id)?.state.id : undefined;
+    const takeBack = to && from && to !== from ? recordMove(from, to) : null;
+    try {
+      const result = await runIssueUpdateRequest(options);
+      if (takeBack && !result.data?.issueUpdate?.success) takeBack();
+      return result;
+    } catch (error) {
+      takeBack?.();
+      throw error;
+    }
+  }, [recordMove, runIssueUpdateRequest]);
   const allIssues = useMemo(
     () => mergeBoardIssues(baseIssues, issueOverrides, createdIssues, deletedIssueIds),
     [baseIssues, createdIssues, deletedIssueIds, issueOverrides],
@@ -1372,11 +1406,7 @@ export function BoardPage() {
     for (const issue of baseIssues) loaded[issue.state.id] = (loaded[issue.state.id] ?? 0) + 1;
     return loaded;
   }, [baseIssues]);
-  const unloadedByState = useMemo(() => {
-    const totals = Array.isArray(queryData?.issueStateCounts) ? queryData.issueStateCounts : [];
-    if (!totals.length) return {} as Record<string, number>;
-    return Object.fromEntries(totals.map((row) => [row.stateId, Math.max(0, row.count - (loadedByState[row.stateId] ?? 0))]));
-  }, [queryData, loadedByState]);
+
 
   // One click shows the rest of this column (up to a server page), and stays shown (INV-1539).
   function loadColumn(stateId: string) {

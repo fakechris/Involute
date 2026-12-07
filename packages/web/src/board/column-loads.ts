@@ -1,5 +1,5 @@
 import { useApolloClient } from '@apollo/client/react';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { readLocalStorageValue } from '../lib/storage';
 import { BOARD_COLUMN_ISSUES_QUERY } from './queries';
@@ -180,3 +180,55 @@ export function withColumnIssues(boardIssues: IssueSummary[], columnIssues: Issu
   });
   return extra.length ? [...boardIssues, ...extra] : boardIssues;
 }
+
+/**
+ * How many of each state's items the board has not loaded: the server's count
+ * (issueStateCounts) less the items loaded now, corrected for the cards this
+ * page moved since that count. A move changes the card's state in the cache at
+ * once while the server's count stays until the board's next answer; without
+ * the correction "not loaded" absorbed the move and both column totals stood
+ * still (INV-2809).
+ *
+ * A move is recorded where it is sent (`recordMove`), with the state the card
+ * left, so a card a column loaded later counts too; the returned function takes
+ * it back when the save fails. Each new answer of the board query
+ * (`answer` changes) counts every earlier move itself, so the record starts
+ * over; equal numbers in a new answer still start over.
+ */
+export function useUnloadedByState(
+  stateCounts: readonly { stateId: string; count: number }[] | null | undefined,
+  issues: readonly Pick<IssueSummary, 'state'>[],
+  answer: number,
+): { unloaded: Record<string, number>; recordMove: (fromStateId: string, toStateId: string) => () => void } {
+  const [moves, setMoves] = useState<{ answer: number; list: Array<{ key: number; from: string; to: string }> }>({ answer, list: [] });
+  const nextKey = useRef(0);
+  const answerRef = useRef(answer);
+  answerRef.current = answer;
+
+  const recordMove = useCallback((from: string, to: string) => {
+    const key = nextKey.current++;
+    const at = answerRef.current;
+    setMoves((current) => ({
+      answer: at,
+      list: [...(current.answer === at ? current.list : []), { key, from, to }],
+    }));
+    return () => setMoves((current) => ({ ...current, list: current.list.filter((move) => move.key !== key) }));
+  }, []);
+
+  const live = moves.answer === answer ? moves.list : EMPTY_MOVES;
+  const unloaded = useMemo(() => {
+    const counts = Array.isArray(stateCounts) ? stateCounts : [];
+    if (counts.length === 0) return {};
+    const loaded: Record<string, number> = {};
+    for (const issue of issues) loaded[issue.state.id] = (loaded[issue.state.id] ?? 0) + 1;
+    // A card moved out of a state was counted there by the server, and not where it is now.
+    for (const move of live) {
+      loaded[move.from] = (loaded[move.from] ?? 0) + 1;
+      loaded[move.to] = (loaded[move.to] ?? 0) - 1;
+    }
+    return Object.fromEntries(counts.map(({ stateId, count }) => [stateId, Math.max(0, count - (loaded[stateId] ?? 0))]));
+  }, [stateCounts, issues, live]);
+  return { unloaded, recordMove };
+}
+
+const EMPTY_MOVES: Array<{ key: number; from: string; to: string }> = [];
