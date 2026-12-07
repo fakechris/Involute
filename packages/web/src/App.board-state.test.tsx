@@ -159,4 +159,37 @@ describe('App board state flows', () => {
     const column = await screen.findByRole('region', { name: `${canceled.name} column (collapsed)` });
     expect(within(column).getByTitle('0 loaded, 3 more not loaded yet')).toHaveTextContent('3');
   });
+
+  // INV-2809: after a move, the cache shows the card in its new column at once
+  // while the server's per-state counts stay until the board asks again. Both
+  // column totals stood still.
+  it('a move takes one from the source total and adds one to the target, before the server counts again (INV-2809)', async () => {
+    const moved = { ...getIssue('issue-1'), state: { id: 'state-progress', name: 'In Progress', type: 'STARTED' as const, position: 2 } };
+    const counted = {
+      ...boardQueryResult,
+      issueStateCounts: [{ stateId: 'state-backlog', count: 12 }, { stateId: 'state-progress', count: 40 }],
+      issues: { ...boardQueryResult.issues, pageInfo: { ...boardQueryResult.issues.pageInfo, hasNextPage: true, endCursor: 'cursor-2' } },
+    };
+    // What the Apollo cache holds: the moved card once the save has answered.
+    let cache = counted;
+    const queryState = { get data() { return cache; }, loading: false };
+    const mutate = vi.fn().mockImplementation(async () => {
+      cache = { ...counted, issues: { ...counted.issues, nodes: counted.issues.nodes.map((issue) => (issue.id === 'issue-1' ? moved : issue)) } };
+      return { data: { issueUpdate: { success: true, issue: moved } } satisfies IssueUpdateMutationData };
+    });
+    apolloMocks.useMutation.mockReturnValue([mutate]);
+    renderTestApp(queryState as never);
+
+    const count = (stateId: string) => screen.getByTestId(`board-column-${stateId}`).querySelector('.board-column__count')?.textContent;
+    await screen.findByRole('button', { name: 'Open INV-1' });
+    expect(count('state-backlog')).toBe('12');
+    expect(count('state-progress')).toBe('40');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open INV-1' }));
+    const drawer = await screen.findByLabelText('Issue detail drawer');
+    fireEvent.change(within(drawer).getByLabelText('Issue state'), { target: { value: 'state-progress' } });
+    await waitFor(() => expect(mutate).toHaveBeenCalled());
+    await waitFor(() => expect(count('state-progress')).toBe('41'));
+    expect(count('state-backlog')).toBe('11');
+  });
 });
