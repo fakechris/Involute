@@ -1369,7 +1369,15 @@ export function BoardPage() {
   }, []);
 
   const columns = useMemo(() => getBoardColumns(selectedTeam, visibleIssues), [selectedTeam, visibleIssues]);
-  const issuesByState = useMemo(() => groupIssuesByState(boardVisibleIssues, columns), [boardVisibleIssues, columns]);
+  // Preview only in the rendered columns and lists. Writing the hover into issueOverrides
+  // would hide the source state from recordMove when the card is dropped (INV-3306).
+  const previewIssues = useMemo(() => {
+    const preview = dragPreviewStateId && selectedTeam?.states.nodes.find((state) => state.id === dragPreviewStateId);
+    return activeIssueId && preview
+      ? moveIssueToState(boardVisibleIssues, activeIssueId, preview)
+      : boardVisibleIssues;
+  }, [activeIssueId, boardVisibleIssues, dragPreviewStateId, selectedTeam]);
+  const issuesByState = useMemo(() => groupIssuesByState(previewIssues, columns), [previewIssues, columns]);
   // Searchable list / yes-no / person fields the board can group by (INV-1505).
   const { data: boardFieldsData } = useQuery<{ applicableFieldDefinitions: FieldDefinitionSummary[] }, { teamId: string }>(BOARD_FIELDS_QUERY, {
     variables: { teamId: selectedTeam?.id ?? '' },
@@ -1377,8 +1385,8 @@ export function BoardPage() {
   });
   const groupFields = useMemo(() => groupableFields(boardFieldsData?.applicableFieldDefinitions ?? []), [boardFieldsData]);
   const issueGroups = useMemo(
-    () => groupIssuesBy(boardVisibleIssues, boardViewState.groupBy, selectedTeam, users, labels, groupFields),
-    [boardVisibleIssues, boardViewState.groupBy, selectedTeam, users, labels, groupFields],
+    () => groupIssuesBy(previewIssues, boardViewState.groupBy, selectedTeam, users, labels, groupFields),
+    [previewIssues, boardViewState.groupBy, selectedTeam, users, labels, groupFields],
   );
   const activeIssue = useMemo(
     () => visibleIssues.find((issue) => issue.id === activeIssueId) ?? null,
@@ -2667,17 +2675,7 @@ export function BoardPage() {
       return;
     }
 
-    if (!targetStateId) {
-      if (issue && originState && issue.state.id !== originState.id) {
-        setIssueOverrides((currentOverrides) =>
-          replaceIssueOverride(currentOverrides, issueId, {
-            ...issue,
-            state: originState,
-          }),
-        );
-      }
-      return;
-    }
+    if (!targetStateId) return;
 
     if (collapsedColumns[targetStateId]) {
       setCollapsedColumns((prev) => ({ ...prev, [targetStateId]: false }));
@@ -2694,8 +2692,6 @@ export function BoardPage() {
     }
     lastHandledDropRef.current = { issueId, targetStateId, timestamp: now };
 
-    // Compare against the origin state to avoid skipping the mutation after
-    // handleDragOver has already optimistically moved the card.
     if (!issue || originStateId === targetStateId) {
       return;
     }
@@ -2708,27 +2704,15 @@ export function BoardPage() {
     }
 
     if (draggedIssuesRef.current.length > 1) {
-      const moving = draggedIssuesRef.current;
-      const original = moving.find((item) => item.id === issueId)!;
-      setIssueOverrides((current) => replaceIssueOverride(current, issueId, original));
-      await applyBulkStateChange(targetStateId, moving);
+      await applyBulkStateChange(targetStateId, draggedIssuesRef.current);
       return;
     }
 
-    // The card already sits in the target column; ask from where it came.
-    const closing = cancelingIssues(targetState, [originState ? { ...issue, state: originState } : issue]);
+    const closing = cancelingIssues(targetState, [issue]);
     const close = closing.length ? await askToCancel(closing) : {};
-    if (!close) {
-      if (originState) {
-        setIssueOverrides((currentOverrides) => replaceIssueOverride(currentOverrides, issueId, { ...issue, state: originState }));
-      }
-      return;
-    }
+    if (!close) return;
 
     try {
-      // Call persistIssueUpdate directly instead of persistStateChange because
-      // handleDragOver already updated issue.state optimistically, which would
-      // cause persistStateChange to skip the mutation.
       const updated = await persistIssueUpdate(issue, { stateId: targetStateId, ...close[issue.id] }, (current) => ({
         ...current,
         state: targetState,
@@ -2747,14 +2731,7 @@ export function BoardPage() {
         ]);
       }
     } catch {
-      if (originState) {
-        setIssueOverrides((currentOverrides) =>
-          replaceIssueOverride(currentOverrides, issueId, {
-            ...issue,
-            state: originState,
-          }),
-        );
-      }
+      // persistIssueUpdate already restored the previous issue override.
     }
   }
 
@@ -2953,33 +2930,7 @@ export function BoardPage() {
   }
 
   function handleDragOver(event: DragOverEvent) {
-    const issueId = String(event.active.id);
-    const targetStateId = getDropTargetStateId(event);
-
-    if (!targetStateId) {
-      return;
-    }
-
-    const issue = visibleIssues.find((item) => item.id === issueId);
-    const targetState =
-      selectedTeam?.states.nodes.find((state) => state.id === targetStateId) ?? null;
-
-    if (!issue || !targetState) {
-      return;
-    }
-
-    setDragPreviewStateId(targetStateId);
-
-    if (issue.state.id === targetStateId) {
-      return;
-    }
-
-    setIssueOverrides((currentOverrides) =>
-      replaceIssueOverride(currentOverrides, issueId, {
-        ...issue,
-        state: targetState,
-      }),
-    );
+    setDragPreviewStateId(getDropTargetStateId(event));
   }
 
   const peekIssue = peekIssueId ? boardVisibleIssues.find((issue) => issue.id === peekIssueId) ?? null : null;
@@ -3627,28 +3578,9 @@ export function BoardPage() {
           }}
           onDragOver={handleDragOver}
           onDragCancel={() => {
-            const originState =
-              dragOriginStateId
-                ? selectedTeam?.states.nodes.find((state) => state.id === dragOriginStateId) ?? null
-                : null;
-            const cancelledIssueId = activeIssueId;
             setActiveIssueId(null);
             setDragPreviewStateId(null);
             setDragOriginStateId(null);
-            if (cancelledIssueId && originState) {
-              const cancelledIssue =
-                visibleIssues.find((issue) => issue.id === cancelledIssueId) ?? null;
-
-              if (cancelledIssue) {
-                setIssueOverrides((currentOverrides) =>
-                  replaceIssueOverride(currentOverrides, cancelledIssueId, {
-                    ...cancelledIssue,
-                    state: originState,
-                  }),
-                );
-              }
-              return;
-            }
           }}
           onDragEnd={(event) => void handleDragEnd(event)}
         >

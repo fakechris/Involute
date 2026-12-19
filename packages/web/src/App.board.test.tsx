@@ -460,7 +460,7 @@ function installStatusUpdateMock(
   return updateIssue;
 }
 
-async function dragIssue(issueId: string, targetStateId: string) {
+async function dragIssue(issueId: string, targetStateId: string, onPreview?: () => void) {
   const props = () => dndMocks.lastContextProps as {
     onDragStart?: (event: unknown) => void;
     onDragOver?: (event: unknown) => void;
@@ -476,10 +476,42 @@ async function dragIssue(issueId: string, targetStateId: string) {
   await act(async () => {
     props()?.onDragOver?.({ active: { id: issueId }, over });
   });
+  onPreview?.();
   await act(async () => {
     props()?.onDragEnd?.({ active: { id: issueId }, over });
   });
 }
+
+describe('board drag counts (INV-3306)', () => {
+  it.each([
+    { done: 0, refused: false },
+    { done: 12, refused: false },
+    { done: 12, refused: true },
+  ])('moves the last review card with $done unloaded in Done, refused=$refused', async ({ done, refused }) => {
+    const review = boardQueryResult.teams.nodes[0]!.states.nodes.find((state) => state.id === 'state-review')!;
+    const card = { ...boardQueryResult.issues.nodes[0]!, state: review };
+    const update = installStatusUpdateMock(() => refused);
+    renderTestApp({
+      loading: false,
+      data: {
+        ...boardQueryResult,
+        issues: { ...boardQueryResult.issues, nodes: [card] },
+        issueStateCounts: [{ stateId: review.id, count: 1 }, { stateId: 'state-done', count: done }],
+      },
+    });
+    const counts = () => [review.id, 'state-done'].map((id) =>
+      screen.getByTestId(`board-column-${id}`).querySelector('.board-column__count')?.textContent,
+    );
+    await screen.findByText('INV-1');
+    expect(counts()).toEqual(['1', String(done)]);
+    let preview: ReturnType<typeof counts> = [];
+    await dragIssue(card.id, 'state-done', () => { preview = counts(); });
+    expect(update).toHaveBeenCalledTimes(1);
+    const moved = ['0', String(done + 1)];
+    expect(counts()).toEqual(refused ? ['1', String(done)] : moved);
+    expect(preview).toEqual(moved);
+  });
+});
 
 describe('board status undo', () => {
   it('names a dragged issue and puts it back, selected, from the toast or ⌘Z', async () => {
