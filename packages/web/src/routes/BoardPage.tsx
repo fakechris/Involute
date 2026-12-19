@@ -1369,15 +1369,15 @@ export function BoardPage() {
   }, []);
 
   const columns = useMemo(() => getBoardColumns(selectedTeam, visibleIssues), [selectedTeam, visibleIssues]);
-  // Preview only in the rendered columns. Writing the hover into issueOverrides
+  // Preview only in the rendered columns and lists. Writing the hover into issueOverrides
   // would hide the source state from recordMove when the card is dropped (INV-3306).
-  const issuesByState = useMemo(() => {
+  const previewIssues = useMemo(() => {
     const preview = dragPreviewStateId && selectedTeam?.states.nodes.find((state) => state.id === dragPreviewStateId);
-    const cards = activeIssueId && preview
+    return activeIssueId && preview
       ? moveIssueToState(boardVisibleIssues, activeIssueId, preview)
       : boardVisibleIssues;
-    return groupIssuesByState(cards, columns);
-  }, [activeIssueId, boardVisibleIssues, columns, dragPreviewStateId, selectedTeam]);
+  }, [activeIssueId, boardVisibleIssues, dragPreviewStateId, selectedTeam]);
+  const issuesByState = useMemo(() => groupIssuesByState(previewIssues, columns), [previewIssues, columns]);
   // Searchable list / yes-no / person fields the board can group by (INV-1505).
   const { data: boardFieldsData } = useQuery<{ applicableFieldDefinitions: FieldDefinitionSummary[] }, { teamId: string }>(BOARD_FIELDS_QUERY, {
     variables: { teamId: selectedTeam?.id ?? '' },
@@ -1385,8 +1385,8 @@ export function BoardPage() {
   });
   const groupFields = useMemo(() => groupableFields(boardFieldsData?.applicableFieldDefinitions ?? []), [boardFieldsData]);
   const issueGroups = useMemo(
-    () => groupIssuesBy(boardVisibleIssues, boardViewState.groupBy, selectedTeam, users, labels, groupFields),
-    [boardVisibleIssues, boardViewState.groupBy, selectedTeam, users, labels, groupFields],
+    () => groupIssuesBy(previewIssues, boardViewState.groupBy, selectedTeam, users, labels, groupFields),
+    [previewIssues, boardViewState.groupBy, selectedTeam, users, labels, groupFields],
   );
   const activeIssue = useMemo(
     () => visibleIssues.find((issue) => issue.id === activeIssueId) ?? null,
