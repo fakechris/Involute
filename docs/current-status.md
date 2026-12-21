@@ -76,6 +76,11 @@ it day to day by people and agents.
   Docker Hub at all: the mirror the nodes are configured with answers 403 for
   their egress IP, and the daemon's own puller stalls on large blobs where
   `curl` reaches 40 MB/s on the same machine.
+- a publish script for that registry (`scripts/publish-harbor.sh`) that mirrors
+  the `sha-<12 hex>` tags into the company registry, refuses to push an image
+  without `linux/amd64` and reads the registry back for the digests. It runs
+  inside the network (Jenkins), not in GitHub Actions: the registry has no
+  public DNS record, so GitHub-hosted runners cannot reach it.
 
 ## Open
 
