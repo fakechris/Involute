@@ -3,6 +3,10 @@ import type { GlobalRole, Prisma, PrismaClient, TeamMembershipRole, User, Worksp
 import { recordActorAudit } from './actor-lifecycle.js';
 import { hasAnyIdentity } from './identities.js';
 import {
+  markWorkspaceOnboarded,
+  readWorkspaceOnboarding,
+} from './onboarding.js';
+import {
   GLOBAL_ROLE_LAST_ADMIN_MESSAGE,
   INVITE_ALREADY_MEMBER_MESSAGE,
   INVITE_FORBIDDEN_MESSAGE,
@@ -123,13 +127,17 @@ export async function updateWorkspaceSettings(
 
 // --- Sign-in ---------------------------------------------------------------
 
-export type SignInRefusal = 'not_invited' | 'suspended';
+export type SignInRefusal = 'not_invited' | 'suspended' | 'setup_required' | 'provider_mismatch';
 
 export class SignInRefusedError extends Error {
   constructor(readonly reason: SignInRefusal) {
     super(reason === 'suspended'
       ? 'This account is suspended. Ask an admin to reactivate it.'
-      : 'This workspace is invite-only. Ask an admin to invite you.');
+      : reason === 'setup_required'
+        ? 'This workspace has no administrator yet. Enter the setup code on the onboarding page to become its first administrator.'
+        : reason === 'provider_mismatch'
+          ? 'This workspace signs in with a different account system.'
+          : 'This workspace is invite-only. Ask an admin to invite you.');
   }
 }
 
@@ -140,7 +148,7 @@ export interface SignInProfile {
   subject: string;
 }
 
-async function activeAdminCount(prisma: DatabaseClient): Promise<number> {
+export async function activeAdminCount(prisma: DatabaseClient): Promise<number> {
   return prisma.user.count({ where: { actorKind: 'HUMAN', deactivatedAt: null, globalRole: 'ADMIN' } });
 }
 
@@ -156,53 +164,95 @@ async function activeAdminCount(prisma: DatabaseClient): Promise<number> {
  * vouched for this person is the provider layer's business; what that person
  * gets in the workspace is this function's business, and it is the same for
  * every line. The provider links its identity to the row this returns.
+ *
+ * One exception, and it is about the workspace rather than the line: a
+ * workspace that never had an administrator is still new, so onboarding
+ * decides who comes in (INV-3348). The first person who signs in with the
+ * setup code becomes that administrator; everybody else is still refused.
  */
+export interface AdmitUserOptions {
+  /**
+   * Whether this sign-in proved the setup code and may therefore create the
+   * workspace's first administrator (INV-3348).
+   */
+  firstAdminAuthorized?: boolean;
+  /** The sign-in line this person arrived through, used as the account system. */
+  providerId?: string | null;
+}
+
 export async function admitUser(
   prisma: PrismaClient,
   profile: SignInProfile,
   existing: User | null,
   adminEmails: readonly string[],
+  options: AdmitUserOptions = {},
 ): Promise<User> {
   const allowlisted = adminEmails.includes(profile.email);
+  const onboarding = await readWorkspaceOnboarding(prisma);
+  const adminCount = await activeAdminCount(prisma);
+
+  // A workspace that never had an administrator is still new: the invite-only
+  // rule has nobody to ask, so onboarding opens the door once (INV-3348).
+  const workspaceIsNew = onboarding.onboardedAt === null && adminCount === 0;
+  const onboardingAuthorized = workspaceIsNew && options.firstAdminAuthorized === true;
+
+  // The workspace signs in with one account system. A sign-in through another
+  // one is refused rather than quietly accepted (INV-3348).
+  if (onboarding.authProvider && options.providerId && onboarding.authProvider !== options.providerId) {
+    throw new SignInRefusedError('provider_mismatch');
+  }
 
   if (existing) {
     if (existing.deactivatedAt) throw new SignInRefusedError('suspended');
     // The allowlist bootstraps; it does not overrule a demotion. It still
     // restores an admin when the workspace has none left (recovery).
-    const recover = allowlisted && existing.globalRole !== 'ADMIN' && (await activeAdminCount(prisma)) === 0;
-    return prisma.user.update({
+    const recover = allowlisted && existing.globalRole !== 'ADMIN' && adminCount === 0;
+    const onboard = onboardingAuthorized && existing.globalRole !== 'ADMIN';
+    const promoted = recover || onboard;
+    const user = await prisma.user.update({
       where: { id: existing.id },
       data: {
         avatarUrl: profile.picture,
         email: profile.email,
         name: profile.name,
-        ...(recover ? { globalRole: 'ADMIN' as const } : {}),
+        ...(promoted ? { globalRole: 'ADMIN' as const } : {}),
       },
     });
+    // The first administrator ends the guide, whoever they came in as.
+    if (promoted && workspaceIsNew) {
+      await markWorkspaceOnboarded(prisma, { authProvider: onboarding.authProvider ?? options.providerId });
+    }
+    return user;
   }
 
   const settings = await getWorkspaceSettings(prisma);
   const domainApproved = settings.approvedDomains.includes(emailDomain(profile.email));
-  if (!allowlisted && !domainApproved) {
-    throw new SignInRefusedError('not_invited');
+  if (!allowlisted && !domainApproved && !onboardingAuthorized) {
+    throw new SignInRefusedError(workspaceIsNew ? 'setup_required' : 'not_invited');
   }
+
+  const becomesAdmin = allowlisted || onboardingAuthorized;
 
   return prisma.$transaction(async (tx) => {
     const created = await tx.user.create({
       data: {
         avatarUrl: profile.picture,
         email: profile.email,
-        globalRole: allowlisted ? 'ADMIN' : 'USER',
+        globalRole: becomesAdmin ? 'ADMIN' : 'USER',
         name: profile.name,
       },
     });
     // People who join by domain land in the default teams as Members.
-    if (!allowlisted && settings.defaultTeamIds.length > 0) {
+    if (!becomesAdmin && settings.defaultTeamIds.length > 0) {
       const teams = await tx.team.findMany({ where: { id: { in: settings.defaultTeamIds } }, select: { id: true } });
       await tx.teamMembership.createMany({
         data: teams.map((team) => ({ role: 'EDITOR' as const, teamId: team.id, userId: created.id })),
         skipDuplicates: true,
       });
+    }
+    // The first administrator ends the guide, whoever they came in as.
+    if (becomesAdmin && workspaceIsNew) {
+      await markWorkspaceOnboarded(tx, { authProvider: onboarding.authProvider ?? options.providerId });
     }
     return created;
   });

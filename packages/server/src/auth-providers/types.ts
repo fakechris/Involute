@@ -35,6 +35,8 @@ export interface SignInProvider {
 export interface AuthProvider {
   /** Stable id, used in URLs (`/auth/<id>/start`) and in the identity table. */
   readonly id: string;
+  /** The short name of the account system: "Google", "钉钉". */
+  readonly name: string;
   /** The label the sign-in button shows. */
   readonly label: string;
   /** Whether this provider has everything it needs to sign someone in. */
@@ -48,6 +50,8 @@ export interface AuthProvider {
 /** What the web app needs to render a sign-in button. */
 export interface AuthProviderDescriptor {
   id: string;
+  /** The short name of the account system: "Google", "钉钉". */
+  name: string;
   label: string;
   startUrl: string;
 }

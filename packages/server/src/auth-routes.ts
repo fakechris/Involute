@@ -1,4 +1,4 @@
-import { SignInRefusedError } from './workspace-access.js';
+import { SignInRefusedError, activeAdminCount } from './workspace-access.js';
 import { randomBytes } from 'node:crypto';
 
 import type { PrismaClient } from '@prisma/client';
@@ -8,6 +8,18 @@ import { resolveRequestAuthentication, type GraphQLContextOptions } from './auth
 import { describeAuthProviders } from './auth-providers/registry.js';
 import { upsertProviderUser } from './auth-providers/identity.js';
 import type { AuthProvider } from './auth-providers/types.js';
+import {
+  ONBOARDING_SETUP_COOKIE_NAME,
+  readWorkspaceOnboarding,
+  serializeExpiredOnboardingCookie,
+  serializeOnboardingCookie,
+  signSetupToken,
+  verifySetupCode,
+  verifySetupToken,
+  writeWorkspaceAuthProvider,
+  type OnboardingSetup,
+  type OnboardingState,
+} from './onboarding.js';
 import {
   createSession,
   deleteSession,
@@ -24,8 +36,12 @@ export interface AuthRouteOptions extends Omit<GraphQLContextOptions, 'request'>
   appOrigin: string;
   /** The sign-in lines this deployment offers (INV-1288). */
   authProviders: readonly AuthProvider[];
+  /** Every supported sign-in line, so onboarding can show what is missing. */
+  allAuthProviders: readonly AuthProvider[];
   /** Emails that may bootstrap an admin; the allowlist is provider-neutral. */
   adminEmails: readonly string[];
+  /** The first-run guide: setup code, mode and cookie key (INV-3348). */
+  onboarding: OnboardingSetup;
   request: IncomingMessage;
   response: ServerResponse;
   sessionTtlSeconds: number;
@@ -33,6 +49,21 @@ export interface AuthRouteOptions extends Omit<GraphQLContextOptions, 'request'>
 
 export async function handleAuthRoutes(options: AuthRouteOptions): Promise<boolean> {
   const pathname = getPathname(options.request.url);
+
+  if (pathname === '/auth/onboarding') {
+    await handleOnboardingState(options);
+    return true;
+  }
+
+  if (pathname === '/auth/onboarding/setup') {
+    await handleOnboardingSetup(options);
+    return true;
+  }
+
+  if (pathname === '/auth/onboarding/provider') {
+    await handleOnboardingProvider(options);
+    return true;
+  }
 
   const providerRoute = matchProviderRoute(pathname, options.authProviders);
 
@@ -56,6 +87,196 @@ export async function handleAuthRoutes(options: AuthRouteOptions): Promise<boole
   }
 
   return false;
+}
+
+/**
+ * The first-run guide (INV-3348).
+ *
+ * Three small endpoints, all public, because the person standing in front of a
+ * fresh deployment is not signed in yet:
+ *
+ * - `GET  /auth/onboarding`          what state the workspace is in;
+ * - `POST /auth/onboarding/setup`    check the setup code;
+ * - `POST /auth/onboarding/provider` choose the account system.
+ */
+async function handleOnboardingState(options: AuthRouteOptions): Promise<void> {
+  const { allAuthProviders, appOrigin, onboarding, prisma, request, response } = options;
+
+  if (request.method === 'OPTIONS') {
+    respondCorsPreflight(response, appOrigin, request.headers.origin);
+    return;
+  }
+
+  if (request.method !== 'GET') {
+    respondJson(response, 405, { error: 'Method not allowed.' });
+    return;
+  }
+
+  const workspace = await readWorkspaceOnboarding(prisma);
+  const adminCount = await activeAdminCount(prisma);
+  const setupVerified = isSetupVerified(options);
+
+  const state: OnboardingState = {
+    initialized: adminCount > 0,
+    onboarded: workspace.onboardedAt !== null,
+    setupRequired: onboarding.mode === 'setup-code' && !setupVerified,
+    setupVerified,
+    selectedProvider: workspace.authProvider,
+    providers: allAuthProviders.map((provider) => ({
+      id: provider.id,
+      name: provider.name,
+      label: provider.label,
+      configured: provider.isConfigured(),
+      enabled: options.authProviders.some((offered) => offered.id === provider.id),
+      startUrl: `/auth/${provider.id}/start`,
+      callbackUrl: `${appOrigin}/auth/${provider.id}/callback`,
+    })),
+  };
+
+  respondJson(response, 200, state, buildResponseOptions(appOrigin, request.headers.origin));
+}
+
+async function handleOnboardingSetup(options: AuthRouteOptions): Promise<void> {
+  const { appOrigin, onboarding, request, response } = options;
+
+  if (request.method === 'OPTIONS') {
+    respondCorsPreflight(response, appOrigin, request.headers.origin);
+    return;
+  }
+
+  if (request.method !== 'POST') {
+    respondJson(response, 405, { error: 'Method not allowed.' });
+    return;
+  }
+
+  const body = await readJsonBody(request);
+  const code = typeof body.code === 'string' ? body.code : null;
+
+  // A deployment without a signing secret runs open: there is nothing to
+  // check, and the server said so in its log when it started.
+  if (onboarding.mode === 'open') {
+    respondJson(response, 200, { verified: true }, buildResponseOptions(appOrigin, request.headers.origin));
+    return;
+  }
+
+  if (!verifySetupCode(code, onboarding.code)) {
+    respondJson(
+      response,
+      401,
+      { error: 'That setup code is not right. Read it in the server log and try again.' },
+      buildResponseOptions(appOrigin, request.headers.origin),
+    );
+    return;
+  }
+
+  respondJson(
+    response,
+    200,
+    { verified: true },
+    {
+      ...buildResponseOptions(appOrigin, request.headers.origin),
+      setCookie: serializeOnboardingCookie(signSetupToken(onboarding.key ?? ''), {
+        secure: isSecureOrigin(appOrigin),
+      }),
+    },
+  );
+}
+
+async function handleOnboardingProvider(options: AuthRouteOptions): Promise<void> {
+  const { allAuthProviders, appOrigin, prisma, request, response } = options;
+
+  if (request.method === 'OPTIONS') {
+    respondCorsPreflight(response, appOrigin, request.headers.origin);
+    return;
+  }
+
+  if (request.method !== 'POST') {
+    respondJson(response, 405, { error: 'Method not allowed.' });
+    return;
+  }
+
+  const body = await readJsonBody(request);
+  const providerId = typeof body.provider === 'string' ? body.provider.trim() : '';
+  const provider = allAuthProviders.find((candidate) => candidate.id === providerId);
+
+  if (!provider) {
+    respondJson(response, 400, { error: 'That account system is not one this deployment knows.' }, buildResponseOptions(appOrigin, request.headers.origin));
+    return;
+  }
+
+  if (!provider.isConfigured()) {
+    respondJson(
+      response,
+      400,
+      { error: 'That account system is not set up on this deployment yet. Add its credentials to the server and reload this page.' },
+      buildResponseOptions(appOrigin, request.headers.origin),
+    );
+    return;
+  }
+
+  // A deployment offers the lines it names; a line it does not offer has no
+  // sign-in route, so it cannot be chosen.
+  if (!options.authProviders.some((offered) => offered.id === provider.id)) {
+    respondJson(
+      response,
+      400,
+      { error: 'This deployment does not offer that account system.' },
+      buildResponseOptions(appOrigin, request.headers.origin),
+    );
+    return;
+  }
+
+  // The choice belongs to a workspace that has nobody to administer it yet.
+  const adminCount = await activeAdminCount(prisma);
+  if (adminCount > 0) {
+    respondJson(
+      response,
+      403,
+      { error: 'This workspace already has an administrator. The account system is set.' },
+      buildResponseOptions(appOrigin, request.headers.origin),
+    );
+    return;
+  }
+
+  if (!isSetupVerified(options)) {
+    respondJson(
+      response,
+      403,
+      { error: 'Enter the setup code before choosing an account system.' },
+      buildResponseOptions(appOrigin, request.headers.origin),
+    );
+    return;
+  }
+
+  await writeWorkspaceAuthProvider(prisma, provider.id);
+  respondJson(response, 200, { selectedProvider: provider.id }, buildResponseOptions(appOrigin, request.headers.origin));
+}
+
+/** Whether this browser proved the setup code (or the deployment runs open). */
+function isSetupVerified(options: AuthRouteOptions): boolean {
+  if (options.onboarding.mode === 'open') return true;
+  const cookie = readCookieValue(options.request.headers.cookie ?? null, ONBOARDING_SETUP_COOKIE_NAME);
+  return verifySetupToken(options.onboarding.key, cookie);
+}
+
+/** The small JSON body these onboarding endpoints take. */
+async function readJsonBody(request: IncomingMessage): Promise<Record<string, unknown>> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+
+  for await (const chunk of request) {
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as string);
+    size += buffer.length;
+    if (size > 16 * 1024) break;
+    chunks.push(buffer);
+  }
+
+  try {
+    const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
 }
 
 /**
@@ -155,16 +376,23 @@ async function handleProviderCallback(
 
   try {
     const profile = await provider.completeSignIn(code);
+    const before = await readWorkspaceOnboarding(prisma);
     const user = await upsertProviderUser(
       prisma,
       profile,
       { id: provider.id, subject: profile.subject },
       adminEmails,
+      // A workspace with no administrator lets the first person in become its
+      // administrator — but only with the setup code in hand (INV-3348).
+      { firstAdminAuthorized: isSetupVerified(options) },
     );
+    const after = await readWorkspaceOnboarding(prisma);
+    const becameFirstAdmin = before.onboardedAt === null && after.onboardedAt !== null;
     const session = await createSession(prisma, user.id, sessionTtlSeconds);
 
     response.statusCode = 302;
-    response.setHeader('Location', appOrigin);
+    // The first administrator lands on the guide, which says what to do next.
+    response.setHeader('Location', becameFirstAdmin ? `${appOrigin}/onboarding` : appOrigin);
     response.setHeader('Set-Cookie', [
       serializeExpiredOAuthStateCookie(secure),
       serializeSessionCookie({
@@ -172,10 +400,13 @@ async function handleProviderCallback(
         secure,
         value: session.token,
       }),
+      // The guide is over: the setup code proves nothing any more.
+      ...(becameFirstAdmin ? [serializeExpiredOnboardingCookie(secure)] : []),
     ]);
     response.end();
   } catch (error) {
-    // Refusals say why (not invited, suspended); anything else stays generic.
+    // Refusals say why (not invited, suspended, setup needed); anything else
+    // stays generic.
     redirectToApp(response, appOrigin, error instanceof SignInRefusedError ? error.reason : 'oauth_callback_failed');
   }
 }
@@ -204,6 +435,14 @@ async function handleSessionRequest({
     viewerAssertionSecret: viewerAssertionSecret ?? null,
   });
 
+  // The workspace signs in with one account system; once it has chosen one,
+  // that is the button people get (INV-3348).
+  const workspace = await readWorkspaceOnboarding(prisma);
+  const described = describeAuthProviders(authProviders);
+  const offeredProviders = workspace.authProvider
+    ? described.filter((provider) => provider.id === workspace.authProvider)
+    : described;
+
   respondJson(
     response,
     authentication.authorized ? 200 : 401,
@@ -212,10 +451,14 @@ async function handleSessionRequest({
       authenticated: authentication.authorized,
       // The buttons the web app shows (INV-1288). `googleOAuthConfigured` stays
       // for the public web build, which still reads it.
-      authProviders: describeAuthProviders(authProviders),
+      authProviders: offeredProviders,
       googleOAuthConfigured: authProviders.some(
         (provider) => provider.id === 'google' && provider.isConfigured(),
       ),
+      // The first-run guide (INV-3348): no administrator yet means the
+      // workspace is waiting for its first one.
+      onboardingRequired: (await activeAdminCount(prisma)) === 0,
+      selectedProvider: workspace.authProvider,
       viewer: authentication.viewer
         ? {
             email: authentication.viewer.email,

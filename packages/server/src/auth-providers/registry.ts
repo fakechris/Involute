@@ -46,20 +46,28 @@ export function resolveAuthProviders(options: AuthProviderRegistryOptions): Auth
   const providers: AuthProvider[] = [];
 
   for (const id of options.enabledProviderIds) {
-    if (id === 'google') {
-      providers.push(createGoogleAuthProvider(options.googleOAuth));
-      continue;
+    const provider = resolveAllAuthProviders(options).find((candidate) => candidate.id === id);
+    if (!provider) {
+      throw new Error(`Unknown auth provider: ${id}.`);
     }
-
-    if (id === 'dingtalk') {
-      providers.push(createDingTalkAuthProvider(options.dingTalk));
-      continue;
-    }
-
-    throw new Error(`Unknown auth provider: ${id}.`);
+    providers.push(provider);
   }
 
   return providers;
+}
+
+/**
+ * Every supported sign-in line, whether or not this deployment offers it.
+ *
+ * The onboarding guide (INV-3348) shows the whole catalogue, so an operator
+ * can see which account systems are ready and which still need credentials —
+ * including the ones this deployment does not offer yet.
+ */
+export function resolveAllAuthProviders(options: AuthProviderRegistryOptions): AuthProvider[] {
+  return [
+    createGoogleAuthProvider(options.googleOAuth),
+    createDingTalkAuthProvider(options.dingTalk),
+  ];
 }
 
 /** The sign-in buttons the web app shows, in order. */
@@ -70,6 +78,7 @@ export function describeAuthProviders(
     .filter((provider) => provider.isConfigured())
     .map((provider) => ({
       id: provider.id,
+      name: provider.name,
       label: provider.label,
       startUrl: `/auth/${provider.id}/start`,
     }));

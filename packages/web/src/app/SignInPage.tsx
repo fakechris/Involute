@@ -6,7 +6,7 @@ export function SignInPage({ session, authError }: { session: SessionState | nul
   const providers = session?.authProviders.length
     ? session.authProviders
     : session?.googleOAuthConfigured
-      ? [{ id: 'google', label: 'Sign in with Google', startUrl: '/auth/google/start' }]
+      ? [{ id: 'google', name: 'Google', label: 'Sign in with Google', startUrl: '/auth/google/start' }]
       : [];
   const suspended = authError === 'suspended';
   const inviteOnly = authError === 'not_invited';

@@ -182,7 +182,7 @@ export async function deleteSession(
   });
 }
 
-function serializeCookie(
+export function serializeCookie(
   name: string,
   value: string,
   options: {

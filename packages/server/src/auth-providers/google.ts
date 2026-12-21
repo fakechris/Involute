@@ -22,6 +22,7 @@ import type { AuthProvider } from './types.js';
 export function createGoogleAuthProvider(configuration: GoogleOAuthConfiguration): AuthProvider {
   return {
     id: 'google',
+    name: 'Google',
     label: 'Sign in with Google',
     isConfigured: () => isGoogleOAuthConfigured(configuration),
     buildAuthorizationUrl: (state) => buildGoogleAuthorizationUrl(configuration, state),
