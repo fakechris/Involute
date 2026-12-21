@@ -143,7 +143,7 @@ See [docs/current-status.md](docs/current-status.md), [docs/milestones.md](docs/
 - `packages/cli` — `involute` CLI for config, import/export, teams, issues, labels, and comments
 - `packages/shared` — shared TypeScript utilities
 - `packages/extension` — Involute Capture, a Chrome extension that files bugs from any page
-- `ops/` — Ansible playbooks and the private Kubernetes deployment (`ops/k8s/involute-private`)
+- `ops/` — Ansible playbooks and the Kubernetes deployments (`ops/k8s/involute-private`, `ops/k8s/involute-lan`)
 - `skills/` — agent skill pack (search, propose, claim, report, evidence, setup)
 - `docs/api.md` — HTTP and GraphQL API reference
 - `docs/ops.md` — production deploy, rollback, logs, backup, restore, smoke

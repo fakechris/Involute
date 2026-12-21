@@ -1,0 +1,97 @@
+# Involute web front-end (nginx) for the LAN instance.
+#
+# Image tag: `sha-9c25b41d7b12` — the build merged in PR #394. It carries the
+# first-run guide (INV-3348). Tags are immutable `sha-<12 hex>` strings, so a
+# rollout always runs a known build. To roll forward, edit the tag here and
+# re-apply; never reuse a tag for a different build.
+#
+# The web image is nginx with an envsubst template: INTERNAL_SERVER_ORIGIN
+# and WEB_PROXY_AUTHORIZATION are read from the container environment when
+# nginx starts. WEB_PROXY_AUTHORIZATION is empty on purpose — this deployment
+# does not proxy a shared token to the API.
+#
+# Address: the Service is a NodePort (30421), so the browser reaches the app
+# at `http://<node-ip>:30421` without an Ingress and without a domain. Every
+# path the app needs is served or proxied by this one container, which keeps
+# the browser on a single origin — the server checks the origin it is asked
+# from, and a second origin would break the sign-in.
+apiVersion: v1
+kind: Service
+metadata:
+  name: involute-web
+  namespace: involute-lan
+  labels:
+    app.kubernetes.io/name: involute-web
+    app.kubernetes.io/component: web
+    app.kubernetes.io/part-of: involute
+    app.kubernetes.io/instance: lan
+spec:
+  type: NodePort
+  selector:
+    app.kubernetes.io/name: involute-web
+  ports:
+    - name: http
+      port: 4201
+      targetPort: 4201
+      nodePort: 30421
+      protocol: TCP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: involute-web
+  namespace: involute-lan
+  labels:
+    app.kubernetes.io/name: involute-web
+    app.kubernetes.io/component: web
+    app.kubernetes.io/part-of: involute
+    app.kubernetes.io/instance: lan
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: involute-web
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: involute-web
+        app.kubernetes.io/component: web
+    spec:
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        allowPrivilegeEscalation: false
+      containers:
+        - name: web
+          image: docker.io/fakechris/involute-web:sha-9c25b41d7b12
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 4201
+              protocol: TCP
+          env:
+            - name: INTERNAL_SERVER_ORIGIN
+              value: "http://involute-server:4200"
+            - name: WEB_PROXY_AUTHORIZATION
+              value: ""
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 4201
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 4201
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 6
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 512Mi

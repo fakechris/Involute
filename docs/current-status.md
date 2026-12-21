@@ -61,8 +61,9 @@ it day to day by people and agents.
 - `scripts/deploy-prod.sh` (disk check, backup, rollback, prune), daily
   verified backup timer, restore drill, authenticated smoke
   ([ops.md](./ops.md))
-- AIO single container, compose stacks, Ansible playbooks and a private
-  Kubernetes deployment (`ops/k8s/involute-private`)
+- AIO single container, compose stacks, Ansible playbooks, a private
+  Kubernetes deployment (`ops/k8s/involute-private`) and a LAN instance
+  reached by IP address with DingTalk sign-in (`ops/k8s/involute-lan`)
 
 ## Open
 
