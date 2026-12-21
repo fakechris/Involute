@@ -83,10 +83,17 @@ it day to day by people and agents.
   record, so GitHub-hosted runners cannot reach it. The Jenkins pipeline that
   calls it is in the repository as well
   (`ops/jenkins/publish-harbor.Jenkinsfile`) — but the company Jenkins master
-  reaches neither Docker Hub nor the registry today (measured 2026-12-21:
-  443 to Docker Hub closed, the registry unreachable from its network
-  segment), so publishing is currently done by an agent from a machine inside
-  the network.
+  reaches neither Docker Hub nor the registry today (measured 2026-12-21: it
+  checks the repository out over 443, but Docker Hub only resolves to poisoned
+  addresses and the registry is unreachable from its network segment), so
+  publishing is currently done by an agent from a machine inside the network.
+  The job itself exists on that Jenkins (`involute-publish-harbor`, credential
+  id `harbor-registry`) and fails at the network step, which is where the
+  remaining blocker is visible.
+- On 2026-12-21 the `sha-e8c5c69b3bbf` images were published to the company
+  registry and loaded onto the cluster node with the loader script; the
+  registry digests are byte-identical to the Docker Hub ones, and the node
+  keeps the previous tag as well so a rollback is one `docker tag` away.
 
 ## Open
 

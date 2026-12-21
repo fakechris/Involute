@@ -48,22 +48,36 @@ pipeline {
     stage('Tooling') {
       steps {
         // The publish script needs crane. Install it if the agent has none.
+        //
+        // The release asset is named after the *distribution* architecture
+        // (x86_64), not the OCI platform name (amd64): asking for
+        // go-containerregistry_Linux_amd64.tar.gz is a 404.
+        //
+        // It lands in $HOME/bin rather than /usr/local/bin: an agent account
+        // has no business needing sudo to install a build tool. The publish
+        // stage puts that directory on PATH for its own shell.
         sh '''
           set -eu
           if command -v crane >/dev/null 2>&1; then
             echo "crane already present: $(crane version | head -1)"
             exit 0
           fi
+          if [ -x "$HOME/bin/crane" ]; then
+            echo "crane already installed: $("$HOME/bin/crane" version | head -1)"
+            exit 0
+          fi
           case "$(uname -m)" in
-            x86_64)  ARCH=amd64 ;;
+            x86_64)  ARCH=x86_64 ;;
             aarch64) ARCH=arm64 ;;
             *) echo "unsupported architecture: $(uname -m)" >&2; exit 1 ;;
           esac
           TMP="$(mktemp -d)"
           curl -fsSL "https://github.com/google/go-containerregistry/releases/download/v${CRANE_VERSION}/go-containerregistry_Linux_${ARCH}.tar.gz" -o "$TMP/crane.tgz"
           tar -xzf "$TMP/crane.tgz" -C "$TMP" crane
-          sudo install -m 0755 "$TMP/crane" /usr/local/bin/crane
-          crane version | head -1
+          mkdir -p "$HOME/bin"
+          install -m 0755 "$TMP/crane" "$HOME/bin/crane"
+          rm -rf "$TMP"
+          "$HOME/bin/crane" version | head -1
         '''
       }
     }
@@ -81,7 +95,11 @@ pipeline {
             def sha = sh(script: 'git rev-parse HEAD', returnStdout: true).trim()
             def tag = "sha-${sha[0..11]}"
             echo "发布 ${tag}"
-            sh "./scripts/publish-harbor.sh ${tag}"
+            sh '''
+              set -eu
+              export PATH="$HOME/bin:$PATH"
+              ./scripts/publish-harbor.sh ''' + tag + '''
+            '''
           }
         }
       }
