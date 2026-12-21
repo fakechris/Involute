@@ -68,6 +68,14 @@ it day to day by people and agents.
 - AIO single container, compose stacks, Ansible playbooks, a private
   Kubernetes deployment (`ops/k8s/involute-private`) and a LAN instance
   reached by IP address with DingTalk sign-in (`ops/k8s/involute-lan`)
+- a company-registry route for clusters that cannot reach Docker Hub: the same
+  manifests as a kustomize overlay with the registry changed
+  (`ops/k8s/involute-lan-harbor`), plus a loader that puts an image into a
+  node's docker without `docker pull` (`ops/k8s/involute-lan/load-image.sh`).
+  The LAN instance runs from it on a cluster whose nodes cannot pull from
+  Docker Hub at all: the mirror the nodes are configured with answers 403 for
+  their egress IP, and the daemon's own puller stalls on large blobs where
+  `curl` reaches 40 MB/s on the same machine.
 
 ## Open
 

@@ -22,5 +22,4 @@ metadata:
   labels:
     app.kubernetes.io/part-of: involute
     app.kubernetes.io/instance: lan
-    app.kubernetes.io/instance: lan
     app.kubernetes.io/managed-by: kubectl

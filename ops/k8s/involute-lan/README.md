@@ -45,6 +45,11 @@ something else already holds it.
 | `20-involute-server.yaml` | ConfigMap `involute-config`, Deployment `involute-server` (init container `migrate`), Service (4200), PVC `involute-uploads` (5Gi) | yes |
 | `30-involute-web.yaml` | Deployment `involute-web`, Service `involute-web` (NodePort **30421**) | yes |
 | `45-dingtalk-org-sync-cronjob.yaml` | ConfigMap `involute-dingtalk-org-mapping`, CronJob `dingtalk-org-sync` (hourly) | **no** — optional, see §6 |
+| `kustomization.yaml` | the same four default resources as one set (`kubectl apply -k .`) | — |
+| `load-image.sh` | loads an image from a private registry into a node's docker, see §8 | — |
+
+The company-registry variant of these manifests lives next to this directory:
+`../involute-lan-harbor/` (overlay, loader pod). See §8.
 
 Cluster API version targeted: **k8s 1.16** (`apps/v1`, `batch/v1`, `v1` only).
 
@@ -69,6 +74,9 @@ into the first-run guide. Both are described in §5.
   * `docker.io/fakechris/involute-web:sha-256a7998d4f8`
   * `docker.io/fakechris/involute-cli:sha-256a7998d4f8` (only for the
     optional organisation sync)
+
+  On a cluster that cannot reach Docker Hub, these come from a company
+  registry instead — §8 has that route, measured and ready.
 
 ### Image tags
 
@@ -142,6 +150,15 @@ kubectl apply -f 10-postgres.yaml
 kubectl apply -f 20-involute-server.yaml
 kubectl apply -f 30-involute-web.yaml
 ```
+
+The same four files are also one set:
+
+```bash
+kubectl apply -k ops/k8s/involute-lan
+```
+
+On a cluster that cannot reach Docker Hub, apply the company-registry variant
+instead — §8.
 
 That is the whole preparation. Watch it come up:
 
@@ -325,3 +342,139 @@ Known limits of this deployment:
   becoming an administrator. The guide is the only way in.
 * The address is a **NodePort**, not an Ingress: the port on the node
   (30421) is part of the address and must be reachable from the browser.
+
+---
+
+## 8. Company registry (Harbor): deploying where Docker Hub is unreachable
+
+This section is the route this LAN instance was actually installed with. It is
+for clusters where the nodes cannot pull from Docker Hub — the situation on the
+company cluster this deployment came from, where **every** pull path was
+measured first and only one of them worked.
+
+### 8.1 What the measurements were
+
+| Path | Result |
+|---|---|
+| `registry-1.docker.io` from a node | ✗ the company DNS resolves it to a polluted address; TCP 443 does not connect. Other pods in this cluster have been in `ImagePullBackOff` for months for the same reason |
+| the mirror the nodes are configured with (`dockerhub.azk8s.cn`, in `/etc/systemd/system/docker.service.d/docker-options.conf`) | ✗ **403** for these nodes — their egress IP is not on the accelerator's allowlist. This is the root cause, and it is an allowlist question, not a network one |
+| public accelerators (`docker.1panel.live`, `docker.mybacc.com`, …) | ✗ about **24 KB/s** on the node, and `docker.mybacc.com` serves a `postgres:16-alpine` whose digest does not match the official one |
+| the company registry (`harbor.91jinrong.com`) | ✓ reachable from the node, credentials for the `base` project work for pulling and pushing |
+| `docker pull` **of the registry** on the node | ✗ the daemon's own puller stalls on big blobs: the same blob that `curl` fetches at **40 MB/s** from the same machine crawls at about **1 KB/s** through dockerd 18.09 |
+
+The last row is the reason for `load-image.sh`: the network is fine, the
+daemon's downloader is not.
+
+### 8.2 The route
+
+```
+build machine ──crane copy──▶ harbor.91jinrong.com/base/ ──load-image.sh──▶ node's docker
+```
+
+1. **Push to the company registry** — from a machine that can reach Docker Hub
+   (the registry itself cannot: its core API is behind the gateway, so
+   projects are created in the UI and images are pushed with an account that
+   has write access to the project):
+
+   ```bash
+   crane copy --platform linux/amd64 \
+     docker.io/fakechris/involute-server:sha-256a7998d4f8 \
+     harbor.91jinrong.com/base/involute-server:sha-256a7998d4f8
+   ```
+
+   `--platform linux/amd64` is not optional. On an ARM workstation a plain
+   `docker pull` + `docker push` produces an **arm64** image, which loads onto
+   an x86 node without any complaint and then fails with `exec format error`
+   when it runs. It happened here: the CLI image was arm64 on the node for
+   three hours before it was noticed.
+
+2. **Load the image onto the node** — the node's own docker, without touching
+   its configuration and without restarting it:
+
+   ```bash
+   kubectl apply -f ops/k8s/involute-lan-harbor/loader-pod.yaml
+   kubectl -n involute-lan exec -i involute-image-loader -- \
+     env DOCKER_CFG=/hostrootdocker/config.json bash -s \
+     base/involute-server sha-256a7998d4f8 < ops/k8s/involute-lan/load-image.sh
+   ```
+
+   The script fetches the manifest, the config blob and every layer with
+   `curl`, unpacks them into a legacy docker-archive, hands it to the daemon
+   over `/var/run/docker.sock` (`POST /images/load`) and then checks what the
+   node ended up with. It refuses to continue when the registry served a
+   different digest than expected, and it refuses to finish when the loaded
+   image is not the node's architecture. Both checks exist because both
+   mistakes happened here.
+
+   The optional third argument is the digest to expect:
+
+   ```bash
+   … bash -s base/involute-server sha-256a7998d4f8 \
+       sha256:2265c91b1642b94b862bb21ede58ad228f2d31813dd303445edd72f56cf93b3d \
+       < ops/k8s/involute-lan/load-image.sh
+   ```
+
+   Measured on the node this was written for: **8 s** for `postgres:16-alpine`
+   (292 MB), **22 s** for `involute-server` (1.05 GB). The tag has to be
+   **fully qualified** (`harbor.91jinrong.com/base/…`) — that is how the
+   kubelet recognises "the image is already on this machine".
+
+3. **Apply the variant** — same manifests, different registry:
+
+   ```bash
+   kubectl apply -k ops/k8s/involute-lan-harbor
+   ```
+
+   The overlay (`../involute-lan-harbor/kustomization.yaml`) changes the
+   registry and nothing else; the tags stay whatever the base manifests say,
+   so a new build is rolled forward by editing one tag in one file. After the
+   apply, no workload references `docker.io` any more.
+
+   Two things to know about this apply:
+
+   * it resets `APP_ORIGIN` to the empty value the manifests carry — if you
+     pinned the address (§3), patch it back:
+     ```bash
+     kubectl -n involute-lan patch configmap involute-config --type merge \
+       -p '{"data":{"APP_ORIGIN":"http://10.20.30.40:30421"}}'
+     ```
+   * on a cluster whose API server rejects schema validation for an unrelated
+     broken CRD, add `--validate=false`.
+
+   The optional organisation sync is not part of the overlay: apply
+   `45-dingtalk-org-sync-cronjob.yaml` and point its image at the company
+   registry as well:
+
+   ```bash
+   kubectl apply -f 45-dingtalk-org-sync-cronjob.yaml
+   kubectl -n involute-lan set image cronjob/dingtalk-org-sync \
+     sync=harbor.91jinrong.com/base/involute-cli:sha-256a7998d4f8
+   ```
+
+### 8.3 Things that bite on this route
+
+* **The registry must be resolvable inside a pod.** The node resolves it
+  through `/etc/hosts`, which a pod does not inherit; the loader pod therefore
+  carries a `hostAliases` entry. Without it the script fails with "could not
+  resolve host".
+* **Architecture is not checked by the registry, and not by `docker load`.**
+  Both the loader script and `crane copy --platform` exist for this.
+* **A pod cannot start an image the node does not have.** The loader pod runs
+  the image this deployment already runs, because it has what the script needs
+  (bash, curl, tar, gunzip, node). A node with no image on it at all has
+  nothing to start that pod from: load the first image from the node itself.
+* **`node` is the one dependency the script has** (JSON and the unix-socket
+  call to the daemon). CentOS 7 ships python2, not node, so running the
+  script straight on such a host needs node installed — the pod route above
+  needs nothing.
+
+### 8.4 The cheaper route, if the cluster may use a mirror
+
+Everything above exists because the node's egress IP is not on the
+accelerator's allowlist. That is one request to whoever runs it: add the
+nodes' egress IP to `dockerhub.azk8s.cn`, and the mirror that is **already
+configured on every node** — `/etc/systemd/system/docker.service.d/docker-options.conf`
+on each node, which sets `--registry-mirror=https://dockerhub.azk8s.cn` —
+starts working. Then `docker pull` works directly, the base manifests apply
+unchanged, and neither the registry nor `load-image.sh` is needed. Until that
+allowlist covers the cluster, this section is the route that works.
