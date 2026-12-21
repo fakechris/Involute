@@ -30,26 +30,28 @@ interface StateView {
   providers: ProviderView[];
 }
 
-const PROVIDERS: ProviderView[] = [
-  {
-    id: 'google',
-    name: 'Google',
-    label: 'Sign in with Google',
-    configured: true,
-    enabled: true,
-    startUrl: '/auth/google/start',
-    callbackUrl: 'http://localhost:4201/auth/google/callback',
-  },
-  {
-    id: 'dingtalk',
-    name: '钉钉',
-    label: '钉钉登录',
-    configured: false,
-    enabled: true,
-    startUrl: '/auth/dingtalk/start',
-    callbackUrl: 'http://localhost:4201/auth/dingtalk/callback',
-  },
-];
+const GOOGLE: ProviderView = {
+  id: 'google',
+  name: 'Google',
+  label: 'Sign in with Google',
+  configured: true,
+  enabled: true,
+  startUrl: '/auth/google/start',
+  callbackUrl: 'http://localhost:4201/auth/google/callback',
+};
+
+/** The line a fresh deployment offers but has no details for yet (INV-3372). */
+const DINGTALK: ProviderView = {
+  id: 'dingtalk',
+  name: '钉钉',
+  label: '钉钉登录',
+  configured: false,
+  enabled: true,
+  startUrl: '/auth/dingtalk/start',
+  callbackUrl: 'http://localhost:4201/auth/dingtalk/callback',
+};
+
+const PROVIDERS: ProviderView[] = [GOOGLE, DINGTALK];
 
 function state(overrides: Partial<StateView> = {}): StateView {
   return {
@@ -177,7 +179,7 @@ describe('the first-run guide (INV-3348)', () => {
   });
 
   it('asks for the application details and shows the address to register', async () => {
-    stubServer(state({ providers: [PROVIDERS[1]] }));
+    stubServer(state({ providers: [DINGTALK] }));
     renderGuide();
 
     expect(await screen.findByRole('heading', { name: /add the application details/i })).toBeVisible();
@@ -187,7 +189,7 @@ describe('the first-run guide (INV-3348)', () => {
   });
 
   it('saves the application details and then offers the line', async () => {
-    const { calls } = stubServer(state({ providers: [PROVIDERS[1]] }));
+    const { calls } = stubServer(state({ providers: [DINGTALK] }));
     renderGuide();
 
     fireEvent.change(await screen.findByLabelText('Application key'), { target: { value: 'the-app-key' } });
@@ -207,7 +209,7 @@ describe('the first-run guide (INV-3348)', () => {
   });
 
   it('shows the refusal when the details are not accepted', async () => {
-    stubServer(state({ providers: [PROVIDERS[1]] }), {
+    stubServer(state({ providers: [DINGTALK] }), {
       credentialsError: 'The application key and the application secret are both required.',
     });
     renderGuide();
