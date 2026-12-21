@@ -79,10 +79,14 @@ it day to day by people and agents.
 - a publish script for that registry (`scripts/publish-harbor.sh`) that mirrors
   the `sha-<12 hex>` tags into the company registry, refuses to push an image
   without `linux/amd64` and reads the registry back for the digests. It runs
-  inside the network (Jenkins), not in GitHub Actions: the registry has no
-  public DNS record, so GitHub-hosted runners cannot reach it. The Jenkins
-  pipeline that calls it is in the repository as well
-  (`ops/jenkins/publish-harbor.Jenkinsfile`).
+  inside the network, not in GitHub Actions: the registry has no public DNS
+  record, so GitHub-hosted runners cannot reach it. The Jenkins pipeline that
+  calls it is in the repository as well
+  (`ops/jenkins/publish-harbor.Jenkinsfile`) — but the company Jenkins master
+  reaches neither Docker Hub nor the registry today (measured 2026-12-21:
+  443 to Docker Hub closed, the registry unreachable from its network
+  segment), so publishing is currently done by an agent from a machine inside
+  the network.
 
 ## Open
 
