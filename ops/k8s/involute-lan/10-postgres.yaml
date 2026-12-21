@@ -7,8 +7,10 @@
 # One replica, one volume: this database is not replicated. Do not scale the
 # StatefulSet beyond 1 replica.
 #
-# Secrets: the password comes from the `involute-db` Secret (see
-# 50-secrets.example.yaml). It is never written into this file.
+# Secrets: none. The database trusts the network it sits in (`trust`), so the
+# cluster starts without a password anyone had to write down first. The Service
+# is a ClusterIP: nothing outside the cluster can reach it. A deployment that
+# needs a password sets `POSTGRES_PASSWORD` from a Secret instead.
 apiVersion: v1
 kind: Service
 metadata:
@@ -69,11 +71,10 @@ spec:
               value: "involute"
             - name: POSTGRES_USER
               value: "involute"
-            - name: POSTGRES_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: involute-db
-                  key: postgresPassword
+            # No password: the cluster trusts the pods that talk to it, so
+            # nothing has to be prepared before the instance runs.
+            - name: POSTGRES_HOST_AUTH_METHOD
+              value: "trust"
           readinessProbe:
             exec:
               command:

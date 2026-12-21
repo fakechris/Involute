@@ -16,7 +16,7 @@ import { startBugAutoAccept } from './bug-auto-accept.js';
 import type { PrismaClient } from '@prisma/client';
 
 import { PrismaClient as PrismaClientConstructor } from '@prisma/client';
-import { createServer, type Server as HttpServer } from 'node:http';
+import { createServer, type IncomingMessage, type Server as HttpServer } from 'node:http';
 import { join, extname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { existsSync, createReadStream, statSync } from 'node:fs';
@@ -25,9 +25,12 @@ import { GraphQLError } from 'graphql';
 import { createYoga } from 'graphql-yoga';
 
 import { createAuthenticationPlugin, createGraphQLContext } from './auth.js';
-import { getAllowedBrowserOrigins, handleAuthRoutes } from './auth-routes.js';
+import { getAllowedBrowserOrigins, handleAuthRoutes, type AuthProviderRuntime } from './auth-routes.js';
 import type { DingTalkConfiguration } from './auth-providers/dingtalk.js';
 import { resolveAllAuthProviders, resolveAuthProviders } from './auth-providers/registry.js';
+import { ProviderCredentialCache } from './auth-provider-credentials.js';
+import { ensureDeploymentSecrets, sealingEnvironment } from './deployment-secrets.js';
+import { FALLBACK_ORIGIN, originFromRequest, readWorkspaceOrigin, writeWorkspaceOrigin } from './workspace-origin.js';
 import { handleDocsRoutes } from './docs-routes.js';
 import { getExposedError } from './errors.js';
 import type { GoogleOAuthConfiguration } from './google-oauth.js';
@@ -52,7 +55,7 @@ import {
 import { loadRateLimitOverride } from './rate-limit-settings.js';
 import { createGraphQLSchema } from './schema.js';
 import { getServerEnvironment, loadServerEnvironment, type ServerEnvironment } from './environment.js';
-import type { OnboardingSetup } from './onboarding.js';
+import { resolveOnboardingSetup, type OnboardingSetup } from './onboarding.js';
 import { activeAdminCount } from './workspace-access.js';
 import { getUploadsDirectory } from './uploads.js';
 import { handleWebStatic } from './web-static.js';
@@ -140,6 +143,14 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
     await prisma.$connect();
   }
 
+  // The secrets this deployment signs with (INV-3372). The environment wins;
+  // a deployment that carries none generates them here and keeps them, so a
+  // restart does not change what it signs with.
+  const deploymentSecrets = await ensureDeploymentSecrets(prisma, process.env);
+  const sealEnv = sealingEnvironment(deploymentSecrets.secretKey, process.env);
+  const authToken = options.authToken ?? deploymentSecrets.authToken;
+  const viewerAssertionSecret = options.viewerAssertionSecret ?? deploymentSecrets.viewerAssertionSecret;
+
   // Semantic search (INV-927): the model loads on first use and a background
   // indexer embeds new and changed items.
   let semanticIndex: SemanticIndex | null = options.semanticIndex ?? null;
@@ -176,9 +187,9 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
         allowAdminFallback: options.allowAdminFallback ?? environment.allowAdminFallback,
         request,
         prisma,
-        authToken: options.authToken ?? environment.authToken,
+        authToken,
         semanticIndex,
-        viewerAssertionSecret: options.viewerAssertionSecret ?? environment.viewerAssertionSecret,
+        viewerAssertionSecret,
       });
       // Name the identity for the diagnosis page (INV-2406): its counts are keyed on a hash.
       if (context.viewer) {
@@ -202,9 +213,9 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
     },
     plugins: [createAuthenticationPlugin({
       allowAdminFallback: options.allowAdminFallback ?? environment.allowAdminFallback,
-      authToken: options.authToken ?? environment.authToken,
+      authToken,
       prisma,
-      viewerAssertionSecret: options.viewerAssertionSecret ?? environment.viewerAssertionSecret,
+      viewerAssertionSecret,
     })],
     schema: createGraphQLSchema(prisma),
   });
@@ -219,22 +230,80 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
 
   // Which sign-in lines this deployment offers (INV-1288). The public
   // deployment keeps Google; a private one names DingTalk instead.
-  const authProviderOptions = {
-    appOrigin: options.appOrigin ?? environment.appOrigin,
-    dingTalk: {
-      appKey: environment.dingTalkAppKey,
-      appSecret: environment.dingTalkAppSecret,
-      redirectUri: environment.dingTalkRedirectUri,
+  const enabledProviderIds = options.authProviderIds ?? environment.authProviderIds;
+
+  /**
+   * The address this deployment answers on (INV-3372).
+   *
+   * `APP_ORIGIN` wins when it is set. A deployment that carries none learns
+   * the address from the browser that opened the first-run guide and
+   * remembers it, so a fresh cluster needs nothing written down before it
+   * runs.
+   */
+  const configuredOrigin = options.appOrigin ?? environment.appOrigin;
+  let workspaceOrigin: string | null = await readWorkspaceOrigin(prisma);
+  const rememberOrigin = async (origin: string | null): Promise<void> => {
+    if (configuredOrigin || !origin) {
+      return;
+    }
+    workspaceOrigin = origin;
+    try {
+      await writeWorkspaceOrigin(prisma, origin);
+    } catch (error: unknown) {
+      console.error('Could not remember the address of this workspace.');
+      console.error(error);
+    }
+  };
+  const resolveAppOrigin = (request: IncomingMessage): string =>
+    configuredOrigin || workspaceOrigin || originFromRequest(request) || FALLBACK_ORIGIN;
+
+  /**
+   * The sign-in lines, with the credentials the operator typed into the
+   * first-run guide (INV-3372).
+   *
+   * The environment wins: a deployment that carries `DINGTALK_APP_KEY` keeps
+   * using exactly that. What the guide typed is the fallback, read from the
+   * database and cached for a moment, because it can change while the server
+   * runs.
+   */
+  const providerCredentials = new ProviderCredentialCache(prisma, sealEnv);
+  const resolveProviders = async (): Promise<AuthProviderRuntime> => {
+    const credentials = await providerCredentials.read();
+    const dingTalk = {
+      appKey: environment.dingTalkAppKey ?? credentials.get('dingtalk')?.clientId ?? null,
+      appSecret: environment.dingTalkAppSecret ?? credentials.get('dingtalk')?.clientSecret ?? null,
+      redirectUri: environment.dingTalkRedirectUri ?? credentials.get('dingtalk')?.redirectUri ?? null,
       scopes: environment.dingTalkScopes,
       ...options.dingTalk,
-    },
-    enabledProviderIds: options.authProviderIds ?? environment.authProviderIds,
-    googleOAuth,
+    };
+    const providerOptions = {
+      appOrigin: configuredOrigin || workspaceOrigin || FALLBACK_ORIGIN,
+      dingTalk,
+      enabledProviderIds,
+      googleOAuth: {
+        appOrigin: configuredOrigin || workspaceOrigin || FALLBACK_ORIGIN,
+        clientId: options.googleOAuth?.clientId ?? environment.googleOAuthClientId ?? credentials.get('google')?.clientId ?? null,
+        clientSecret: options.googleOAuth?.clientSecret ?? environment.googleOAuthClientSecret ?? credentials.get('google')?.clientSecret ?? null,
+        redirectUri: options.googleOAuth?.redirectUri ?? environment.googleOAuthRedirectUri ?? credentials.get('google')?.redirectUri ?? null,
+        scopes: options.googleOAuth?.scopes ?? ['openid', 'email', 'profile'],
+      } satisfies GoogleOAuthConfiguration,
+    };
+
+    return {
+      authProviders: resolveAuthProviders(providerOptions),
+      // Every supported line, so the first-run guide can show what is missing.
+      allAuthProviders: resolveAllAuthProviders(providerOptions),
+    };
   };
-  const authProviders = resolveAuthProviders(authProviderOptions);
-  // Every supported line, so the first-run guide can show what is missing.
-  const allAuthProviders = resolveAllAuthProviders(authProviderOptions);
-  const onboarding = options.onboarding ?? environment.onboarding;
+
+  // The setup code of the first-run guide. A deployment that carries a signing
+  // secret uses it; one that carries none uses the secret it generated for
+  // itself, so the guide always has a code to ask for.
+  const onboarding = options.onboarding ?? resolveOnboardingSetup({
+    ...process.env,
+    ONBOARDING_SETUP_SECRET: deploymentSecrets.onboardingSetupSecret,
+    VIEWER_ASSERTION_SECRET: deploymentSecrets.viewerAssertionSecret,
+  });
 
   const uploadsDir = options.uploadsDir ?? getUploadsDirectory();
 
@@ -354,10 +423,10 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
 
     const mcpAuth = {
       allowAdminFallback: options.allowAdminFallback ?? environment.allowAdminFallback,
-      authToken: options.authToken ?? environment.authToken,
+      authToken,
       prisma,
       semanticIndex,
-      viewerAssertionSecret: options.viewerAssertionSecret ?? environment.viewerAssertionSecret,
+      viewerAssertionSecret,
     };
 
     if (request.method === 'GET' && pathname.startsWith('/auth/github-app/')) {
@@ -422,10 +491,12 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
       return handleAuthRoutes({
         ...mcpAuth,
         adminEmails: environment.adminEmailAllowlist,
-        allAuthProviders,
-        appOrigin: options.appOrigin ?? environment.appOrigin,
-        authProviders,
+        appOrigin: resolveAppOrigin(request),
+        onProviderCredentialsChanged: () => providerCredentials.invalidate(),
+        rememberOrigin,
         onboarding,
+        resolveProviders,
+        sealEnv,
         request,
         response,
         sessionTtlSeconds: options.sessionTtlSeconds ?? environment.sessionTtlSeconds,
@@ -497,12 +568,33 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
         );
       } else {
         console.log(
-          `[onboarding] This workspace has no administrator. Setup code: ${onboarding.code}. Open ${options.appOrigin ?? environment.appOrigin}/onboarding and sign in to become the first administrator.`,
+          `[onboarding] This workspace has no administrator. Setup code: ${onboarding.code}. Open ${configuredOrigin || workspaceOrigin || 'the address of this deployment'}/onboarding and sign in to become the first administrator.`,
         );
       }
     }
   } catch (error: unknown) {
     console.error('Could not read the onboarding state.');
+    console.error(error);
+  }
+
+  // The API token (INV-3372). A deployment that had none in its environment
+  // got one here; a secret nobody can read is a secret nobody can use.
+  if (!process.env.AUTH_TOKEN?.trim()) {
+    console.log(`[deployment] API token: ${deploymentSecrets.authToken}`);
+  }
+
+  // Sign-in lines that are offered but have no credentials yet: the first-run
+  // guide collects them, so this is a state, not a failure.
+  try {
+    const { authProviders } = await resolveProviders();
+    const missing = authProviders.filter((provider) => !provider.isConfigured()).map((provider) => provider.label);
+    if (missing.length > 0) {
+      console.warn(
+        `[auth] No credentials yet for: ${missing.join(', ')}. The first-run guide asks for them.`,
+      );
+    }
+  } catch (error: unknown) {
+    console.error('Could not read the sign-in lines.');
     console.error(error);
   }
 
@@ -891,7 +983,7 @@ async function main(): Promise<void> {
   const startedServer = await startServer({
     appOrigin: environment.appOrigin,
     allowAdminFallback: environment.allowAdminFallback,
-    authToken: environment.authToken,
+    ...(environment.authToken ? { authToken: environment.authToken } : {}),
     port: environment.port,
   });
 

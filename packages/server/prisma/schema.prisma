@@ -1010,8 +1010,35 @@ model WorkspaceSettings {
   authProvider          String?
   /// When the workspace got its first administrator; null while it is new (INV-3348).
   onboardedAt           DateTime?
+  /// The address this workspace answers on, remembered when the deployment
+  /// carried no APP_ORIGIN (INV-3372). Null until the first-run guide knows it.
+  appOrigin             String?
   updatedAt             DateTime @default(now()) @updatedAt
   updatedById           String?  @db.Uuid
+}
+
+/// Secrets a deployment generates for itself when its environment carries none
+/// (INV-3372). The environment always wins; these rows are the fallback that
+/// keeps a restart from changing what the deployment signs with.
+model DeploymentSecret {
+  id        String   @id @default(uuid()) @db.Uuid
+  key       String   @unique
+  value     String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+/// Credentials an operator typed into the first-run guide (INV-3372): the
+/// AppKey/AppSecret of the account system this workspace signs in with.
+/// `clientSecret` is sealed; `clientId` and `redirectUri` are not secret.
+model AuthProviderCredential {
+  id           String   @id @default(uuid()) @db.Uuid
+  providerId   String   @unique
+  clientId     String
+  clientSecret String
+  redirectUri  String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 }
 
 /// Rate limits an administrator set in Settings (INV-2406). A single row, id "workspace";

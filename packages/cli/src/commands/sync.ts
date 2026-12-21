@@ -26,7 +26,9 @@
  * ```
  *
  * The credentials come from the environment (`DINGTALK_APP_KEY`,
- * `DINGTALK_APP_SECRET`), and the database from `DATABASE_URL` — the same
+ * `DINGTALK_APP_SECRET`) or, when it says nothing, from the details the
+ * operator typed into the first-run guide; the database comes from
+ * `DATABASE_URL` — the same
  * environment the server reads, so the same Secret in the cluster serves
  * both.
  */
@@ -34,6 +36,8 @@
 import type { Command } from 'commander';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+
+import type { PrismaClient } from '@prisma/client';
 
 import type { OrganizationSyncInput } from '@turnkeyai/involute-server/org-sync/types';
 
@@ -169,12 +173,12 @@ export async function runOrganizationSync(
   const { PrismaClient } = await import('@prisma/client');
   const { syncOrganization } = await import('@turnkeyai/involute-server/org-sync/engine');
 
-  const collected = await collect(options.provider, mappingPath);
-
   const prisma = new PrismaClient();
 
   try {
     await prisma.$connect();
+
+    const collected = await collect(options.provider, mappingPath, prisma);
 
     const summary = await syncOrganization({
       dryRun: options.dryRun ?? false,
@@ -230,14 +234,27 @@ export async function runOrganizationSync(
 async function collect(
   provider: OrganizationProviderId,
   mappingPath: string,
+  prisma: PrismaClient,
 ): Promise<{ input: OrganizationSyncInput; warnings: string[] }> {
   if (provider === 'dingtalk') {
-    const appKey = process.env.DINGTALK_APP_KEY?.trim();
-    const appSecret = process.env.DINGTALK_APP_SECRET?.trim();
+    let appKey = process.env.DINGTALK_APP_KEY?.trim() || null;
+    let appSecret = process.env.DINGTALK_APP_SECRET?.trim() || null;
+
+    // The environment wins. When it says nothing, the details the operator
+    // typed into the first-run guide are used (INV-3372): the sign-in flow and
+    // this job must read one application and one identity.
+    if (!appKey || !appSecret) {
+      const { resolveStoredProviderCredential } = await import(
+        '@turnkeyai/involute-server/auth-provider-credentials'
+      );
+      const stored = await resolveStoredProviderCredential(prisma, 'dingtalk');
+      appKey = appKey ?? stored?.clientId ?? null;
+      appSecret = appSecret ?? stored?.clientSecret ?? null;
+    }
 
     if (!appKey || !appSecret) {
       throw new Error(
-        'DINGTALK_APP_KEY and DINGTALK_APP_SECRET must be set (the same Secret the server reads).',
+        'No DingTalk application details: type them into the first-run guide, or set DINGTALK_APP_KEY and DINGTALK_APP_SECRET.',
       );
     }
 

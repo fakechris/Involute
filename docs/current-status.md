@@ -55,6 +55,10 @@ it day to day by people and agents.
 - a first-run guide that picks the account system (Google or DingTalk) and
   makes the first person who signs in the administrator
   ([permissions.md](./permissions.md) §1.1)
+- a deployment that needs nothing prepared: the secrets it signs with are
+  generated on first boot, and the account system's application details are
+  typed into the first-run guide, so a fresh cluster can be applied and set up
+  in the browser (`ops/k8s/involute-lan`)
 - per-team GitHub connections through a GitHub App
   ([github-connection.md](./github-connection.md)), webhook intake with
   watermark reconciliation and dead-letter quarantine

@@ -91,8 +91,16 @@ export interface OnboardingState {
  *
  * An explicit `ONBOARDING_SETUP_CODE` wins; otherwise the code is derived from
  * a deployment secret. With neither, the deployment runs in `open` mode.
+ *
+ * `ONBOARDING_SETUP_MODE=open` says so out loud: a deployment that has a
+ * secret but wants no code (a private one whose only colleague is the
+ * operator) says it in the environment rather than losing the secret.
  */
 export function resolveOnboardingSetup(env: NodeJS.ProcessEnv): OnboardingSetup {
+  if (env.ONBOARDING_SETUP_MODE?.trim().toLowerCase() === 'open') {
+    return { mode: 'open', code: null, key: null };
+  }
+
   const explicit = env.ONBOARDING_SETUP_CODE?.trim();
   if (explicit) {
     return { mode: 'setup-code', code: explicit, key: explicit };

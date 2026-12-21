@@ -15,8 +15,9 @@
 # lives in a ConfigMap so an operator can change it without rebuilding an
 # image: edit the ConfigMap and the next run picks it up.
 #
-# The job reads the same Secret the server reads (`involute-dingtalk`), so the
-# sign-in flow and the directory sync always use one app and one identity.
+# The job reads the same application the sign-in flow uses: the details the
+# operator typed into the first-run guide, kept in the database (INV-3372), or
+# the environment when it carries them. One app, one identity.
 #
 # `--prune` is deliberately NOT set. Without it, somebody who left a
 # department keeps their membership until an operator says otherwise. Add it
@@ -95,23 +96,15 @@ spec:
                     --provider dingtalk \
                     --mapping /etc/involute/dingtalk-org-mapping.json
               env:
-                - name: POSTGRES_PASSWORD
-                  valueFrom:
-                    secretKeyRef:
-                      name: involute-db
-                      key: postgresPassword
+                # No password: the database trusts the pods of this cluster.
                 - name: DATABASE_URL
-                  value: "postgresql://involute:$(POSTGRES_PASSWORD)@involute-db:5432/involute?schema=public"
+                  value: "postgresql://involute@involute-db:5432/involute?schema=public"
+                # The DingTalk details come from the database (what the
+                # first-run guide stored); set them here to override.
                 - name: DINGTALK_APP_KEY
-                  valueFrom:
-                    secretKeyRef:
-                      name: involute-dingtalk
-                      key: appKey
+                  value: ""
                 - name: DINGTALK_APP_SECRET
-                  valueFrom:
-                    secretKeyRef:
-                      name: involute-dingtalk
-                      key: appSecret
+                  value: ""
                 - name: INVOLUTE_CONFIG_PATH
                   value: "/tmp/involute-config.json"
               resources:

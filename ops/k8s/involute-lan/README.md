@@ -5,6 +5,12 @@ API server + nginx web front-end, reached by **IP address and port** — no
 domain, no Ingress — and initialised through the first-run guide with
 **DingTalk** sign-in.
 
+> **Nothing to prepare.** You apply these files on a cluster that has nothing
+> on it yet, and the instance asks for what it needs in the browser: the setup
+> code is in the server log, and the DingTalk application details are typed
+> into the guide. No Secret to create, no password to invent, no file to edit
+> before the first `kubectl apply`.
+
 > **Independence.** This deployment is completely independent of any other
 > Involute host. It has its own namespace, its own database, its own secrets
 > and its own services.
@@ -26,8 +32,7 @@ namespace, silently replaced. Different namespaces; same names inside.
 
 One more cluster-wide number: the **NodePort** (`30421`) must be free in the
 cluster, whatever the namespace. Change it in `30-involute-web.yaml` if
-something else already holds it, and put the same port in `APP_ORIGIN` and
-in the DingTalk redirect URL.
+something else already holds it.
 
 ---
 
@@ -40,60 +45,21 @@ in the DingTalk redirect URL.
 | `20-involute-server.yaml` | ConfigMap `involute-config`, Deployment `involute-server` (init container `migrate`), Service (4200), PVC `involute-uploads` (5Gi) | yes |
 | `30-involute-web.yaml` | Deployment `involute-web`, Service `involute-web` (NodePort **30421**) | yes |
 | `45-dingtalk-org-sync-cronjob.yaml` | ConfigMap `involute-dingtalk-org-mapping`, CronJob `dingtalk-org-sync` (hourly) | **no** — optional, see §6 |
-| `50-secrets.example.yaml` | Secret **template** — empty placeholders only | never (create the Secrets by hand) |
 
 Cluster API version targeted: **k8s 1.16** (`apps/v1`, `batch/v1`, `v1` only).
 
----
-
-## 1. The address: IP and port, and what it costs you
-
-The app is reached at `http://<node-lan-ip>:30421`. The web Service is a
-**NodePort** (30421) and `APP_ORIGIN` is set to the same address, so the
-browser, the API and the sign-in callback all live on **one origin** — which
-is what the server checks against.
-
-**Involute itself does not need a domain.** What does need care is the
-**DingTalk console**:
-
-| Thing | Where | Requirement |
-|---|---|---|
-| Redirect URL | DingTalk console → your app → 安全设置 → 重定向URL | Must match `DINGTALK_REDIRECT_URI` **byte for byte**: protocol, host, port, path, trailing slash |
-| Permissions | 权限管理 | `通讯录个人信息读权限` (reads the person's own email — without it the person cannot be admitted, because the workspace keys people by email) |
-
-DingTalk's OAuth2 QR login is a **browser** flow: the browser gets the code
-and is redirected back to your address. DingTalk's servers never call your
-address, so a LAN-only address is fine for the flow itself.
-
-The catch is the console's validation. DingTalk's own developer docs say the
-redirect URL must be an HTTPS domain in production, and that IP addresses are
-only tolerated for local debugging (`http://127.0.0.1:8000`). Whether a
-**private LAN IP** is accepted depends on your organisation's DingTalk
-configuration — it may be refused with `redirect_uri 非法`.
-
-So, in order of how much work each option is:
-
-1. **Try the IP first.** Register
-   `http://<node-lan-ip>:30421/auth/dingtalk/callback` exactly as the console
-   wants it and see what it says. Everything on the Involute side can be
-   verified with the IP alone: the guide, the setup code, the account-system
-   choice, the callback route.
-2. **If DingTalk refuses the IP**, give the address a name. Either add a
-   record to the LAN DNS (`involute.lan.example.com → 10.20.30.40`) or use a
-   public wildcard-DNS service such as `sslip.io`
-   (`involute.10-20-30-40.sslip.io` resolves to that IP). Then register
-   `http://involute.10-20-30-40.sslip.io:30421/auth/dingtalk/callback` and
-   put the same string in `APP_ORIGIN` and in the `redirectUri` secret.
-   **All three must be the same string**, and the browser must resolve it.
-
-The name matters to DingTalk, not to Involute: Involute only needs the origin
-the browser actually uses.
+There is **no Secret file** here on purpose. The deployment generates the
+secrets it signs with (API token, setup secret, sealing key) on first boot and
+keeps them in its database; the account system's application details are typed
+into the first-run guide. Both are described in §5.
 
 ---
 
-## 2. Prerequisites
+## 1. Prerequisites
 
 * `kubectl` with a context pointing at the target cluster.
+* **At least one node joined and `Ready`** — it is the address this deployment
+  answers on (§4, step 2).
 * A StorageClass for the Postgres and uploads volumes. This manifest does
   **not** pin one (it uses the cluster default); if the cluster has no
   default, add `storageClassName:` to both volume claims. The private
@@ -121,32 +87,53 @@ reuse a tag for a different build.
 
 ---
 
-## 3. Fill in the secrets
+## 2. The address: IP and port, and what it costs you
 
-The filled-in Secrets are **never** committed. Create them directly:
+The app is reached at `http://<node-lan-ip>:30421`. The web Service is a
+**NodePort** (30421), so no Ingress controller is needed and no domain has to
+be bought.
 
-```bash
-kubectl -n involute-lan create secret generic involute-auth \
-  --from-literal=authToken="$(openssl rand -hex 32)" \
-  --from-literal=viewerAssertionSecret="$(openssl rand -hex 32)" \
-  --from-literal=adminEmailAllowlist="" \
-  --from-literal=onboardingSetupSecret="$(openssl rand -hex 32)"
+**Involute itself does not need a domain.** What does need care is the
+**DingTalk console**:
 
-kubectl -n involute-lan create secret generic involute-db \
-  --from-literal=postgresPassword="$(openssl rand -hex 24 | tr -dc 'A-Za-z0-9._~-')"
+| Thing | Where | Requirement |
+|---|---|---|
+| Redirect URL | DingTalk console → your app → 安全设置 → 重定向URL | Must match the address the guide shows, byte for byte: protocol, host, port, path |
+| Permissions | 权限管理 | `通讯录个人信息读权限` (reads the person's own email — without it the person cannot be admitted, because the workspace keys people by email) |
 
-kubectl -n involute-lan create secret generic involute-dingtalk \
-  --from-literal=appKey="<钉钉 AppKey>" \
-  --from-literal=appSecret="<钉钉 AppSecret>" \
-  --from-literal=redirectUri="http://<node-lan-ip>:30421/auth/dingtalk/callback"
-```
+DingTalk's OAuth2 QR login is a **browser** flow: the browser gets the code
+and is redirected back to your address. DingTalk's servers never call your
+address, so a LAN-only address is fine for the flow itself.
 
-The namespace must exist before a namespaced Secret can be created — apply
-`00-namespace.yaml` first (§4), or create the namespace by hand.
+The catch is the console's validation. DingTalk's own developer docs say the
+redirect URL must be an HTTPS domain in production, and that IP addresses are
+only tolerated for local debugging (`http://127.0.0.1:8000`). Whether a
+**private LAN IP** is accepted depends on your organisation's DingTalk
+configuration — it may be refused with `redirect_uri 非法`.
+
+So, in order of how much work each option is:
+
+1. **Try the IP first.** The guide shows the exact address to register
+   (`http://<node-lan-ip>:30421/auth/dingtalk/callback`), and everything on
+   the Involute side works with the IP alone: the guide, the setup code, the
+   application details, the callback route.
+2. **If DingTalk refuses the IP**, give the address a name. Either add a
+   record to the LAN DNS (`involute.lan.example.com → 10.20.30.40`) or use a
+   public wildcard-DNS service such as `sslip.io`
+   (`involute.10-20-30-40.sslip.io` resolves to that IP). Open the guide
+   through that name and register the address it shows.
+
+   A **LAN DNS name has one advantage over an IP**: you can decide it *before*
+   the node exists. If the cluster is still coming up, or the node gets its
+   address by DHCP, the name stays valid and the console registration never
+   has to be redone — you point the DNS at the node once it joins.
+
+The name matters to DingTalk, not to Involute: Involute only needs the origin
+the browser actually uses.
 
 ---
 
-## 4. Apply
+## 3. Apply
 
 ```bash
 cd ops/k8s/involute-lan
@@ -156,52 +143,102 @@ kubectl apply -f 20-involute-server.yaml
 kubectl apply -f 30-involute-web.yaml
 ```
 
-Before applying `20-involute-server.yaml`, put the real address into the
-ConfigMap — one place, three consumers:
-
-```bash
-sed -i.bak 's|http://REPLACE_WITH_NODE_IP:30421|http://10.20.30.40:30421|' 20-involute-server.yaml
-```
-
-(`-i.bak` works the same on macOS and Linux; it leaves a `20-involute-server.yaml.bak` behind — delete it, it must not be committed.)
-
-`APP_ORIGIN` must be exactly what the browser will type. A mismatch shows up
-as a refused sign-in, not as a crash.
-
-Watch it come up:
+That is the whole preparation. Watch it come up:
 
 ```bash
 kubectl -n involute-lan get pods -w
 kubectl -n involute-lan logs -f deploy/involute-server
 ```
 
+The server applies its database migrations in an init container, so there is no
+migration job to run by hand.
+
+**The address.** Leave `APP_ORIGIN` in `20-involute-server.yaml` empty and the
+guide learns the address from the browser that opened it, then remembers it. To
+pin it instead, set it to exactly what the browser will type
+(`http://<node-lan-ip>:30421`) and re-apply:
+
+```bash
+kubectl -n involute-lan patch configmap involute-config \
+  --type merge -p '{"data":{"APP_ORIGIN":"http://10.20.30.40:30421"}}'
+kubectl -n involute-lan rollout restart deploy/involute-server
+```
+
 ---
 
-## 5. The first administrator (INV-3348)
+## 4. The first administrator, from an empty cluster
 
 This workspace starts empty: no administrator, no account system, no way in.
-The guide at `/onboarding` is the way in.
+The guide at `/onboarding` is the way in, and it asks for what it needs.
 
-1. The server prints the setup code in its log — once per start, while the
-   workspace still has no administrator:
+### Step 1 — read the setup code from the log
 
-   ```bash
-   kubectl -n involute-lan logs deploy/involute-server | grep onboarding
-   ```
+The server generates a setup secret on first boot (it keeps it, so the code is
+the same on every restart) and prints the code while the workspace has no
+administrator:
 
-   The code is derived from `ONBOARDING_SETUP_SECRET` (falling back to
-   `VIEWER_ASSERTION_SECRET`), so it is the same on every restart.
+```bash
+kubectl -n involute-lan logs deploy/involute-server | grep onboarding
+```
 
-2. Open `http://<node-lan-ip>:30421/onboarding`, type the code, and choose
-   the account system — **DingTalk** is the one this deployment offers.
+The same log carries the **API token** the MCP client and the CLI use — also
+generated on first boot, also printed once:
 
-3. Sign in with DingTalk. **That account is the administrator.** The guide
-   then shows what to do next: open the board, invite the team, connect a
-   repository.
+```bash
+kubectl -n involute-lan logs deploy/involute-server | grep "API token"
+```
 
-From then on the workspace offers DingTalk only, and sign-in is
-invite-only again: a colleague who has not been invited is refused with a
-clear reason instead of being let in.
+### Step 2 — open the guide
+
+Open `http://<node-lan-ip>:30421/onboarding` and type the setup code.
+
+### Step 3 — type the application details
+
+The guide shows the address to register in the DingTalk console and two
+fields: the **application key** (AppKey) and the **application secret**
+(AppSecret). Create the application in the DingTalk console, register the
+address the guide shows, and type the two values in.
+
+They are stored in the deployment's database, with the secret half sealed; they
+are never written into a file or a Kubernetes Secret. The environment still
+wins: a deployment that carries `DINGTALK_APP_KEY` and `DINGTALK_APP_SECRET`
+keeps using exactly those.
+
+### Step 4 — sign in
+
+Scan the code with DingTalk. **That account is the administrator.** The guide
+then shows what to do next: open the board, invite the team, connect a
+repository.
+
+From then on the workspace offers DingTalk only, and sign-in is invite-only
+again: a colleague who has not been invited is refused with a clear reason
+instead of being let in.
+
+---
+
+## 5. What the deployment keeps for itself
+
+| What | Where it comes from | Where it is |
+|---|---|---|
+| API token | generated on first boot | the database, printed in the log |
+| Setup secret of the guide | generated on first boot | the database |
+| Sealing key | generated on first boot | the database |
+| DingTalk application details | typed into the guide | the database, sealed |
+| The address | learned from the browser, or `APP_ORIGIN` | the database / the ConfigMap |
+
+The environment always wins over the database. A deployment that must carry
+its secrets in the environment (a cluster with a secret store, a policy that
+says so) sets `AUTH_TOKEN`, `VIEWER_ASSERTION_SECRET`, `ONBOARDING_SETUP_SECRET`,
+`INVOLUTE_SECRET_KEY`, `DINGTALK_APP_KEY`, `DINGTALK_APP_SECRET` and
+`DINGTALK_REDIRECT_URI` and leaves the database empty.
+
+One honest limit: without `INVOLUTE_SECRET_KEY` in the environment, the key
+that seals the application secret lives in the same database as the secret it
+seals — so database access means access to it. Set `INVOLUTE_SECRET_KEY` in the
+environment when that boundary matters.
+
+The database trusts the pods of its cluster (`trust`), so no password has to be
+prepared. Its Service is a ClusterIP: nothing outside the cluster reaches it.
 
 ---
 
@@ -234,6 +271,9 @@ What it does **not** do:
 * It does not guess. A colleague with **no email address** in DingTalk is
   reported (`peopleWithoutEmail`), not quietly dropped — and such a person
   cannot be admitted at all, because the workspace keys people by email.
+
+The job reads the application details the guide stored, so the sign-in flow
+and the directory sync always use one app and one identity.
 
 To turn it on, you need the real `deptId` values from your DingTalk
 organisation, then:
@@ -268,8 +308,9 @@ kubectl -n involute-lan exec deploy/involute-web -- curl -sS http://involute-ser
 # The address this deployment answers on
 kubectl -n involute-lan get svc involute-web
 
-# The setup code, while the workspace has no administrator
+# The setup code and the API token, while the workspace has no administrator
 kubectl -n involute-lan logs deploy/involute-server | grep onboarding
+kubectl -n involute-lan logs deploy/involute-server | grep "API token"
 
 # Run the organisation sync by hand
 kubectl -n involute-lan create job dingtalk-org-sync-now --from=cronjob/dingtalk-org-sync

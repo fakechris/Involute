@@ -106,24 +106,12 @@ export function getServerEnvironment(env: NodeJS.ProcessEnv = process.env): Serv
 
   const authProviderIds = parseAuthProviderIds(env.AUTH_PROVIDERS);
 
-  // A provider that is asked for but not configured is a misconfiguration, not a
-  // silent no-op: the person would see no button and think the workspace is broken.
-  // Only an explicit AUTH_PROVIDERS is a request; the default stays forgiving so
-  // a server without Google keeps working exactly as it did before INV-1288.
-  if (env.AUTH_PROVIDERS?.trim()) {
-    if (authProviderIds.includes('dingtalk') && (!dingTalkAppKey || !dingTalkAppSecret || !dingTalkRedirectUri)) {
-      throw new Error(
-        'AUTH_PROVIDERS includes dingtalk, which requires DINGTALK_APP_KEY, DINGTALK_APP_SECRET, and DINGTALK_REDIRECT_URI.',
-      );
-    }
-
-    if (authProviderIds.includes('google') && (!googleOAuthClientId || !googleOAuthClientSecret || !googleOAuthRedirectUri)) {
-      throw new Error(
-        'AUTH_PROVIDERS includes google, which requires GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET, and GOOGLE_OAUTH_REDIRECT_URI.',
-      );
-    }
-  }
-
+  // A provider that is asked for but not configured is a **state**, not a boot
+  // failure (INV-3372): the person standing in front of a fresh deployment
+  // types the account system's credentials into the first-run guide, because
+  // they do not have them before the instance exists. The server says so in
+  // its log at start-up, and the guide shows the provider as "needs
+  // credentials" instead of hiding it.
   if (authProviderIds.length === 0) {
     throw new Error('AUTH_PROVIDERS must name at least one sign-in line (google, dingtalk).');
   }
@@ -134,7 +122,9 @@ export function getServerEnvironment(env: NodeJS.ProcessEnv = process.env): Serv
 
   return {
     adminEmailAllowlist,
-    appOrigin: env.APP_ORIGIN?.trim() || 'http://localhost:4201',
+    // Empty means "not configured": the first-run guide learns the address from
+    // the browser that opened it (INV-3372). A configured address always wins.
+    appOrigin: env.APP_ORIGIN?.trim() || '',
     allowAdminFallback,
     authProviderIds,
     databaseUrl: env.DATABASE_URL ?? '',

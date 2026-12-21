@@ -63,7 +63,10 @@ function state(overrides: Partial<StateView> = {}): StateView {
 }
 
 /** The server answers the guide, the session and the two writes. */
-function stubServer(initial: StateView, options: { setupError?: string; providerError?: string } = {}) {
+function stubServer(
+  initial: StateView,
+  options: { setupError?: string; providerError?: string; credentialsError?: string } = {},
+) {
   const calls: { path: string; body: unknown }[] = [];
   let current = initial;
 
@@ -77,15 +80,27 @@ function stubServer(initial: StateView, options: { setupError?: string; provider
     if (url.endsWith('/auth/onboarding/setup')) {
       calls.push({ path: 'setup', body: JSON.parse(String(init?.body ?? '{}')) });
       if (options.setupError) return Response.json({ error: options.setupError }, { status: 401 });
-      current = state({ setupRequired: false, setupVerified: true });
+      current = state({ providers: current.providers, setupRequired: false, setupVerified: true });
       return Response.json({ verified: true });
+    }
+
+    if (url.endsWith('/auth/onboarding/credentials')) {
+      const body = JSON.parse(String(init?.body ?? '{}')) as { provider?: string; clientId?: string; clientSecret?: string };
+      calls.push({ path: 'credentials', body });
+      if (options.credentialsError) return Response.json({ error: options.credentialsError }, { status: 400 });
+      current = state({
+        providers: current.providers.map((provider) =>
+          provider.id === body.provider ? { ...provider, configured: true } : provider,
+        ),
+      });
+      return Response.json({ provider: body.provider, configured: true });
     }
 
     if (url.endsWith('/auth/onboarding/provider')) {
       const body = JSON.parse(String(init?.body ?? '{}')) as { provider?: string };
       calls.push({ path: 'provider', body });
       if (options.providerError) return Response.json({ error: options.providerError }, { status: 400 });
-      current = state({ selectedProvider: body.provider ?? null });
+      current = state({ providers: current.providers, selectedProvider: body.provider ?? null });
       return Response.json({ selectedProvider: body.provider ?? null });
     }
 
@@ -144,7 +159,7 @@ describe('the first-run guide (INV-3348)', () => {
     expect(await screen.findByRole('heading', { name: /choose the account system/i })).toBeVisible();
     expect(screen.getByText('Google')).toBeVisible();
     expect(screen.getByText('钉钉')).toBeVisible();
-    expect(screen.getByText('Not set up yet')).toBeVisible();
+    expect(screen.getByText('Needs the application details')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Use 钉钉' })).not.toBeInTheDocument();
   });
 
@@ -159,6 +174,49 @@ describe('the first-run guide (INV-3348)', () => {
 
     const signIn = await screen.findByRole('link', { name: 'Sign in with Google' });
     expect(signIn).toHaveAttribute('href', expect.stringContaining('/auth/google/start'));
+  });
+
+  it('asks for the application details and shows the address to register', async () => {
+    stubServer(state({ providers: [PROVIDERS[1]] }));
+    renderGuide();
+
+    expect(await screen.findByRole('heading', { name: /add the application details/i })).toBeVisible();
+    expect(screen.getByText('http://localhost:4201/auth/dingtalk/callback')).toBeVisible();
+    expect(screen.getByLabelText('Application key')).toBeVisible();
+    expect(screen.getByLabelText('Application secret')).toBeVisible();
+  });
+
+  it('saves the application details and then offers the line', async () => {
+    const { calls } = stubServer(state({ providers: [PROVIDERS[1]] }));
+    renderGuide();
+
+    fireEvent.change(await screen.findByLabelText('Application key'), { target: { value: 'the-app-key' } });
+    fireEvent.change(screen.getByLabelText('Application secret'), { target: { value: 'the-app-secret' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save the details' }));
+
+    await waitFor(() => expect(calls.some((call) => call.path === 'credentials')).toBe(true));
+    expect(calls.find((call) => call.path === 'credentials')?.body).toEqual({
+      provider: 'dingtalk',
+      clientId: 'the-app-key',
+      clientSecret: 'the-app-secret',
+    });
+
+    // The details are in: the line is chosen and the guide asks for the scan.
+    expect(await screen.findByRole('button', { name: 'Chosen' })).toBeVisible();
+    expect(screen.getByRole('link', { name: '钉钉登录' })).toBeVisible();
+  });
+
+  it('shows the refusal when the details are not accepted', async () => {
+    stubServer(state({ providers: [PROVIDERS[1]] }), {
+      credentialsError: 'The application key and the application secret are both required.',
+    });
+    renderGuide();
+
+    fireEvent.change(await screen.findByLabelText('Application key'), { target: { value: 'the-app-key' } });
+    fireEvent.change(screen.getByLabelText('Application secret'), { target: { value: 'the-app-secret' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save the details' }));
+
+    expect(await screen.findByText(/application key and the application secret/i)).toBeVisible();
   });
 
   it('says the workspace is set up once it has an administrator', async () => {
