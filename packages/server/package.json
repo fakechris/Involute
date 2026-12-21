@@ -18,6 +18,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./auth-provider-credentials": {
+      "types": "./dist/auth-provider-credentials.d.ts",
+      "import": "./dist/auth-provider-credentials.js"
+    },
     "./import-pipeline": {
       "types": "./dist/import-pipeline.d.ts",
       "import": "./dist/import-pipeline.js"

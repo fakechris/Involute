@@ -46,13 +46,29 @@ export function OnboardingPage() {
   const [code, setCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // The account system whose details are being typed (INV-3372).
+  const [editing, setEditing] = useState<string | null>(null);
+  const [clientId, setClientId] = useState('');
+  const [clientSecret, setClientSecret] = useState('');
 
   const load = useCallback(async () => {
     try {
       const response = await fetch(`${getServerBaseUrl()}/auth/onboarding`, { credentials: 'include' });
       if (!response.ok) throw new Error('The server did not answer.');
-      setState((await response.json()) as OnboardingState);
+      const next = (await response.json()) as OnboardingState;
+      setState(next);
       setError(null);
+      // The account system this deployment offers but has no details for is the
+      // one the operator has to fill in first — but only while none of them is
+      // ready: a workspace that can sign somebody in already does not need the
+      // form opened for it.
+      setEditing((current) => {
+        if (current) return current;
+        const ready = next.providers.some((provider) => provider.enabled && provider.configured);
+        if (ready) return null;
+        const waiting = next.providers.find((provider) => provider.enabled && !provider.configured);
+        return waiting?.id ?? null;
+      });
     } catch {
       setError('The server did not answer. Check that it is running, then reload this page.');
     }
@@ -98,6 +114,30 @@ export function OnboardingPage() {
     if (failure) setError(failure);
   }
 
+  /**
+   * Save the application details, then choose the account system (INV-3372).
+   *
+   * The details are typed here, not written into a file before the deployment
+   * exists: the person standing in front of a new instance creates the
+   * application while they set it up.
+   */
+  async function saveDetails(providerId: string) {
+    const failure = await post('/auth/onboarding/credentials', {
+      provider: providerId,
+      clientId,
+      clientSecret,
+    });
+    if (failure) {
+      setError(failure);
+      return;
+    }
+    setClientId('');
+    setClientSecret('');
+    setEditing(null);
+    const selectionFailure = await post('/auth/onboarding/provider', { provider: providerId });
+    if (selectionFailure) setError(selectionFailure);
+  }
+
   if (!state) {
     return (
       <main>
@@ -109,6 +149,8 @@ export function OnboardingPage() {
   }
 
   const selected = state.providers.find((provider) => provider.id === state.selectedProvider) ?? null;
+  // The account system whose details are being typed right now.
+  const editingProvider = state.providers.find((provider) => provider.id === editing) ?? null;
   // A line the deployment does not offer, or has no credentials for, cannot
   // sign anybody in.
   const signInProvider = selected && selected.configured && selected.enabled ? selected : null;
@@ -193,15 +235,10 @@ export function OnboardingPage() {
                       ? 'Not offered by this deployment'
                       : provider.configured
                         ? 'Ready'
-                        : 'Not set up yet'
-                  }
-                  detail={
-                    provider.enabled && provider.configured
-                      ? undefined
-                      : `Add its credentials to the server, then reload this page. Callback address: ${provider.callbackUrl}`
+                        : 'Needs the application details'
                   }
                   trailing={
-                    provider.enabled && provider.configured ? (
+                    !provider.enabled ? undefined : provider.configured ? (
                       <Btn
                         variant={state.selectedProvider === provider.id ? 'subtle' : 'accent'}
                         disabled={busy}
@@ -209,7 +246,11 @@ export function OnboardingPage() {
                       >
                         {state.selectedProvider === provider.id ? 'Chosen' : `Use ${provider.name}`}
                       </Btn>
-                    ) : undefined
+                    ) : (
+                      <Btn variant="accent" disabled={busy} onClick={() => setEditing(provider.id)}>
+                        Add the details
+                      </Btn>
+                    )
                   }
                 />
               ))}
@@ -217,9 +258,43 @@ export function OnboardingPage() {
           </section>
         ) : null}
 
+        {editingProvider && !state.setupRequired ? (
+          <section>
+            <h2>{step + 2}. Add the application details</h2>
+            <p>
+              Register this address in {editingProvider.name}, then type the application key and the application
+              secret here.
+            </p>
+            <p className="mono">{editingProvider.callbackUrl}</p>
+            <Field label="Application key">
+              <TextInput
+                autoComplete="off"
+                onChange={(event) => setClientId(event.target.value)}
+                placeholder="The key from the application page"
+                value={clientId}
+              />
+            </Field>
+            <Field label="Application secret">
+              <TextInput
+                autoComplete="off"
+                onChange={(event) => setClientSecret(event.target.value)}
+                type="password"
+                value={clientSecret}
+              />
+            </Field>
+            <Btn
+              variant="accent"
+              disabled={busy || clientId.trim().length === 0 || clientSecret.trim().length === 0}
+              onClick={() => void saveDetails(editingProvider.id)}
+            >
+              {busy ? 'Saving…' : 'Save the details'}
+            </Btn>
+          </section>
+        ) : null}
+
         {selected && !state.setupRequired ? (
           <section>
-            <h2>{step + 2}. Sign in</h2>
+            <h2>{editingProvider ? step + 3 : step + 2}. Sign in</h2>
             <p>Sign in with {selected.name}. That account becomes the administrator.</p>
             <a
               className="ui-action ui-action--accent ui-action--md"

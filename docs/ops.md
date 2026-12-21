@@ -308,13 +308,23 @@ Open https://involute.example.com/onboarding and sign in to become the first adm
 ```
 
 The code is derived from `ONBOARDING_SETUP_SECRET` (or
-`VIEWER_ASSERTION_SECRET`), so it is the same on every restart and is never
-written to the database. Set `ONBOARDING_SETUP_CODE` to choose it yourself.
-With neither secret the deployment runs open — the first sign-in becomes the
-administrator — and the server warns about it in the log.
+`VIEWER_ASSERTION_SECRET`), so it is the same on every restart. Set
+`ONBOARDING_SETUP_CODE` to choose it yourself. A deployment that carries
+neither secret makes one for itself on first boot and keeps it in the
+database, so the guide always has a code to ask for; `ONBOARDING_SETUP_MODE=open`
+says out loud that the deployment wants none, and the server warns about it in
+the log.
 
 The operator opens `/onboarding`, types the code, chooses the account system
 (Google or DingTalk) and signs in; that account is the administrator.
+
+The account system's own application details (a DingTalk AppKey and AppSecret)
+are typed into the same guide — the operator creates the application while
+setting the instance up, so it cannot be in the environment beforehand. The
+guide shows the address to register in the console; the details are stored in
+the deployment's database with the secret half sealed. The environment still
+wins: a deployment that carries `DINGTALK_APP_KEY` and `DINGTALK_APP_SECRET`
+uses exactly those.
 
 To name administrators without the guide, use `ADMIN_EMAIL_ALLOWLIST`, or
 re-assert one explicitly:

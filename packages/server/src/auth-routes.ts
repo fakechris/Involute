@@ -5,6 +5,8 @@ import type { PrismaClient } from '@prisma/client';
 import type { ServerResponse, IncomingMessage } from 'node:http';
 
 import { resolveRequestAuthentication, type GraphQLContextOptions } from './auth.js';
+import { saveProviderCredential } from './auth-provider-credentials.js';
+import { originFromRequest } from './workspace-origin.js';
 import { describeAuthProviders } from './auth-providers/registry.js';
 import { upsertProviderUser } from './auth-providers/identity.js';
 import type { AuthProvider } from './auth-providers/types.js';
@@ -34,10 +36,22 @@ import {
 
 export interface AuthRouteOptions extends Omit<GraphQLContextOptions, 'request'> {
   appOrigin: string;
-  /** The sign-in lines this deployment offers (INV-1288). */
-  authProviders: readonly AuthProvider[];
-  /** Every supported sign-in line, so onboarding can show what is missing. */
-  allAuthProviders: readonly AuthProvider[];
+  /**
+   * The sign-in lines, resolved per request (INV-3372): the credentials an
+   * operator types into the first-run guide live in the database, so they can
+   * change while the server runs.
+   */
+  resolveProviders: () => Promise<AuthProviderRuntime>;
+  /** Called after the operator saves credentials, so the cache forgets them. */
+  onProviderCredentialsChanged?: () => void;
+  /**
+   * Remembers the address the operator came from (INV-3372): a deployment that
+   * carries no APP_ORIGIN learns it here, where the setup code proves that the
+   * person in front of the browser owns the installation.
+   */
+  rememberOrigin?: (origin: string | null) => Promise<void>;
+  /** The environment that seals the credentials the operator types in. */
+  sealEnv?: NodeJS.ProcessEnv;
   /** Emails that may bootstrap an admin; the allowlist is provider-neutral. */
   adminEmails: readonly string[];
   /** The first-run guide: setup code, mode and cookie key (INV-3348). */
@@ -47,42 +61,67 @@ export interface AuthRouteOptions extends Omit<GraphQLContextOptions, 'request'>
   sessionTtlSeconds: number;
 }
 
+/** The sign-in lines, as the routes need them. */
+export interface AuthProviderRuntime {
+  /** The sign-in lines this deployment offers (INV-1288). */
+  authProviders: readonly AuthProvider[];
+  /** Every supported sign-in line, so onboarding can show what is missing. */
+  allAuthProviders: readonly AuthProvider[];
+}
+
+/** The options every handler in this module works with. */
+type AuthRouteContext = AuthRouteOptions & AuthProviderRuntime;
+
 export async function handleAuthRoutes(options: AuthRouteOptions): Promise<boolean> {
   const pathname = getPathname(options.request.url);
 
+  // Everything this module answers lives under /auth/. Everything else is the
+  // API or the web app, and must not pay for resolving the sign-in lines.
+  if (!pathname.startsWith('/auth/')) {
+    return false;
+  }
+
+  const { authProviders, allAuthProviders } = await options.resolveProviders();
+  const runtime: AuthRouteContext = { ...options, authProviders, allAuthProviders };
+
   if (pathname === '/auth/onboarding') {
-    await handleOnboardingState(options);
+    await handleOnboardingState(runtime);
     return true;
   }
 
   if (pathname === '/auth/onboarding/setup') {
-    await handleOnboardingSetup(options);
+    await handleOnboardingSetup(runtime);
     return true;
   }
 
   if (pathname === '/auth/onboarding/provider') {
-    await handleOnboardingProvider(options);
+    await handleOnboardingProvider(runtime);
     return true;
   }
 
-  const providerRoute = matchProviderRoute(pathname, options.authProviders);
+  if (pathname === '/auth/onboarding/credentials') {
+    await handleOnboardingCredentials(runtime);
+    return true;
+  }
+
+  const providerRoute = matchProviderRoute(pathname, authProviders);
 
   if (providerRoute) {
     if (providerRoute.step === 'start') {
-      await handleProviderStart(options, providerRoute.provider);
+      await handleProviderStart(runtime, providerRoute.provider);
     } else {
-      await handleProviderCallback(options, providerRoute.provider);
+      await handleProviderCallback(runtime, providerRoute.provider);
     }
     return true;
   }
 
   if (pathname === '/auth/session') {
-    await handleSessionRequest(options);
+    await handleSessionRequest(runtime);
     return true;
   }
 
   if (pathname === '/auth/logout') {
-    await handleLogoutRequest(options);
+    await handleLogoutRequest(runtime);
     return true;
   }
 
@@ -92,14 +131,16 @@ export async function handleAuthRoutes(options: AuthRouteOptions): Promise<boole
 /**
  * The first-run guide (INV-3348).
  *
- * Three small endpoints, all public, because the person standing in front of a
+ * Four small endpoints, all public, because the person standing in front of a
  * fresh deployment is not signed in yet:
  *
  * - `GET  /auth/onboarding`          what state the workspace is in;
  * - `POST /auth/onboarding/setup`    check the setup code;
+ * - `POST /auth/onboarding/credentials` type the account system's application
+ *   details (INV-3372);
  * - `POST /auth/onboarding/provider` choose the account system.
  */
-async function handleOnboardingState(options: AuthRouteOptions): Promise<void> {
+async function handleOnboardingState(options: AuthRouteContext): Promise<void> {
   const { allAuthProviders, appOrigin, onboarding, prisma, request, response } = options;
 
   if (request.method === 'OPTIONS') {
@@ -136,7 +177,7 @@ async function handleOnboardingState(options: AuthRouteOptions): Promise<void> {
   respondJson(response, 200, state, buildResponseOptions(appOrigin, request.headers.origin));
 }
 
-async function handleOnboardingSetup(options: AuthRouteOptions): Promise<void> {
+async function handleOnboardingSetup(options: AuthRouteContext): Promise<void> {
   const { appOrigin, onboarding, request, response } = options;
 
   if (request.method === 'OPTIONS') {
@@ -169,6 +210,10 @@ async function handleOnboardingSetup(options: AuthRouteOptions): Promise<void> {
     return;
   }
 
+  // The person proved they own this deployment, so the address they came from
+  // is the address this deployment answers on (INV-3372).
+  await options.rememberOrigin?.(originFromRequest(request));
+
   respondJson(
     response,
     200,
@@ -182,7 +227,7 @@ async function handleOnboardingSetup(options: AuthRouteOptions): Promise<void> {
   );
 }
 
-async function handleOnboardingProvider(options: AuthRouteOptions): Promise<void> {
+async function handleOnboardingProvider(options: AuthRouteContext): Promise<void> {
   const { allAuthProviders, appOrigin, prisma, request, response } = options;
 
   if (request.method === 'OPTIONS') {
@@ -252,8 +297,113 @@ async function handleOnboardingProvider(options: AuthRouteOptions): Promise<void
   respondJson(response, 200, { selectedProvider: provider.id }, buildResponseOptions(appOrigin, request.headers.origin));
 }
 
+/**
+ * `POST /auth/onboarding/credentials` — the account system's own credentials
+ * (INV-3372).
+ *
+ * The person standing in front of a brand-new deployment does not have the
+ * DingTalk AppKey and AppSecret yet: the application is created *because* they
+ * are setting the instance up. So they type them here, where the setup code
+ * proves they own the installation.
+ *
+ * The secret half is sealed before it is stored; the key half is not a secret.
+ * The environment still wins — a deployment that carries `DINGTALK_APP_KEY`
+ * keeps using exactly that, and nothing is written to the database.
+ */
+async function handleOnboardingCredentials(options: AuthRouteContext): Promise<void> {
+  const { appOrigin, prisma, request, response } = options;
+
+  if (request.method === 'OPTIONS') {
+    respondCorsPreflight(response, appOrigin, request.headers.origin);
+    return;
+  }
+
+  if (request.method !== 'POST') {
+    respondJson(response, 405, { error: 'Method not allowed.' });
+    return;
+  }
+
+  const body = await readJsonBody(request);
+  const providerId = typeof body.provider === 'string' ? body.provider.trim().toLowerCase() : '';
+  const clientId = readString(body, 'clientId') ?? readString(body, 'appKey');
+  const clientSecret = readString(body, 'clientSecret') ?? readString(body, 'appSecret');
+  const redirectUri = readString(body, 'redirectUri');
+
+  if (!providerId || !clientId || !clientSecret) {
+    respondJson(
+      response,
+      400,
+      { error: 'The application key and the application secret are both required.' },
+      buildResponseOptions(appOrigin, request.headers.origin),
+    );
+    return;
+  }
+
+  if (!options.allAuthProviders.some((candidate) => candidate.id === providerId)) {
+    respondJson(
+      response,
+      400,
+      { error: 'That account system is not one this deployment knows.' },
+      buildResponseOptions(appOrigin, request.headers.origin),
+    );
+    return;
+  }
+
+  // Whoever may set the credentials is the person who owns the installation:
+  // the setup code proves it before the first administrator exists, and an
+  // administrator proves it afterwards.
+  if (!isSetupVerified(options) && !(await isAdminRequest(options))) {
+    respondJson(
+      response,
+      403,
+      { error: 'Enter the setup code before saving credentials.' },
+      buildResponseOptions(appOrigin, request.headers.origin),
+    );
+    return;
+  }
+
+  const effectiveRedirectUri = redirectUri ?? `${appOrigin.replace(/\/$/, '')}/auth/${providerId}/callback`;
+
+  await saveProviderCredential(
+    prisma,
+    { providerId, clientId, clientSecret, redirectUri: effectiveRedirectUri },
+    options.sealEnv,
+  );
+  options.onProviderCredentialsChanged?.();
+
+  respondJson(
+    response,
+    200,
+    { provider: providerId, configured: true, callbackUrl: effectiveRedirectUri },
+    buildResponseOptions(appOrigin, request.headers.origin),
+  );
+}
+
+/** Whether this request carries the session of an administrator. */
+async function isAdminRequest(options: AuthRouteContext): Promise<boolean> {
+  const authentication = await resolveRequestAuthentication({
+    allowAdminFallback: false,
+    authToken: options.authToken ?? '',
+    prisma: options.prisma,
+    request: toFetchRequest(options.request, options.appOrigin),
+    viewerAssertionSecret: options.viewerAssertionSecret ?? null,
+  });
+
+  return authentication.viewer?.globalRole === 'ADMIN';
+}
+
+/** One string field of a JSON body, trimmed; null when it is not a string. */
+function readString(body: Record<string, unknown>, key: string): string | null {
+  const value = body[key];
+  if (typeof value !== 'string') {
+    return null;
+  }
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
 /** Whether this browser proved the setup code (or the deployment runs open). */
-function isSetupVerified(options: AuthRouteOptions): boolean {
+function isSetupVerified(options: AuthRouteContext): boolean {
   if (options.onboarding.mode === 'open') return true;
   const cookie = readCookieValue(options.request.headers.cookie ?? null, ONBOARDING_SETUP_COOKIE_NAME);
   return verifySetupToken(options.onboarding.key, cookie);
@@ -333,7 +483,7 @@ function getPathname(url: string | undefined): string {
 }
 
 async function handleProviderStart(
-  options: AuthRouteOptions,
+  options: AuthRouteContext,
   provider: AuthProvider,
 ): Promise<void> {
   const { appOrigin, response } = options;
@@ -356,7 +506,7 @@ async function handleProviderStart(
 }
 
 async function handleProviderCallback(
-  options: AuthRouteOptions,
+  options: AuthRouteContext,
   provider: AuthProvider,
 ): Promise<void> {
   const { appOrigin, adminEmails, prisma, request, response, sessionTtlSeconds } = options;
@@ -420,7 +570,7 @@ async function handleSessionRequest({
   request,
   response,
   viewerAssertionSecret,
-}: AuthRouteOptions): Promise<void> {
+}: AuthRouteContext): Promise<void> {
   if (request.method === 'OPTIONS') {
     respondCorsPreflight(response, appOrigin, request.headers.origin);
     return;
@@ -477,7 +627,7 @@ async function handleLogoutRequest({
   prisma,
   request,
   response,
-}: AuthRouteOptions): Promise<void> {
+}: AuthRouteContext): Promise<void> {
   if (request.method === 'OPTIONS') {
     respondCorsPreflight(response, appOrigin, request.headers.origin);
     return;

@@ -241,6 +241,7 @@ import { COMMIT_UNVERIFIED_WARNING } from './commit-check.js';
 import { noteReportBeyondHandoff, readHandoff } from './agent-request-handoff-card.js';
 import { clearWorkSchedule, setWorkSchedule } from './work-schedule.js';
 import { APP_ADMIN_ONLY_MESSAGE, githubConfigured, githubWebhookUrl, instanceAppTokenSource, loadInstanceApp, startAppManifest } from './github-app.js';
+import { resolveEffectiveOrigin } from './workspace-origin.js';
 import { connectToken, listConnectionRepositories, startInstall } from './github-connections.js';
 import { attachmentBatcher } from './attachment-batcher.js';
 import { reviewDeliveryBatcher } from './review-delivery.js';
@@ -4060,11 +4061,12 @@ const resolvers = {
     githubSetup: async (_parent: unknown, _args: unknown, context: GraphQLContext) => {
       if (!context.viewer) throw createValidationError('Sign in to see how this deployment connects to GitHub.');
       const environment = getServerEnvironment();
+      const appOrigin = await resolveEffectiveOrigin(context.prisma);
       const app = await loadInstanceApp(context.prisma);
       const last = await context.prisma.inboundGitHubDelivery.findFirst({ orderBy: { receivedAt: 'desc' }, select: { receivedAt: true } });
       return {
         secretKeyConfigured: hasSecretKey(),
-        webhookUrl: githubWebhookUrl(environment.appOrigin),
+        webhookUrl: githubWebhookUrl(appOrigin),
         envWebhookSecret: Boolean(process.env.GITHUB_WEBHOOK_SECRET?.trim()),
         envToken: Boolean(process.env.GITHUB_TOKEN?.trim()),
         app: app
@@ -5252,11 +5254,12 @@ const resolvers = {
           teams,
         });
         const environment = getServerEnvironment();
-        const mailRuntime = { appOrigin: environment.appOrigin, email: environment.notificationEmail };
+        const appOrigin = await resolveEffectiveOrigin(context.prisma);
+        const mailRuntime = { appOrigin, email: environment.notificationEmail };
         const delivery = await deliverInvite(
           { email: user.email, inviterName: viewer.name },
           {
-            appOrigin: environment.appOrigin,
+            appOrigin,
             send: isNotificationEmailReady(mailRuntime) ? createNotificationEmailSender(environment.notificationEmail) : null,
           },
         );
@@ -6372,7 +6375,10 @@ const resolvers = {
     ): Promise<{ message?: string | null; success: boolean; postUrl: string | null; manifest: string | null }> =>
       runMutationWithReason(async () => {
         if (!context.viewer) throw createValidationError(APP_ADMIN_ONLY_MESSAGE);
-        const started = await startAppManifest(context.prisma, context.viewer, { ...args.input, appOrigin: getServerEnvironment().appOrigin });
+        const started = await startAppManifest(context.prisma, context.viewer, {
+          ...args.input,
+          appOrigin: await resolveEffectiveOrigin(context.prisma),
+        });
         return { success: true as const, postUrl: started.postUrl, manifest: started.manifest };
       }, { success: false as const, postUrl: null, manifest: null }),
     githubInstallStart: async (_parent: unknown, args: { teamId: string }, context: GraphQLContext) =>

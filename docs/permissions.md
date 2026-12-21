@@ -10,6 +10,11 @@ A workspace signs in with **one account system**: Google, DingTalk, or (later)
 another one the deployment supports. The workspace picks it during the
 first-run guide; until then, every configured line is offered.
 
+A line that is offered but has no credentials is not a dead end: the operator
+types the account system's application details into the guide (§1.1), and the
+line becomes ready. The environment still wins — a deployment that carries
+`DINGTALK_APP_KEY` and `DINGTALK_APP_SECRET` uses exactly those.
+
 An account gets in when **one** of these is true, checked in this order:
 
 1. A user row already exists for the email and is not suspended. This covers
@@ -36,13 +41,20 @@ once:
    value derived from `ONBOARDING_SETUP_SECRET` (or `VIEWER_ASSERTION_SECRET`),
    or set outright with `ONBOARDING_SETUP_CODE`. It is printed in the server
    log while the workspace has no administrator.
-2. They choose the **account system** the workspace signs in with.
-3. The first person who signs in through it becomes the **administrator**.
+2. They type the **application details** of the account system they want the
+   workspace to sign in with (the AppKey and AppSecret of a DingTalk
+   application). The guide shows the address to register in the account
+   system's console. The details are stored in the deployment's database with
+   the secret half sealed; the environment still wins over them.
+3. They choose the **account system** the workspace signs in with.
+4. The first person who signs in through it becomes the **administrator**.
 
 Without the setup code, a sign-in on such a workspace is refused with "This
-workspace has no administrator yet" — the guide is the only way in, and a
-deployment with no signing secret at all runs open: the first sign-in becomes
-the administrator, and the server says so in its log.
+workspace has no administrator yet" — the guide is the only way in. A
+deployment that carries no signing secret makes one for itself on first boot
+and keeps it, so the guide always has a code to ask for; a deployment that
+wants no code says so with `ONBOARDING_SETUP_MODE=open`, and the server says
+so in its log.
 
 Once the workspace has an administrator, the guide is closed and the
 invite-only rule above applies to everybody, exactly as before. A sign-in
