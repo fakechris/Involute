@@ -86,6 +86,11 @@ So, in order of how much work each option is:
    put the same string in `APP_ORIGIN` and in the `redirectUri` secret.
    **All three must be the same string**, and the browser must resolve it.
 
+   A **LAN DNS name has one advantage over an IP**: you can decide it *before*
+   the node exists. If the cluster is still coming up, or the node gets its
+   address by DHCP, the name stays valid and the console registration never
+   has to be redone — you point the DNS at the node once it joins.
+
 The name matters to DingTalk, not to Involute: Involute only needs the origin
 the browser actually uses.
 
@@ -94,10 +99,14 @@ the browser actually uses.
 ## 2. Prerequisites
 
 * `kubectl` with a context pointing at the target cluster.
+* **At least one node joined and `Ready`.** Its IP is the address this
+  deployment answers on, so it is the first thing to read (§3, step 2).
 * A StorageClass for the Postgres and uploads volumes. This manifest does
   **not** pin one (it uses the cluster default); if the cluster has no
   default, add `storageClassName:` to both volume claims. The private
   deployment in `../involute-private/` uses `local`.
+* A DingTalk enterprise app (AppKey + AppSecret) and a redirect URL that the
+  console accepts — see §1 for what to do when it refuses a bare IP.
 * The three images pullable from the cluster:
   * `docker.io/fakechris/involute-server:sha-9c25b41d7b12`
   * `docker.io/fakechris/involute-web:sha-9c25b41d7b12`
@@ -121,7 +130,70 @@ reuse a tag for a different build.
 
 ---
 
-## 3. Fill in the secrets
+## 3. The order of operations
+
+The order matters, and it is **not** "deploy the cluster, then configure the
+console". Three real dependencies fix it:
+
+* the node's IP exists only once the node has joined the cluster;
+* the server refuses to start without the DingTalk credentials (it reads
+  `DINGTALK_APP_KEY` at start-up and exits when `AUTH_PROVIDERS` lists
+  `dingtalk` without them), so the Secret must exist **before** the Pod;
+* the `redirectUri` inside that Secret must contain the final address, so the
+  console comes **before** the Secret.
+
+### Step 1 — the namespace
+
+```bash
+kubectl apply -f 00-namespace.yaml
+```
+
+Nothing below can be created before this exists.
+
+### Step 2 — read the node's address
+
+```bash
+kubectl get nodes -o wide
+```
+
+Take the **Internal IP** of the node your browser will reach. A node that has
+not joined yet has no IP — wait for `Ready`, or use a LAN DNS name (§1,
+option 2) that you can decide now and point at the node later.
+
+Check the NodePort is still free in this cluster (it is cluster-wide, not
+per namespace):
+
+```bash
+kubectl get svc -A | grep 30421
+```
+
+The Involute application does not have to be running for you to know this
+address: it is the node's address plus a port from the manifest.
+
+### Step 3 — write the address into the manifest
+
+One place, three consumers (the ConfigMap, the DingTalk console, the
+`redirectUri` secret):
+
+```bash
+sed -i.bak 's|http://REPLACE_WITH_NODE_IP:30421|http://10.20.30.40:30421|' 20-involute-server.yaml
+```
+
+(`-i.bak` works the same on macOS and Linux; it leaves a
+`20-involute-server.yaml.bak` behind — delete it, it must not be committed.)
+
+`APP_ORIGIN` must be exactly what the browser will type. A mismatch shows up
+as a refused sign-in, not as a crash.
+
+### Step 4 — register the sign-in in the DingTalk console
+
+Now that the address is fixed, register
+`http://<node-lan-ip>:30421/auth/dingtalk/callback` as the redirect URL, grant
+the permission for reading the person's own email, and take the **AppKey** and
+**AppSecret** from the console. These two values are the only ones in this
+whole deployment you cannot generate yourself.
+
+### Step 5 — create the Secrets
 
 The filled-in Secrets are **never** committed. Create them directly:
 
@@ -141,39 +213,50 @@ kubectl -n involute-lan create secret generic involute-dingtalk \
   --from-literal=redirectUri="http://<node-lan-ip>:30421/auth/dingtalk/callback"
 ```
 
-The namespace must exist before a namespaced Secret can be created — apply
-`00-namespace.yaml` first (§4), or create the namespace by hand.
+The `redirectUri` must be the same string as `APP_ORIGIN` plus
+`/auth/dingtalk/callback`.
 
----
-
-## 4. Apply
+### Step 6 — start the workloads
 
 ```bash
-cd ops/k8s/involute-lan
-kubectl apply -f 00-namespace.yaml
 kubectl apply -f 10-postgres.yaml
 kubectl apply -f 20-involute-server.yaml
 kubectl apply -f 30-involute-web.yaml
 ```
 
-Before applying `20-involute-server.yaml`, put the real address into the
-ConfigMap — one place, three consumers:
-
-```bash
-sed -i.bak 's|http://REPLACE_WITH_NODE_IP:30421|http://10.20.30.40:30421|' 20-involute-server.yaml
-```
-
-(`-i.bak` works the same on macOS and Linux; it leaves a `20-involute-server.yaml.bak` behind — delete it, it must not be committed.)
-
-`APP_ORIGIN` must be exactly what the browser will type. A mismatch shows up
-as a refused sign-in, not as a crash.
-
-Watch it come up:
+### Step 7 — watch it come up
 
 ```bash
 kubectl -n involute-lan get pods -w
 kubectl -n involute-lan logs -f deploy/involute-server
 ```
+
+Then §5: the setup code, the guide, and the first administrator.
+
+If a Pod refuses to start, the most common cause is a Secret that does not
+exist yet — the server stays in `CreateContainerConfigError` when
+`involute-dingtalk` is missing, and the Pod stays `Pending` when
+`involute-db` is missing.
+
+---
+
+## 4. What the order looks like at a glance
+
+```text
+node joins the cluster ──► read its IP ──► fix APP_ORIGIN ──► register in DingTalk
+                                                                   │
+                                     create the Secrets ◄──────────┘
+                                              │
+                          apply postgres ─► apply server ─► apply web
+                                              │
+                                    first administrator signs in
+```
+
+A shorter path exists if you would rather not deal with an IP at all: decide
+on a LAN DNS name (`involute.lan.example.com`) **before** the node is even
+provisioned, register that name in the DingTalk console, and put it in
+`APP_ORIGIN`. The address then survives a DHCP change and the console
+registration never has to be redone.
 
 ---
 
