@@ -60,6 +60,7 @@ export function isDingTalkConfigured(configuration: DingTalkConfiguration): bool
 export function createDingTalkAuthProvider(configuration: DingTalkConfiguration): AuthProvider {
   return {
     id: 'dingtalk',
+    name: '钉钉',
     label: '钉钉登录',
     isConfigured: () => isDingTalkConfigured(configuration),
     buildAuthorizationUrl: (state) => {

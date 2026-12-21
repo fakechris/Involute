@@ -39,7 +39,7 @@ vi.mock('./routes/IssuePage', async () => {
 function renderApp(
   session: 'signed-out' | 'signed-in',
   graphql: (operation: string, variables: { query?: string }) => Response | Promise<Response>,
-  provider: AuthProviderDescriptor | null = { id: 'google', startUrl: '/auth/google/start', label: 'Sign in with Google' },
+  provider: AuthProviderDescriptor | null = { id: 'google', name: 'Google', startUrl: '/auth/google/start', label: 'Sign in with Google' },
 ) {
   vi.stubGlobal('fetch', vi.fn(async (req: string, init?: RequestInit) => {
     if (req.endsWith('/auth/session')) return Response.json({
@@ -113,7 +113,7 @@ describe('expired session query failures', () => {
       if (req.endsWith('/auth/session')) return Response.json({
         authMode: 'session', authenticated: true,
         viewer: { id: 'viewer-1', email: 'viewer@example.test', name: 'Viewer', globalRole: 'USER' },
-        authProviders: [{ id: 'google', startUrl: '/auth/google/start', label: 'Sign in with Google' }], googleOAuthConfigured: true,
+        authProviders: [{ id: 'google', name: 'Google', startUrl: '/auth/google/start', label: 'Sign in with Google' }], googleOAuthConfigured: true,
       });
       void init;
       return signedIn ? Response.json({ data: null }) : graphqlAuthError();
@@ -280,7 +280,7 @@ describe('expired session query failures', () => {
       (operation, { query }) => operation === 'BoardPage'
         ? query ? graphqlAuthError() : boardResponse()
         : Response.json({ data: null }),
-      { id: 'dingtalk', label: '钉钉登录', startUrl: '/auth/dingtalk/start' },
+      { id: 'dingtalk', name: '钉钉', label: '钉钉登录', startUrl: '/auth/dingtalk/start' },
     );
 
     fireEvent.click(await screen.findByRole('button', { name: 'Filter' }));

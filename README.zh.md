@@ -45,7 +45,17 @@
 
 一个 `involute-aio` 镜像跑 API、执行迁移并伺服 Web 应用；只有 Postgres 在容器外。完整多容器方案见[本地栈快速开始](#本地栈快速开始)。
 
-### 2. 接入 Agent
+### 2. 成为第一个管理员
+
+打开应用，按 `/onboarding` 的初始化向导走：
+
+1. **证明这台部署归你管。** 工作区还没有管理员时，服务器会在日志里打印安装码，把它填进页面。
+2. **选择账户体系。** Google 或钉钉——这个工作区所有人以后都用你选的那一种登录。
+3. **登录。** 这个账号就是管理员。
+
+安装码由 `ONBOARDING_SETUP_SECRET`（缺省用 `VIEWER_ASSERTION_SECRET`）派生，因此重启不变、也不会写进数据库；想自己指定就用 `ONBOARDING_SETUP_CODE`。两者都没有时部署是「开放」的：第一个登录的人直接成为管理员，服务器也会在日志里说明这一点。详见[第一个管理员](#第一个管理员)。
+
+### 3. 接入 Agent
 
 ```bash
 codex mcp add involute --url http://localhost:4200/mcp
@@ -53,7 +63,7 @@ codex mcp add involute --url http://localhost:4200/mcp
 
 Claude Code、Cursor、Opencode 等客户端的接入、token 与轮换见 [docs/agent-setup.md](docs/agent-setup.md)。Agent 侧的协议纪律在 skill 包里：[skills/involute/SKILL.md](skills/involute/SKILL.md)。
 
-### 3. 或者用 CLI
+### 4. 或者用 CLI
 
 ```bash
 npm install -g @turnkeyai/involute
@@ -165,6 +175,8 @@ PORT=4200
 - `GOOGLE_OAUTH_CLIENT_SECRET` —— Google OAuth client secret
 - `GOOGLE_OAUTH_REDIRECT_URI` —— API 服务处理的 Google 回调地址
 - `ADMIN_EMAIL_ALLOWLIST` —— 逗号分隔的邮箱白名单，命中的用户成为 `ADMIN`
+- `ONBOARDING_SETUP_SECRET` —— 派生首启安装码用的密钥；缺省用 `VIEWER_ASSERTION_SECRET`
+- `ONBOARDING_SETUP_CODE` —— 直接指定安装码，不走派生
 - `SESSION_TTL_SECONDS` —— 浏览器会话存活秒数
 - `SEED_DEFAULT_ADMIN` —— 仅限开发/测试的开关，播种 `admin@involute.local`；本地验收流程之外保持 `false`
 - `PRISMA_BASELINE_EXISTING_SCHEMA` —— 一次性升级开关：已有 schema 但没有 `_prisma_migrations` 历史的存量库使用
@@ -446,6 +458,12 @@ pnpm --filter @turnkeyai/involute exec node dist/index.js config set viewer-asse
 ```
 
 Web UI 可通过 `VITE_INVOLUTE_VIEWER_ASSERTION` 或 localStorage 键 `involute.viewerAssertion` 使用同一签名 assertion。
+
+## 第一个管理员
+
+全新工作区里一个人也没有。`/onboarding` 的初始化向导带第一个人走完：用服务器日志里的安装码证明这台部署归你管，选定账户体系（Google 或钉钉），登录——这个账号就是管理员。之后工作区只用这一种账户体系登录，其余人仍按邀请制。
+
+安装码由 `ONBOARDING_SETUP_SECRET`（缺省 `VIEWER_ASSERTION_SECRET`）派生，重启不变；`ONBOARDING_SETUP_CODE` 可直接指定。两者都没有时部署是开放的：第一个登录的人直接成为管理员，服务器会在日志里警告。`ADMIN_EMAIL_ALLOWLIST` 仍然有效且仍然优先：在他们登录之前就把管理员点名。
 
 ## 认证与权限
 

@@ -49,7 +49,7 @@ describe('auth provider registry (INV-1288)', () => {
     });
 
     expect(describeAuthProviders(providers)).toEqual([
-      { id: 'google', label: 'Sign in with Google', startUrl: '/auth/google/start' },
+      { id: 'google', name: 'Google', label: 'Sign in with Google', startUrl: '/auth/google/start' },
     ]);
   });
 
@@ -62,7 +62,7 @@ describe('auth provider registry (INV-1288)', () => {
     });
 
     expect(describeAuthProviders(providers)).toEqual([
-      { id: 'dingtalk', label: '钉钉登录', startUrl: '/auth/dingtalk/start' },
+      { id: 'dingtalk', name: '钉钉', label: '钉钉登录', startUrl: '/auth/dingtalk/start' },
     ]);
   });
 });

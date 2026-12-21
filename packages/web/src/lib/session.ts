@@ -14,6 +14,8 @@ export interface SessionViewer {
 /** A sign-in line this server offers (INV-1288). */
 export interface AuthProviderDescriptor {
   id: string;
+  /** The short name of the account system: "Google", "钉钉". */
+  name: string;
   label: string;
   startUrl: string;
 }
@@ -24,6 +26,10 @@ export interface SessionState {
   /** The sign-in buttons to show, in order. Empty on a server that offers none. */
   authProviders: AuthProviderDescriptor[];
   googleOAuthConfigured: boolean;
+  /** The workspace has no administrator yet: the first-run guide is waiting (INV-3348). */
+  onboardingRequired: boolean;
+  /** The account system this workspace signs in with, or null before it is chosen. */
+  selectedProvider: string | null;
   viewer: SessionViewer | null;
 }
 
@@ -41,6 +47,8 @@ export async function fetchSessionState(): Promise<SessionState> {
     return {
       ...payload,
       authProviders: payload.authProviders ?? [],
+      onboardingRequired: payload.onboardingRequired ?? false,
+      selectedProvider: payload.selectedProvider ?? null,
     };
   } catch (error) {
     console.error('Failed to fetch session state.', error);
@@ -49,6 +57,8 @@ export async function fetchSessionState(): Promise<SessionState> {
       authenticated: false,
       authProviders: [],
       googleOAuthConfigured: false,
+      onboardingRequired: false,
+      selectedProvider: null,
       viewer: null,
     };
   }

@@ -19,7 +19,7 @@
 
 import type { PrismaClient, User } from '@prisma/client';
 
-import { admitUser } from '../workspace-access.js';
+import { admitUser, type AdmitUserOptions } from '../workspace-access.js';
 import { linkLegacyIdentity } from './legacy.js';
 import type { AuthProviderProfile, SignInProvider } from './types.js';
 
@@ -45,6 +45,7 @@ export async function upsertProviderUser(
   profile: AuthProviderProfile,
   provider: SignInProvider,
   adminEmails: readonly string[],
+  options: AdmitUserOptions = {},
 ): Promise<ProviderSignInResult> {
   const existingBySubject = await prisma.userIdentity.findUnique({
     where: { provider_subject: { provider: provider.id, subject: provider.subject } },
@@ -70,7 +71,10 @@ export async function upsertProviderUser(
   }
 
   const existing = existingBySubject?.user ?? existingByEmail;
-  const user = await admitUser(prisma, profile, existing, adminEmails);
+  const user = await admitUser(prisma, profile, existing, adminEmails, {
+    ...options,
+    providerId: provider.id,
+  });
 
   // The identity is the provider's record of this person; the policy above has
   // already decided whether the person may be here.

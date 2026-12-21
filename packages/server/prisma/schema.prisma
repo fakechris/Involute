@@ -1005,6 +1005,11 @@ model WorkspaceSettings {
   defaultTeamIds        String[] @default([])
   membersCanInvite      Boolean  @default(false)
   membersCanCreateTeams Boolean  @default(false)
+  /// The account system this workspace signs in with ("google", "dingtalk", …).
+  /// Null until onboarding chooses one (INV-3348).
+  authProvider          String?
+  /// When the workspace got its first administrator; null while it is new (INV-3348).
+  onboardedAt           DateTime?
   updatedAt             DateTime @default(now()) @updatedAt
   updatedById           String?  @db.Uuid
 }

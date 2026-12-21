@@ -45,7 +45,23 @@ English | [中文](README.zh.md) | [User manual](docs/manual/README.md)
 
 One `involute-aio` image runs the API, applies migrations, and serves the web app; only Postgres is external. For the full multi-container stack, see [Local stack quick start](#local-stack-quick-start).
 
-### 2. Connect an agent
+### 2. Become the first administrator
+
+Open the app and follow the setup guide at `/onboarding`:
+
+1. **Prove you own this deployment.** The server prints a setup code in its log
+   when the workspace has no administrator yet. Copy it into the page.
+2. **Choose the account system.** Google or DingTalk — everybody in this
+   workspace signs in with the one you pick.
+3. **Sign in.** That account becomes the administrator.
+
+The code is derived from `ONBOARDING_SETUP_SECRET` (or `VIEWER_ASSERTION_SECRET`),
+so it is stable across restarts and is never stored in the database. Set
+`ONBOARDING_SETUP_CODE` to choose the code yourself. Without either, the
+deployment runs open: the first person who signs in becomes the administrator,
+and the server says so in its log. Read more in [First administrator](#first-administrator).
+
+### 3. Connect an agent
 
 ```bash
 codex mcp add involute --url http://localhost:4200/mcp
@@ -53,7 +69,7 @@ codex mcp add involute --url http://localhost:4200/mcp
 
 Claude Code, Cursor, Opencode, and other clients, tokens, and rotation are covered in [docs/agent-setup.md](docs/agent-setup.md). The agent-facing protocol discipline lives in the skill pack: [skills/involute/SKILL.md](skills/involute/SKILL.md).
 
-### 3. Or drive it from the CLI
+### 4. Or drive it from the CLI
 
 ```bash
 npm install -g @turnkeyai/involute
@@ -165,6 +181,8 @@ Optional but recommended server variables:
 - `GOOGLE_OAUTH_CLIENT_SECRET` — Google OAuth client secret
 - `GOOGLE_OAUTH_REDIRECT_URI` — Google callback URL handled by the API server
 - `ADMIN_EMAIL_ALLOWLIST` — comma-separated allowlist of emails that should become `ADMIN`
+- `ONBOARDING_SETUP_SECRET` — secret the first-run setup code is derived from; defaults to `VIEWER_ASSERTION_SECRET`
+- `ONBOARDING_SETUP_CODE` — the setup code itself, if you would rather set it than derive it
 - `SESSION_TTL_SECONDS` — browser session lifetime in seconds
 - `SEED_DEFAULT_ADMIN` — dev/test-only switch to seed `admin@involute.local`; keep this `false` outside local acceptance flows
 - `PRISMA_BASELINE_EXISTING_SCHEMA` — one-time upgrade switch for pre-migration databases that already have the schema but no `_prisma_migrations` history
@@ -446,6 +464,20 @@ pnpm --filter @turnkeyai/involute exec node dist/index.js config set viewer-asse
 ```
 
 The web UI can use the same signed assertion via `VITE_INVOLUTE_VIEWER_ASSERTION` or localStorage key `involute.viewerAssertion`.
+
+## First administrator
+
+A fresh workspace has nobody in it. The setup guide at `/onboarding` walks the
+first person through it: prove you own the deployment with the setup code from
+the server log, choose the account system (Google or DingTalk), sign in — and
+that account is the administrator. The workspace then signs in with that
+account system only, and everybody else is invite-only as before.
+
+The setup code comes from `ONBOARDING_SETUP_SECRET` (or `VIEWER_ASSERTION_SECRET`),
+so it survives restarts; `ONBOARDING_SETUP_CODE` sets it outright. Without
+either secret the deployment runs open — the first sign-in becomes the
+administrator — and the server warns about it in its log. `ADMIN_EMAIL_ALLOWLIST`
+still works and still wins: it names the administrators before they ever sign in.
 
 ## Auth and permissions
 

@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_PORT } from './constants.js';
 import { parseAuthProviderIds } from './auth-providers/registry.js';
 import { normalizeDatabaseUrl } from './database-url.js';
+import { resolveOnboardingSetup, type OnboardingSetup } from './onboarding.js';
 
 const currentDirectory = dirname(fileURLToPath(import.meta.url));
 
@@ -24,6 +25,8 @@ export interface ServerEnvironment {
   googleOAuthClientSecret: string | null;
   googleOAuthRedirectUri: string | null;
   notificationEmail: NotificationEmailEnvironment;
+  /** The first-run guide: setup code and mode (INV-3348). */
+  onboarding: OnboardingSetup;
   port: number;
   requireGoogleOAuth: boolean;
   sessionTtlSeconds: number;
@@ -144,6 +147,7 @@ export function getServerEnvironment(env: NodeJS.ProcessEnv = process.env): Serv
     googleOAuthClientSecret,
     googleOAuthRedirectUri,
     notificationEmail,
+    onboarding: resolveOnboardingSetup(env),
     port: Number.isFinite(port) && port > 0 ? port : DEFAULT_PORT,
     requireGoogleOAuth,
     sessionTtlSeconds: Number.isFinite(sessionTtlSeconds) && sessionTtlSeconds > 0

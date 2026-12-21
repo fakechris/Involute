@@ -11,6 +11,7 @@ import { NotificationsBell } from './components/NotificationsBell';
 import { NeedsYouNavLink } from './components/NeedsYouNavLink';
 import { IssueDrawerHost } from './components/IssueDrawerHost';
 import { ShellTeamsSync } from './app/ShellTeamsSync';
+import { OnboardingPage } from './app/OnboardingPage';
 import { SignInPage } from './app/SignInPage';
 import { ImageHostConfig } from './components/ImageHostConfig';
 import { RateLimitNotice } from './components/RateLimitNotice';
@@ -1463,7 +1464,10 @@ export function App() {
         </header>
 
         <div className="app-shell__content" data-route={location.pathname}>
-          {authenticationFailed && !sessionExpired ? <SignInPage session={session} authError={authError} /> : restoringPage ? (
+          {authenticationFailed && !sessionExpired ? (
+            // A workspace with no administrator waits for the first one (INV-3348).
+            session?.onboardingRequired ? <OnboardingPage /> : <SignInPage session={session} authError={authError} />
+          ) : restoringPage ? (
             <main><PageBody><LoadingState>Restoring your page…</LoadingState></PageBody></main>
           ) : (
           <RouteErrorBoundary resetKey={location.pathname}>
@@ -1491,6 +1495,7 @@ export function App() {
               <Route path="/work/:id" element={<WorkContextPage />} />
               <Route path="/todo" element={<AttentionPage />} />
               <Route path="/extension/connect" element={<ExtensionConnectPage />} />
+              <Route path="/onboarding" element={<OnboardingPage />} />
               <Route path="/inbox" element={<InboxPage />} />
               <Route path="/my-issues" element={<MyIssuesPage />} />
               <Route path="/views" element={<ViewsPage />} />

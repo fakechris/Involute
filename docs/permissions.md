@@ -6,8 +6,11 @@ follow it. Decisions recorded here were made on 2026-09-28.
 
 ## 1. Who can sign in
 
-Google sign-in is the only door. An account gets in when **one** of these is
-true, checked in this order:
+A workspace signs in with **one account system**: Google, DingTalk, or (later)
+another one the deployment supports. The workspace picks it during the
+first-run guide; until then, every configured line is offered.
+
+An account gets in when **one** of these is true, checked in this order:
 
 1. A user row already exists for the email and is not suspended. This covers
    everyone who has signed in before and everyone who was **invited** (an
@@ -22,6 +25,32 @@ Anyone else is refused at the callback with "This workspace is invite-only.
 Ask an admin to invite you." No row is created for them.
 
 A suspended person (§2.4) is refused even though their row exists.
+
+### 1.1 The first administrator (INV-3348)
+
+A workspace that never had an administrator has nobody to ask for an
+invitation, so the first-run guide at `/onboarding` opens the door exactly
+once:
+
+1. The operator proves they own the deployment with the **setup code** — a
+   value derived from `ONBOARDING_SETUP_SECRET` (or `VIEWER_ASSERTION_SECRET`),
+   or set outright with `ONBOARDING_SETUP_CODE`. It is printed in the server
+   log while the workspace has no administrator.
+2. They choose the **account system** the workspace signs in with.
+3. The first person who signs in through it becomes the **administrator**.
+
+Without the setup code, a sign-in on such a workspace is refused with "This
+workspace has no administrator yet" — the guide is the only way in, and a
+deployment with no signing secret at all runs open: the first sign-in becomes
+the administrator, and the server says so in its log.
+
+Once the workspace has an administrator, the guide is closed and the
+invite-only rule above applies to everybody, exactly as before. A sign-in
+through an account system the workspace did not choose is refused with "This
+workspace signs in with a different account system."
+
+`ADMIN_EMAIL_ALLOWLIST` still works and still wins: it names administrators
+before they ever sign in.
 
 ## 2. Workspace roles
 

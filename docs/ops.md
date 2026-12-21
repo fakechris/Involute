@@ -299,7 +299,25 @@ Set `INVOLUTE_WEBHOOK_URL` and `INVOLUTE_WEBHOOK_SECRET` together. Multiple comm
 
 ## First admin
 
-Production bootstrap is `ADMIN_EMAIL_ALLOWLIST` plus Google OAuth. To re-assert:
+A fresh production workspace has nobody in it. The server prints the setup
+code in its log while that is true:
+
+```
+[onboarding] This workspace has no administrator. Setup code: 4F2A-9C31-77B0-0E5D.
+Open https://involute.example.com/onboarding and sign in to become the first administrator.
+```
+
+The code is derived from `ONBOARDING_SETUP_SECRET` (or
+`VIEWER_ASSERTION_SECRET`), so it is the same on every restart and is never
+written to the database. Set `ONBOARDING_SETUP_CODE` to choose it yourself.
+With neither secret the deployment runs open — the first sign-in becomes the
+administrator — and the server warns about it in the log.
+
+The operator opens `/onboarding`, types the code, chooses the account system
+(Google or DingTalk) and signs in; that account is the administrator.
+
+To name administrators without the guide, use `ADMIN_EMAIL_ALLOWLIST`, or
+re-assert one explicitly:
 
 ```bash
 docker compose --env-file .env.production -f docker-compose.prod.images.yml run --rm \

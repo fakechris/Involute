@@ -88,6 +88,15 @@ domain is approved in workspace settings, or when their email is on
 `ADMIN_EMAIL_ALLOWLIST`. A DingTalk account with **no email address** cannot
 be admitted, and the refusal says so.
 
+### The first administrator
+
+A workspace with nobody in it opens a setup guide at `/onboarding`: the
+operator types the setup code from the server log, chooses the account system
+(DingTalk here), signs in — and that account is the administrator. The setup
+code is derived from `INVOLUTE_VIEWER_ASSERTION_SECRET`, so it is the same on
+every restart; set `ONBOARDING_SETUP_CODE` to choose it outright. Read it with
+`kubectl -n involute logs deploy/involute-server`.
+
 ---
 
 ## 1b. Organisation sync: DingTalk departments → Involute teams (INV-1288)

@@ -26,7 +26,8 @@ import { createYoga } from 'graphql-yoga';
 
 import { createAuthenticationPlugin, createGraphQLContext } from './auth.js';
 import { getAllowedBrowserOrigins, handleAuthRoutes } from './auth-routes.js';
-import { resolveAuthProviders } from './auth-providers/registry.js';
+import type { DingTalkConfiguration } from './auth-providers/dingtalk.js';
+import { resolveAllAuthProviders, resolveAuthProviders } from './auth-providers/registry.js';
 import { handleDocsRoutes } from './docs-routes.js';
 import { getExposedError } from './errors.js';
 import type { GoogleOAuthConfiguration } from './google-oauth.js';
@@ -51,6 +52,8 @@ import {
 import { loadRateLimitOverride } from './rate-limit-settings.js';
 import { createGraphQLSchema } from './schema.js';
 import { getServerEnvironment, loadServerEnvironment, type ServerEnvironment } from './environment.js';
+import type { OnboardingSetup } from './onboarding.js';
+import { activeAdminCount } from './workspace-access.js';
 import { getUploadsDirectory } from './uploads.js';
 import { handleWebStatic } from './web-static.js';
 import { handleGitHubWebhook, processStoredGitHubEvent } from './github-webhook-handler.js';
@@ -87,6 +90,12 @@ export interface StartServerOptions {
   allowAdminFallback?: boolean;
   authToken?: string;
   googleOAuth?: Partial<GoogleOAuthConfiguration>;
+  /** The DingTalk line's credentials (INV-1288). */
+  dingTalk?: Partial<DingTalkConfiguration>;
+  /** Which sign-in lines this deployment offers (INV-1288). */
+  authProviderIds?: string[];
+  /** The first-run guide (INV-3348): setup code, mode and cookie key. */
+  onboarding?: OnboardingSetup;
   port?: number;
   prisma?: PrismaClient;
   sessionTtlSeconds?: number;
@@ -210,17 +219,22 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
 
   // Which sign-in lines this deployment offers (INV-1288). The public
   // deployment keeps Google; a private one names DingTalk instead.
-  const authProviders = resolveAuthProviders({
+  const authProviderOptions = {
     appOrigin: options.appOrigin ?? environment.appOrigin,
     dingTalk: {
       appKey: environment.dingTalkAppKey,
       appSecret: environment.dingTalkAppSecret,
       redirectUri: environment.dingTalkRedirectUri,
       scopes: environment.dingTalkScopes,
+      ...options.dingTalk,
     },
-    enabledProviderIds: environment.authProviderIds,
+    enabledProviderIds: options.authProviderIds ?? environment.authProviderIds,
     googleOAuth,
-  });
+  };
+  const authProviders = resolveAuthProviders(authProviderOptions);
+  // Every supported line, so the first-run guide can show what is missing.
+  const allAuthProviders = resolveAllAuthProviders(authProviderOptions);
+  const onboarding = options.onboarding ?? environment.onboarding;
 
   const uploadsDir = options.uploadsDir ?? getUploadsDirectory();
 
@@ -408,8 +422,10 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
       return handleAuthRoutes({
         ...mcpAuth,
         adminEmails: environment.adminEmailAllowlist,
+        allAuthProviders,
         appOrigin: options.appOrigin ?? environment.appOrigin,
         authProviders,
+        onboarding,
         request,
         response,
         sessionTtlSeconds: options.sessionTtlSeconds ?? environment.sessionTtlSeconds,
@@ -467,6 +483,28 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
     httpServer.once('listening', onListening);
     httpServer.listen(options.port ?? environment.port);
   });
+
+  // The first-run guide (INV-3348): while this workspace has no administrator,
+  // the server says how to become one. The setup code is printed here and
+  // nowhere else — the operator reads it in the log, types it on the
+  // onboarding page, and the person who signs in next is the administrator.
+  try {
+    const adminCount = await activeAdminCount(prisma);
+    if (adminCount === 0) {
+      if (onboarding.mode === 'open') {
+        console.warn(
+          '[onboarding] This workspace has no administrator and no setup code is configured: the first person who signs in becomes the administrator. Set a signing secret to require a setup code.',
+        );
+      } else {
+        console.log(
+          `[onboarding] This workspace has no administrator. Setup code: ${onboarding.code}. Open ${options.appOrigin ?? environment.appOrigin}/onboarding and sign in to become the first administrator.`,
+        );
+      }
+    }
+  } catch (error: unknown) {
+    console.error('Could not read the onboarding state.');
+    console.error(error);
+  }
 
   // Subscriptions are resolved on every tick so CRUD changes apply without a
   // restart; with zero subscriptions the legacy env pair is the fallback.
