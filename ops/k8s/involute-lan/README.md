@@ -398,6 +398,7 @@ publish-harbor.sh ──▶ harbor.91jinrong.com/base/ ──load-image.sh──
 
    Credentials come from the environment and never reach the output; the
    script writes them to a temporary docker config that is removed on exit.
+   To have this run by itself after every merge, see §8.5.
 
    **Where it runs.** Not in GitHub Actions: `harbor.91jinrong.com` has no
    public DNS record and resolves to a private address, and this repository's
@@ -497,3 +498,41 @@ on each node, which sets `--registry-mirror=https://dockerhub.azk8s.cn` —
 starts working. Then `docker pull` works directly, the base manifests apply
 unchanged, and neither the registry nor `load-image.sh` is needed. Until that
 allowlist covers the cluster, this section is the route that works.
+
+### 8.5 Publishing from Jenkins
+
+The registry is only reachable **inside the network**, so whoever publishes to
+it has to be inside the network too — on this cluster that is the company's
+Jenkins, not GitHub Actions. The pipeline definition lives in the repository:
+
+`ops/jenkins/publish-harbor.Jenkinsfile`
+
+Set it up as a Jenkins "Pipeline script" job (or "Pipeline script from SCM"
+pointing at that file) and adjust the two marked values:
+
+| Value | Meaning |
+|---|---|
+| `HARBOR_REGISTRY` / `HARBOR_PROJECT` | where the images live in the registry |
+| `HARBOR_CREDENTIALS_ID` | id of a Jenkins **"Username with password"** credential for that registry — the password lives in the credential store, never in the pipeline |
+
+What the job does, in order: check out the repository, install `crane` if the
+agent does not have it, read the commit, and call
+`scripts/publish-harbor.sh sha-<12 hex>`. The credentials are bound with
+`withCredentials()`, so they are masked in the log; the log shows the tag
+digest and the `linux/amd64` manifest digest of every image it pushed — those
+are exactly the digests the node loader wants as its expected value.
+
+**The agent needs two network paths**: Docker Hub (to read the images) and the
+company registry (to push them). If Docker Hub is only reachable through a
+proxy from there, set `HTTPS_PROXY` / `HTTP_PROXY` — and put the registry in
+`NO_PROXY`, or the proxy will swallow it.
+
+When it fails:
+
+| Message | Meaning |
+|---|---|
+| `缺少 crane` | the agent has no `crane` and could not install it (no access to the release URL, or no `sudo`) |
+| `缺少凭据` | the credential id in the job does not resolve to a username/password pair |
+| `源镜像不可读` | Docker Hub is unreachable from the agent (DNS or proxy) |
+| `推送失败` / `403` | the credential has no write access to that registry project |
+

@@ -80,7 +80,9 @@ it day to day by people and agents.
   the `sha-<12 hex>` tags into the company registry, refuses to push an image
   without `linux/amd64` and reads the registry back for the digests. It runs
   inside the network (Jenkins), not in GitHub Actions: the registry has no
-  public DNS record, so GitHub-hosted runners cannot reach it.
+  public DNS record, so GitHub-hosted runners cannot reach it. The Jenkins
+  pipeline that calls it is in the repository as well
+  (`ops/jenkins/publish-harbor.Jenkinsfile`).
 
 ## Open
 
