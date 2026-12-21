@@ -131,11 +131,13 @@ export async function handleAuthRoutes(options: AuthRouteOptions): Promise<boole
 /**
  * The first-run guide (INV-3348).
  *
- * Three small endpoints, all public, because the person standing in front of a
+ * Four small endpoints, all public, because the person standing in front of a
  * fresh deployment is not signed in yet:
  *
  * - `GET  /auth/onboarding`          what state the workspace is in;
  * - `POST /auth/onboarding/setup`    check the setup code;
+ * - `POST /auth/onboarding/credentials` type the account system's application
+ *   details (INV-3372);
  * - `POST /auth/onboarding/provider` choose the account system.
  */
 async function handleOnboardingState(options: AuthRouteContext): Promise<void> {
