@@ -151,6 +151,31 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
   const authToken = options.authToken ?? deploymentSecrets.authToken;
   const viewerAssertionSecret = options.viewerAssertionSecret ?? deploymentSecrets.viewerAssertionSecret;
 
+  /**
+   * The address this deployment answers on (INV-3372).
+   *
+   * `APP_ORIGIN` wins when it is set. A deployment that carries none learns
+   * the address from the browser that opened the first-run guide and
+   * remembers it, so a fresh cluster needs nothing written down before it
+   * runs.
+   */
+  const configuredOrigin = options.appOrigin ?? environment.appOrigin;
+  let workspaceOrigin: string | null = await readWorkspaceOrigin(prisma);
+  const rememberOrigin = async (origin: string | null): Promise<void> => {
+    if (configuredOrigin || !origin) {
+      return;
+    }
+    workspaceOrigin = origin;
+    try {
+      await writeWorkspaceOrigin(prisma, origin);
+    } catch (error: unknown) {
+      console.error('Could not remember the address of this workspace.');
+      console.error(error);
+    }
+  };
+  const resolveAppOrigin = (request: IncomingMessage): string =>
+    configuredOrigin || workspaceOrigin || originFromRequest(request) || FALLBACK_ORIGIN;
+
   // Semantic search (INV-927): the model loads on first use and a background
   // indexer embeds new and changed items.
   let semanticIndex: SemanticIndex | null = options.semanticIndex ?? null;
@@ -180,7 +205,9 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
   const yoga = createYoga({
     cors: {
       credentials: true,
-      origin: getAllowedBrowserOrigins(options.appOrigin ?? environment.appOrigin),
+      // The address the browser uses: the environment's, or the one the
+      // workspace remembered (INV-3372).
+      origin: getAllowedBrowserOrigins(options.appOrigin ?? configuredOrigin ?? environment.appOrigin),
     },
     context: async ({ request }) => {
       const context = await createGraphQLContext({
@@ -231,31 +258,6 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
   // Which sign-in lines this deployment offers (INV-1288). The public
   // deployment keeps Google; a private one names DingTalk instead.
   const enabledProviderIds = options.authProviderIds ?? environment.authProviderIds;
-
-  /**
-   * The address this deployment answers on (INV-3372).
-   *
-   * `APP_ORIGIN` wins when it is set. A deployment that carries none learns
-   * the address from the browser that opened the first-run guide and
-   * remembers it, so a fresh cluster needs nothing written down before it
-   * runs.
-   */
-  const configuredOrigin = options.appOrigin ?? environment.appOrigin;
-  let workspaceOrigin: string | null = await readWorkspaceOrigin(prisma);
-  const rememberOrigin = async (origin: string | null): Promise<void> => {
-    if (configuredOrigin || !origin) {
-      return;
-    }
-    workspaceOrigin = origin;
-    try {
-      await writeWorkspaceOrigin(prisma, origin);
-    } catch (error: unknown) {
-      console.error('Could not remember the address of this workspace.');
-      console.error(error);
-    }
-  };
-  const resolveAppOrigin = (request: IncomingMessage): string =>
-    configuredOrigin || workspaceOrigin || originFromRequest(request) || FALLBACK_ORIGIN;
 
   /**
    * The sign-in lines, with the credentials the operator typed into the
@@ -568,7 +570,7 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
         );
       } else {
         console.log(
-          `[onboarding] This workspace has no administrator. Setup code: ${onboarding.code}. Open ${configuredOrigin || workspaceOrigin || 'the address of this deployment'}/onboarding and sign in to become the first administrator.`,
+          `[onboarding] This workspace has no administrator. Setup code: ${onboarding.code}. Open ${configuredOrigin || workspaceOrigin ? `${configuredOrigin || workspaceOrigin}/onboarding` : 'the guide at the address of this deployment'} in the browser and sign in to become the first administrator.`,
         );
       }
     }
