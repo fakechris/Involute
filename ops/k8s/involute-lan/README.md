@@ -359,7 +359,7 @@ measured first and only one of them worked.
 | `registry-1.docker.io` from a node | ✗ the company DNS resolves it to a polluted address; TCP 443 does not connect. Other pods in this cluster have been in `ImagePullBackOff` for months for the same reason |
 | the mirror the nodes are configured with (`dockerhub.azk8s.cn`, in `/etc/systemd/system/docker.service.d/docker-options.conf`) | ✗ **403** for these nodes — their egress IP is not on the accelerator's allowlist. This is the root cause, and it is an allowlist question, not a network one |
 | public accelerators (`docker.1panel.live`, `docker.mybacc.com`, …) | ✗ about **24 KB/s** on the node, and `docker.mybacc.com` serves a `postgres:16-alpine` whose digest does not match the official one |
-| the company registry (`harbor.91jinrong.com`) | ✓ reachable from the node, credentials for the `base` project work for pulling and pushing |
+| the company registry (`harbor.91jinrong.com`) | ✓ reachable from the node and from inside the network, credentials for the `base` project work for pulling and pushing — but it has **no public DNS record** and resolves to a private address, so a GitHub-hosted runner can neither resolve nor reach it |
 | `docker pull` **of the registry** on the node | ✗ the daemon's own puller stalls on big blobs: the same blob that `curl` fetches at **40 MB/s** from the same machine crawls at about **1 KB/s** through dockerd 18.09 |
 
 The last row is the reason for `load-image.sh`: the network is fine, the
@@ -368,25 +368,44 @@ daemon's downloader is not.
 ### 8.2 The route
 
 ```
-build machine ──crane copy──▶ harbor.91jinrong.com/base/ ──load-image.sh──▶ node's docker
+publish-harbor.sh ──▶ harbor.91jinrong.com/base/ ──load-image.sh──▶ node's docker
 ```
 
 1. **Push to the company registry** — from a machine that can reach Docker Hub
-   (the registry itself cannot: its core API is behind the gateway, so
-   projects are created in the UI and images are pushed with an account that
-   has write access to the project):
+   *and* the company registry (the registry itself cannot pull from Docker Hub:
+   its core API is behind the gateway, so projects are created in the UI and
+   images are pushed with an account that has write access to the project):
 
    ```bash
-   crane copy --platform linux/amd64 \
-     docker.io/fakechris/involute-server:sha-256a7998d4f8 \
-     harbor.91jinrong.com/base/involute-server:sha-256a7998d4f8
+   export HARBOR_USERNAME=… HARBOR_PASSWORD=…
+   scripts/publish-harbor.sh sha-256a7998d4f8
    ```
 
-   `--platform linux/amd64` is not optional. On an ARM workstation a plain
-   `docker pull` + `docker push` produces an **arm64** image, which loads onto
-   an x86 node without any complaint and then fails with `exec format error`
-   when it runs. It happened here: the CLI image was arm64 on the node for
-   three hours before it was noticed.
+   The script mirrors the same `sha-<12 hex>` tags the Docker Hub workflow
+   publishes, and it is deliberately strict about the two things that go
+   wrong:
+
+   * it refuses to push when the source manifest does not contain
+     `linux/amd64`. On an ARM workstation a plain `docker pull` + `docker push`
+     produces an **arm64** image, which loads onto an x86 node without any
+     complaint and then fails with `exec format error` when it runs. It
+     happened here: the CLI image was arm64 on the node for three hours before
+     anyone noticed.
+   * it copies the **whole multi-architecture index**, so the registry keeps
+     both platforms, and it reads the registry back afterwards and prints the
+     tag digest and the `linux/amd64` manifest digest — the digest the node
+     loader can check against.
+
+   Credentials come from the environment and never reach the output; the
+   script writes them to a temporary docker config that is removed on exit.
+
+   **Where it runs.** Not in GitHub Actions: `harbor.91jinrong.com` has no
+   public DNS record and resolves to a private address, and this repository's
+   workflows all run on GitHub-hosted runners, which can neither resolve nor
+   reach it. The call belongs to the company's own pipeline (Jenkins) or to a
+   machine inside the network. The script is CI-agnostic on purpose: it can
+   become a workflow step as soon as a runner that can see the registry
+   exists.
 
 2. **Load the image onto the node** — the node's own docker, without touching
    its configuration and without restarting it:
