@@ -1,0 +1,50 @@
+# A pod that can run ../load-image.sh on one node: it holds the node's docker
+# socket and the node's registry credentials, and nothing else.
+#
+# Not part of the deployment — apply it only when you want to load images
+# without a shell on the node itself:
+#
+#   kubectl apply -f ops/k8s/involute-lan/harbor/loader-pod.yaml
+#   kubectl -n involute-lan exec -i involute-image-loader -- \
+#     env DOCKER_CFG=/hostrootdocker/config.json bash -s \
+#     base/postgres 16-alpine < ops/k8s/involute-lan/load-image.sh
+#
+# The image is the one this deployment already runs, because it has what the
+# script needs (bash, curl, tar, gunzip, node) and it is already on the node.
+# A node with no image on it yet has nothing to start this pod from: load the
+# first image from the node itself, or from any image already present.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: involute-image-loader
+  namespace: involute-lan
+spec:
+  # The node that will run the workloads — images are loaded per node.
+  nodeName: node2
+  restartPolicy: Never
+  # Only needed when the cluster DNS cannot resolve the registry. The node
+  # resolves it through /etc/hosts, which a pod does not inherit.
+  hostAliases:
+    - ip: 192.168.0.216
+      hostnames:
+        - harbor.91jinrong.com
+  containers:
+    - name: loader
+      image: harbor.91jinrong.com/base/involute-server:sha-256a7998d4f8
+      imagePullPolicy: IfNotPresent
+      command: ["sleep", "3600"]
+      volumeMounts:
+        - name: docker-socket
+          mountPath: /var/run/docker.sock
+        - name: docker-config
+          mountPath: /hostrootdocker
+          readOnly: true
+  volumes:
+    - name: docker-socket
+      hostPath:
+        path: /var/run/docker.sock
+        type: Socket
+    - name: docker-config
+      hostPath:
+        path: /root/.docker
+        type: Directory

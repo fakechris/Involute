@@ -1,0 +1,11 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# The default set: everything `kubectl apply -f` is meant to apply on a fresh
+# cluster. The organisation sync (45-dingtalk-org-sync-cronjob.yaml) is not
+# here on purpose — it is optional, see README §6.
+resources:
+  - 00-namespace.yaml
+  - 10-postgres.yaml
+  - 20-involute-server.yaml
+  - 30-involute-web.yaml

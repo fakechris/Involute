@@ -1,0 +1,23 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# The same manifests, with every image taken from the company registry instead
+# of Docker Hub. Only the registry changes: the tags stay whatever the base
+# manifests say, so a new build is rolled forward by editing the tag in one
+# place (../20-involute-server.yaml, ../30-involute-web.yaml, …) and both
+# variants follow.
+#
+#   kubectl apply -k ops/k8s/involute-lan-harbor
+#
+# On a cluster whose API server rejects schema validation (this one does, for
+# an unrelated broken CRD), add `--validate=false`.
+resources:
+  - ../involute-lan
+
+images:
+  - name: postgres
+    newName: harbor.91jinrong.com/base/postgres
+  - name: docker.io/fakechris/involute-server
+    newName: harbor.91jinrong.com/base/involute-server
+  - name: docker.io/fakechris/involute-web
+    newName: harbor.91jinrong.com/base/involute-web
