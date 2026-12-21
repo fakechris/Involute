@@ -527,6 +527,30 @@ company registry (to push them). If Docker Hub is only reachable through a
 proxy from there, set `HTTPS_PROXY` / `HTTP_PROXY` — and put the registry in
 `NO_PROXY`, or the proxy will swallow it.
 
+**What the company Jenkins can reach today** (measured on 2026-12-21 with a
+throwaway probe job on the Jenkins master, deleted right after):
+
+| From the Jenkins master (`i-07aatz23`, 172.23.1.2/24, the only node) | Result |
+|---|---|
+| `github.com` | port 80 open, **443 closed**; the name resolves to an unrelated address |
+| `registry-1.docker.io` | resolves to an unrelated (Facebook) IPv6 — the same DNS poisoning as the cluster |
+| `harbor.91jinrong.com` | **does not resolve at all**; `192.168.0.216:80` and `:443` are both closed |
+| `192.168.9.x` (where the other team's hosts live) | reachable |
+| `docker` / `crane` on the agent | neither is installed |
+
+So that Jenkins **cannot publish to this registry as it stands**: it reaches
+neither Docker Hub nor the registry, and it is on a different network segment
+from both the registry and the cluster. Until that changes, publishing is done
+by an agent from a machine inside the network (the same machine that can reach
+Docker Hub), which is exactly what `scripts/publish-harbor.sh` is for.
+
+For the Jenkins path to work, one of these has to be true:
+
+* the Jenkins master is given a route to `192.168.0.216:443` **and** outbound
+  443 to Docker Hub (or a proxy both requests can use); or
+* a self-hosted runner is placed inside the `192.168.0.x` network, where the
+  registry is — the job definition then works unchanged.
+
 When it fails:
 
 | Message | Meaning |
