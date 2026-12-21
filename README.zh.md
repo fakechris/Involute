@@ -137,7 +137,7 @@ run_report(completed, followups) + evidence(action: 'attach') → In Review（�
 - `packages/cli` —— `involute` CLI：config、导入/导出、teams、issues、labels、comments
 - `packages/shared` —— 共享 TypeScript 工具
 - `packages/extension` —— Involute Capture，可从任意页面提交缺陷的 Chrome 扩展
-- `ops/` —— Ansible playbook 与私有化 Kubernetes 部署（`ops/k8s/involute-private`）
+- `ops/` —— Ansible playbook 与 Kubernetes 部署（`ops/k8s/involute-private`、`ops/k8s/involute-lan`）
 - `skills/` —— Agent skill 包（搜索、propose、claim、汇报、证据、接入）
 - `docs/api.md` —— HTTP 与 GraphQL API 参考
 - `docs/ops.md` —— 生产部署、回滚、日志、备份、恢复、冒烟

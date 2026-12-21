@@ -9,6 +9,12 @@ Redmine → Involute import Job, and an hourly DingTalk organisation sync.
 > and its own services. It does not read from, write to, or authenticate
 > against any other Involute installation.
 
+> **Namespace.** This deployment uses the namespace `involute`. A namespace
+> name is unique across the whole cluster, so a second installation in the
+> same cluster needs a different one — the LAN deployment
+> (`../involute-lan/`) uses `involute-lan` for exactly that reason. Applying
+> both sets under the same namespace would overwrite one of them.
+
 ---
 
 ## Contents
@@ -93,8 +99,9 @@ be admitted, and the refusal says so.
 A workspace with nobody in it opens a setup guide at `/onboarding`: the
 operator types the setup code from the server log, chooses the account system
 (DingTalk here), signs in — and that account is the administrator. The setup
-code is derived from `INVOLUTE_VIEWER_ASSERTION_SECRET`, so it is the same on
-every restart; set `ONBOARDING_SETUP_CODE` to choose it outright. Read it with
+code is derived from `ONBOARDING_SETUP_SECRET`, falling back to
+`VIEWER_ASSERTION_SECRET`, so it is the same on every restart; set
+`ONBOARDING_SETUP_CODE` to choose it outright. Read it with
 `kubectl -n involute logs deploy/involute-server`.
 
 ---

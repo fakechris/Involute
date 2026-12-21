@@ -1,0 +1,246 @@
+# Involute API server (GraphQL) for the LAN instance.
+#
+# Image tag: `sha-9c25b41d7b12` — the build merged in PR #394. It carries the
+# first-run guide (INV-3348): the setup code, the account-system choice and
+# the first administrator. Tags are immutable `sha-<12 hex>` strings, so a
+# rollout always runs a known build. To roll forward, edit the tag here and
+# re-apply; never reuse a tag for a different build.
+#
+# Startup order: an initContainer applies Prisma migrations and only then the
+# server container starts. The initContainer runs the migrations from the
+# image itself (`/app/packages/server`, workdir `/app`), so no migration job
+# has to be run by hand after every deploy.
+#
+# Address: this deployment is reached by IP and port, so the web Service is a
+# NodePort (30421) and no Ingress is needed. Set `APP_ORIGIN` below to exactly
+# what the browser will type — `http://<node-ip>:30421`. The origin is what
+# the server checks the browser against (same-origin, cookies, the callback
+# redirect), so a mismatch shows up as a refused sign-in.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: involute-config
+  namespace: involute-lan
+  labels:
+    app.kubernetes.io/name: involute-server
+    app.kubernetes.io/component: server
+    app.kubernetes.io/part-of: involute
+    app.kubernetes.io/instance: lan
+data:
+  # The address the browser uses. Replace the placeholder with the node's LAN
+  # address; keep the port.
+  APP_ORIGIN: "http://REPLACE_WITH_NODE_IP:30421"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: involute-server
+  namespace: involute-lan
+  labels:
+    app.kubernetes.io/name: involute-server
+    app.kubernetes.io/component: server
+    app.kubernetes.io/part-of: involute
+    app.kubernetes.io/instance: lan
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: involute-server
+  ports:
+    - name: http
+      port: 4200
+      targetPort: 4200
+      protocol: TCP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: involute-server
+  namespace: involute-lan
+  labels:
+    app.kubernetes.io/name: involute-server
+    app.kubernetes.io/component: server
+    app.kubernetes.io/part-of: involute
+    app.kubernetes.io/instance: lan
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: involute-server
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: involute-server
+        app.kubernetes.io/component: server
+    spec:
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        # The image runs as root, so runAsNonRoot cannot be set here.
+        allowPrivilegeEscalation: false
+      initContainers:
+        - name: migrate
+          image: docker.io/fakechris/involute-server:sha-9c25b41d7b12
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -lc
+            - cd /app/packages/server && pnpm exec prisma migrate deploy
+          env:
+            # Order matters: Kubernetes expands $(VAR) only from variables
+            # defined earlier in the same env list.
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: involute-db
+                  key: postgresPassword
+            - name: DATABASE_URL
+              value: "postgresql://involute:$(POSTGRES_PASSWORD)@involute-db:5432/involute?schema=public"
+          resources:
+            requests:
+              cpu: 200m
+              memory: 512Mi
+            limits:
+              memory: 1Gi
+      containers:
+        - name: server
+          image: docker.io/fakechris/involute-server:sha-9c25b41d7b12
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 4200
+              protocol: TCP
+          env:
+            # Order matters: Kubernetes expands $(VAR) only from variables
+            # defined earlier in the same env list.
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: involute-db
+                  key: postgresPassword
+            - name: DATABASE_URL
+              value: "postgresql://involute:$(POSTGRES_PASSWORD)@involute-db:5432/involute?schema=public"
+            - name: PORT
+              value: "4200"
+            - name: APP_ORIGIN
+              valueFrom:
+                configMapKeyRef:
+                  name: involute-config
+                  key: APP_ORIGIN
+            - name: AUTH_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: involute-auth
+                  key: authToken
+            - name: VIEWER_ASSERTION_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: involute-auth
+                  key: viewerAssertionSecret
+            - name: ADMIN_EMAIL_ALLOWLIST
+              valueFrom:
+                secretKeyRef:
+                  name: involute-auth
+                  key: adminEmailAllowlist
+                  # Optional: an empty allowlist is valid for this deployment.
+                  optional: true
+            # The first administrator is not named in the environment: it is the
+            # first person who signs in through the guide at /onboarding. This
+            # switch stays off so nobody else can fall back to it.
+            - name: ALLOW_ADMIN_FALLBACK
+              value: "false"
+            # Sign-in lines (INV-1288). This instance signs people in with
+            # DingTalk; the guide at /onboarding then offers that line.
+            - name: AUTH_PROVIDERS
+              value: "dingtalk"
+            # Google OAuth is deliberately disabled in this deployment.
+            - name: GOOGLE_OAUTH_CLIENT_ID
+              value: ""
+            - name: GOOGLE_OAUTH_CLIENT_SECRET
+              value: ""
+            - name: GOOGLE_OAUTH_REDIRECT_URI
+              value: ""
+            - name: REQUIRE_GOOGLE_OAUTH
+              value: "false"
+            # DingTalk sign-in (enterprise app). The AppKey/AppSecret come from
+            # the DingTalk console; the redirect URI must be the one registered
+            # there, ending in /auth/dingtalk/callback.
+            - name: DINGTALK_APP_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: involute-dingtalk
+                  key: appKey
+            - name: DINGTALK_APP_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: involute-dingtalk
+                  key: appSecret
+            - name: DINGTALK_REDIRECT_URI
+              valueFrom:
+                secretKeyRef:
+                  name: involute-dingtalk
+                  key: redirectUri
+            # DingTalk's OAuth2 scopes. `openid` is what the login asks for —
+            # it is the scope that lets the server read the person's own
+            # profile; `corpid` adds the organisation they signed in to.
+            - name: DINGTALK_SCOPES
+              value: "openid corpid"
+            # The setup code of the first-run guide (INV-3348). It is derived
+            # from this secret, so it is the same on every restart. The server
+            # prints it in the log when the workspace still has no
+            # administrator. Leave the key empty to fall back to the code
+            # derived from VIEWER_ASSERTION_SECRET.
+            - name: ONBOARDING_SETUP_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: involute-auth
+                  key: onboardingSetupSecret
+                  optional: true
+            - name: SESSION_TTL_SECONDS
+              value: "2592000"
+            - name: INVOLUTE_UPLOADS_DIR
+              value: "/var/lib/involute/uploads"
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 4200
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 4200
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 6
+          resources:
+            requests:
+              cpu: 250m
+              memory: 768Mi
+            limits:
+              memory: 2Gi
+          volumeMounts:
+            - name: uploads
+              mountPath: /var/lib/involute/uploads
+      volumes:
+        - name: uploads
+          persistentVolumeClaim:
+            claimName: involute-uploads
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: involute-uploads
+  namespace: involute-lan
+  labels:
+    app.kubernetes.io/name: involute-server
+    app.kubernetes.io/component: server
+    app.kubernetes.io/part-of: involute
+    app.kubernetes.io/instance: lan
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi

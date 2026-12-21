@@ -1,0 +1,26 @@
+# Namespace for the LAN instance of Involute.
+#
+# This instance is completely self-contained: its own namespace, database,
+# secrets and services. It shares nothing with the public instance or with
+# any private deployment.
+#
+# The namespace is `involute-lan`, not `involute`: a namespace name is unique
+# across the whole cluster, and the private deployment
+# (`../involute-private/`) already uses `involute`. Two installations in one
+# cluster need two namespaces — with the same one, the second `kubectl apply`
+# overwrites the first one's Deployments, Secrets and ConfigMaps.
+#
+# Everything else in this directory (Deployment, Service, Secret, ConfigMap
+# names) is only unique *inside* its namespace, so those need no prefix.
+#
+# To rename this namespace, change it here and in every other file in this
+# directory (and in the README's commands).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: involute-lan
+  labels:
+    app.kubernetes.io/part-of: involute
+    app.kubernetes.io/instance: lan
+    app.kubernetes.io/instance: lan
+    app.kubernetes.io/managed-by: kubectl
