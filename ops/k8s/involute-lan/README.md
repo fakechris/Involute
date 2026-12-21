@@ -65,21 +65,21 @@ into the first-run guide. Both are described in §5.
   default, add `storageClassName:` to both volume claims. The private
   deployment in `../involute-private/` uses `local`.
 * The three images pullable from the cluster:
-  * `docker.io/fakechris/involute-server:sha-9c25b41d7b12`
-  * `docker.io/fakechris/involute-web:sha-9c25b41d7b12`
-  * `docker.io/fakechris/involute-cli:sha-9c25b41d7b12` (only for the
+  * `docker.io/fakechris/involute-server:sha-256a7998d4f8`
+  * `docker.io/fakechris/involute-web:sha-256a7998d4f8`
+  * `docker.io/fakechris/involute-cli:sha-256a7998d4f8` (only for the
     optional organisation sync)
 
 ### Image tags
 
-The manifests are pinned to the build merged in PR #394 — the one that
-carries the first-run guide:
+The manifests are pinned to the build merged in PR #398 — the one that
+carries the first-run guide and the application details typed into it:
 
 | Image | Tag | Digest (linux/amd64) |
 |---|---|---|
-| `docker.io/fakechris/involute-server` | `sha-9c25b41d7b12` | `sha256:4cfd35881c4b5392e73067c776a422983b3d8ec0877aaad86d0e5059463a9473` |
-| `docker.io/fakechris/involute-web` | `sha-9c25b41d7b12` | `sha256:d77360290828a53886c66d8bdf20d34bee7169e3adf3fa4ba21ca69a279c7e29` |
-| `docker.io/fakechris/involute-cli` | `sha-9c25b41d7b12` | `sha256:a18c14d849d45f154730e190c80ca53245483d3a77a9f5d1ffc54be98a97e8f7` |
+| `docker.io/fakechris/involute-server` | `sha-256a7998d4f8` | `sha256:2265c91b1642b94b862bb21ede58ad228f2d31813dd303445edd72f56cf93b3d` |
+| `docker.io/fakechris/involute-web` | `sha-256a7998d4f8` | `sha256:ddd0ea83e03d6dc316d82995bbf44939560a075db3b89e8b50915ef317dfa4a7` |
+| `docker.io/fakechris/involute-cli` | `sha-256a7998d4f8` | `sha256:f1834a46e74bb3450f8065197b09995da5106d16beb90b69372a89c51a1f79fc` |
 
 Tags are immutable `sha-<12 hex>` strings, so a rollout always runs a known
 build. To roll forward, edit the tag in the manifests and re-apply. Never
