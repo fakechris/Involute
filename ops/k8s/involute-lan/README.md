@@ -528,15 +528,19 @@ proxy from there, set `HTTPS_PROXY` / `HTTP_PROXY` — and put the registry in
 `NO_PROXY`, or the proxy will swallow it.
 
 **What the company Jenkins can reach today** (measured on 2026-12-21 with a
-throwaway probe job on the Jenkins master, deleted right after):
+throwaway probe job on the Jenkins master, and again with the real
+`involute-publish-harbor` job):
 
 | From the Jenkins master (`i-07aatz23`, 172.23.1.2/24, the only node) | Result |
 |---|---|
-| `github.com` | port 80 open, **443 closed**; the name resolves to an unrelated address |
-| `registry-1.docker.io` | resolves to an unrelated (Facebook) IPv6 — the same DNS poisoning as the cluster |
+| `github.com` | **443 open** — the name resolves to `57.155.223.240` and `git clone https://github.com/fakechris/Involute.git` works, so the job checks the repository out |
+| `registry-1.docker.io` | resolves to an unrelated (Facebook) IPv6 and the addresses the public resolvers return (202.160.128.14, 108.160.169.178) are closed as well — the same DNS poisoning as the cluster |
 | `harbor.91jinrong.com` | **does not resolve at all**; `192.168.0.216:80` and `:443` are both closed |
-| `192.168.9.x` (where the other team's hosts live) | reachable |
-| `docker` / `crane` on the agent | neither is installed |
+| `192.168.0.x` (registry, cluster nodes) | nothing in this range answers — the master is on a different segment |
+| `192.168.9.x` (where the other team's hosts live) | reachable (that is where the company runs its own image transfer — Jenkins → Ansible → those hosts) |
+| `183.242.48.10` | open; the public address of the company's GitHub Enterprise / GitLab, which serves a container registry API (`/v2/`, `service="dependency_proxy"`) |
+| `docker` / `crane` on the agent | neither is installed; the job installs `crane` into `$HOME/bin` |
+| route to the registry | the registry is reachable **from** the cluster (`192.168.0.190 → 139.198.4.46:8443` is open), not the other way round |
 
 So that Jenkins **cannot publish to this registry as it stands**: it reaches
 neither Docker Hub nor the registry, and it is on a different network segment
@@ -551,11 +555,17 @@ For the Jenkins path to work, one of these has to be true:
 * a self-hosted runner is placed inside the `192.168.0.x` network, where the
   registry is — the job definition then works unchanged.
 
+A third option is worth evaluating before either of them: the company's GitHub
+Enterprise already serves a container registry (`/v2/` with
+`service="dependency_proxy"`), and both the cluster nodes and the Jenkins
+master can reach it. If images are published there, the registry hop and the
+`load-image.sh` transfer can both go away.
+
 When it fails:
 
 | Message | Meaning |
 |---|---|
-| `缺少 crane` | the agent has no `crane` and could not install it (no access to the release URL, or no `sudo`) |
+| `缺少 crane` | the agent has no `crane` and could not install it (no access to the release URL) |
 | `缺少凭据` | the credential id in the job does not resolve to a username/password pair |
 | `源镜像不可读` | Docker Hub is unreachable from the agent (DNS or proxy) |
 | `推送失败` / `403` | the credential has no write access to that registry project |
