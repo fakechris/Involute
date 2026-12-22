@@ -102,6 +102,7 @@ const BOARD_ISSUE_SELECTION = `
             presence
             presenceDetail
             lastSeenAt
+            owner { id name handle }
           }
         }
         comments(first: 100, orderBy: createdAt) {
@@ -119,6 +120,7 @@ const BOARD_ISSUE_SELECTION = `
               presence
               presenceDetail
               lastSeenAt
+              owner { id name handle }
             }
           }
         }
@@ -322,6 +324,7 @@ export const ISSUE_UPDATE_MUTATION = gql`
             presence
             presenceDetail
             lastSeenAt
+            owner { id name handle }
           }
         }
         comments(first: 100, orderBy: createdAt) {
@@ -339,6 +342,7 @@ export const ISSUE_UPDATE_MUTATION = gql`
               presence
               presenceDetail
               lastSeenAt
+              owner { id name handle }
             }
           }
         }
@@ -445,6 +449,7 @@ export const ISSUE_UNDELETE_MUTATION = gql`
             presence
             presenceDetail
             lastSeenAt
+            owner { id name handle }
           }
         }
         comments(first: 100, orderBy: createdAt) {
@@ -462,6 +467,7 @@ export const ISSUE_UNDELETE_MUTATION = gql`
               presence
               presenceDetail
               lastSeenAt
+              owner { id name handle }
             }
           }
         }
@@ -737,6 +743,7 @@ export const ISSUE_PAGE_QUERY = gql`
           presence
           presenceDetail
           lastSeenAt
+          owner { id name handle }
         }
       }
       agentRequests(first: 200) {
@@ -779,6 +786,7 @@ export const ISSUE_PAGE_QUERY = gql`
             presence
             presenceDetail
             lastSeenAt
+            owner { id name handle }
           }
         }
       }
@@ -969,6 +977,7 @@ export const ISSUE_CREATE_MUTATION = gql`
             presence
             presenceDetail
             lastSeenAt
+            owner { id name handle }
           }
         }
         comments(first: 100, orderBy: createdAt) {
@@ -986,6 +995,7 @@ export const ISSUE_CREATE_MUTATION = gql`
               presence
               presenceDetail
               lastSeenAt
+              owner { id name handle }
             }
           }
         }
