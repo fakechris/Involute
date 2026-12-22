@@ -15,6 +15,13 @@ types the account system's application details into the guide (§1.1), and the
 line becomes ready. The environment still wins — a deployment that carries
 `DINGTALK_APP_KEY` and `DINGTALK_APP_SECRET` uses exactly those.
 
+The email a DingTalk sign-in uses is the one on the organisation's directory
+record first (`org_email`, or the directory `email` when the record carries a
+single address — it needs the app permission `qyapi_get_member`), falling back
+to the person's personal email from `contact/users/me`. An account with
+neither is refused at the callback with `authError=email_required`, which the
+guide and the sign-in page say plainly (INV-3411).
+
 An account gets in when **one** of these is true, checked in this order:
 
 1. A user row already exists for the email and is not suspended. This covers

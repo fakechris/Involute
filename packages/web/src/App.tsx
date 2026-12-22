@@ -1466,7 +1466,11 @@ export function App() {
         <div className="app-shell__content" data-route={location.pathname}>
           {authenticationFailed && !sessionExpired ? (
             // A workspace with no administrator waits for the first one (INV-3348).
-            session?.onboardingRequired ? <OnboardingPage /> : <SignInPage session={session} authError={authError} />
+            session?.onboardingRequired ? (
+              <OnboardingPage authError={authError} />
+            ) : (
+              <SignInPage session={session} authError={authError} />
+            )
           ) : restoringPage ? (
             <main><PageBody><LoadingState>Restoring your page…</LoadingState></PageBody></main>
           ) : (

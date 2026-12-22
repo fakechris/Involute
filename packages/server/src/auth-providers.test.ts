@@ -5,7 +5,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 import { loadProjectEnvironment } from '../prisma/env.ts';
 import { resetAndSeed } from '../prisma/seed-helpers.ts';
-import { createDingTalkAuthProvider, DINGTALK_EMAIL_REQUIRED_MESSAGE } from './auth-providers/dingtalk.ts';
+import { createDingTalkAuthProvider } from './auth-providers/dingtalk.ts';
+import { SignInRefusedError } from './workspace-access.ts';
 import { upsertProviderUser } from './auth-providers/identity.ts';
 import { describeAuthProviders, parseAuthProviderIds, resolveAuthProviders } from './auth-providers/registry.ts';
 
@@ -83,7 +84,12 @@ describe('the DingTalk sign-in line (INV-1288)', () => {
     expect(url.searchParams.get('response_type')).toBe('code');
   });
 
-  it('exchanges the code for the person, keyed on unionId', async () => {
+  function stubDingTalk(options: {
+    me: Record<string, unknown>;
+    appToken?: Record<string, unknown>;
+    userId?: Record<string, unknown>;
+    detail?: Record<string, unknown>;
+  }) {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
 
@@ -91,45 +97,119 @@ describe('the DingTalk sign-in line (INV-1288)', () => {
         return new Response(JSON.stringify({ accessToken: 'access-token' }), { status: 200 });
       }
 
-      return new Response(
-        JSON.stringify({
-          avatarUrl: 'https://dingtalk.example/avatar.png',
-          code: '0',
-          email: 'Someone@Example.com',
-          nick: '某人',
-          unionId: 'union-1',
-        }),
-        { status: 200 },
-      );
+      if (url === 'https://api.dingtalk.com/v1.0/contact/users/me') {
+        return new Response(JSON.stringify(options.me), { status: 200 });
+      }
+
+      if (url === 'https://api.dingtalk.com/v1.0/oauth2/accessToken') {
+        return new Response(JSON.stringify(options.appToken ?? { accessToken: 'app-token' }), { status: 200 });
+      }
+
+      if (url.startsWith('https://oapi.dingtalk.com/topapi/user/getbyunionid')) {
+        return new Response(
+          JSON.stringify(options.userId ?? { errcode: 0, result: { userid: 'user-1' } }),
+          { status: 200 },
+        );
+      }
+
+      if (url.startsWith('https://oapi.dingtalk.com/topapi/v2/user/get')) {
+        return new Response(
+          JSON.stringify(options.detail ?? { errcode: 0, result: { org_email: 'Enterprise@Example.com' } }),
+          { status: 200 },
+        );
+      }
+
+      throw new Error(`unexpected fetch: ${url}`);
     });
     vi.stubGlobal('fetch', fetchMock);
+    return fetchMock;
+  }
+
+  it('exchanges the code for the person, preferring the enterprise email (INV-3411)', async () => {
+    stubDingTalk({
+      me: {
+        avatarUrl: 'https://dingtalk.example/avatar.png',
+        code: '0',
+        email: 'someone@example.com',
+        nick: '某人',
+        unionId: 'union-1',
+      },
+      detail: { errcode: 0, result: { org_email: 'Enterprise@Example.com' } },
+    });
 
     const provider = createDingTalkAuthProvider(dingTalkConfiguration);
     const profile = await provider.completeSignIn('the-code');
 
     expect(profile).toEqual({
-      email: 'someone@example.com',
+      email: 'enterprise@example.com',
       name: '某人',
       picture: 'https://dingtalk.example/avatar.png',
       subject: 'union-1',
     });
   });
 
-  it('refuses an account with no email, because the workspace keys people by email', async () => {
-    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-
-      if (url.includes('userAccessToken')) {
-        return new Response(JSON.stringify({ accessToken: 'access-token' }), { status: 200 });
-      }
-
-      return new Response(JSON.stringify({ code: '0', nick: '某人', unionId: 'union-2' }), { status: 200 });
+  it('uses the directory address the organisation configured when org_email is absent (INV-3411)', async () => {
+    stubDingTalk({
+      me: {
+        code: '0',
+        email: 'someone@example.com',
+        nick: '某人',
+        unionId: 'union-1b',
+      },
+      detail: { errcode: 0, result: { email: 'Directory@Example.com' } },
     });
-    vi.stubGlobal('fetch', fetchMock);
+
+    const provider = createDingTalkAuthProvider(dingTalkConfiguration);
+    const profile = await provider.completeSignIn('the-code');
+
+    expect(profile.email).toBe('directory@example.com');
+  });
+
+  it('falls back to the personal email when the directory has no enterprise email', async () => {
+    stubDingTalk({
+      me: {
+        code: '0',
+        email: 'Someone@Example.com',
+        nick: '某人',
+        unionId: 'union-2',
+      },
+      detail: { errcode: 0, result: { org_email: '' } },
+    });
+
+    const provider = createDingTalkAuthProvider(dingTalkConfiguration);
+    const profile = await provider.completeSignIn('the-code');
+
+    expect(profile.email).toBe('someone@example.com');
+  });
+
+  it('falls back to the personal email when the directory lookup is refused', async () => {
+    stubDingTalk({
+      me: {
+        code: '0',
+        email: 'Someone@Example.com',
+        nick: '某人',
+        unionId: 'union-3',
+      },
+      detail: { errcode: 88, errmsg: 'permission missing' },
+    });
+
+    const provider = createDingTalkAuthProvider(dingTalkConfiguration);
+    const profile = await provider.completeSignIn('the-code');
+
+    expect(profile.email).toBe('someone@example.com');
+  });
+
+  it('refuses an account with no email, with a reason the guide can show', async () => {
+    stubDingTalk({
+      me: { code: '0', nick: '某人', unionId: 'union-4' },
+      detail: { errcode: 0, result: { org_email: '' } },
+    });
 
     const provider = createDingTalkAuthProvider(dingTalkConfiguration);
 
-    await expect(provider.completeSignIn('the-code')).rejects.toThrow(DINGTALK_EMAIL_REQUIRED_MESSAGE);
+    const rejection = await provider.completeSignIn('the-code').catch((error: unknown) => error);
+    expect(rejection).toBeInstanceOf(SignInRefusedError);
+    expect((rejection as SignInRefusedError).reason).toBe('email_required');
   });
 });
 

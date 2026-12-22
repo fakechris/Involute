@@ -556,7 +556,10 @@ async function handleProviderCallback(
     response.end();
   } catch (error) {
     // Refusals say why (not invited, suspended, setup needed); anything else
-    // stays generic.
+    // stays generic in the browser, but the log keeps the real reason.
+    console.error(
+      `[auth] ${provider.id} sign-in callback failed: ${error instanceof Error ? error.message : String(error)}`,
+    );
     redirectToApp(response, appOrigin, error instanceof SignInRefusedError ? error.reason : 'oauth_callback_failed');
   }
 }
