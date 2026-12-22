@@ -644,6 +644,23 @@ select.control--ghost:focus-visible {
   color: var(--fg);
 }
 
+.settings-section__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.settings-section__heading {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.settings-section__actions {
+  flex: 0 0 auto;
+}
+
 .settings-section__sub {
   margin: 0 0 20px;
   font-size: 14px;
@@ -732,36 +749,118 @@ select.control--ghost:focus-visible {
   margin-bottom: 20px;
 }
 
-.agents-tab__fresh {
+/* Team settings → Agents: the one-time token and the way to use it, shown once a credential is issued. */
+.agents-issued {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  margin-bottom: 20px;
+  gap: 14px;
+}
+
+.agents-issued__warning {
+  margin: 0;
   border: 1px solid color-mix(in srgb, var(--warn) 40%, var(--border));
   border-radius: var(--r-3);
-  background: var(--bg-raised);
-  padding: 12px 14px;
-}
-
-.agents-tab__fresh-title {
-  font-size: 14px;
-  font-weight: 500;
-}
-
-.agents-tab__token {
+  background: color-mix(in srgb, var(--warn-weak) 55%, var(--bg-raised));
+  padding: 10px 12px;
   font-size: 13px;
-  word-break: break-all;
+  line-height: 1.5;
+}
+
+.agents-issued__warning-title {
+  display: block;
+  margin-bottom: 2px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* A value to copy: the text, its Copy button, then the outcome of the last copy. */
+.agents-issued__value {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.agents-issued__value > code {
+  flex: 1 1 200px;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--r-2);
+  background: var(--bg-sunken);
+  padding: 6px 10px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  /* One click selects the whole value, for when the clipboard is out of reach. */
   user-select: all;
 }
 
-.agents-tab__fresh-actions {
-  display: flex;
-  gap: 8px;
-  margin-top: 4px;
+.agents-issued__value--secret > code {
+  font-size: 14px;
+  word-break: break-all;
 }
 
-.agents-tab__form {
-  max-width: 460px;
+.agents-issued__copy-state {
+  flex-basis: 100%;
+  font-size: 12px;
+  color: var(--fg-dim);
+}
+
+.agents-issued__copy-state--copied {
+  color: var(--success);
+}
+
+.agents-issued__copy-state--failed {
+  color: var(--danger);
+}
+
+.agents-issued__snippet {
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--r-2);
+  background: var(--bg-sunken);
+  padding: 10px 12px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+/* What the token belongs to: a small dim name above each value, like the fields around it. */
+.agents-issued__facts {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.agents-issued__facts dt {
+  margin-bottom: 2px;
+  font-size: 12px;
+  color: var(--fg-dim);
+}
+
+.agents-issued__facts dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.agents-issued__section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 14px;
+}
+
+.agents-issued__section-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
 }
 
 @media (max-width: 720px) {

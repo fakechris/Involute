@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, CSSProperties, ReactNode } from 'react';
+import type { ButtonHTMLAttributes, CSSProperties, ReactNode, Ref } from 'react';
 import { IcoPrio, IcoStatus } from './Icons';
 
 interface AvatarUser {
@@ -78,6 +78,8 @@ export interface BtnProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 
   active?: boolean | undefined;
   /** Busy: disabled, marked aria-busy, with a pulsing dot before the label. */
   loading?: boolean | undefined;
+  /** The button element, to focus it (React 19 passes `ref` as a prop). */
+  ref?: Ref<HTMLButtonElement> | undefined;
   style?: CSSProperties | undefined;
 }
 

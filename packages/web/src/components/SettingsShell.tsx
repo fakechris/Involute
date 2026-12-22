@@ -62,12 +62,26 @@ export function SettingsShell<Id extends string>({ navLabel, title, groups, acti
   );
 }
 
-/** The heading and one-paragraph intro at the top of a settings section. */
-export function SettingsSectionHeader({ title, children }: { title: ReactNode; children?: ReactNode }) {
+export interface SettingsSectionHeaderProps {
+  title: ReactNode;
+  children?: ReactNode | undefined;
+  /** The section's one action (its "New …" button), on the right of the heading. */
+  actions?: ReactNode | undefined;
+}
+
+/**
+ * The heading and one-paragraph intro at the top of a settings section, with
+ * the section's own action on the right: it stays in reach however long the
+ * section's table grows.
+ */
+export function SettingsSectionHeader({ title, children, actions }: SettingsSectionHeaderProps) {
   return (
-    <>
-      <h2 className="settings-section__title">{title}</h2>
-      {children ? <p className="settings-section__sub">{children}</p> : null}
-    </>
+    <div className="settings-section__head">
+      <div className="settings-section__heading">
+        <h2 className="settings-section__title">{title}</h2>
+        {children ? <p className="settings-section__sub">{children}</p> : null}
+      </div>
+      {actions ? <div className="settings-section__actions">{actions}</div> : null}
+    </div>
   );
 }

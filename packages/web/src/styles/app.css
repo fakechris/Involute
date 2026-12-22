@@ -1423,6 +1423,19 @@ kbd {
   border: 0;
 }
 
+/* The off-screen text area copyText selects when the Clipboard API is missing (lib/clipboard.ts). */
+.clipboard-copy {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
 /* ============================================================== */
 /* Backlog (table)                                                 */
 /* ============================================================== */

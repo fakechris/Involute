@@ -110,6 +110,7 @@
 | `Field` `TextInput` `TextArea` `Select` `Checkbox` | `components/controls/*.tsx` + `styles/controls.css` | 12 种字段、79 个裸 select、5 个 `inputStyle` |
 | `Btn`（重写） | `components/Primitives.tsx` | `.btn*` `.ui-action--primary` 内联按钮 |
 | `DialogShell` | `components/DialogShell.tsx` | `.issue-panel` 复用、`<dialog>` 内联 |
+| `SettingsSectionHeader`（`actions` 槽） | `components/SettingsShell.tsx` + `styles/controls.css`（`.settings-section__*`） | 设置区块的「新建」入口排在整个区块之后，被长表格推出视口；区块自己的动作放标题右侧（INV-3419） |
 | `SessionEndedNotice` | `components/SessionEndedNotice.tsx` + `styles/layout.css` | 会话结束时在页面及打开的对话框中显示登录提示 |
 | `useCloseReason` `useBatchCloseReason` | `components/CloseReasonDialog.tsx` | 单条 / 多条取消确认；每条保留自己的替代项预填（INV-1930） |
 | `DataTable` | `components/DataTable.tsx` | 设置页表格、`rowStyle` |

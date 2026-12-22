@@ -3,8 +3,10 @@
 ## Connect an agent
 
 1. A team Owner or workspace Admin opens the team's **Settings** → **Agents**. Workspace Admins can also find the team through **Settings** → **Administration** → **Agents**.
-2. Choose an **Accountable owner** and only the scopes the agent needs, then click **Issue credential**. Use **Copy token** to put the one-time token in the client's private configuration or secret store. Don't paste it in issues, screenshots, logs, or source code. If it is lost or exposed, revoke it and issue a replacement.
-3. Point the client at your instance's `/mcp` endpoint, or `/mcp/readonly` for read-only review. Follow [agent setup](../agent-setup.md) to configure and verify your client. `protocol_get_guide` is the starting point for the server's current agent rules.
+2. Click **Issue credential** next to the heading. Choose an **Accountable owner** and only the scopes the agent needs, then click **Issue credential** again.
+3. The dialog shows the token once. **Copy this token now**: after the dialog closes, it cannot be shown again. Click **Copy token** — or select the token and copy it by hand — and keep it in the client's private configuration or secret store. Don't paste it in issues, screenshots, logs, or source code. If it is lost or exposed, revoke it and issue a replacement.
+4. The same dialog has what the client needs. **Server address** is your instance's `/mcp` endpoint (`/mcp/readonly` for read-only review), and every request carries the **Authorization: Bearer** header. Under **Client**, pick yours and click **Copy configuration** to get its entry with the token and the address filled in. Close with **Close — I saved the token**. Escape or a click outside asks first, because the token is then hidden for good.
+5. To check the connection, and for clients other than those listed, follow [agent setup](../agent-setup.md). `protocol_get_guide` is the starting point for the server's current agent rules.
 
 ## Follow a claim, run, and evidence
 
