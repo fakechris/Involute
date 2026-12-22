@@ -82,14 +82,18 @@ it day to day by people and agents.
   inside the network, not in GitHub Actions: the registry has no public DNS
   record, so GitHub-hosted runners cannot reach it. The Jenkins pipeline that
   calls it is in the repository as well
-  (`ops/jenkins/publish-harbor.Jenkinsfile`) — but the company Jenkins master
-  reaches neither Docker Hub nor the registry today (measured 2026-12-21: it
-  checks the repository out over 443, but Docker Hub only resolves to poisoned
-  addresses and the registry is unreachable from its network segment), so
-  publishing is currently done by an agent from a machine inside the network.
-  The job itself exists on that Jenkins (`involute-publish-harbor`, credential
-  id `harbor-registry`) and fails at the network step, which is where the
-  remaining blocker is visible.
+  (`ops/jenkins/publish-harbor.Jenkinsfile`) and is installed on the company's
+  **old** Jenkins (hexin, `http://192.168.0.204:8080`) as the job
+  `involute-publish-harbor` with the credential id `harbor-registry`. Measured
+  2026-12-22 on that master: the registry is reachable (by its real address
+  `192.168.0.216` — the company DNS points the name at a gateway that answers
+  502), so a real push through the job was verified and the digest it reported
+  is byte-identical to the Docker Hub one; Docker Hub itself is blocked from
+  that egress, so the source images have to come from the company accelerator
+  `dockerhub.azk8s.cn` once its allowlist covers this egress (the Jenkins
+  master and the cluster nodes share the egress IP `183.242.48.11`, so one
+  entry covers both). Until then, publishing is done by an agent from a machine
+  inside the network.
 - On 2026-12-21 the `sha-e8c5c69b3bbf` images were published to the company
   registry and loaded onto the cluster node with the loader script; the
   registry digests are byte-identical to the Docker Hub ones, and the node

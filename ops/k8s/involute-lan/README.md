@@ -499,85 +499,99 @@ on each node, which sets `--registry-mirror=https://dockerhub.azk8s.cn` —
 starts working. Then `docker pull` works directly, the base manifests apply
 unchanged, and neither the registry nor `load-image.sh` is needed. Until that
 allowlist covers the cluster, this section is the route that works.
-
 ### 8.5 Publishing from Jenkins
 
 The registry is only reachable **inside the network**, so whoever publishes to
-it has to be inside the network too — on this cluster that is the company's
-Jenkins, not GitHub Actions. The pipeline definition lives in the repository:
+it has to be inside the network too. That is the company's **old** Jenkins —
+the hexin instance on `http://192.168.0.204:8080` (`wjk.91jinrong.com`, the
+one whose 84 jobs cover the 91jinrong and xianzhi systems) — and not the newer
+production publishing platform (`139.198.4.46:8443`, `deploy-yunikong…`), which
+lives on a cloud segment and cannot reach the registry at all.
+
+The job is installed there as **`involute-publish-harbor`**, a *Pipeline* job
+with the script inline (`Pipeline script from SCM` is not an option: GitHub is
+unreachable from that host, see below). The script itself is in the repository
+and is the source of truth for both forms:
 
 `ops/jenkins/publish-harbor.Jenkinsfile`
 
-Set it up as a Jenkins "Pipeline script" job (or "Pipeline script from SCM"
-pointing at that file) and adjust the two marked values:
+| Parameter | Default | Meaning |
+|---|---|---|
+| `TAG` | `sha-e8c5c69b3bbf` | tag to publish, `sha-<12 hex of the merge commit>` |
+| `SOURCE_REGISTRY` | `docker.io` | registry the source images are read from (`dockerhub.azk8s.cn` once the accelerator allowlist covers this egress) |
+| `SOURCE_NAMESPACE` | `fakechris` | namespace of the source images |
+| `HARBOR_PROJECT` | `base` | Harbor project the images are pushed to |
+| `HARBOR_IP` | `192.168.0.216` | the registry's real address, used when the hostname does not resolve |
+| `IMAGES` | `involute-server involute-web involute-cli` | images to publish |
 
-| Value | Meaning |
+The credential is a global **"Username with password"** credential with the id
+`harbor-registry`; it is bound with `withCredentials()`, so the log shows the
+tag digest and the `linux/amd64` manifest digest of every image and never the
+password. The digests it prints are exactly what `load-image.sh` wants as its
+expected value on the node side.
+
+**What the old Jenkins master can reach** (measured 2026-12-22 with throwaway
+probe jobs on `192.168.0.204`, and then with the real job):
+
+| From the Jenkins master (CentOS 7, Jenkins 2.x, only node `master`, builds run as `jenkins`) | Result |
 |---|---|
-| `HARBOR_REGISTRY` / `HARBOR_PROJECT` | where the images live in the registry |
-| `HARBOR_CREDENTIALS_ID` | id of a Jenkins **"Username with password"** credential for that registry — the password lives in the credential store, never in the pipeline |
+| `harbor.91jinrong.com` | the name resolves to `192.168.0.236`, a gateway that answers **502** for `/v2/`; the registry's real address `192.168.0.216` answers **401** (the registry's own auth challenge) |
+| `192.168.0.216:443` | ✅ the registry — reachable with `curl --resolve` and with `crane --insecure` (the certificate is issued for `*.91jinrong.com`, not for the address) |
+| Docker Hub (`registry-1.docker.io`) | ❌ the name resolves to poisoned addresses, and the addresses the public resolvers return are refused by the egress (measured with `curl --resolve` on five of them: all `000`) — hard blocked, not just a DNS problem |
+| `dockerhub.azk8s.cn` (company accelerator) | TCP open, but `/v2/` answers **403**: the egress IP is not in its allowlist |
+| `github.com` | 443 open, TLS never completes (60 s, 0 bytes) — so no checkout and no release download |
+| `github.91jinrong.com` / `gitlab.91jinrong.com` | reachable, but they have no mirror of this repository (the credential in the store gets "repository not found") |
+| `docker` on the agent | present but unusable: `jenkins` is not in the `docker` group, so the socket is refused |
+| `sudo` | a password is required — the job cannot install anything |
+| `crane` | not present by default; the Tooling stage fails with an explicit message instead of downloading it |
+| egress IP | `183.242.48.11` — the **same** address the cluster nodes use |
 
-What the job does, in order: check out the repository, install `crane` if the
-agent does not have it, read the commit, and call
-`scripts/publish-harbor.sh sha-<12 hex>`. The credentials are bound with
-`withCredentials()`, so they are masked in the log; the log shows the tag
-digest and the `linux/amd64` manifest digest of every image it pushed — those
-are exactly the digests the node loader wants as its expected value.
+So the publish path on this Jenkins is, today:
 
-**The agent needs two network paths**: Docker Hub (to read the images) and the
-company registry (to push them). If Docker Hub is only reachable through a
-proxy from there, set `HTTPS_PROXY` / `HTTP_PROXY` — and put the registry in
-`NO_PROXY`, or the proxy will swallow it.
+* ✅ **Jenkins → registry**: works. The job was triggered and pushed a real
+  image; the digest it reported (`sha256:37dc9bc9…` for the tag, `sha256:302db72c…`
+  for `linux/amd64`) is byte-identical to the digest the same image has on
+  Docker Hub — the copy preserves the whole multi-architecture index.
+* ❌ **source images**: Docker Hub is unreachable from this egress, so the job
+  cannot read the `sha-<12 hex>` images that CI built. It refuses to run with a
+  public source instead of half-publishing (the log says exactly which line to
+  add to `/etc/hosts`).
+* ➜ **Two things have to happen** for the full path:
+  1. `dockerhub.azk8s.cn` has to allowlist this egress — **`183.242.48.11`**,
+     which is also the cluster nodes' egress IP, so one entry covers both the
+     Jenkins master and the nodes (see §8.4; the nodes already have the
+     accelerator configured as `--registry-mirror`). The source registry then
+     becomes `dockerhub.azk8s.cn` with namespace `fakechris`.
+  2. The Jenkins host should get one line in `/etc/hosts`:
+     `192.168.0.216 harbor.91jinrong.com`. With it the job uses the hostname and
+     the certificate is checked; without it the job falls back to the address
+     and skips TLS verification, which is only acceptable because the source is
+     the registry itself.
 
-**What the company Jenkins can reach today** (measured on 2026-12-21 with a
-throwaway probe job on the Jenkins master, and again with the real
-`involute-publish-harbor` job):
+While the accelerator allowlist is missing, publishing still goes through the
+development machine (`scripts/publish-harbor.sh`), which reaches Docker Hub
+through the local proxy.
 
-| From the Jenkins master (`i-07aatz23`, 172.23.1.2/24, the only node) | Result |
-|---|---|
-| `github.com` | **443 open** — the name resolves to `57.155.223.240` and `git clone https://github.com/fakechris/Involute.git` works, so the job checks the repository out |
-| `registry-1.docker.io` | resolves to an unrelated (Facebook) IPv6 and the addresses the public resolvers return (202.160.128.14, 108.160.169.178) are closed as well — the same DNS poisoning as the cluster |
-| `harbor.91jinrong.com` | **does not resolve at all**; `192.168.0.216:80` and `:443` are both closed |
-| `192.168.0.x` (registry, cluster nodes) | nothing in this range answers — the master is on a different segment |
-| `192.168.9.x` (where the other team's hosts live) | reachable (that is where the company runs its own image transfer — Jenkins → Ansible → those hosts) |
-| `183.242.48.10` | open; the public address of the company's GitHub Enterprise / GitLab, which serves a container registry API (`/v2/`, `service="dependency_proxy"`) |
-| `docker` / `crane` on the agent | neither is installed; the job installs `crane` into `$HOME/bin` |
-| route to the registry | the registry is reachable **from** the cluster (`192.168.0.190 → 139.198.4.46:8443` is open), not the other way round |
+**Installing `crane` on the Jenkins host** (once, by hand):
 
-So that Jenkins **cannot publish to this registry as it stands**: it reaches
-neither Docker Hub nor the registry, and it is on a different network segment
-from both the registry and the cluster. Until that changes, publishing is done
-by an agent from a machine inside the network (the same machine that can reach
-Docker Hub), which is exactly what `scripts/publish-harbor.sh` is for.
+```bash
+# on the Jenkins host, as the jenkins user
+curl -fsSL -o /tmp/crane.tgz \
+  https://github.com/google/go-containerregistry/releases/download/v0.22.1/go-containerregistry_Linux_x86_64.tar.gz
+tar -xzf /tmp/crane.tgz -C /tmp crane && install -m 0755 /tmp/crane "$HOME/bin/crane"
+```
 
-For the Jenkins path to work, one of these has to be true:
-
-* the Jenkins master is given a route to `192.168.0.216:443` **and** outbound
-  443 to Docker Hub (or a proxy both requests can use); or
-* a self-hosted runner is placed inside the `192.168.0.x` network, where the
-  registry is — the job definition then works unchanged.
-
-A third option is worth evaluating before either of them: the company's GitHub
-Enterprise already serves a container registry (`/v2/` with
-`service="dependency_proxy"`), and both the cluster nodes and the Jenkins
-master can reach it. If images are published there, the registry hop and the
-`load-image.sh` transfer can both go away.
+(the release package is named after the *distribution* architecture —
+`Linux_x86_64`, not `Linux_amd64` — and the host cannot download it itself,
+so the file has to be brought over from a machine that can reach GitHub.)
 
 When it fails:
 
 | Message | Meaning |
 |---|---|
-| `缺少 crane` | the agent has no `crane` and could not install it (no access to the release URL) |
-| `缺少凭据` | the credential id in the job does not resolve to a username/password pair |
-| `源镜像不可读` | Docker Hub is unreachable from the agent (DNS or proxy) |
-| `推送失败` / `403` | the credential has no write access to that registry project |
-
-**The agent's route to github.com is flaky.** Measured on the company master
-(2026-12-21): `git fetch` fails intermittently with `GnuTLS recv error (-110)
-— the TLS connection was non-properly terminated`, and a release-asset
-download failed with `curl: (52) Empty reply from server`, while
-`curl https://github.com/` returned 200 at the same moment. The transfer gets
-cut mid-stream rather than refused, so the pipeline retries both the checkout
-and the download. If the SCM ever points at the company's internal GitHub
-(`github.91jinrong.com`, which the other jobs use) that route is the stable
-one — mirroring this repository there is the follow-up worth doing.
+| `crane is missing` | the agent has no `crane`; install it as shown above |
+| `hostname ... is not usable` | `/etc/hosts` on the Jenkins host has no entry for the registry |
+| `source image is not readable` | the source registry is unreachable from the agent (Docker Hub is blocked; the accelerator needs the allowlist) |
+| `push failed` / `403` | the credential has no write access to that Harbor project |
+| `source manifest has no linux/amd64` | the source tag is not a multi-architecture image with an amd64 manifest |
 
