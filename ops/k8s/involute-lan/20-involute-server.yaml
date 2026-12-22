@@ -1,6 +1,6 @@
 # Involute API server (GraphQL) for the LAN instance.
 #
-# Image tag: `sha-256a7998d4f8` — the build merged in PR #398. It carries the
+# Image tag: `sha-e8c5c69b3bbf` — the build merged in PR #403. It carries the
 # first-run guide (INV-3348) and the application details typed into it
 # (INV-3368): the setup code, the account system, and the first
 # administrator. Tags are immutable `sha-<12 hex>` strings, so a
@@ -85,7 +85,7 @@ spec:
         allowPrivilegeEscalation: false
       initContainers:
         - name: migrate
-          image: docker.io/fakechris/involute-server:sha-256a7998d4f8
+          image: docker.io/fakechris/involute-server:sha-e8c5c69b3bbf
           imagePullPolicy: IfNotPresent
           command:
             - sh
@@ -104,7 +104,7 @@ spec:
               memory: 1Gi
       containers:
         - name: server
-          image: docker.io/fakechris/involute-server:sha-256a7998d4f8
+          image: docker.io/fakechris/involute-server:sha-e8c5c69b3bbf
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

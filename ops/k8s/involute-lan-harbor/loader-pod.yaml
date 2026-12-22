@@ -30,7 +30,7 @@ spec:
         - harbor.91jinrong.com
   containers:
     - name: loader
-      image: harbor.91jinrong.com/base/involute-server:sha-256a7998d4f8
+      image: harbor.91jinrong.com/base/involute-server:sha-e8c5c69b3bbf
       imagePullPolicy: IfNotPresent
       command: ["sleep", "3600"]
       volumeMounts:
