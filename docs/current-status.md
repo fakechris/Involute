@@ -85,15 +85,22 @@ it day to day by people and agents.
   (`ops/jenkins/publish-harbor.Jenkinsfile`) and is installed on the company's
   **old** Jenkins (hexin, `http://192.168.0.204:8080`) as the job
   `involute-publish-harbor` with the credential id `harbor-registry`. Measured
-  2026-12-22 on that master: the registry is reachable (by its real address
-  `192.168.0.216` — the company DNS points the name at a gateway that answers
-  502), so a real push through the job was verified and the digest it reported
-  is byte-identical to the Docker Hub one; Docker Hub itself is blocked from
-  that egress, so the source images have to come from the company accelerator
-  `dockerhub.azk8s.cn` once its allowlist covers this egress (the Jenkins
-  master and the cluster nodes share the egress IP `183.242.48.11`, so one
-  entry covers both). Until then, publishing is done by an agent from a machine
-  inside the network.
+  2026-12-22 on that master: the registry is reachable (by name, since the
+  host now carries `192.168.0.216 harbor.91jinrong.com` in its `/etc/hosts`),
+  so a real push through the job was verified and the digest it reported
+  is byte-identical to the Docker Hub one.
+- Docker Hub itself is reachable **only from the development machine**. The
+  Jenkins master, the Harbor host and the cluster nodes are all blocked from
+  it (measured: poisoned names and refused addresses on the master,
+  `the registry is unhealthy` when Harbor is asked to fetch from Docker Hub, no
+  public entry on the registry, and the company accelerator `dockerhub.azk8s.cn`
+  answers 403 and is **not ours to allowlist**). So Harbor is not a shortcut on
+  the way to Docker Hub but the **only** registry the cluster can use, and the
+  image is built on the development machine and pushed to Harbor from there.
+  The price of that route is recorded in `ops/k8s/involute-lan/README.md` §8.4:
+  one more machine that has to be awake at build time, the node-side loader
+  step stays (no plain `docker pull`), the images built that way are
+  `linux/amd64` only, and the manifests must name the Harbor reference.
 - On 2026-12-21 the `sha-e8c5c69b3bbf` images were published to the company
   registry and loaded onto the cluster node with the loader script; the
   registry digests are byte-identical to the Docker Hub ones, and the node

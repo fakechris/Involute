@@ -489,16 +489,40 @@ publish-harbor.sh ──▶ harbor.91jinrong.com/base/ ──load-image.sh──
   script straight on such a host needs node installed — the pod route above
   needs nothing.
 
-### 8.4 The cheaper route, if the cluster may use a mirror
+### 8.4 The cheaper route is closed: the accelerator is not ours to allowlist
 
-Everything above exists because the node's egress IP is not on the
-accelerator's allowlist. That is one request to whoever runs it: add the
-nodes' egress IP to `dockerhub.azk8s.cn`, and the mirror that is **already
-configured on every node** — `/etc/systemd/system/docker.service.d/docker-options.conf`
-on each node, which sets `--registry-mirror=https://dockerhub.azk8s.cn` —
-starts working. Then `docker pull` works directly, the base manifests apply
-unchanged, and neither the registry nor `load-image.sh` is needed. Until that
-allowlist covers the cluster, this section is the route that works.
+The route above — the node's egress IP added to the `dockerhub.azk8s.cn`
+allowlist, after which the mirror that is **already configured on every node**
+(`/etc/systemd/system/docker.service.d/docker-options.conf` on each node,
+which sets `--registry-mirror=https://dockerhub.azk8s.cn`) starts working and
+`docker pull` replaces both the registry and `load-image.sh` — is **not
+available**: the accelerator is not a registry we control, so the allowlist
+entry cannot be obtained (confirmed 2026-12-22).
+
+The same day, every other way out of the network was measured and closed as
+well:
+
+| Way out | Measured |
+|---|---|
+| Harbor fetches from Docker Hub itself (a pull-through proxy cache) | ❌ creating a registry endpoint fails with `the registry is unhealthy` — the registry's own egress is blocked too |
+| The nodes have a second mirror configured | ❌ `dockerhub.azk8s.cn` is the only one, and it answers **403** |
+| Harbor has a public entry, so a hosted CI could push to it | ❌ `external_url` is `:433` and that port is closed everywhere; the public 443 is the gateway that answers 502; there is no public DNS record |
+| The old Jenkins master can read Docker Hub | ❌ the name resolves to poisoned addresses and the addresses the public resolvers return are refused by the egress |
+
+**⇒ The development machine is the only machine in the company that can read
+Docker Hub.** The image therefore enters Harbor from there, and Harbor is not
+a shortcut on the way to Docker Hub but the **only** registry the cluster can
+use. What that costs, measured:
+
+* one extra hop and one more machine that has to be awake at build time
+  (the build cannot happen on the Jenkins master or on a node);
+* the node-side loader step stays — `load-image.sh` (§8.2) is not replaced by
+  a plain `docker pull`;
+* the images built that way are `linux/amd64` only, so the multi-architecture
+  artifact for the public deployment keeps coming from CI;
+* the manifests have to name the Harbor reference, not the Docker Hub one, or
+  the node will try to pull an image it cannot reach.
+
 ### 8.5 Publishing from Jenkins
 
 The registry is only reachable **inside the network**, so whoever publishes to
@@ -518,7 +542,7 @@ and is the source of truth for both forms:
 | Parameter | Default | Meaning |
 |---|---|---|
 | `TAG` | `sha-e8c5c69b3bbf` | tag to publish, `sha-<12 hex of the merge commit>` |
-| `SOURCE_REGISTRY` | `docker.io` | registry the source images are read from (`dockerhub.azk8s.cn` once the accelerator allowlist covers this egress) |
+| `SOURCE_REGISTRY` | `docker.io` | registry the source images are read from |
 | `SOURCE_NAMESPACE` | `fakechris` | namespace of the source images |
 | `HARBOR_PROJECT` | `base` | Harbor project the images are pushed to |
 | `HARBOR_IP` | `192.168.0.216` | the registry's real address, used when the hostname does not resolve |
@@ -536,41 +560,36 @@ probe jobs on `192.168.0.204`, and then with the real job):
 | From the Jenkins master (CentOS 7, Jenkins 2.x, only node `master`, builds run as `jenkins`) | Result |
 |---|---|
 | `harbor.91jinrong.com` | the name resolves to `192.168.0.236`, a gateway that answers **502** for `/v2/`; the registry's real address `192.168.0.216` answers **401** (the registry's own auth challenge) |
-| `192.168.0.216:443` | ✅ the registry — reachable with `curl --resolve` and with `crane --insecure` (the certificate is issued for `*.91jinrong.com`, not for the address) |
+| `192.168.0.216:443` | ✅ the registry — reachable, and reachable **by name** since the host got the line `192.168.0.216 harbor.91jinrong.com` in its `/etc/hosts` (the certificate is issued for `*.91jinrong.com`, so the name is what makes the certificate check out) |
 | Docker Hub (`registry-1.docker.io`) | ❌ the name resolves to poisoned addresses, and the addresses the public resolvers return are refused by the egress (measured with `curl --resolve` on five of them: all `000`) — hard blocked, not just a DNS problem |
-| `dockerhub.azk8s.cn` (company accelerator) | TCP open, but `/v2/` answers **403**: the egress IP is not in its allowlist |
+| `dockerhub.azk8s.cn` (company accelerator) | TCP open, but `/v2/` answers **403**: the egress IP is not in its allowlist — and the accelerator is not ours to allowlist (§8.4) |
 | `github.com` | 443 open, TLS never completes (60 s, 0 bytes) — so no checkout and no release download |
 | `github.91jinrong.com` / `gitlab.91jinrong.com` | reachable, but they have no mirror of this repository (the credential in the store gets "repository not found") |
 | `docker` on the agent | present but unusable: `jenkins` is not in the `docker` group, so the socket is refused |
 | `sudo` | a password is required — the job cannot install anything |
-| `crane` | not present by default; the Tooling stage fails with an explicit message instead of downloading it |
+| `crane` | not present by default; it was installed once by hand into `$HOME/bin` |
 | egress IP | `183.242.48.11` — the **same** address the cluster nodes use |
 
-So the publish path on this Jenkins is, today:
+So the publish path on this Jenkins is:
 
 * ✅ **Jenkins → registry**: works. The job was triggered and pushed a real
   image; the digest it reported (`sha256:37dc9bc9…` for the tag, `sha256:302db72c…`
   for `linux/amd64`) is byte-identical to the digest the same image has on
-  Docker Hub — the copy preserves the whole multi-architecture index.
+  Docker Hub — the copy preserves the whole multi-architecture index. With the
+  `/etc/hosts` line in place the job reaches the registry **by name** and the
+  certificate is checked; the fallback to `192.168.0.216` with `crane
+  --insecure` stays in the job for a host without that line.
 * ❌ **source images**: Docker Hub is unreachable from this egress, so the job
   cannot read the `sha-<12 hex>` images that CI built. It refuses to run with a
   public source instead of half-publishing (the log says exactly which line to
   add to `/etc/hosts`).
-* ➜ **Two things have to happen** for the full path:
-  1. `dockerhub.azk8s.cn` has to allowlist this egress — **`183.242.48.11`**,
-     which is also the cluster nodes' egress IP, so one entry covers both the
-     Jenkins master and the nodes (see §8.4; the nodes already have the
-     accelerator configured as `--registry-mirror`). The source registry then
-     becomes `dockerhub.azk8s.cn` with namespace `fakechris`.
-  2. The Jenkins host should get one line in `/etc/hosts`:
-     `192.168.0.216 harbor.91jinrong.com`. With it the job uses the hostname and
-     the certificate is checked; without it the job falls back to the address
-     and skips TLS verification, which is only acceptable because the source is
-     the registry itself.
-
-While the accelerator allowlist is missing, publishing still goes through the
-development machine (`scripts/publish-harbor.sh`), which reaches Docker Hub
-through the local proxy.
+* ➜ **The image enters Harbor from the development machine** — the only machine
+  in the company that can read Docker Hub (§8.4). The one line this host still
+  needed is in place:
+  `192.168.0.216 harbor.91jinrong.com` in `/etc/hosts`, so the job uses the
+  hostname and the certificate is checked; without it the job falls back to the
+  address and skips TLS verification, which is only acceptable because the
+  source is the registry itself.
 
 **Installing `crane` on the Jenkins host** (once, by hand):
 
@@ -591,7 +610,7 @@ When it fails:
 |---|---|
 | `crane is missing` | the agent has no `crane`; install it as shown above |
 | `hostname ... is not usable` | `/etc/hosts` on the Jenkins host has no entry for the registry |
-| `source image is not readable` | the source registry is unreachable from the agent (Docker Hub is blocked; the accelerator needs the allowlist) |
+| `source image is not readable` | the source registry is unreachable from the agent (Docker Hub is blocked from this egress, and the accelerator is not ours to allowlist — §8.4) |
 | `push failed` / `403` | the credential has no write access to that Harbor project |
 | `source manifest has no linux/amd64` | the source tag is not a multi-architecture image with an amd64 manifest |
 
