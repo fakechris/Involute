@@ -4,10 +4,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { OnboardingPage } from './OnboardingPage';
 
-function renderGuide() {
+function renderGuide(authError?: string | null) {
   return render(
     <MemoryRouter>
-      <OnboardingPage />
+      <OnboardingPage authError={authError} />
     </MemoryRouter>,
   );
 }
@@ -219,6 +219,22 @@ describe('the first-run guide (INV-3348)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save the details' }));
 
     expect(await screen.findByText(/application key and the application secret/i)).toBeVisible();
+  });
+
+  it('says plainly when the account had no email address to sign in with (INV-3411)', async () => {
+    stubServer(state({ setupVerified: true, selectedProvider: 'dingtalk', providers: [{ ...DINGTALK, configured: true }] }));
+    renderGuide('email_required');
+
+    expect(await screen.findByText(/this account has no email address/i)).toBeVisible();
+    expect(screen.getByText(/add an email address to the account/i)).toBeVisible();
+  });
+
+  it('keeps the guide usable after a failed sign-in, and says it did not finish', async () => {
+    stubServer(state());
+    renderGuide('oauth_callback_failed');
+
+    expect(await screen.findByText(/could not sign in/i)).toBeVisible();
+    expect(screen.getByRole('heading', { name: /choose the account system/i })).toBeVisible();
   });
 
   it('says the workspace is set up once it has an administrator', async () => {

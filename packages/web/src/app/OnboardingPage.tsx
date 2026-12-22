@@ -6,6 +6,7 @@ import { PageBody, PageHeader } from '../components/layout';
 import { ListRow } from '../components/list';
 import { EmptyState, InlineError, LoadingState } from '../components/status';
 import { getServerBaseUrl } from '../lib/apollo';
+import { describeAuthError } from '../lib/auth-errors';
 import { fetchSessionState, getProviderLoginUrl, rememberSignInReturn, type SessionViewer } from '../lib/session';
 
 interface OnboardingProvider {
@@ -40,7 +41,7 @@ interface OnboardingState {
  *
  * One screen per step, in that order, and each screen says what to do now.
  */
-export function OnboardingPage() {
+export function OnboardingPage({ authError }: { authError?: string | null | undefined } = {}) {
   const [state, setState] = useState<OnboardingState | null>(null);
   const [viewer, setViewer] = useState<SessionViewer | null>(null);
   const [code, setCode] = useState('');
@@ -148,6 +149,7 @@ export function OnboardingPage() {
     );
   }
 
+  const callbackRefusal = describeAuthError(authError);
   const selected = state.providers.find((provider) => provider.id === state.selectedProvider) ?? null;
   // The account system whose details are being typed right now.
   const editingProvider = state.providers.find((provider) => provider.id === editing) ?? null;
@@ -201,6 +203,9 @@ export function OnboardingPage() {
         hint="The first person who signs in becomes the administrator."
       />
       <PageBody width="narrow">
+        {callbackRefusal ? (
+          <InlineError>{`${callbackRefusal.title}. ${callbackRefusal.body}`}</InlineError>
+        ) : null}
         {error ? <InlineError>{error}</InlineError> : null}
 
         {state.setupRequired ? (

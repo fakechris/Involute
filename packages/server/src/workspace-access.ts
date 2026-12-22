@@ -127,7 +127,7 @@ export async function updateWorkspaceSettings(
 
 // --- Sign-in ---------------------------------------------------------------
 
-export type SignInRefusal = 'not_invited' | 'suspended' | 'setup_required' | 'provider_mismatch';
+export type SignInRefusal = 'not_invited' | 'suspended' | 'setup_required' | 'provider_mismatch' | 'email_required';
 
 export class SignInRefusedError extends Error {
   constructor(readonly reason: SignInRefusal) {
@@ -137,7 +137,9 @@ export class SignInRefusedError extends Error {
         ? 'This workspace has no administrator yet. Enter the setup code on the onboarding page to become its first administrator.'
         : reason === 'provider_mismatch'
           ? 'This workspace signs in with a different account system.'
-          : 'This workspace is invite-only. Ask an admin to invite you.');
+          : reason === 'email_required'
+            ? 'This account has no email address. Add one to the account, then sign in again.'
+            : 'This workspace is invite-only. Ask an admin to invite you.');
   }
 }
 
