@@ -148,6 +148,23 @@ describe('the DingTalk sign-in line (INV-1288)', () => {
     });
   });
 
+  it('uses the directory address the organisation configured when org_email is absent (INV-3411)', async () => {
+    stubDingTalk({
+      me: {
+        code: '0',
+        email: 'someone@example.com',
+        nick: '某人',
+        unionId: 'union-1b',
+      },
+      detail: { errcode: 0, result: { email: 'Directory@Example.com' } },
+    });
+
+    const provider = createDingTalkAuthProvider(dingTalkConfiguration);
+    const profile = await provider.completeSignIn('the-code');
+
+    expect(profile.email).toBe('directory@example.com');
+  });
+
   it('falls back to the personal email when the directory has no enterprise email', async () => {
     stubDingTalk({
       me: {

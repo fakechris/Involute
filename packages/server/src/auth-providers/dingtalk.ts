@@ -8,7 +8,7 @@
  *   ① POST /v1.0/oauth2/userAccessToken  — app credentials + code → access token
  *   ② GET  /v1.0/contact/users/me        — access token → the person
  *   ③ POST topapi/user/getbyunionid      — app token + unionId → userid
- *   ④ POST topapi/v2/user/get            — app token + userid → org_email
+ *   ④ POST topapi/v2/user/get            — app token + userid → org_email / email
  *
  * `unionId` is the identity: it is stable across every app in the same corp,
  * so one DingTalk person is one Involute person. `openId` is per-app and is
@@ -17,7 +17,8 @@
  * The workspace keys people by email (docs/permissions.md §1). DingTalk's
  * `contact/users/me` only carries the person's **personal** email, which most
  * enterprise members never fill in; the address the organisation actually
- * gave them is `org_email` (INV-3411). So the enterprise address is read
+ * gave them lives on the directory record (`org_email`, or `email` when the
+ * directory keeps one address) (INV-3411). So the directory address is read
  * first (it needs the directory permission `qyapi_get_member`) and the
  * personal one is the fallback. A person with neither is refused with
  * `email_required`, which the guide says plainly.
@@ -74,7 +75,7 @@ interface DingTalkUserIdResponse {
 interface DingTalkUserDetailResponse {
   errcode?: number;
   errmsg?: string;
-  result?: { org_email?: string };
+  result?: { email?: string; org_email?: string };
 }
 
 export function isDingTalkConfigured(configuration: DingTalkConfiguration): boolean {
@@ -164,8 +165,8 @@ export async function exchangeDingTalkCodeForUserProfile(
   const personalEmail = normalizeEmail(userPayload.email);
   // The personal email is often empty in an enterprise; the address the
   // organisation gave the person lives on the directory record (INV-3411).
-  const orgEmail = await fetchDingTalkOrgEmail(configuration, userPayload.unionId);
-  const email = orgEmail || personalEmail;
+  const directoryEmail = await fetchDingTalkDirectoryEmail(configuration, userPayload.unionId);
+  const email = directoryEmail || personalEmail;
 
   if (!email) {
     throw new SignInRefusedError('email_required');
@@ -184,15 +185,17 @@ function normalizeEmail(value: string | undefined): string {
 }
 
 /**
- * Read the enterprise email (org_email) for a person by unionId.
+ * Read the directory email for a person by unionId.
  *
  * Uses the application's own access token against the directory endpoints:
  * `topapi/user/getbyunionid` resolves the userid, `topapi/v2/user/get`
- * carries `org_email`. Any failure here (permission not granted, network,
- * unexpected payload) returns an empty string so the caller can fall back to the
- * personal email from `contact/users/me`.
+ * returns the address the organisation configured — `org_email` when the
+ * enterprise mailbox is independent, otherwise the directory `email` (the
+ * single address a member is given). Any failure here (permission not
+ * granted, network, unexpected payload) returns an empty string so the
+ * caller can fall back to the personal email from `contact/users/me`.
  */
-async function fetchDingTalkOrgEmail(
+async function fetchDingTalkDirectoryEmail(
   configuration: DingTalkConfiguration,
   unionId: string,
 ): Promise<string> {
@@ -244,7 +247,7 @@ async function fetchDingTalkOrgEmail(
       return '';
     }
 
-    return normalizeEmail(detailPayload.result?.org_email);
+    return normalizeEmail(detailPayload.result?.org_email) || normalizeEmail(detailPayload.result?.email);
   } catch {
     return '';
   }
