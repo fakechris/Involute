@@ -220,6 +220,9 @@ export function AgentsTab({ teamKey: fixedTeamKey }: { teamKey?: string } = {}) 
   const [dialog, setDialog] = useState<'closed' | 'form' | 'token'>('closed');
   const [issued, setIssued] = useState<IssuedCredential | null>(null);
   const copyTokenRef = useRef<HTMLButtonElement | null>(null);
+  // The launcher, which takes focus back once the dialog is gone (see below).
+  const issueButtonRef = useRef<HTMLButtonElement | null>(null);
+  const dialogWasOpen = useRef(false);
 
   const credentials = useMemo(() => data?.agentCredentials ?? [], [data]);
   const agents = useMemo(() => directory.data?.agents ?? [], [directory.data]);
@@ -241,6 +244,19 @@ export function AgentsTab({ teamKey: fixedTeamKey }: { teamKey?: string } = {}) 
   // gone by then, and focus must not fall back outside the dialog.
   useEffect(() => {
     if (dialog === 'token') copyTokenRef.current?.focus();
+  }, [dialog]);
+
+  // Focus returns to the launcher once the dialog is gone, after DialogShell's
+  // own attempt: that one aims at what was focused when the dialog mounted,
+  // which on the token step is a control of the form step, unmounted with it.
+  useEffect(() => {
+    if (dialog !== 'closed') {
+      dialogWasOpen.current = true;
+      return;
+    }
+    if (!dialogWasOpen.current) return;
+    dialogWasOpen.current = false;
+    issueButtonRef.current?.focus();
   }, [dialog]);
 
   function toggleScope(scope: string) {
@@ -265,8 +281,12 @@ export function AgentsTab({ teamKey: fixedTeamKey }: { teamKey?: string } = {}) 
   }
 
   function closeDialog(tokenSaved = false) {
-    // Escape, the backdrop and the header button all land here. On the token
-    // step a slip would lose the token for good, so it asks first.
+    // Escape, the backdrop and the header button all land here. While the
+    // credential is being issued nothing closes the form: the answer carries
+    // the one-time token, and the form step turns into the token step when it
+    // arrives. On the token step a slip would lose the token for good, so it
+    // asks first.
+    if (dialog === 'form' && pending) return;
     if (dialog === 'token' && !tokenSaved && !window.confirm('Hide the token? Involute cannot show it again. If it is lost, revoke the credential and issue a new one.')) return;
     setDialog('closed');
     setIssued(null);
@@ -346,7 +366,7 @@ export function AgentsTab({ teamKey: fixedTeamKey }: { teamKey?: string } = {}) 
     <>
       <SettingsSectionHeader
         title="Agents"
-        actions={<Btn variant="accent" size="md" onClick={openDialog}>Issue credential</Btn>}
+        actions={<Btn variant="accent" size="md" ref={issueButtonRef} onClick={openDialog}>Issue credential</Btn>}
       >
         Issue revocable MCP tokens for AI agents. Tokens are shown once and work on
         <span className="mono"> /mcp </span> only. Only team owners can manage them.
@@ -551,7 +571,10 @@ function IssuedCredentialSetup({ credential, copyTokenRef }: { credential: Issue
         <div>
           <dt>Agent</dt>
           <dd>
-            {agentPage ? <Link to={agentPage}>Open the page of {credential.name}</Link> : credential.name}
+            {agentPage ? (
+              // A new tab: leaving this page would unmount the dialog and its one-time token.
+              <Link to={agentPage} target="_blank" rel="noreferrer" title="Opens in a new tab">Open the page of {credential.name}</Link>
+            ) : credential.name}
           </dd>
         </div>
         <div>
@@ -585,11 +608,12 @@ function IssuedCredentialSetup({ credential, copyTokenRef }: { credential: Issue
               label="Configuration"
               hint={<>In <code>{recipe.file}</code>, under <code>{recipe.key}</code>. Keep the token as plain text: a variable does not reach an app started from the Dock.</>}
             >
-              <CopyValue copyLabel="Copy configuration" value={recipe.entry({ token: credential.token, url })} multiline />
+              {/* Keyed by client: a copy result belongs to the value that was copied, not to the next client's entry. */}
+              <CopyValue key={recipe.id} copyLabel="Copy configuration" value={recipe.entry({ token: credential.token, url })} multiline />
             </Field>
             {recipe.command ? (
               <Field label="Command" hint={recipe.note}>
-                <CopyValue copyLabel="Copy command" value={recipe.command({ token: credential.token, url })} multiline />
+                <CopyValue key={`${recipe.id}-command`} copyLabel="Copy command" value={recipe.command({ token: credential.token, url })} multiline />
               </Field>
             ) : null}
           </>

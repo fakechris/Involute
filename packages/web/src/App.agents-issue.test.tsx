@@ -88,7 +88,10 @@ describe('Team settings → Agents issuance (INV-606, INV-3419)', () => {
     });
     const issued = await screen.findByRole('dialog', { name: 'Issued credential' });
     expect(await within(issued).findByText(TOKEN)).toBeInTheDocument();
-    expect(within(issued).getByRole('link', { name: 'Open the page of Codex review' })).toHaveAttribute('href', '/agents/codex-review');
+    const agentPage = within(issued).getByRole('link', { name: 'Open the page of Codex review' });
+    expect(agentPage).toHaveAttribute('href', '/agents/codex-review');
+    // A new tab: leaving this page would unmount the dialog and its one-time token.
+    expect(agentPage).toHaveAttribute('target', '_blank');
     // The form step is gone: one dialog, now on the token.
     expect(screen.queryByRole('dialog', { name: 'Issue a credential' })).not.toBeInTheDocument();
     expect(screen.getAllByRole('dialog')).toHaveLength(1);
@@ -186,6 +189,47 @@ describe('Team settings → Agents: the one-time token (INV-3419)', () => {
     expect(codexEntry).toContain(`"Authorization" = "Bearer ${TOKEN}"`);
   });
 
+  it('does not let a copy result pass for the next client\'s entry', async () => {
+    setClipboard({ writeText: vi.fn().mockResolvedValue(undefined) });
+    const dialog = await openIssueDialog();
+    const issued = await issueNamed(dialog, 'Review bot');
+
+    fireEvent.change(within(issued).getByLabelText('Client'), { target: { value: 'claude-code' } });
+    fireEvent.click(within(issued).getByRole('button', { name: 'Copy configuration' }));
+    expect(await within(issued).findByText('Copied.')).toBeInTheDocument();
+
+    // Codex's entry is another text, and nothing has copied it.
+    fireEvent.change(within(issued).getByLabelText('Client'), { target: { value: 'codex' } });
+    expect(within(issued).queryByText('Copied.')).not.toBeInTheDocument();
+    fireEvent.click(within(issued).getByRole('button', { name: 'Copy configuration' }));
+    expect(await within(issued).findByText('Copied.')).toBeInTheDocument();
+  });
+
+  it('stays open while the credential is being issued, so the answer is not lost', async () => {
+    const answer = { data: { agentCredentialCreate: { success: true, token: TOKEN, credential: { id: 'cred-slow', name: 'Slow bot', scopes: ['read'], user: { id: 'agent-slow', handle: 'slow-bot' } } } } };
+    let finishRequest: (value: typeof answer) => void = () => undefined;
+    lifecycleMutationMocks.agentCredentialCreate.mockReturnValueOnce(new Promise<typeof answer>((resolve) => { finishRequest = resolve; }));
+    const dialog = await openIssueDialog();
+    fireEvent.change(within(dialog).getByLabelText('Agent name'), { target: { value: 'Slow bot' } });
+    const callsBefore = lifecycleMutationMocks.agentCredentialCreate.mock.calls.length;
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Issue credential' }));
+    // The mock keeps the calls of the earlier tests, so count from here.
+    await waitFor(() => expect(lifecycleMutationMocks.agentCredentialCreate.mock.calls.length).toBe(callsBefore + 1));
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeDisabled();
+
+    // Escape, the backdrop and the header button would each throw the answer away.
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close without issuing' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(screen.getByRole('dialog', { name: 'Issue a credential' })).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Agent name')).toHaveValue('Slow bot');
+
+    finishRequest(answer);
+
+    const issued = await screen.findByRole('dialog', { name: 'Issued credential' });
+    expect(await within(issued).findByText(TOKEN)).toBeInTheDocument();
+  });
+
   it('copies the token with the Clipboard API and says so', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     setClipboard({ writeText });
@@ -261,5 +305,6 @@ describe('Team settings → Agents: the one-time token (INV-3419)', () => {
     expect(screen.queryByText(TOKEN)).not.toBeInTheDocument();
     // The issue button is back for the next credential.
     expect(screen.getByRole('button', { name: 'Issue credential' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Issue credential' })).toHaveFocus();
   });
 });
