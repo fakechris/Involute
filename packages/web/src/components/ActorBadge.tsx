@@ -29,6 +29,9 @@ export function ActorBadge({
   }
 
   const handle = actor.handle ?? null;
+  // An agent acts in someone's name: say whose, wherever the agent writes.
+  // The owner is a responsibility, not a permission (INV-586).
+  const owner = isAgent ? actor.owner?.name ?? actor.owner?.handle ?? null : null;
   const facts = (isService
     ? [actor.runtime]
     : [actor.runtime, presenceLabel(actor)]).filter(Boolean) as string[];
@@ -54,6 +57,7 @@ export function ActorBadge({
       )}
       {handle ? <span className="actor-badge__handle">@{handle}</span> : null}
       <span className="actor-badge__kind">{isService ? 'SYSTEM' : 'AGENT'}</span>
+      {owner ? <span className="actor-badge__fact">owner {owner}</span> : null}
       {facts.map((fact) => (
         <span key={fact} className="actor-badge__fact">
           {fact}
