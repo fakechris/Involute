@@ -570,3 +570,13 @@ When it fails:
 | `源镜像不可读` | Docker Hub is unreachable from the agent (DNS or proxy) |
 | `推送失败` / `403` | the credential has no write access to that registry project |
 
+**The agent's route to github.com is flaky.** Measured on the company master
+(2026-12-21): `git fetch` fails intermittently with `GnuTLS recv error (-110)
+— the TLS connection was non-properly terminated`, and a release-asset
+download failed with `curl: (52) Empty reply from server`, while
+`curl https://github.com/` returned 200 at the same moment. The transfer gets
+cut mid-stream rather than refused, so the pipeline retries both the checkout
+and the download. If the SCM ever points at the company's internal GitHub
+(`github.91jinrong.com`, which the other jobs use) that route is the stable
+one — mirroring this repository there is the follow-up worth doing.
+

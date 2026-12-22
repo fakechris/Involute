@@ -41,7 +41,13 @@ pipeline {
   stages {
     stage('Checkout') {
       steps {
-        checkout scm
+        // The route to github.com from this agent is flaky: `git fetch` has
+        // been seen failing with "GnuTLS recv error (-110): The TLS connection
+        // was non-properly terminated", i.e. the transfer is cut mid-stream
+        // rather than refused. A retry is the right medicine for that.
+        retry(3) {
+          checkout scm
+        }
       }
     }
 
@@ -72,7 +78,21 @@ pipeline {
             *) echo "unsupported architecture: $(uname -m)" >&2; exit 1 ;;
           esac
           TMP="$(mktemp -d)"
-          curl -fsSL "https://github.com/google/go-containerregistry/releases/download/v${CRANE_VERSION}/go-containerregistry_Linux_${ARCH}.tar.gz" -o "$TMP/crane.tgz"
+          URL="https://github.com/google/go-containerregistry/releases/download/v${CRANE_VERSION}/go-containerregistry_Linux_${ARCH}.tar.gz"
+          # The same flaky route: a download has been seen ending with
+          # "curl: (52) Empty reply from server". Retry the whole transfer
+          # rather than relying on curl's --retry, whose error set differs
+          # between versions.
+          attempt=1
+          until curl -fsSL --connect-timeout 15 --max-time 300 "$URL" -o "$TMP/crane.tgz"; do
+            if [ "$attempt" -ge 3 ]; then
+              echo "下载 crane 失败（已重试 $attempt 次）：$URL" >&2
+              exit 1
+            fi
+            echo "下载 crane 第 $attempt 次失败，3 秒后重试" >&2
+            attempt=$((attempt + 1))
+            sleep 3
+          done
           tar -xzf "$TMP/crane.tgz" -C "$TMP" crane
           mkdir -p "$HOME/bin"
           install -m 0755 "$TMP/crane" "$HOME/bin/crane"
