@@ -101,6 +101,20 @@ it day to day by people and agents.
   one more machine that has to be awake at build time, the node-side loader
   step stays (no plain `docker pull`), the images built that way are
   `linux/amd64` only, and the manifests must name the Harbor reference.
+- The build and the deploy half of that route are in the repository as well:
+  `scripts/build-push-harbor.sh --build` builds the image on the development
+  machine for `linux/amd64` and pushes it to Harbor (the platform is checked
+  before and after the push, the registry is read back, the credential only
+  travels through a throwaway docker config), and the job `involute-deploy-lan`
+  on the same old Jenkins (`ops/jenkins/deploy-lan.Jenkinsfile`) takes a tag
+  from Harbor, loads it onto the node through the loader script and rolls the
+  deployment out — the container and the init container together. It runs as
+  the namespace-scoped ServiceAccount `involute-deployer` in `involute-lan`
+  (read pods, create pods and `pods/exec`, patch deployments) whose token
+  lives in the Jenkins credential `involute-k8s-token`. Measured 2026-12-22:
+  the web image was rolled out from Harbor to the cluster that way, and the
+  server image followed, which also removed an inconsistency where the
+  init container still ran an older tag than the main container.
 - On 2026-12-21 the `sha-e8c5c69b3bbf` images were published to the company
   registry and loaded onto the cluster node with the loader script; the
   registry digests are byte-identical to the Docker Hub ones, and the node
