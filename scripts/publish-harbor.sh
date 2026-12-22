@@ -25,6 +25,12 @@
 #   SOURCE_NAMESPACE  namespace on the source        (default fakechris)
 #   POSTGRES_TAG      also mirror library/postgres    (default: not mirrored)
 #   PLATFORMS         platforms to publish           (default linux/amd64,linux/arm64)
+#   CRANE_FLAGS       extra flags for every crane call (default: empty).
+#                     Use `--insecure` when the registry is addressed by its IP
+#                     (the certificate is issued for the name, not the address)
+#                     and `--platform linux/amd64` to publish one architecture
+#                     only. The flags apply to the source registry as well, so
+#                     do not mix a public source with `--insecure`.
 #
 # What it guarantees:
 #   * the source manifest really contains linux/amd64 before anything is pushed
@@ -52,6 +58,7 @@ HARBOR_PROJECT=${HARBOR_PROJECT:-base}
 SOURCE_REGISTRY=${SOURCE_REGISTRY:-docker.io}
 SOURCE_NAMESPACE=${SOURCE_NAMESPACE:-fakechris}
 PLATFORMS=${PLATFORMS:-linux/amd64,linux/arm64}
+CRANE_FLAGS=${CRANE_FLAGS:-}
 
 command -v crane >/dev/null 2>&1 || {
   echo "缺少 crane（https://github.com/google/go-containerregistry）" >&2
@@ -107,11 +114,13 @@ platforms_of() { # $1 = manifest json file → prints "arch/os" lines
 }
 
 digest_of() { # $1 = image ref → prints the registry digest
-  crane digest "$1"
+  # shellcheck disable=SC2086 # CRANE_FLAGS is a list of flags on purpose
+  crane $CRANE_FLAGS digest "$1"
 }
 
 amd64_digest_of() { # $1 = image ref → prints the linux/amd64 manifest digest
-  crane digest --platform linux/amd64 "$1"
+  # shellcheck disable=SC2086
+  crane $CRANE_FLAGS digest --platform linux/amd64 "$1"
 }
 
 echo "== 目标 registry: $HARBOR_REGISTRY/$HARBOR_PROJECT"
@@ -124,7 +133,8 @@ for image in "${IMAGES[@]}"; do
 
   echo
   echo "== $image"
-  if ! ERR=$(crane manifest "$SRC" 2>&1 >"$DOCKER_CONFIG_DIR/manifest.json"); then
+  # shellcheck disable=SC2086
+  if ! ERR=$(crane $CRANE_FLAGS manifest "$SRC" 2>&1 >"$DOCKER_CONFIG_DIR/manifest.json"); then
     echo "   源镜像不可读：$SRC" >&2
     echo "   $ERR" >&2
     FAILED=1
@@ -140,14 +150,16 @@ for image in "${IMAGES[@]}"; do
   echo "   源 amd64 摘要：$(amd64_digest_of "$SRC")"
 
   # Copy the whole index, so the registry keeps both architectures.
-  if ! crane copy "$SRC" "$DST"; then
+  # shellcheck disable=SC2086
+  if ! crane $CRANE_FLAGS copy "$SRC" "$DST"; then
     echo "   推送失败：$DST" >&2
     FAILED=1
     continue
   fi
 
   # Read the registry back: the tag digest and the amd64 manifest digest.
-  if ! crane manifest "$DST" > "$DOCKER_CONFIG_DIR/pushed.json" 2>/dev/null; then
+  # shellcheck disable=SC2086
+  if ! crane $CRANE_FLAGS manifest "$DST" > "$DOCKER_CONFIG_DIR/pushed.json" 2>/dev/null; then
     echo "   推送后回读失败：$DST" >&2
     FAILED=1
     continue
