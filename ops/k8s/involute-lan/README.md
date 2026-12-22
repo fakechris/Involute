@@ -70,9 +70,9 @@ into the first-run guide. Both are described in §5.
   default, add `storageClassName:` to both volume claims. The private
   deployment in `../involute-private/` uses `local`.
 * The three images pullable from the cluster:
-  * `docker.io/fakechris/involute-server:sha-256a7998d4f8`
-  * `docker.io/fakechris/involute-web:sha-256a7998d4f8`
-  * `docker.io/fakechris/involute-cli:sha-256a7998d4f8` (only for the
+  * `docker.io/fakechris/involute-server:sha-e8c5c69b3bbf`
+  * `docker.io/fakechris/involute-web:sha-e8c5c69b3bbf`
+  * `docker.io/fakechris/involute-cli:sha-e8c5c69b3bbf` (only for the
     optional organisation sync)
 
   On a cluster that cannot reach Docker Hub, these come from a company
@@ -80,14 +80,15 @@ into the first-run guide. Both are described in §5.
 
 ### Image tags
 
-The manifests are pinned to the build merged in PR #398 — the one that
-carries the first-run guide and the application details typed into it:
+The manifests are pinned to the build merged in PR #403 (`sha-e8c5c69b3bbf`)
+— the same application code as PR #398, rebuilt, and the one the cluster
+runs today:
 
 | Image | Tag | Digest (linux/amd64) |
 |---|---|---|
-| `docker.io/fakechris/involute-server` | `sha-256a7998d4f8` | `sha256:2265c91b1642b94b862bb21ede58ad228f2d31813dd303445edd72f56cf93b3d` |
-| `docker.io/fakechris/involute-web` | `sha-256a7998d4f8` | `sha256:ddd0ea83e03d6dc316d82995bbf44939560a075db3b89e8b50915ef317dfa4a7` |
-| `docker.io/fakechris/involute-cli` | `sha-256a7998d4f8` | `sha256:f1834a46e74bb3450f8065197b09995da5106d16beb90b69372a89c51a1f79fc` |
+| `docker.io/fakechris/involute-server` | `sha-e8c5c69b3bbf` | `sha256:962cd49c3b42d6bf3ef09cc7bdddb6923e08b6cc084cbf1a474f147a37e66c81` |
+| `docker.io/fakechris/involute-web` | `sha-e8c5c69b3bbf` | `sha256:302db72c442497caeb81c10fc4975a83ef2b9f485603b5163e3890c1dcaf1f38` |
+| `docker.io/fakechris/involute-cli` | `sha-e8c5c69b3bbf` | `sha256:e49ef1563e0b15641fd433f0378258f159fa563cbd32774383178fbfeb719f84` |
 
 Tags are immutable `sha-<12 hex>` strings, so a rollout always runs a known
 build. To roll forward, edit the tag in the manifests and re-apply. Never
@@ -378,7 +379,7 @@ publish-harbor.sh ──▶ harbor.91jinrong.com/base/ ──load-image.sh──
 
    ```bash
    export HARBOR_USERNAME=… HARBOR_PASSWORD=…
-   scripts/publish-harbor.sh sha-256a7998d4f8
+   scripts/publish-harbor.sh sha-e8c5c69b3bbf
    ```
 
    The script mirrors the same `sha-<12 hex>` tags the Docker Hub workflow
@@ -415,7 +416,7 @@ publish-harbor.sh ──▶ harbor.91jinrong.com/base/ ──load-image.sh──
    kubectl apply -f ops/k8s/involute-lan-harbor/loader-pod.yaml
    kubectl -n involute-lan exec -i involute-image-loader -- \
      env DOCKER_CFG=/hostrootdocker/config.json bash -s \
-     base/involute-server sha-256a7998d4f8 < ops/k8s/involute-lan/load-image.sh
+     base/involute-server sha-e8c5c69b3bbf < ops/k8s/involute-lan/load-image.sh
    ```
 
    The script fetches the manifest, the config blob and every layer with
@@ -429,8 +430,8 @@ publish-harbor.sh ──▶ harbor.91jinrong.com/base/ ──load-image.sh──
    The optional third argument is the digest to expect:
 
    ```bash
-   … bash -s base/involute-server sha-256a7998d4f8 \
-       sha256:2265c91b1642b94b862bb21ede58ad228f2d31813dd303445edd72f56cf93b3d \
+   … bash -s base/involute-server sha-e8c5c69b3bbf \
+       sha256:962cd49c3b42d6bf3ef09cc7bdddb6923e08b6cc084cbf1a474f147a37e66c81 \
        < ops/k8s/involute-lan/load-image.sh
    ```
 
@@ -468,7 +469,7 @@ publish-harbor.sh ──▶ harbor.91jinrong.com/base/ ──load-image.sh──
    ```bash
    kubectl apply -f 45-dingtalk-org-sync-cronjob.yaml
    kubectl -n involute-lan set image cronjob/dingtalk-org-sync \
-     sync=harbor.91jinrong.com/base/involute-cli:sha-256a7998d4f8
+     sync=harbor.91jinrong.com/base/involute-cli:sha-e8c5c69b3bbf
    ```
 
 ### 8.3 Things that bite on this route

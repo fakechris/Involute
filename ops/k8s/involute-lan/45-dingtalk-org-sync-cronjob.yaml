@@ -23,7 +23,7 @@
 # department keeps their membership until an operator says otherwise. Add it
 # to `args` when the membership should follow the directory exactly.
 #
-# Image tag: `sha-256a7998d4f8` — the build merged in PR #398. Tags are
+# Image tag: `sha-e8c5c69b3bbf` — the build merged in PR #403. Tags are
 # immutable `sha-<12 hex>` strings, so a rollout always runs a known build.
 apiVersion: v1
 kind: ConfigMap
@@ -84,7 +84,7 @@ spec:
             allowPrivilegeEscalation: false
           containers:
             - name: sync
-              image: docker.io/fakechris/involute-cli:sha-256a7998d4f8
+              image: docker.io/fakechris/involute-cli:sha-e8c5c69b3bbf
               imagePullPolicy: IfNotPresent
               command:
                 - sh

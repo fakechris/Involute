@@ -11,7 +11,7 @@
 #
 # Usage:
 #   load-image.sh <project/repo> <tag> [expected-digest]
-#   e.g. load-image.sh base/involute-server sha-256a7998d4f8 sha256:2265c91b...
+#   e.g. load-image.sh base/involute-server sha-e8c5c69b3bbf sha256:2265c91b...
 #
 # The optional third argument is the digest the registry reported for the tag or
 # for the linux/amd64 manifest; the script refuses to continue when neither

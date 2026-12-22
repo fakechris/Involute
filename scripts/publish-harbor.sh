@@ -13,8 +13,8 @@
 #
 # Usage:
 #   scripts/publish-harbor.sh <tag> [image ...]
-#   e.g. scripts/publish-harbor.sh sha-256a7998d4f8
-#        scripts/publish-harbor.sh sha-256a7998d4f8 involute-server
+#   e.g. scripts/publish-harbor.sh sha-e8c5c69b3bbf
+#        scripts/publish-harbor.sh sha-e8c5c69b3bbf involute-server
 #
 # Environment:
 #   HARBOR_USERNAME   registry account              (required)
