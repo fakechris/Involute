@@ -8,7 +8,8 @@
     <link rel="alternate icon" href="/favicon.ico" sizes="any" />
     <title>Involute</title>
     <script>
-      // No-flash theme boot: set data-theme before first paint.
+      // No-flash boot, before first paint: the theme, and the language a
+      // person chose (the app follows the browser until then).
       // Atelier light is the default (Lumen "warm light" identity).
       (function () {
         try {
@@ -17,6 +18,8 @@
             'data-theme',
             stored === 'dark' || stored === 'light' ? stored : 'light',
           );
+          var locale = localStorage.getItem('involute.locale');
+          if (locale === 'zh-CN' || locale === 'en') document.documentElement.lang = locale;
         } catch (error) {
           document.documentElement.setAttribute('data-theme', 'light');
         }

@@ -1,5 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type FormHTMLAttributes, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 
+import { useT } from '../i18n';
+
 import { Btn } from './Primitives';
 import { SessionEndedNotice } from './SessionEndedNotice';
 
@@ -21,9 +23,9 @@ export interface DialogShellProps {
   /** The dialog's accessible name; defaults to the title when it is a string. */
   ariaLabel?: string | undefined;
   onClose: () => void;
-  /** Label of the header Close button (default "Close"). */
+  /** Label of the header Close button (the catalog's "Close" by default). */
   closeLabel?: string | undefined;
-  /** Accessible name of the backdrop, which also closes. */
+  /** Accessible name of the backdrop, which also closes (the catalog's "Close <dialog>" by default). */
   backdropLabel?: string | undefined;
   /** Right-aligned actions, kept visible while the body scrolls. */
   footer?: ReactNode | undefined;
@@ -47,7 +49,7 @@ export function DialogShell({
   eyebrow,
   ariaLabel,
   onClose,
-  closeLabel = 'Close',
+  closeLabel,
   backdropLabel,
   footer,
   onSubmit,
@@ -56,6 +58,7 @@ export function DialogShell({
   className,
   children,
 }: DialogShellProps) {
+  const t = useT();
   const frameRef = useRef<HTMLElement | null>(null);
   const titleId = useId();
   // Captured during the first render, before any child effect moves focus in.
@@ -118,7 +121,7 @@ export function DialogShell({
       <button
         type="button"
         className="dialog-shell__backdrop"
-        aria-label={backdropLabel ?? `Close ${name ?? 'dialog'}`}
+        aria-label={backdropLabel ?? t('common.closeNamed', { name: name ?? t('common.dialog') })}
         tabIndex={-1}
         onClick={onClose}
       />
@@ -129,7 +132,7 @@ export function DialogShell({
             {eyebrow ? <p className="dialog-shell__eyebrow">{eyebrow}</p> : null}
             <h2 className="dialog-shell__title" id={titleId}>{title}</h2>
           </div>
-          <Btn variant="ghost" size="md" onClick={onClose}>{closeLabel}</Btn>
+          <Btn variant="ghost" size="md" onClick={onClose}>{closeLabel ?? t('common.close')}</Btn>
         </header>
         {onSubmit ? (
           <form {...formProps} ref={formRef} className="dialog-shell__form" onSubmit={onSubmit}>

@@ -38,6 +38,11 @@
       "types": "./dist/iql.d.ts",
       "import": "./dist/iql.js",
       "default": "./dist/iql.js"
+    },
+    "./messages": {
+      "types": "./dist/messages.d.ts",
+      "import": "./dist/messages.js",
+      "default": "./dist/messages.js"
     }
   },
   "scripts": {

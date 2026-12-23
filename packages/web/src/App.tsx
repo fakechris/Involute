@@ -5,6 +5,7 @@ import { NavLink, Route, Routes, useLocation, useNavigate, useSearchParams, type
 
 import { IcoInbox, IcoIssues, IcoViews, IcoProject, IcoTeam, IcoSettings, IcoSearch, IcoChevD, IcoCycle, IcoSun, IcoMoon, IcoCheck, IcoGraph, IcoFilter, IcoBug, IcoBell, IcoHistory, IcoKeyboard } from './components/Icons';
 import { CommandPalette, type PaletteAction } from './app/CommandPalette';
+import { TweaksPanel } from './app/TweaksPanel';
 import { KeyboardShortcutsDialog } from './app/KeyboardShortcutsDialog';
 import { LegacyTeamRedirect } from './routes/LegacyTeamRedirect';
 import { NotificationsBell } from './components/NotificationsBell';
@@ -84,6 +85,7 @@ import {
 import { isQuestionKey, isSlashKey } from './lib/keys';
 import { PageBody } from './components/layout';
 import { LoadingState } from './components/status';
+import { getLocale, setLocale, useLocale, useT, type PlainMessageKey } from './i18n';
 
 const BoardPage = lazyRoute(async () => (await import('./routes/BoardPage')).BoardPage);
 const ExtensionConnectPage = lazyRoute(async () => (await import('./routes/ExtensionConnectPage')).ExtensionConnectPage);
@@ -211,98 +213,12 @@ function openCreateIssueSurface(
   });
 }
 
-function TweaksPanel({
-  density,
-  onClose,
-  open,
-  setDensity,
-  setSidebarWidth,
-  setTheme,
-  sidebarWidth,
-  theme,
-}: {
-  density: DensityMode;
-  onClose: () => void;
-  open: boolean;
-  setDensity: (nextDensity: DensityMode) => void;
-  setSidebarWidth: (nextSidebarWidth: number) => void;
-  setTheme: (nextTheme: ThemeMode) => void;
-  sidebarWidth: number;
-  theme: ThemeMode;
-}) {
-  if (!open) {
-    return null;
-  }
-
-  return (
-    <section className="tweaks-panel" aria-label="Interface tweaks">
-      <div className="tweaks-panel__header">
-        <strong>Tweaks</strong>
-        <button type="button" className="tweaks-panel__close" onClick={onClose}>
-          Close
-        </button>
-      </div>
-
-      <div className="tweaks-panel__section">
-        <span className="tweaks-panel__label">Theme</span>
-        <div className="tweaks-panel__options">
-          {(['dark', 'light'] as const).map((mode) => (
-            <button
-              key={mode}
-              type="button"
-              className={`tweaks-panel__option${theme === mode ? ' tweaks-panel__option--active' : ''}`}
-              onClick={() => setTheme(mode)}
-            >
-              {mode}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="tweaks-panel__section">
-        <span className="tweaks-panel__label">Density</span>
-        <div className="tweaks-panel__options">
-          {(
-            [
-              ['compact', 'Compact'],
-              ['cozy', 'Cozy'],
-              ['comfortable', 'Comfortable'],
-            ] as const
-          ).map(([mode, label]) => (
-            <button
-              key={mode}
-              type="button"
-              className={`tweaks-panel__option${density === mode ? ' tweaks-panel__option--active' : ''}`}
-              onClick={() => setDensity(mode)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="tweaks-panel__section">
-        <div className="tweaks-panel__slider-row">
-          <span className="tweaks-panel__label">Sidebar width</span>
-          <span className="tweaks-panel__value">{sidebarWidth}px</span>
-        </div>
-        <input
-          type="range"
-          min="220"
-          max="320"
-          step="4"
-          value={sidebarWidth}
-          onChange={(event) => setSidebarWidth(Number(event.target.value))}
-        />
-      </div>
-    </section>
-  );
-}
-
 // The workspace role in words (docs/permissions.md); USER is shown as Member.
-const WORKSPACE_ROLE_WORDS: Record<string, string> = { ADMIN: 'Admin', USER: 'Member', GUEST: 'Guest' };
+const WORKSPACE_ROLE_WORDS: Record<string, PlainMessageKey> = { ADMIN: 'shell.role.admin', USER: 'shell.role.member', GUEST: 'shell.role.guest' };
 
 export function App() {
+  const t = useT();
+  const locale = useLocale();
   const navigate = useNavigate();
   const location = useLocation();
   const atSignInLanding = location.pathname === '/' && !location.search && !location.hash;
@@ -317,7 +233,8 @@ export function App() {
   // Don't mount the Board at the callback URL: its URL sync can override the return navigation.
   const restoringPage = signInReturn && atSignInLanding && (loadedSession === undefined || hasCookieSession);
   const [isSessionLoaded, setIsSessionLoaded] = useState(false);
-  const [sessionError, setSessionError] = useState<string | null>(null);
+  // Which failure happened, by the message that names it: it reads in the language shown now.
+  const [sessionError, setSessionError] = useState<PlainMessageKey | null>(null);
   const [theme, setTheme] = useState<ThemeMode>(() => getStoredTheme());
   const [density, setDensity] = useState<DensityMode>(() => getStoredDensity());
   const [sidebarWidth, setSidebarWidth] = useState(() => getStoredSidebarWidth());
@@ -346,6 +263,11 @@ export function App() {
 
   // Settings → Keyboard shortcuts off stops single-key shortcuts everywhere (INV-2126).
   useEffect(() => installShortcutGuard(), []);
+
+  // The page's language follows the app, for screen readers, fonts and spell-check (INV-3475).
+  useEffect(() => {
+    document.documentElement.lang = locale;
+  }, [locale]);
 
   useEffect(() => {
     if (!session?.authenticated) {
@@ -419,7 +341,7 @@ export function App() {
         console.error('Could not load session state.', error);
         setSavedViewsAccount(null);
         setSession(null);
-        setSessionError('Could not load session state.');
+        setSessionError('shell.session.loadError');
         setIsSessionLoaded(true);
       });
 
@@ -744,133 +666,158 @@ export function App() {
     };
   }, []);
 
+  // The words follow the language; the ids, shortcuts and routes do not.
   const paletteActions = useMemo<PaletteAction[]>(() => {
-    const actions: PaletteAction[] = [
+    const navigation = t('shell.palette.group.navigation');
+    const actions = t('shell.palette.group.actions');
+    const preferences = t('shell.palette.group.preferences');
+    const issues = t('shell.palette.group.issues');
+    const undoEntry = statusUndo.undo.length > 0 ? formatUndoEntry(statusUndo.undo[statusUndo.undo.length - 1]!) : null;
+    const redoEntry = statusUndo.redo.length > 0 ? formatUndoEntry(statusUndo.redo[statusUndo.redo.length - 1]!) : null;
+    const nextTheme = theme === 'dark' ? 'light' : 'dark';
+
+    const list: PaletteAction[] = [
       {
         id: 'go-candidates',
-        label: 'Go to candidates',
-        description: 'Review proposed work before it is committed',
-        group: 'Navigation',
+        label: t('shell.palette.goCandidates'),
+        description: t('shell.palette.goCandidates.hint'),
+        group: navigation,
+        groupId: 'navigation',
         shortcut: 'G C',
         run: () => navigate('/candidates'),
       },
       {
         id: 'go-in-review',
-        label: 'Go to In Review',
-        description: 'Review completed agent runs awaiting human acceptance',
-        group: 'Navigation',
+        label: t('shell.palette.goInReview'),
+        description: t('shell.palette.goInReview.hint'),
+        group: navigation,
+        groupId: 'navigation',
         shortcut: 'G N',
         run: () => navigate('/in-review'),
       },
       {
         id: 'go-graph',
-        label: 'Go to graph',
-        description: 'Inspect contains and blocks relationships',
-        group: 'Navigation',
+        label: t('shell.palette.goGraph'),
+        description: t('shell.palette.goGraph.hint'),
+        group: navigation,
+        groupId: 'navigation',
         shortcut: 'G R',
         run: () => navigate('/graph'),
       },
       {
         id: 'go-hygiene',
-        label: 'Go to work health',
-        description: 'Unplaced work, unlinked mentions, dependencies without BLOCKS, research with nothing derived',
-        group: 'Navigation',
+        label: t('shell.palette.goHygiene'),
+        description: t('shell.palette.goHygiene.hint'),
+        group: navigation,
+        groupId: 'navigation',
         shortcut: 'G H',
         run: () => navigate('/hygiene'),
       },
       {
         id: 'go-todo',
-        label: 'Go to Needs you',
-        description: 'Every decision waiting on you, in one queue',
-        group: 'Navigation',
+        label: t('shell.palette.goNeedsYou'),
+        description: t('shell.palette.goNeedsYou.hint'),
+        group: navigation,
+        groupId: 'navigation',
         shortcut: 'G T',
         run: () => navigate('/todo'),
       },
       {
         id: 'go-inbox',
-        label: 'Go to Activity',
-        description: 'What happened on your work; decisions are in Needs you',
-        group: 'Navigation',
+        label: t('shell.palette.goActivity'),
+        description: t('shell.palette.goActivity.hint'),
+        group: navigation,
+        groupId: 'navigation',
         shortcut: 'G I',
         run: () => navigate('/inbox'),
       },
       {
         id: 'go-board',
-        label: 'Go to board',
-        description: 'Open the committed-issue board',
-        group: 'Navigation',
+        label: t('shell.palette.goBoard'),
+        description: t('shell.palette.goBoard.hint'),
+        group: navigation,
+        groupId: 'navigation',
         shortcut: 'G B',
         run: () => navigate('/'),
       },
       {
         id: 'go-backlog',
-        label: 'Go to backlog',
-        description: 'Open the list view',
-        group: 'Navigation',
+        label: t('shell.palette.goBacklog'),
+        description: t('shell.palette.goBacklog.hint'),
+        group: navigation,
+        groupId: 'navigation',
         shortcut: 'G L',
         run: () => navigate('/backlog'),
       },
       {
         id: 'go-my-issues',
-        label: 'Go to my issues',
-        description: 'Open your assigned issues',
-        group: 'Navigation',
+        label: t('shell.palette.goMyIssues'),
+        description: t('shell.palette.goMyIssues.hint'),
+        group: navigation,
+        groupId: 'navigation',
         shortcut: 'G M',
         run: () => navigate('/my-issues'),
       },
       {
         id: 'go-projects',
-        label: 'Go to projects',
-        description: "Open the current team's projects",
-        group: 'Navigation',
+        label: t('shell.palette.goProjects'),
+        description: t('shell.palette.goProjects.hint'),
+        group: navigation,
+        groupId: 'navigation',
         shortcut: 'G P',
         run: () => navigate('/projects'),
       },
       {
         id: 'go-cycles',
-        label: 'Go to milestones',
-        description: 'Open the milestones & cycles view',
-        group: 'Navigation',
+        label: t('shell.palette.goMilestones'),
+        description: t('shell.palette.goMilestones.hint'),
+        group: navigation,
+        groupId: 'navigation',
         shortcut: 'G V',
         run: () => navigate('/cycles'),
       },
       {
         id: 'go-views',
-        label: 'Go to views',
-        description: 'Open saved views',
-        group: 'Navigation',
+        label: t('shell.palette.goViews'),
+        description: t('shell.palette.goViews.hint'),
+        group: navigation,
+        groupId: 'navigation',
         shortcut: 'G W',
         run: () => navigate('/views'),
       },
       {
         id: 'go-members',
-        label: 'Go to team members',
-        description: 'Open the current team\'s roster',
-        group: 'Navigation',
+        label: t('shell.palette.goMembers'),
+        description: t('shell.palette.goMembers.hint'),
+        group: navigation,
+        groupId: 'navigation',
         shortcut: 'G E',
         run: () => navigate('/members'),
       },
       {
         id: 'go-settings',
-        label: 'Go to settings',
-        description: 'Open workspace settings',
-        group: 'Navigation',
+        label: t('shell.palette.goSettings'),
+        description: t('shell.palette.goSettings.hint'),
+        group: navigation,
+        groupId: 'navigation',
         shortcut: 'G S',
         run: () => navigate('/settings'),
       },
       {
         id: 'create-issue',
-        label: 'Create issue',
-        description: 'Open the quick issue composer on the active team',
-        group: 'Actions',
+        label: t('shell.palette.createIssue'),
+        description: t('shell.palette.createIssue.hint'),
+        group: actions,
+        groupId: 'actions',
         shortcut: 'C',
         run: () => openCreateIssueSurface(navigate, location.pathname),
       },
       {
         id: 'undo-status',
-        label: statusUndo.undo.length > 0 ? `Undo · ${formatUndoEntry(statusUndo.undo[statusUndo.undo.length - 1]!)}` : 'Undo',
-        description: statusUndo.undo.length > 0 ? 'Revert the latest change' : 'Nothing to undo',
-        group: 'Actions',
+        label: undoEntry ? t('shell.palette.undoWith', { entry: undoEntry }) : t('shell.palette.undo'),
+        description: undoEntry ? t('shell.palette.undo.hint') : t('shell.palette.undoNothing'),
+        group: actions,
+        groupId: 'actions',
         shortcut: '⌘ Z',
         run: () => {
           const top = statusUndo.undo.at(-1);
@@ -881,9 +828,10 @@ export function App() {
       },
       {
         id: 'redo-status',
-        label: statusUndo.redo.length > 0 ? `Redo · ${formatUndoEntry(statusUndo.redo[statusUndo.redo.length - 1]!)}` : 'Redo',
-        description: statusUndo.redo.length > 0 ? 'Repeat the latest undone change' : 'Nothing to redo',
-        group: 'Actions',
+        label: redoEntry ? t('shell.palette.redoWith', { entry: redoEntry }) : t('shell.palette.redo'),
+        description: redoEntry ? t('shell.palette.redo.hint') : t('shell.palette.redoNothing'),
+        group: actions,
+        groupId: 'actions',
         shortcut: '⇧ ⌘ Z',
         run: () => {
           const top = statusUndo.redo.at(-1);
@@ -894,15 +842,16 @@ export function App() {
       },
       // Board field shortcuts, reachable from the palette too (INV-1087).
       ...([
-        ['state', 'Change status…', 'S'],
-        ['priority', 'Set priority…', 'P'],
-        ['assignee', 'Assign to…', 'A'],
-        ['label', 'Toggle label…', 'L'],
-      ] as const).map(([kind, label, shortcut]) => ({
+        ['state', 'shell.palette.changeStatus', 'S'],
+        ['priority', 'shell.palette.setPriority', 'P'],
+        ['assignee', 'shell.palette.assignTo', 'A'],
+        ['label', 'shell.palette.toggleLabel', 'L'],
+      ] as const).map(([kind, labelKey, shortcut]) => ({
         id: `board-${kind}`,
-        label,
-        description: 'On the board: the selected issues, or the focused one',
-        group: 'Actions',
+        label: t(labelKey),
+        description: t('shell.palette.boardPicker'),
+        group: actions,
+        groupId: 'actions',
         shortcut,
         run: () => {
           if (location.pathname !== '/') navigate('/');
@@ -911,35 +860,47 @@ export function App() {
       })),
       {
         id: 'toggle-theme',
-        label: `Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`,
-        description: 'Toggle the workspace theme',
-        group: 'Preferences',
+        label: t('shell.theme.switchTo', { mode: t(nextTheme === 'dark' ? 'shell.theme.dark' : 'shell.theme.light') }),
+        description: t('shell.palette.theme.hint'),
+        group: preferences,
+        groupId: 'preferences',
         shortcut: 'T',
         run: () => setTheme((currentTheme) => (currentTheme === 'dark' ? 'light' : 'dark')),
       },
       {
+        id: 'toggle-language',
+        label: t('shell.palette.language'),
+        description: t('shell.palette.language.hint'),
+        group: preferences,
+        groupId: 'preferences',
+        run: () => setLocale(getLocale() === 'en' ? 'zh-CN' : 'en'),
+      },
+      {
         id: 'open-shortcuts',
-        label: 'Keyboard shortcuts',
-        description: 'Open keyboard shortcuts and navigation chords cheat sheet',
-        group: 'Help',
+        label: t('shell.footer.shortcuts'),
+        description: t('shell.palette.shortcuts.hint'),
+        group: t('shell.palette.group.help'),
+        groupId: 'help',
         shortcut: '?',
         run: () => setIsShortcutsOpen(true),
       },
       {
         id: 'open-tweaks',
-        label: 'Open interface tweaks',
-        description: 'Adjust density, theme, and sidebar width',
-        group: 'Preferences',
+        label: t('shell.palette.tweaks'),
+        description: t('shell.palette.tweaks.hint'),
+        group: preferences,
+        groupId: 'preferences',
         run: () => setIsTweaksOpen(true),
       },
     ];
 
     if (session?.authenticated) {
-      actions.push({
+      list.push({
         id: 'go-access',
-        label: 'Go to team settings',
-        description: "Current team's settings; agent tokens under Agent credentials",
-        group: 'Navigation',
+        label: t('shell.palette.goTeamSettings'),
+        description: t('shell.palette.goTeamSettings.hint'),
+        group: navigation,
+        groupId: 'navigation',
         shortcut: 'G A',
         run: () => navigate('/settings/access'),
       });
@@ -947,12 +908,13 @@ export function App() {
 
     if (activeTeamKey) {
       for (const view of savedBoardViews) {
-        actions.push({
+        list.push({
           id: `board-view-${view.id}`,
-          label: `Load board view · ${view.name}`,
-          description: `Apply saved board filters for ${activeTeamKey}`,
-          group: 'Views',
-          hint: 'Board',
+          label: t('shell.palette.loadBoardView', { name: view.name }),
+          description: t('shell.palette.boardView.hint', { team: activeTeamKey }),
+          group: t('shell.palette.group.views'),
+          groupId: 'views',
+          hint: t('shell.nav.board'),
           run: () => {
             writeStoredBoardViewState(activeTeamKey, view.state);
             dispatchApplyBoardView({ state: view.state, viewId: view.id });
@@ -962,12 +924,13 @@ export function App() {
       }
 
       for (const view of savedBacklogViews) {
-        actions.push({
+        list.push({
           id: `backlog-view-${view.id}`,
-          label: `Load backlog view · ${view.name}`,
-          description: `Apply saved backlog filters for ${activeTeamKey}`,
-          group: 'Views',
-          hint: 'Backlog',
+          label: t('shell.palette.loadBacklogView', { name: view.name }),
+          description: t('shell.palette.backlogView.hint', { team: activeTeamKey }),
+          group: t('shell.palette.group.views'),
+          groupId: 'views',
+          hint: t('shell.nav.backlog'),
           run: () => {
             writeStoredBacklogViewState(activeTeamKey, view.state);
             dispatchApplyBacklogView({ state: view.state, viewId: view.id });
@@ -978,11 +941,12 @@ export function App() {
     }
 
     for (const team of shellTeams) {
-      actions.push({
+      list.push({
         id: `team-${team.key}`,
-        label: `Open ${team.name}`,
-        description: `${team.key} board`,
-        group: 'Teams',
+        label: t('shell.palette.openTeam', { name: team.name }),
+        description: t('shell.palette.teamBoard', { key: team.key }),
+        group: t('shell.palette.group.teams'),
+        groupId: 'teams',
         hint: team.key,
         run: () => {
           writeStoredTeamKey(team.key);
@@ -994,19 +958,21 @@ export function App() {
     }
 
     for (const issue of shellIssues) {
-      actions.push({
+      list.push({
         id: `issue-${issue.id}`,
         label: `${issue.identifier} · ${issue.title}`,
         description: `${issue.teamKey} · ${issue.stateName}`,
-        group: 'Issues',
+        group: issues,
+        groupId: 'issues',
         hint: issue.identifier,
         run: () => navigate(`/issue/${issue.id}`),
       });
     }
 
-    return actions;
+    return list;
   }, [
     activeTeamKey,
+    locale,
     location.pathname,
     navigate,
     savedBacklogViews,
@@ -1015,8 +981,16 @@ export function App() {
     shellIssues,
     shellTeams,
     statusUndo,
+    t,
     theme,
   ]);
+
+  // A recent view is named in the language shown now, not the one shown when it was visited.
+  const recentViewLabel = (view: RecentViewEntry) => {
+    const queryAt = view.path.indexOf('?');
+    return deriveViewLabel(queryAt < 0 ? view.path : view.path.slice(0, queryAt), queryAt < 0 ? '' : view.path.slice(queryAt + 1)) ?? view.label;
+  };
+  const viewerRole = session?.viewer?.globalRole ? WORKSPACE_ROLE_WORDS[session.viewer.globalRole] : undefined;
 
   const provider = session?.authProviders[0];
   const expiredSessionSignInUrl = provider
@@ -1029,21 +1003,21 @@ export function App() {
         <button
           type="button"
           className="app-shell__nav-backdrop"
-          aria-label="Close navigation"
+          aria-label={t('shell.nav.close')}
           onClick={() => setIsMobileNavOpen(false)}
         />
       ) : null}
       <aside
         id="app-shell-sidebar"
         className={`app-shell__sidebar${isMobileNavOpen ? ' app-shell__sidebar--open' : ''}`}
-        aria-label="Workspace navigation"
+        aria-label={t('shell.nav.workspaceLabel')}
       >
         <div className="app-shell__sidebar-top">
           <div className="app-shell__workspace-switcher">
             <div className="app-shell__workspace-mark">I</div>
             <div className="app-shell__workspace-copy">
-              <strong>Involute</strong>
-              <span>Self-hosted issue tracker</span>
+              <strong>{t('common.appName')}</strong>
+              <span>{t('shell.workspace.tagline')}</span>
             </div>
           </div>
 
@@ -1051,84 +1025,84 @@ export function App() {
             type="button"
             className="app-shell__search-trigger"
             onClick={() => setIsPaletteOpen(true)}
-            aria-label="Open command palette"
+            aria-label={t('shell.search.trigger')}
           >
             <span className="app-shell__nav-icon"><IcoSearch size={14} /></span>
-            <span className="app-shell__search-label">Search</span>
+            <span className="app-shell__search-label">{t('shell.search.label')}</span>
             <kbd>⌘K</kbd>
           </button>
 
-          <nav className="app-shell__nav-section" aria-label="Primary">
+          <nav className="app-shell__nav-section" aria-label={t('shell.nav.primary')}>
             <NeedsYouNavLink authenticated={Boolean(session?.authenticated)} className={getNavLinkClassName} />
-            <NavLink to="/" className={getNavLinkClassName} end title="Go to Board · G B">
+            <NavLink to="/" className={getNavLinkClassName} end title={t('shell.nav.goto', { name: t('shell.nav.board'), keys: 'G B' })}>
               <span className="app-shell__nav-icon"><IcoIssues size={14} /></span>
-              <span className="app-shell__link-label">Board</span>
+              <span className="app-shell__link-label">{t('shell.nav.board')}</span>
               <kbd className="app-shell__link-kbd" aria-hidden="true">G B</kbd>
             </NavLink>
-            <NavLink to="/candidates" className={getNavLinkClassName} title="Go to Candidates · G C">
+            <NavLink to="/candidates" className={getNavLinkClassName} title={t('shell.nav.goto', { name: t('shell.nav.candidates'), keys: 'G C' })}>
               <span className="app-shell__nav-icon"><IcoCheck size={14} /></span>
-              <span className="app-shell__link-label">Candidates</span>
+              <span className="app-shell__link-label">{t('shell.nav.candidates')}</span>
               <kbd className="app-shell__link-kbd" aria-hidden="true">G C</kbd>
             </NavLink>
-            <NavLink to="/in-review" className={getNavLinkClassName} title="Go to In Review · G N">
+            <NavLink to="/in-review" className={getNavLinkClassName} title={t('shell.nav.goto', { name: t('shell.nav.inReview'), keys: 'G N' })}>
               <span className="app-shell__nav-icon"><IcoFilter size={14} /></span>
-              <span className="app-shell__link-label">In Review</span>
+              <span className="app-shell__link-label">{t('shell.nav.inReview')}</span>
               <kbd className="app-shell__link-kbd" aria-hidden="true">G N</kbd>
             </NavLink>
-            <NavLink to="/bugs" className={getNavLinkClassName} title="Go to Bugs · G U">
+            <NavLink to="/bugs" className={getNavLinkClassName} title={t('shell.nav.goto', { name: t('shell.nav.bugs'), keys: 'G U' })}>
               <span className="app-shell__nav-icon"><IcoBug size={14} /></span>
-              <span className="app-shell__link-label">Bugs</span>
+              <span className="app-shell__link-label">{t('shell.nav.bugs')}</span>
               <kbd className="app-shell__link-kbd" aria-hidden="true">G U</kbd>
             </NavLink>
-            <NavLink to="/incidents" className={getNavLinkClassName} title="Go to Incidents">
+            <NavLink to="/incidents" className={getNavLinkClassName} title={t('shell.nav.gotoPlain', { name: t('shell.nav.incidents') })}>
               <span className="app-shell__nav-icon"><IcoBell size={14} /></span>
-              <span className="app-shell__link-label">Incidents</span>
+              <span className="app-shell__link-label">{t('shell.nav.incidents')}</span>
             </NavLink>
-            <NavLink to="/delivery" className={getNavLinkClassName} title="Go to Delivery latency">
+            <NavLink to="/delivery" className={getNavLinkClassName} title={t('shell.nav.gotoPlain', { name: t('shell.nav.delivery') })}>
               <span className="app-shell__nav-icon"><IcoCycle size={14} /></span>
-              <span className="app-shell__link-label">Delivery latency</span>
+              <span className="app-shell__link-label">{t('shell.nav.delivery')}</span>
             </NavLink>
-            <NavLink to="/graph" className={getNavLinkClassName} title="Go to Graph · G R">
+            <NavLink to="/graph" className={getNavLinkClassName} title={t('shell.nav.goto', { name: t('shell.nav.graph'), keys: 'G R' })}>
               <span className="app-shell__nav-icon"><IcoGraph size={14} /></span>
-              <span className="app-shell__link-label">Graph</span>
+              <span className="app-shell__link-label">{t('shell.nav.graph')}</span>
               <kbd className="app-shell__link-kbd" aria-hidden="true">G R</kbd>
             </NavLink>
-            <NavLink to="/hygiene" className={getNavLinkClassName} title="Go to work health · G H">
+            <NavLink to="/hygiene" className={getNavLinkClassName} title={t('shell.nav.goto', { name: t('shell.nav.hygiene'), keys: 'G H' })}>
               <span className="app-shell__nav-icon"><IcoCheck size={14} /></span>
-              <span className="app-shell__link-label">Work health</span>
+              <span className="app-shell__link-label">{t('shell.nav.hygiene')}</span>
               <kbd className="app-shell__link-kbd" aria-hidden="true">G H</kbd>
             </NavLink>
-            <NavLink to="/inbox" className={getNavLinkClassName} title="Go to Activity · G I">
+            <NavLink to="/inbox" className={getNavLinkClassName} title={t('shell.nav.goto', { name: t('shell.nav.activity'), keys: 'G I' })}>
               <span className="app-shell__nav-icon"><IcoInbox size={14} /></span>
-              <span className="app-shell__link-label">Activity</span>
+              <span className="app-shell__link-label">{t('shell.nav.activity')}</span>
               <kbd className="app-shell__link-kbd" aria-hidden="true">G I</kbd>
             </NavLink>
-            <NavLink to="/my-issues" className={getNavLinkClassName} title="Go to My Issues · G M">
+            <NavLink to="/my-issues" className={getNavLinkClassName} title={t('shell.nav.goto', { name: t('shell.nav.myIssues'), keys: 'G M' })}>
               <span className="app-shell__nav-icon"><IcoIssues size={14} /></span>
-              <span className="app-shell__link-label">My Issues</span>
+              <span className="app-shell__link-label">{t('shell.nav.myIssues')}</span>
               <kbd className="app-shell__link-kbd" aria-hidden="true">G M</kbd>
             </NavLink>
-            <NavLink to="/views" className={getNavLinkClassName} title="Go to Views · G W">
+            <NavLink to="/views" className={getNavLinkClassName} title={t('shell.nav.goto', { name: t('shell.nav.views'), keys: 'G W' })}>
               <span className="app-shell__nav-icon"><IcoViews size={14} /></span>
-              <span className="app-shell__link-label">Views</span>
+              <span className="app-shell__link-label">{t('shell.nav.views')}</span>
               <kbd className="app-shell__link-kbd" aria-hidden="true">G W</kbd>
             </NavLink>
           </nav>
 
           {recentViews.length > 0 ? (
             <div className="app-shell__team-section">
-              <div className="app-shell__section-label">Recent</div>
-              <nav className="app-shell__nav-section" aria-label="Recent views">
+              <div className="app-shell__section-label">{t('shell.nav.recent')}</div>
+              <nav className="app-shell__nav-section" aria-label={t('shell.nav.recentLabel')}>
                 {recentViews.map((view) => (
                   <button
                     key={view.path}
                     type="button"
                     className="app-shell__link app-shell__recent-link"
-                    title={view.label}
+                    title={recentViewLabel(view)}
                     onClick={() => navigate(view.path)}
                   >
                     <span className="app-shell__nav-icon"><IcoHistory size={14} /></span>
-                    <span className="app-shell__link-label">{view.label}</span>
+                    <span className="app-shell__link-label">{recentViewLabel(view)}</span>
                   </button>
                 ))}
               </nav>
@@ -1141,7 +1115,7 @@ export function App() {
               workspace level. Workspace keeps only what is workspace-wide. */}
           {shellTeams.length > 0 ? (
             <div className="app-shell__team-section">
-              <div className="app-shell__section-label">Teams</div>
+              <div className="app-shell__section-label">{t('shell.nav.teams')}</div>
               <div className="app-shell__team-list">
                 {shellTeams.map((team) => {
                   const isActive = activeTeamKey === team.key;
@@ -1187,7 +1161,7 @@ export function App() {
                             }}
                           >
                             <span className="app-shell__subnav-icon"><IcoIssues size={12} /></span>
-                            Issues
+                            {t('shell.nav.issues')}
                           </NavLink>
                           <NavLink
                             to={`/backlog?team=${encodeURIComponent(team.key)}`}
@@ -1198,7 +1172,7 @@ export function App() {
                             }}
                           >
                             <span className="app-shell__subnav-icon"><IcoIssues size={12} /></span>
-                            Backlog
+                            {t('shell.nav.backlog')}
                           </NavLink>
                           {/* Projects belong to a team (Project.teamId); a workspace-wide list of projects hides whose they are. */}
                           <NavLink
@@ -1210,7 +1184,7 @@ export function App() {
                             }}
                           >
                             <span className="app-shell__subnav-icon"><IcoProject size={12} /></span>
-                            Projects
+                            {t('shell.nav.projects')}
                           </NavLink>
                           <NavLink
                             to={`/cycles?team=${encodeURIComponent(team.key)}`}
@@ -1221,7 +1195,7 @@ export function App() {
                             }}
                           >
                             <span className="app-shell__subnav-icon"><IcoCycle size={12} /></span>
-                            Milestones
+                            {t('shell.nav.milestones')}
                           </NavLink>
                           {/* Members are a team's roster, so they live under the team (not in Workspace). */}
                           <NavLink
@@ -1233,7 +1207,7 @@ export function App() {
                             }}
                           >
                             <span className="app-shell__subnav-icon"><IcoTeam size={12} /></span>
-                            Members
+                            {t('shell.nav.members')}
                           </NavLink>
                           {team.viewerCanManage ? (
                             <NavLink
@@ -1245,7 +1219,7 @@ export function App() {
                               }}
                             >
                               <span className="app-shell__subnav-icon"><IcoSettings size={12} /></span>
-                              Settings
+                              {t('shell.nav.settings')}
                             </NavLink>
                           ) : null}
                         </div>
@@ -1258,21 +1232,21 @@ export function App() {
           ) : null}
 
           <div className="app-shell__team-section">
-            <div className="app-shell__section-label">Workspace</div>
+            <div className="app-shell__section-label">{t('shell.nav.workspace')}</div>
             <nav className="app-shell__nav-section">
-              <NavLink to="/agents" className={getNavLinkClassName} title="Go to Agents">
+              <NavLink to="/agents" className={getNavLinkClassName} title={t('shell.nav.gotoPlain', { name: t('shell.nav.agents') })}>
                 <span className="app-shell__nav-icon"><IcoTeam size={14} /></span>
-                <span className="app-shell__link-label">Agents</span>
+                <span className="app-shell__link-label">{t('shell.nav.agents')}</span>
               </NavLink>
-              <NavLink to="/settings" className={getNavLinkClassName} title="Go to Workspace settings · G S">
+              <NavLink to="/settings" className={getNavLinkClassName} title={t('shell.nav.goto', { name: t('shell.nav.workspaceSettings'), keys: 'G S' })}>
                 <span className="app-shell__nav-icon"><IcoSettings size={14} /></span>
-                <span className="app-shell__link-label">Workspace settings</span>
+                <span className="app-shell__link-label">{t('shell.nav.workspaceSettings')}</span>
                 <kbd className="app-shell__link-kbd" aria-hidden="true">G S</kbd>
               </NavLink>
               {session?.viewer?.globalRole === 'ADMIN' ? (
-                <NavLink to="/ops" className={getNavLinkClassName} title="Go to Ops: sync, webhooks, traceability">
+                <NavLink to="/ops" className={getNavLinkClassName} title={t('shell.nav.gotoOps')}>
                   <span className="app-shell__nav-icon"><IcoSettings size={14} /></span>
-                  <span className="app-shell__link-label">Operations</span>
+                  <span className="app-shell__link-label">{t('shell.nav.operations')}</span>
                 </NavLink>
               ) : null}
             </nav>
@@ -1283,7 +1257,7 @@ export function App() {
         <div className="app-shell__sidebar-footer">
           {sessionError ? (
             <div className="app-shell__sidebar-meta">
-              <span className="app-shell__session-status">{sessionError}</span>
+              <span className="app-shell__session-status">{t(sessionError)}</span>
             </div>
           ) : null}
 
@@ -1292,7 +1266,7 @@ export function App() {
               <div
                 className="app-shell__sidebar-footer-user-row"
                 onClick={() => navigate('/settings')}
-                title="Account & settings · G S"
+                title={t('shell.footer.account')}
                 role="button"
                 tabIndex={0}
                 onKeyDown={(e) => {
@@ -1304,10 +1278,10 @@ export function App() {
               >
                 <Avatar user={session.viewer.name ? { name: session.viewer.name } : null} size={24} />
                 <div className="app-shell__footer-user">
-                  <div className="app-shell__footer-name">{session.viewer.name ?? session.viewer.email ?? 'Signed-in viewer'}</div>
-                  <div className="app-shell__footer-role">{WORKSPACE_ROLE_WORDS[session.viewer.globalRole] ?? session.viewer.globalRole}</div>
+                  <div className="app-shell__footer-name">{session.viewer.name ?? session.viewer.email ?? t('shell.footer.signedInViewer')}</div>
+                  <div className="app-shell__footer-role">{viewerRole ? t(viewerRole) : session.viewer.globalRole}</div>
                 </div>
-                <span className="app-shell__footer-settings-hint" title="Settings">
+                <span className="app-shell__footer-settings-hint" title={t('shell.nav.settings')}>
                   <IcoSettings size={14} />
                 </span>
               </div>
@@ -1316,43 +1290,43 @@ export function App() {
                 <button
                   type="button"
                   className="app-shell__footer-action-btn"
-                  title="Keyboard shortcuts · ?"
+                  title={t('shell.footer.shortcutsTitle')}
                   onClick={() => setIsShortcutsOpen(true)}
-                  aria-label="Keyboard shortcuts"
+                  aria-label={t('shell.footer.shortcuts')}
                 >
                   <IcoKeyboard size={14} />
                 </button>
                 <button
                   type="button"
                   className="app-shell__footer-action-btn"
-                  title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
-                  onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
-                  aria-label="Toggle theme"
+                  title={t('shell.theme.switchTo', { mode: t(theme === 'dark' ? 'shell.theme.light' : 'shell.theme.dark') })}
+                  onClick={() => setTheme((currentTheme) => (currentTheme === 'dark' ? 'light' : 'dark'))}
+                  aria-label={t('shell.footer.toggleTheme')}
                 >
                   {theme === 'dark' ? <IcoSun size={14} /> : <IcoMoon size={14} />}
                 </button>
                 <button
                   type="button"
                   className="app-shell__footer-action-btn"
-                  title="Settings · G S"
+                  title={t('shell.footer.settingsTitle')}
                   onClick={() => navigate('/settings')}
-                  aria-label="Settings"
+                  aria-label={t('shell.nav.settings')}
                 >
                   <IcoSettings size={14} />
                 </button>
                 <button
                   type="button"
                   className="app-shell__footer-action-btn app-shell__footer-action-btn--text"
-                  title="Tweaks"
+                  title={t('shell.footer.tweaks')}
                   onClick={() => setIsTweaksOpen((v) => !v)}
                 >
-                  Tweaks
+                  {t('shell.footer.tweaks')}
                 </button>
               </div>
             </div>
           ) : !isSessionLoaded ? (
             <div className="app-shell__sidebar-meta">
-              <span className="app-shell__session-status">Loading session…</span>
+              <span className="app-shell__session-status">{t('shell.session.loading')}</span>
             </div>
           ) : (
             <div className="app-shell__sidebar-footer-stack">
@@ -1361,37 +1335,37 @@ export function App() {
                 <button
                   type="button"
                   className="app-shell__footer-action-btn"
-                  title="Keyboard shortcuts · ?"
+                  title={t('shell.footer.shortcutsTitle')}
                   onClick={() => setIsShortcutsOpen(true)}
-                  aria-label="Keyboard shortcuts"
+                  aria-label={t('shell.footer.shortcuts')}
                 >
                   <IcoKeyboard size={14} />
                 </button>
                 <button
                   type="button"
                   className="app-shell__footer-action-btn"
-                  title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
-                  onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
-                  aria-label="Toggle theme"
+                  title={t('shell.theme.switchTo', { mode: t(theme === 'dark' ? 'shell.theme.light' : 'shell.theme.dark') })}
+                  onClick={() => setTheme((currentTheme) => (currentTheme === 'dark' ? 'light' : 'dark'))}
+                  aria-label={t('shell.footer.toggleTheme')}
                 >
                   {theme === 'dark' ? <IcoSun size={14} /> : <IcoMoon size={14} />}
                 </button>
                 <button
                   type="button"
                   className="app-shell__footer-action-btn"
-                  title="Settings · G S"
+                  title={t('shell.footer.settingsTitle')}
                   onClick={() => navigate('/settings')}
-                  aria-label="Settings"
+                  aria-label={t('shell.nav.settings')}
                 >
                   <IcoSettings size={14} />
                 </button>
                 <button
                   type="button"
                   className="app-shell__footer-action-btn app-shell__footer-action-btn--text"
-                  title="Tweaks"
+                  title={t('shell.footer.tweaks')}
                   onClick={() => setIsTweaksOpen((v) => !v)}
                 >
-                  Tweaks
+                  {t('shell.footer.tweaks')}
                 </button>
               </div>
             </div>
@@ -1417,11 +1391,11 @@ export function App() {
                     })
                     .catch((error: unknown) => {
                       console.error('Could not sign out.', error);
-                      setSessionError('Could not sign out.');
+                      setSessionError('shell.session.signOutError');
                     });
                 }}
               >
-                Sign out
+                {t('shell.session.signOut')}
               </button>
             ) : session?.authProviders && session.authProviders.length > 0 ? (
               session.authProviders.map((provider) => (
@@ -1436,7 +1410,7 @@ export function App() {
               ))
             ) : session?.googleOAuthConfigured ? (
               <a className="app-shell__session-action" href={getGoogleLoginUrl()} onClick={rememberSignInReturn}>
-                Sign in with Google
+                {t('auth.signIn.google')}
               </a>
             ) : null}
           </div>
@@ -1445,7 +1419,7 @@ export function App() {
 
       <div className="app-shell__viewport">
         <header className="app-shell__mobilebar">
-          <div className="app-shell__mobile-brand">Involute</div>
+          <div className="app-shell__mobile-brand">{t('common.appName')}</div>
           <div className="app-shell__mobile-actions">
             {!session?.authenticated && session?.authProviders && session.authProviders.length > 0 ? (
               <a
@@ -1453,11 +1427,11 @@ export function App() {
                 href={getProviderLoginUrl(session.authProviders[0]!.startUrl)}
                 onClick={rememberSignInReturn}
               >
-                Sign in
+                {t('shell.session.signIn')}
               </a>
             ) : !session?.authenticated && session?.googleOAuthConfigured ? (
               <a className="app-shell__session-action" href={getGoogleLoginUrl()} onClick={rememberSignInReturn}>
-                Sign in
+                {t('shell.session.signIn')}
               </a>
             ) : null}
             <button
@@ -1465,7 +1439,7 @@ export function App() {
               className="app-shell__session-action"
               onClick={() => setIsPaletteOpen(true)}
             >
-              Search
+              {t('shell.search.label')}
             </button>
             <button
               type="button"
@@ -1474,7 +1448,7 @@ export function App() {
               aria-expanded={isMobileNavOpen}
               onClick={() => setIsMobileNavOpen((open) => !open)}
             >
-              Menu
+              {t('shell.mobile.menu')}
             </button>
           </div>
         </header>
@@ -1488,14 +1462,14 @@ export function App() {
               <SignInPage session={session} authError={authError} />
             )
           ) : restoringPage ? (
-            <main><PageBody><LoadingState>Restoring your page…</LoadingState></PageBody></main>
+            <main><PageBody><LoadingState>{t('shell.loading.restore')}</LoadingState></PageBody></main>
           ) : (
           <RouteErrorBoundary resetKey={location.pathname}>
           <Suspense
             fallback={
               <main className="board-page board-page--state">
                 <PageBody>
-                  <LoadingState>Loading view…</LoadingState>
+                  <LoadingState>{t('shell.loading.view')}</LoadingState>
                 </PageBody>
               </main>
             }
@@ -1568,7 +1542,7 @@ export function App() {
       {isGotoActive ? (
         <div className="goto-chord-indicator" role="status" aria-live="polite">
           <kbd>G</kbd>
-          <span>Go to… (B, L, C, N, U, R, I, M, P, V, W, E, S)</span>
+          <span>{t('shell.goto.chord')}</span>
         </div>
       ) : null}
       <KeyboardShortcutsDialog

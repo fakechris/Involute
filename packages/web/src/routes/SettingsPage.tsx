@@ -5,6 +5,8 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { IcoPlus, IcoTeam } from '../components/Icons';
 import { Avatar, Btn } from '../components/Primitives';
 import { Checkbox, Field, TextInput } from '../components/controls';
+import { LanguageControl } from '../components/LanguageControl';
+import { useT, type PlainMessageKey } from '../i18n';
 import { SettingsSectionHeader, SettingsShell } from '../components/SettingsShell';
 import { SegmentedControl } from '../components/status';
 import { AdminMembersTab, AdminSecurityTab, AdminTeamsTab } from './AdministrationTabs';
@@ -24,16 +26,16 @@ import { GitLabSettingsTab } from './GitLabSettingsTab';
 type SettingsTab = 'profile' | 'preferences' | 'extensions' | 'github' | 'gitlab' | 'members' | 'teams' | 'security' | 'autonomy' | 'fields' | 'services' | 'labels' | 'features' | 'rate-limits';
 
 /** Workspace settings → Administration (docs/permissions.md §7); the server refuses everyone else. Agent credentials live under each team's settings. */
-const ADMIN_TABS: ReadonlyArray<{ id: SettingsTab; label: string }> = [
-  { id: 'members', label: 'Members' },
-  { id: 'teams', label: 'Teams' },
-  { id: 'security', label: 'Security' },
-  { id: 'autonomy', label: 'Autonomy' },
-  { id: 'fields', label: 'Fields' },
-  { id: 'services', label: 'Service actors' },
-  { id: 'labels', label: 'Labels' },
-  { id: 'features', label: 'Server features' },
-  { id: 'rate-limits', label: 'Rate limits' },
+const ADMIN_TABS: ReadonlyArray<{ id: SettingsTab; labelKey: PlainMessageKey }> = [
+  { id: 'members', labelKey: 'settings.tab.members' },
+  { id: 'teams', labelKey: 'settings.tab.teams' },
+  { id: 'security', labelKey: 'settings.tab.security' },
+  { id: 'autonomy', labelKey: 'settings.tab.autonomy' },
+  { id: 'fields', labelKey: 'settings.tab.fields' },
+  { id: 'services', labelKey: 'settings.tab.services' },
+  { id: 'labels', labelKey: 'settings.tab.labels' },
+  { id: 'features', labelKey: 'settings.tab.features' },
+  { id: 'rate-limits', labelKey: 'settings.tab.rateLimits' },
 ];
 
 const THEME_STORAGE_KEY = 'involute.theme';
@@ -68,30 +70,32 @@ export function SettingsPage() {
       .catch(() => undefined);
     return () => { cancelled = true; };
   }, []);
+  const t = useT();
   const requested = searchParams.get('tab');
-  const tabs: Array<{ id: SettingsTab; label: string }> = [
-    { id: 'profile', label: 'Profile' },
-    { id: 'preferences', label: 'Preferences' },
-    { id: 'extensions', label: 'Extensions' },
+  const tabs: Array<{ id: SettingsTab; labelKey: PlainMessageKey }> = [
+    { id: 'profile', labelKey: 'settings.tab.profile' },
+    { id: 'preferences', labelKey: 'settings.tab.preferences' },
+    { id: 'extensions', labelKey: 'settings.tab.extensions' },
     // Every person sees it: Admins create the App, team Owners connect their accounts (INV-1677).
-    { id: 'github', label: 'GitHub' },
+    { id: 'github', labelKey: 'settings.tab.github' },
     // Same rule as GitHub: team Owners connect the GitLab instances their projects live on (INV-3494).
-    { id: 'gitlab', label: 'GitLab' },
+    { id: 'gitlab', labelKey: 'settings.tab.gitlab' },
     ...(isAdmin ? ADMIN_TABS : []),
   ];
   const tab: SettingsTab = tabs.find((candidate) => candidate.id === requested)?.id ?? 'profile';
   const setTab = (next: SettingsTab) => setSearchParams(next === 'profile' ? {} : { tab: next }, { replace: true });
 
-  const personalTabs = tabs.filter((t) => !ADMIN_TABS.some((admin) => admin.id === t.id));
-  const adminTabs = tabs.filter((t) => ADMIN_TABS.some((admin) => admin.id === t.id));
+  const personalTabs = tabs.filter((tab) => !ADMIN_TABS.some((admin) => admin.id === tab.id));
+  const adminTabs = tabs.filter((tab) => ADMIN_TABS.some((admin) => admin.id === tab.id));
+  const named = (items: typeof tabs) => items.map(({ id, labelKey }) => ({ id, label: t(labelKey) }));
 
   return (
     <SettingsShell
-      navLabel="Workspace settings sections"
-      title="Workspace settings"
+      navLabel={t('settings.navLabel')}
+      title={t('settings.title')}
       groups={[
-        { items: personalTabs },
-        ...(adminTabs.length > 0 ? [{ label: 'Administration', items: adminTabs }] : []),
+        { items: named(personalTabs) },
+        ...(adminTabs.length > 0 ? [{ label: t('settings.administration'), items: named(adminTabs) }] : []),
       ]}
       active={tab}
       onSelect={setTab}
@@ -127,6 +131,7 @@ function SettingRow({ label, hint, children }: { label: string; hint?: string; c
 }
 
 function ProfileTab() {
+  const t = useT();
   const [viewer, setViewer] = useState<SessionViewer | null>(null);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -162,22 +167,22 @@ function ProfileTab() {
 
   return (
     <>
-      <SectionHeading>Profile</SectionHeading>
-      <SectionSub>Your personal information.</SectionSub>
+      <SectionHeading>{t('settings.profile.heading')}</SectionHeading>
+      <SectionSub>{t('settings.profile.sub')}</SectionSub>
       {/* Photos are not supported yet: there is no avatar field to save to (INV-2132). */}
-      <SettingRow label="Avatar" hint="Your initials are shown on your issues and comments.">
+      <SettingRow label={t('settings.profile.avatar')} hint={t('settings.profile.avatarHint')}>
         <div className="settings-avatar">
           <div className="settings-avatar__initials">{initials}</div>
         </div>
       </SettingRow>
-      <SettingRow label="Full name">
+      <SettingRow label={t('settings.profile.name')}>
         <TextInput
           value={name}
           onChange={(e) => setName(e.target.value)}
           onBlur={handleNameBlur}
         />
       </SettingRow>
-      <SettingRow label="Email" hint="Used for sign-in and notifications.">
+      <SettingRow label={t('settings.profile.email')} hint={t('settings.profile.emailHint')}>
         <TextInput
           type="email"
           value={email}
@@ -190,6 +195,7 @@ function ProfileTab() {
 }
 
 function PreferencesTab() {
+  const t = useT();
   const [theme, setTheme] = useState<ThemeMode>(() => getStoredTheme());
   const [density, setDensity] = useState<DensityMode>(() => getStoredDensity());
   const [useSystemTheme, setUseSystemTheme] = useState<boolean>(() => {
@@ -234,38 +240,41 @@ function PreferencesTab() {
 
   return (
     <>
-      <SectionHeading>Preferences</SectionHeading>
-      <SectionSub>Customize how Involute feels.</SectionSub>
-      <SettingRow label="Theme" hint="Light, dark, or follow system.">
+      <SectionHeading>{t('settings.preferences.heading')}</SectionHeading>
+      <SectionSub>{t('settings.preferences.sub')}</SectionSub>
+      <SettingRow label={t('settings.preferences.theme')} hint={t('settings.preferences.themeHint')}>
         <SegmentedControl
-          aria-label="Theme"
+          aria-label={t('settings.preferences.theme')}
           value={useSystemTheme ? 'system' : theme}
           onChange={(next) => next === 'system' ? handleSystemTheme() : handleThemeChange(next)}
           options={[
-            { value: 'light', label: 'Light' },
-            { value: 'dark', label: 'Dark' },
-            { value: 'system', label: 'System' },
+            { value: 'light', label: t('settings.preferences.themeLight') },
+            { value: 'dark', label: t('settings.preferences.themeDark') },
+            { value: 'system', label: t('settings.preferences.themeSystem') },
           ]}
         />
       </SettingRow>
-      <SettingRow label="Density" hint="How tightly rows and cards pack.">
+      <SettingRow label={t('settings.preferences.density')} hint={t('settings.preferences.densityHint')}>
         <SegmentedControl<DensityMode>
-          aria-label="Density"
+          aria-label={t('settings.preferences.density')}
           value={density}
           onChange={handleDensityChange}
           options={[
-            { value: 'compact', label: 'Compact' },
-            { value: 'cozy', label: 'Cozy' },
-            { value: 'comfortable', label: 'Comfortable' },
+            { value: 'compact', label: t('settings.preferences.densityCompact') },
+            { value: 'cozy', label: t('settings.preferences.densityCozy') },
+            { value: 'comfortable', label: t('settings.preferences.densityComfortable') },
           ]}
         />
       </SettingRow>
-      <SettingRow label="Email notifications" hint="Also email you what appears in Activity.">
+      <SettingRow label={t('settings.preferences.language')} hint={t('settings.preferences.languageHint')}>
+        <LanguageControl />
+      </SettingRow>
+      <SettingRow label={t('settings.preferences.email')} hint={t('settings.preferences.emailHint')}>
         <EmailNotificationsField />
       </SettingRow>
-      <SettingRow label="Keyboard shortcuts" hint="Single-key shortcuts such as C (create) and G then B (go to Board). Off: these keys do nothing outside text fields.">
+      <SettingRow label={t('settings.preferences.shortcuts')} hint={t('settings.preferences.shortcutsHint')}>
         <Checkbox
-          label={shortcutsEnabled ? 'Enabled' : 'Disabled'}
+          label={shortcutsEnabled ? t('settings.preferences.enabled') : t('settings.preferences.disabled')}
           checked={shortcutsEnabled}
           onChange={(e) => handleShortcutsToggle(e.target.checked)}
         />

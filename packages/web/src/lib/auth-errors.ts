@@ -1,3 +1,5 @@
+import { t, type PlainMessageKey } from '../i18n';
+
 /**
  * The words a person sees when they come back from a sign-in attempt that
  * did not finish (`/?authError=<reason>`).
@@ -11,34 +13,22 @@ export interface AuthErrorMessage {
   body: string;
 }
 
+type MessagePair = [title: PlainMessageKey, body: PlainMessageKey];
+
+/** The reason the server sends, and the two messages that explain it. A Map, so a reason such as "constructor" finds nothing. */
+const REASONS = new Map<string, MessagePair>([
+  ['suspended', ['auth.error.suspended.title', 'auth.error.suspended.body']],
+  ['not_invited', ['auth.error.notInvited.title', 'auth.error.notInvited.body']],
+  ['email_required', ['auth.error.emailRequired.title', 'auth.error.emailRequired.body']],
+]);
+
+const FAILED: MessagePair = ['auth.error.failed.title', 'auth.error.failed.body'];
+
 export function describeAuthError(authError: string | null | undefined): AuthErrorMessage | null {
   if (!authError) {
     return null;
   }
 
-  if (authError === 'suspended') {
-    return {
-      title: 'This account is suspended',
-      body: 'Ask a workspace admin to reactivate your account.',
-    };
-  }
-
-  if (authError === 'not_invited') {
-    return {
-      title: 'This workspace is invite-only',
-      body: 'Sign in with the account that was invited, or ask a workspace admin for an invitation.',
-    };
-  }
-
-  if (authError === 'email_required') {
-    return {
-      title: 'This account has no email address',
-      body: 'Add an email address to the account in the sign-in system, then try again.',
-    };
-  }
-
-  return {
-    title: 'Could not sign in',
-    body: 'Sign in again to return to the page you were trying to open.',
-  };
+  const [title, body] = REASONS.get(authError) ?? FAILED;
+  return { title: t(title), body: t(body) };
 }

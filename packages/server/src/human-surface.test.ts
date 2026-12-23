@@ -40,6 +40,18 @@ function sourceFiles(root: string): Map<string, string> {
 
 const web = sourceFiles(webSrc);
 const server = sourceFiles(serverSrc);
+/** The English message catalogs (INV-3475): a control's label lives here, shown through its key. */
+const englishCatalogs = sourceFiles(join(webSrc, 'i18n/locales/en'));
+
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** The message keys whose English text is exactly `text`. */
+function englishMessageKeys(text: string, catalogs: Map<string, string>): string[] {
+  // A catalog line: `'area.name': 'Text',` — single or double quotes.
+  const quotedText = `['"]${escapeRegExp(text)}['"]`;
+  const line = new RegExp(`^\\s*['"]([\\w.]+)['"]:\\s*${quotedText}\\s*(?:as const)?,?\\s*$`, 'gm');
+  return [...catalogs.values()].flatMap((source) => [...source.matchAll(line)].map((match) => match[1]!));
+}
 
 /** The web test files, by path under packages/web/src (INV-1004). */
 function testFiles(root: string): Map<string, string> {
@@ -70,7 +82,13 @@ function gqlDocuments(files: Map<string, string>): Array<{ name: string; file: s
 const callsMutation = (text: string, mutation: string) => new RegExp(`\\b${mutation}\\s*[({]`).test(text);
 
 /** Why a `web` entry no longer holds; empty when it does. */
-function checkWebEntry(mutation: string, entry: Extract<HumanSurface, { kind: 'web' }>, files: Map<string, string>, tests: Map<string, string> = webTests): string[] {
+function checkWebEntry(
+  mutation: string,
+  entry: Extract<HumanSurface, { kind: 'web' }>,
+  files: Map<string, string>,
+  tests: Map<string, string> = webTests,
+  catalogs: Map<string, string> = englishCatalogs,
+): string[] {
   const problems: string[] = [];
   if (entry.doc) {
     const doc = gqlDocuments(files).find((candidate) => candidate.name === entry.doc);
@@ -88,9 +106,14 @@ function checkWebEntry(mutation: string, entry: Extract<HumanSurface, { kind: 'w
   }
   if (entry.label) {
     const where = entry.labelFile ? [entry.labelFile] : entry.components;
-    if (!where.some((file) => files.get(file)?.includes(entry.label!))) {
-      problems.push(`${mutation}: label "${entry.label}" is not in ${where.join(', ')}`);
-    }
+    // The label is spelled out in a component, or a component shows an English
+    // message that reads the same (INV-3475).
+    const keys = englishMessageKeys(entry.label, catalogs).flatMap((key) => [`'${key}'`, `"${key}"`]);
+    const shown = where.some((file) => {
+      const source = files.get(file) ?? '';
+      return source.includes(entry.label!) || keys.some((quotedKey) => source.includes(quotedKey));
+    });
+    if (!shown) problems.push(`${mutation}: label "${entry.label}" is not in ${where.join(', ')}`);
   }
   // A web entry is exercised by a test, or an open item will write one (INV-1004).
   const test = (entry as { test?: string | { tracking: string } }).test;
@@ -329,6 +352,22 @@ describe('human surface registry (INV-795)', () => {
       unused.set(entry.components[0]!, 'export function ClaimControl() { return null; }');
       expect(checkWebEntry('workClaimRelease', entry, unused)).toContain(
         'workClaimRelease: components/ClaimControl.tsx no longer uses WORK_CLAIM_RELEASE_MUTATION',
+      );
+    });
+
+    it('accepts a label a component shows through the English message catalogs (INV-3475)', () => {
+      const entry = MUTATION_SURFACES.workClaimRelease as Extract<HumanSurface, { kind: 'web' }>;
+      const catalogs = new Map(englishCatalogs);
+      catalogs.set('i18n/locales/en/x.ts', "export const x = {\n  'x.release.why': 'Why release this claim',\n};\n");
+      expect(englishMessageKeys('Why release this claim', catalogs)).toEqual(['x.release.why']);
+      const files = new Map(web);
+      files.set(entry.components[0]!, "export function ClaimControl() { return <p>{t('x.release.why')}</p>; }");
+      const problems = checkWebEntry('workClaimRelease', entry, files, webTests, catalogs);
+      expect(problems.some((problem) => problem.includes('label "Why release this claim"'))).toBe(false);
+      // A message nobody in the component names does not count.
+      files.set(entry.components[0]!, "export function ClaimControl() { return <p>{t('x.release.other')}</p>; }");
+      expect(checkWebEntry('workClaimRelease', entry, files, webTests, catalogs)).toContain(
+        'workClaimRelease: label "Why release this claim" is not in components/ClaimControl.tsx',
       );
     });
 

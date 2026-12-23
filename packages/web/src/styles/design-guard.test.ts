@@ -19,6 +19,8 @@ import { join, relative } from 'node:path';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
+import { wordingOffenders } from './guard-text';
+
 const SRC = join(__dirname, '..');
 
 const STYLESHEETS = ['styles/app.css', 'styles/controls.css', 'styles/layout.css', 'styles/in-review.css', 'styles/content.css', 'components/delivery.css'];
@@ -222,57 +224,8 @@ function looksLikeIdentifierPattern(source: string): boolean {
   return source.split('\n').some((line) => /\[A-Z/.test(line) && /-\\d/.test(line));
 }
 
-// (f) Words a person never needs to read (INV-2134). Each entry: why it is banned.
-const BANNED_WORDS: Array<[name: string, pattern: RegExp]> = [
-  ['needinfo', /\bneed-?info\b/i], // say "question" / "ask for information"
-  ['kernel', /\bkernel\b/i], // internal architecture word
-  ['workReview', /\bworkReview\b/], // GraphQL mutation name
-  ['run_report', /\brun_report\b/], // MCP tool name
-  ['IQL', /\bIQL\b/], // say "filter query"
-  ['UPPER_SNAKE', /\b[A-Z]{2,}(?:_[A-Z]+)+\b/], // enum value or env var (DERIVED_FROM, INVOLUTE_SECRET_KEY)
-  ['BLOCKS', /\bBLOCKS\b/], // link-type enum: say "blocks" / "blocked by"
-  ['(INV-n)', /\(INV-\d+\)/], // ticket numbers belong in code comments
-  ['docs path', /\bdocs\/[\w./-]+\.md\b/], // a repository path a person cannot open
-];
-
 // Empty since INV-2135: every page follows the vocabulary. Do not add entries; fix the text.
 const WORDING_ALLOWLIST = new Set<string>([]);
-
-const TEXT_ATTRIBUTES = new Set(['title', 'aria-label', 'aria-description', 'placeholder', 'hint', 'label', 'body', 'alt']);
-
-/** The text of a JSX file a person reads: JSX text, string children and text attributes. */
-function visibleTexts(fileName: string, source: string): string[] {
-  const file = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  const texts: string[] = [];
-  const literal = (node: ts.Node | undefined): string | null => {
-    if (!node) return null;
-    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return node.text;
-    if (ts.isTemplateExpression(node)) return [node.head.text, ...node.templateSpans.map((span) => span.literal.text)].join(' ');
-    return null;
-  };
-  const visit = (node: ts.Node) => {
-    if (ts.isJsxText(node)) texts.push(node.text);
-    else if (ts.isJsxExpression(node) && (ts.isJsxElement(node.parent) || ts.isJsxFragment(node.parent))) {
-      const text = literal(node.expression);
-      if (text) texts.push(text);
-    } else if (ts.isJsxAttribute(node) && TEXT_ATTRIBUTES.has(node.name.getText(file))) {
-      const init = node.initializer;
-      const text = init && ts.isStringLiteral(init) ? init.text : init && ts.isJsxExpression(init) ? literal(init.expression) : null;
-      if (text) texts.push(text);
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(file);
-  return texts;
-}
-
-function wordingOffenders(fileName: string, source: string): string[] {
-  const found = new Set<string>();
-  for (const text of visibleTexts(fileName, source)) {
-    for (const [name, pattern] of BANNED_WORDS) if (pattern.test(text)) found.add(name);
-  }
-  return [...found];
-}
 
 describe('design guard', () => {
   it('every class used in TSX is defined in a stylesheet', () => {

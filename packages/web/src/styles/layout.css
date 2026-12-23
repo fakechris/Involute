@@ -523,6 +523,11 @@
   margin-top: 8px;
 }
 
+/* The language switch on the sign-in page and the first-run guide, which have no settings yet (INV-3475). */
+.auth-language {
+  margin-top: 16px;
+}
+
 .empty-state--inline {
   align-items: flex-start;
   gap: 2px;
