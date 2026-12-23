@@ -60,9 +60,10 @@ describe('issue timeline (INV-1116)', () => {
     // A work item with a state change, an assignment, a run, evidence and a
     // comment — written in one order, dated so they interleave.
     const parentId = await testParentId(prisma, team.id);
-    work = await createIssue(prisma, { teamId: team.id, title: 'Timeline subject', parentId, repository: 'test/placement', stateId: ready.id }, writeActorFromViewer(admin));
+    const backlog = await prisma.workflowState.findFirstOrThrow({ where: { teamId: team.id, type: 'BACKLOG' } });
+    work = await createIssue(prisma, { teamId: team.id, title: 'Timeline subject', parentId, repository: 'test/placement', stateId: backlog.id }, writeActorFromViewer(admin));
     work = await updateIssue(prisma, work.id, { assigneeId: agent.id, priority: 2 }, writeActorFromViewer(admin));
-    work = await updateIssue(prisma, work.id, { stateId: started.id }, writeActorFromViewer(agent, 'mcp'));
+    work = await updateIssue(prisma, work.id, { stateId: ready.id }, writeActorFromViewer(agent, 'mcp'));
     const audits = await prisma.workAudit.findMany({ where: { workId: work.id }, orderBy: { revision: 'asc' } });
     expect(audits).toHaveLength(3);
     await prisma.workAudit.update({ where: { id: audits[0]!.id }, data: { createdAt: at(0) } });
@@ -86,13 +87,14 @@ describe('issue timeline (INV-1116)', () => {
       ['RUN_ENDED', at(7).toISOString(), 'Builder'],
     ]);
     const [created, assigned, , moved, comment, evidence, ended] = timeline.entries;
-    expect(created!.summary).toBe(`Created in ${ready.name}`);
+    const backlog = await prisma.workflowState.findFirstOrThrow({ where: { teamId: team.id, type: 'BACKLOG' } });
+    expect(created!.summary).toBe(`Created in ${backlog.name}`);
     expect(assigned!.summary).toBe('Assigned to Builder; Priority No priority → High');
     expect(assigned!.changes).toEqual([
       { field: 'assignee', from: null, to: 'Builder' },
       { field: 'priority', from: 'No priority', to: 'High' },
     ]);
-    expect(moved!.summary).toBe(`Moved from ${ready.name} to ${started.name}`);
+    expect(moved!.summary).toBe(`Moved from ${backlog.name} to ${ready.name}`);
     expect(moved!.actorKind).toBe('AGENT');
     expect(comment!.detail).toBe('Looks right');
     expect(evidence!.url).toBe('https://github.com/test/placement/pull/9');

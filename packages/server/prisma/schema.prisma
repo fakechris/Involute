@@ -1082,6 +1082,8 @@ model WorkRun {
   claimSnapshotId String? @db.Uuid
   repository String?
   commitSha String?
+  // Why a completed code-repository run recorded no commit (INV-3509).
+  noCommitReason String?
   pullRequestNumber Int?
   status      WorkRunStatus @default(RUNNING)
   phase       String?

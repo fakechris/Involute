@@ -98,6 +98,7 @@ export interface WorkRunSummary {
   /** What the run was bound to (INV-474/790). */
   repository?: string | null;
   commitSha?: string | null;
+  noCommitReason?: string | null;
   pullRequestNumber?: number | null;
   contractRevision?: string | null;
   /** What the run left behind when it completed (INV-1231). */

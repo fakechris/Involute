@@ -37,6 +37,10 @@ export function RunBinding({
         <span className="mono" title={run.commitSha}>
           commit {run.commitSha.slice(0, 7)}
         </span>
+      ) : run.noCommitReason ? (
+        <span className="observation-card__meta" title={run.noCommitReason}>
+          No commit: {run.noCommitReason}
+        </span>
       ) : (
         <span className="observation-card__meta">no commit bound</span>
       )}

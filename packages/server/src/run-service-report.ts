@@ -1,5 +1,6 @@
 import { assertDeliveryExecution } from './delivery-grant.js';
 import { checkReportedCommit, commitNotInRepositoryMessage } from './commit-check.js';
+import { expectsCodeLinks } from './delivery-links.js';
 import { effectiveProvider } from './repository-identity.js';
 import { assertExecutionAuthority, assertWorkToken } from './work-execution.js';
 import { LATE_RUN_REFUSED_MESSAGE, lateRunAllowance, lateRunReason } from './late-run.js';
@@ -26,6 +27,10 @@ import {
   WORK_RUN_TERMINAL_REPLAY_MESSAGE,
   WORK_RUN_TRANSITION_INVALID_MESSAGE,
   WORK_RUN_CONFLICT_MESSAGE,
+  WORK_RUN_COMMIT_AND_NO_COMMIT_CONFLICT_MESSAGE,
+  WORK_RUN_COMMIT_OR_REASON_REQUIRED_MESSAGE,
+  WORK_RUN_NO_COMMIT_REASON_BLANK_MESSAGE,
+  WORK_RUN_NO_COMMIT_REASON_NOT_COMPLETED_MESSAGE,
   WORK_REVIEW_STATE_MISSING_MESSAGE,
   INCIDENT_REVIEW_NEEDS_RESOLVED_MESSAGE,
 } from './errors.js';
@@ -60,6 +65,14 @@ export async function reportRun(
   actor: WriteActor,
 ): Promise<{ run: WorkRun; work: Issue; followupsMissing: boolean; commitUnverified: boolean }> {
   if (input.followups && String(input.status ?? '').toUpperCase() !== 'COMPLETED') throw createValidationError(RUN_FOLLOWUPS_NOT_COMPLETED_MESSAGE);
+  let noCommitReason: string | null = null;
+  if (input.noCommitReason !== undefined && input.noCommitReason !== null) {
+    if (String(input.status ?? '').toUpperCase() !== 'COMPLETED') throw createValidationError(WORK_RUN_NO_COMMIT_REASON_NOT_COMPLETED_MESSAGE);
+    const trimmed = input.noCommitReason.trim();
+    if (!trimmed) throw createValidationError(WORK_RUN_NO_COMMIT_REASON_BLANK_MESSAGE);
+    if (input.commitSha) throw createValidationError(WORK_RUN_COMMIT_AND_NO_COMMIT_CONFLICT_MESSAGE);
+    noCommitReason = trimmed;
+  }
   if (input.commitSha != null && !SHA_PATTERN.test(input.commitSha)) throw createValidationError('commitSha must be a lowercase full 40-character Git SHA');
   if (input.pullRequestNumber != null && (!Number.isSafeInteger(input.pullRequestNumber) || input.pullRequestNumber < 1)) throw createValidationError('pullRequestNumber must be a positive integer');
   const actorId = actor.actorId;
@@ -224,6 +237,22 @@ export async function reportRun(
       assertWorkToken(run?.executionTokenHash ?? activeClaim?.executionTokenHash ?? null, input.claimToken);
       if (run?.executionRevokedAt) throw createValidationError('This execution claim has been superseded.');
     }
+    const effectiveCommitSha = input.commitSha !== undefined ? input.commitSha : (run?.commitSha ?? null);
+    if (noCommitReason && effectiveCommitSha) {
+      throw createValidationError(WORK_RUN_COMMIT_AND_NO_COMMIT_CONFLICT_MESSAGE);
+    }
+    // INV-3509: a completed delivery on a code repository must name its commit
+    // (or explicitly state why there is none), rather than leaving the commit
+    // in free-form comments or relying on unrelated evidence rows.
+    if (status === 'COMPLETED' && scheduleRound === null && !effectiveCommitSha && !noCommitReason) {
+      const withLabels = await transaction.issue.findUnique({
+        where: { id: work.id },
+        select: { kind: true, repository: true, labels: { select: { name: true } } },
+      });
+      if (withLabels && expectsCodeLinks(withLabels)) {
+        throw createValidationError(WORK_RUN_COMMIT_OR_REASON_REQUIRED_MESSAGE);
+      }
+    }
     const isNew = !run;
     if (!run) {
       if (!activeClaim && !late) throw createValidationError(WORK_RUN_REQUIRES_ACTIVE_CLAIM_MESSAGE);
@@ -241,6 +270,7 @@ export async function reportRun(
           claimSnapshotId: activeClaim?.id ?? null,
           repository: work.repository,
           commitSha: input.commitSha ?? null,
+          noCommitReason,
           pullRequestNumber: input.pullRequestNumber ?? null,
           claimId: activeClaim?.id ?? null,
           externalUrl: input.externalUrl ?? null,
@@ -296,6 +326,7 @@ export async function reportRun(
         data: {
           ...(status ? { status } : {}),
           ...(input.commitSha !== undefined ? { commitSha: input.commitSha } : {}),
+          ...(noCommitReason !== null ? { noCommitReason } : {}),
           ...(input.pullRequestNumber !== undefined ? { pullRequestNumber: input.pullRequestNumber } : {}),
           ...(input.phase !== undefined ? { phase: input.phase } : {}),
           ...(input.summary !== undefined ? { summary: input.summary } : {}),

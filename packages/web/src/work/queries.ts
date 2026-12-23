@@ -555,6 +555,7 @@ export const WORK_CONTEXT_PAGE_QUERY = gql`
         scheduleRound
         repository
         commitSha
+        noCommitReason
         pullRequestNumber
         contractRevision
       }

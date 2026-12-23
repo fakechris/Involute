@@ -31,7 +31,7 @@ export const WORK_LINKS_QUERY = gql`
   query WorkLinks($id: String!) {
     workContext(id: $id) {
       work { id repository repositoryProvider repositoryHost pullRequests { repository number url title state mergeSha updatedAt } }
-      runs { id publicId status repository commitSha pullRequestNumber externalUrl startedAt }
+      runs { id publicId status repository commitSha noCommitReason pullRequestNumber externalUrl startedAt }
       evidence { id runId kind url summary createdAt retractedAt verifications { id status failureCode observedAt } }
     }
   }
@@ -43,6 +43,7 @@ interface LinkRun {
   status: string;
   repository: string | null;
   commitSha: string | null;
+  noCommitReason?: string | null;
   pullRequestNumber: number | null;
   externalUrl: string | null;
   startedAt: string;
@@ -193,7 +194,9 @@ export function WorkLinks({ workId }: { workId: string }) {
                   )
                 ) : null}
                 {run.externalUrl && isCodeHost(run.externalUrl, workHost) ? <Href url={run.externalUrl} workHost={workHost}>{run.externalUrl}</Href> : null}
-                {!run.commitSha && !run.externalUrl ? (
+                {!run.commitSha && run.noCommitReason ? (
+                  <span className="observation-card__meta" title={run.noCommitReason}>No commit: {run.noCommitReason}</span>
+                ) : !run.commitSha && !run.externalUrl ? (
                   <span className="observation-card__meta" title="This delivery named no commit and no link.">no commit recorded</span>
                 ) : null}
               </li>

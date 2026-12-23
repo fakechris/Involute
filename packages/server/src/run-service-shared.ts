@@ -36,6 +36,8 @@ export interface ReportRunInput {
   /** What the reporter knew and why — attached to the audit this report writes (INV-588). */
   receipt?: ReceiptInput | null;
   commitSha?: string | null;
+  /** Why a completed run on a code repository produced no commit (INV-3509). */
+  noCommitReason?: string | null;
   pullRequestNumber?: number | null;
   decisionRequested?: boolean | null;
   externalUrl?: string | null;
