@@ -30,13 +30,13 @@ Acceptance and bug images are attachments. Put the picture on the work with `wor
 
 1. **Local file already on disk? Upload directly via CLI (fastest, zero LLM tokens, no truncation):**
    ```bash
-   involute work attach-file <INV-xxx> /path/to/report.md [--mode overwrite|append|delete] [--filename report.md]
+   involute work attach-file <TEAM>-<n> /path/to/report.md [--mode overwrite|append|delete] [--filename report.md]
    ```
    Never run `base64 -i <file>` + `cat` to paste large Base64 blobs into an MCP tool call — single-line `base64` output is truncated by shell tool output limits (~3.7 KB) and wastes thousands of output tokens.
 2. **Passing text/Markdown through MCP `work_attach_file`? Pass plain UTF-8 (`encoding: 'utf-8'`):**
    ```json
    {
-     "work_id": "INV-123",
+     "work_id": "<TEAM>-123",
      "filename": "report.md",
      "encoding": "utf-8",
      "content": "# Report\n\nPlain UTF-8 markdown..."
