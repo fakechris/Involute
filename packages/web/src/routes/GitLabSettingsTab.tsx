@@ -132,7 +132,7 @@ function TeamConnections({ entry, setup, onChanged }: { entry: GitLabTeamSetup; 
         <strong>{entry.team.name}</strong> <span className="mono observation-card__meta">{entry.team.key}</span>
       </div>
       {entry.connections.length === 0 ? <p className="settings-section__sub">Not connected to GitLab.</p> : null}
-      <ul className="issue-children" role="list" aria-label={`${entry.team.key} GitLab connections`}>
+      <ul className="github-setup__connections" role="list" aria-label={`${entry.team.key} GitLab connections`}>
         {entry.connections.map((connection) => (
           <ConnectionRow key={connection.id} connection={connection} webhookUrl={setup.webhookUrl} canManage={entry.viewerCanManage} onChanged={onChanged} />
         ))}
@@ -179,7 +179,7 @@ function ConnectionRow({ connection, webhookUrl, canManage, onChanged }: { conne
   }
 
   return (
-    <li role="listitem" className="issue-children__row github-setup__connection">
+    <li role="listitem" className="github-setup__connection">
       <div className="github-setup__connection-head">
         <span className="mono">{connection.baseUrl}</span>
         <span className="observation-card__meta">{connection.accountLogin}</span>
