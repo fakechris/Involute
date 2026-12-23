@@ -32,7 +32,7 @@ Conclusions live here; outside material lives in OVP; session evidence lives in 
 | Prefix | Resolve with |
 |---|---|
 | `ovp://source/<sha256>` · `ovp://claim/<ck-…>` · `ovp://theme-page/<id>` | OVP MCP `resources/read`, `ovp_read_note`, `claim` (local) |
-| `inv:INV-<n>` | this MCP, `work_get_context` |
+| `inv:<TEAM>-<n>` | this MCP, `work_get_context` |
 | `pop:<session_id>#<message_id>@<revision>` (planofplan's ids as is, e.g. `pop:claude:agent-…`) | planofplan MCP (local): `read_session` with the session_id unchanged to get the full `SourceRef`, then `read_message` |
 
 A research item cites the `ovp://source/…` it rests on and the `pop:…` session that produced it, and has its report attached. Only clients resolve references, one hop at a time.
@@ -43,7 +43,7 @@ A research item cites the `ovp://source/…` it rests on and the `pop:…` sessi
 2. Fuzzy discoveries go through `work_propose`, never straight to committed issues — **except Type: Bug** (`work_file_bug` or `work_propose` with `labels: ['bug']`, `priority` 1–4, `steps_to_reproduce`, `acceptance`, and a parent): that is committed directly and does not go to Candidates. Set `initial_state: 'REVIEW'` for completed features so they commit directly to `In Review`; candidate `initial_state` cannot be `COMPLETED` or `CANCELED`.
 3. Do not create a child unless it can be independently accepted.
 4. Do not write local TODOs, grep results, or shell steps into Involute.
-5. `work_claim` after the user chooses a ready item — do not grab the whole queue. Use the returned `suggested_branch` verbatim as your git branch name; never invent branch names containing issue identifiers. Alias-prefixed references (e.g. `LUM-398` on a repo whose PROJECT node has `alias: LUM`) are also accepted and canonicalize to the team key (`INV-398`).
+5. `work_claim` after the user chooses a ready item — do not grab the whole queue. Use the returned `suggested_branch` verbatim as your git branch name; never invent branch names containing issue identifiers. Alias-prefixed references (e.g. `LUM-398` on a repo whose PROJECT node has `alias: LUM`) are also accepted and canonicalize to the team key (`<TEAM>-398`).
 6. `work_commit` and candidate rejection are **human** actions. Agents stop and ask.
 7. **Work state changes without telling you — status is read, not remembered.** Before starting a turn or stating any item's status, read `agent_inbox` (and pass `ack: [...]` to clear handled notifications) or `work_get_context` (`commitmentStatus`); never state candidate/committed status from memory. When you have unread notifications, non-inbox MCP tool responses piggyback an `unread_decisions` summary (`{ count, latest, hint }`) — treat it as a reminder only (`agent_inbox` and `commitmentStatus` remain the source of truth, and piggybacking does not mark notifications read).
 8. Run complete is not work accepted. **Never** move work to Done yourself.
@@ -68,7 +68,7 @@ Any bugfix or unplanned modification touching product source code MUST adhere to
    - 自动生成标准的结构化中文描述（定位、根因与范围、验证方案）。
 4. **汇报义务 (Reporting Accountability)**:
    在最终向用户回复时，必须附带一条：
-   > *“排查过程中顺带修复了底层 Bug，已自动向 Involute 提报 `INV-xxx`（DISCOVERED_DURING），证据已挂载。”*
+   > *“排查过程中顺带修复了底层 Bug，已自动向 Involute 提报 `<TEAM>-<n>`（DISCOVERED_DURING），证据已挂载。”*
 
 ## Typical loop
 

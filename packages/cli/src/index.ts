@@ -1753,7 +1753,7 @@ export function createProgram(): Command {
   commentsCommand
     .command('list')
     .description('List comments for an issue')
-    .argument('<issueId>', 'Issue identifier (e.g., INV-1) or UUID')
+    .argument('<issueId>', 'Issue identifier (e.g., <TEAM>-1) or UUID')
     .option('--json', 'Output machine-readable JSON')
     .action(async function (this: Command, issueId: string, options: JsonOption) {
       await runWithCliErrorHandling(async () => {
@@ -1768,7 +1768,7 @@ export function createProgram(): Command {
   commentsCommand
     .command('add')
     .description('Add a comment to an issue')
-    .argument('<issueId>', 'Issue identifier (e.g., INV-1) or UUID')
+    .argument('<issueId>', 'Issue identifier (e.g., <TEAM>-1) or UUID')
     .requiredOption('--body <text>', 'Comment body text')
     .option('--json', 'Output machine-readable JSON')
     .action(async function (this: Command, issueId: string, options: JsonOption & { body: string }) {

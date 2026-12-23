@@ -13,7 +13,7 @@ Before `work_propose`, before grabbing ready work, and whenever a title might al
 
 ## How
 
-- Query by keyword, identifier (`INV-…`), or repository.
+- Query by keyword, identifier (`<TEAM>-<n>`), or repository.
 - Filter to the relevant PROJECT / team when possible.
 - If a match exists, `work_get_context` next — do not propose a duplicate.
 

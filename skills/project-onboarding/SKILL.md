@@ -57,23 +57,27 @@ Tool dependencies: `work_search`, `work_propose`, `work_relate`, `work_get_conte
    git remote get-url origin
    ```
    Normalize to `<owner/repo>` (e.g. `fakechris/Involute`, `fakechris/lumenbox`).
-2. Identify Team Key: Defaults to `INV` (or read from project `mcp.json`).
+2. Auto-discover Team Key & Project Binding via MCP:
+   ```json
+   { "name": "protocol_get_guide", "arguments": { "repository": "<owner/repo>" } }
+   ```
+   Read `protocol.projectBinding.teamKey` (or `protocol.authScopeSummary.teamKey`), `projectIdentifier`, `projectId`, and `alias` directly from the connected Involute instance. Never assume the team key is `INV`.
 3. Survey codebase structure, existing tests, and architecture.
 
 ### Step 2: Check or Propose PROJECT Root Node
-1. Search for existing project:
-   ```json
-   { "name": "work_search", "arguments": { "query": "<owner/repo>", "team_key": "INV" } }
-   ```
-2. If `kind: 'PROJECT'` with `repository: "<owner/repo>"` exists:
-   - Record its `identifier` (e.g. `INV-2`) and UUID `id`.
+1. If `protocol_get_guide(repository: "<owner/repo>")` returned a non-null `projectBinding.projectId`:
+   - Use its `projectIdentifier` (e.g. `<TEAM>-2`) and `projectId` dynamically.
    - Do **NOT** propose a duplicate project root.
-3. If not found, propose the root node:
+2. Otherwise, double-check with `work_search`:
+   ```json
+   { "name": "work_search", "arguments": { "query": "<owner/repo>", "team_key": "<TEAM>" } }
+   ```
+3. If still not found, propose the root node:
    ```json
    {
      "name": "work_propose",
      "arguments": {
-       "team": "INV",
+       "team": "<TEAM>",
        "title": "<owner/repo>",
        "kind": "PROJECT",
        "repository": "<owner/repo>",
@@ -105,8 +109,7 @@ Tool dependencies: `work_search`, `work_propose`, `work_relate`, `work_get_conte
 
 ### Step 4: Generate or Update `AGENTS.md`
 Write `AGENTS.md` in repository root binding:
-- Root Project Identifier and UUID.
-- MCP connection URLs (developer machine vs VPS local).
+- Repository slug (`<owner/repo>`) and MCP endpoint URL. Prefer dynamic discovery via `protocol_get_guide(repository: "<owner/repo>")` instead of hardcoding instance-specific Root Project Identifiers or UUIDs (which go stale when migrating between Involute instances or teams).
 - Hard rule: **Agents never unilaterally mark work as Done** (transition to `In Review` with durable evidence; Done is human-reviewed or graded auto-accept). The one exception is a committed research ISSUE (Type: Research, INV-912), which an agent may close.
 - Claim-driven execution (`work_claim` before coding).
 
