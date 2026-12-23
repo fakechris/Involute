@@ -114,6 +114,21 @@ export function buildIdentifierPattern(prefixes: readonly string[]): RegExp {
   return new RegExp(`(?:^|[^A-Za-z])((?:${escaped.join('|')})-[0-9]+)`, 'i');
 }
 
+const GENERIC_IDENTIFIER_PATTERN = /(?:^|[^A-Za-z])([A-Za-z][A-Za-z0-9]{0,9}-[0-9]+)/gi;
+
+export function extractGenericIssueIdentifiers(text: string): string[] {
+  if (!text) return [];
+  const results: string[] = [];
+  const pattern = new RegExp(GENERIC_IDENTIFIER_PATTERN.source, 'gi');
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(text)) !== null) {
+    if (match[1]) {
+      results.push(match[1].toUpperCase());
+    }
+  }
+  return results;
+}
+
 export function extractIssueIdentifiers(text: string, route: RepoRoute): string[] {
   if (!text) return [];
   const results: string[] = [];

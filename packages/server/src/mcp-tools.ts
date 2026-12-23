@@ -1,4 +1,5 @@
 import { deliveryLinksMissingWarning } from './delivery-links.js';
+import { resolveWorkByIdOrIdentifier } from './context-service.js';
 import { readCoverageHints } from './semantic-coverage.js';
 import { loadMilestoneBurndown } from './scope-query.js';
 import { requestNeedInfo, withdrawNeedInfo } from './need-info-service.js';
@@ -504,10 +505,11 @@ async function callMcpAction(
     }
     case 'work_get_context': {
       const id = requiredString(args.id, 'id');
-      const work = await findWorkByIdOrIdentifier(context.prisma, id);
-      if (!work) {
+      const resolved = await resolveWorkByIdOrIdentifier(context.prisma, id);
+      if (!resolved) {
         throw createNotFoundError(ISSUE_NOT_FOUND_MESSAGE);
       }
+      const { work, matchedAlias } = resolved;
       await assertCanReadIssue(context.prisma, context, work.id);
       // One section at a time, paginated (what work_read_page did, INV-1046).
       if (typeof args.section === 'string') {
@@ -522,7 +524,16 @@ async function callMcpAction(
       const pages = await Promise.all(WORK_SECTIONS.map((section) => readWorkPage(context.prisma, work.id, section, section === 'audits' ? 20 : 10, null, buildReadableIssueWhere(context))));
       const autonomy = autonomyToGraphQL(await loadAutonomyFor(context.prisma, { id: work.id, teamId: work.teamId, kind: work.kind, parentId: work.parentId ?? null }, context.viewer ? { id: context.viewer.id, actorKind: context.viewer.actorKind } : null));
       const fieldDefinitions = await resolveDefinitionsFor(context.prisma, { id: work.id, teamId: work.teamId, kind: work.kind, parentId: work.parentId ?? null, typeName: await typeNameOf(context.prisma, work.id) });
-      return { ...bundle, autonomy, attributes: readAttributes(work.attributes), field_definitions: fieldDefinitions.map(fieldDefinitionView), pages: Object.fromEntries(pages.map((page) => [page.section, page])), continuation: 'Call work_get_context(id, section, after=pageInfo.endCursor) while hasNextPage is true.' };
+      return {
+        ...bundle,
+        previous_identifiers: bundle.previousIdentifiers,
+        ...(matchedAlias ? { matched_identifier: matchedAlias } : {}),
+        autonomy,
+        attributes: readAttributes(work.attributes),
+        field_definitions: fieldDefinitions.map(fieldDefinitionView),
+        pages: Object.fromEntries(pages.map((page) => [page.section, page])),
+        continuation: 'Call work_get_context(id, section, after=pageInfo.endCursor) while hasNextPage is true.',
+      };
     }
     case 'work_list_ready': {
       const readyInput: Parameters<typeof listReadyWork>[1] = {};

@@ -16,7 +16,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Prisma, PrismaClient, WorkflowStateType, InboundGitHubDelivery } from '@prisma/client';
 
-import { resolveCanonicalIssueRef, resolveRepoRoute } from './github-repo-routes.js';
+import { extractGenericIssueIdentifiers, resolveCanonicalIssueRef, resolveRepoRoute } from './github-repo-routes.js';
 import { applyMonotonicForward, applyProvenanceRollback } from './github-webhook-state-machine.js';
 import { emitOpsAlert, type DeferredOpsAlert, type OpsAlert } from './ops-alerts.js';
 import { acceptGitHubDelivery, InboundRequestError, safeErrorCode } from './github-inbound.js';
@@ -317,23 +317,48 @@ export async function processGitHubPrEvent(
 
   // Extract issue identifier from branch (priority) or title; alias prefixes
   // (e.g. LUM-398) canonicalize to the team key with viaAlias set.
-  const ref = resolveCanonicalIssueRef({
+  let ref = resolveCanonicalIssueRef({
     branch: pr.head.ref,
     title: pr.title,
     route,
   });
+
+  let issue = null;
+  if (ref) {
+    const directIssue = await prisma.issue.findUnique({
+      where: { identifier: ref.identifier },
+      include: { state: true, team: true },
+    });
+    issue =
+      directIssue ??
+      (await prisma.issueIdentifierAlias?.findUnique({
+        where: { identifier: ref.identifier.toUpperCase() },
+        include: { issue: { include: { state: true, team: true } } },
+      }))?.issue ??
+      null;
+  } else if (prisma.issueIdentifierAlias) {
+    const candidates = [
+      ...extractGenericIssueIdentifiers(pr.head.ref),
+      ...extractGenericIssueIdentifiers(pr.title),
+    ];
+    for (const candidate of candidates) {
+      const aliasRow = await prisma.issueIdentifierAlias.findUnique({
+        where: { identifier: candidate },
+        include: { issue: { include: { state: true, team: true } } },
+      });
+      if (aliasRow?.issue) {
+        ref = { identifier: candidate, viaAlias: false };
+        issue = aliasRow.issue;
+        break;
+      }
+    }
+  }
 
   if (!ref) {
     console.log(`[github-webhook] No issue identifier found in PR #${pr.number} (${pr.title}) on ${repository.full_name}`);
     return;
   }
   const identifier = ref.identifier;
-
-  // Look up the issue in the database
-  const issue = await prisma.issue.findUnique({
-    where: { identifier },
-    include: { state: true, team: true },
-  });
 
   if (!issue) {
     console.log(`[github-webhook] Issue ${identifier} not found in database`);
@@ -558,16 +583,37 @@ export async function processGitHubCreateEvent(
     return;
   }
 
-  const ref = resolveCanonicalIssueRef({ branch: payload.ref, title: '', route });
+  let ref = resolveCanonicalIssueRef({ branch: payload.ref, title: '', route });
+  let issue = null;
+  if (ref) {
+    const directIssue = await prisma.issue.findUnique({
+      where: { identifier: ref.identifier },
+      include: { state: true, team: true },
+    });
+    issue =
+      directIssue ??
+      (await prisma.issueIdentifierAlias?.findUnique({
+        where: { identifier: ref.identifier.toUpperCase() },
+        include: { issue: { include: { state: true, team: true } } },
+      }))?.issue ??
+      null;
+  } else if (prisma.issueIdentifierAlias) {
+    for (const candidate of extractGenericIssueIdentifiers(payload.ref)) {
+      const aliasRow = await prisma.issueIdentifierAlias.findUnique({
+        where: { identifier: candidate },
+        include: { issue: { include: { state: true, team: true } } },
+      });
+      if (aliasRow?.issue) {
+        ref = { identifier: candidate, viaAlias: false };
+        issue = aliasRow.issue;
+        break;
+      }
+    }
+  }
   if (!ref) {
     return;
   }
   const identifier = ref.identifier;
-
-  const issue = await prisma.issue.findUnique({
-    where: { identifier },
-    include: { state: true, team: true },
-  });
 
   if (!issue) {
     console.log(`[github-webhook] Issue ${identifier} not found in database`);

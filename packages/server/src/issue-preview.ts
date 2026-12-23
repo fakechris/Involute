@@ -101,7 +101,7 @@ export function previewTypeLabel(labels: Array<{ name: string }>): string | null
  * returned at all, so the caller cannot learn that it exists.
  */
 export async function resolveIssuePreviews(
-  prisma: Pick<PrismaClient, 'issue'>,
+  prisma: Pick<PrismaClient, 'issue'> & Partial<Pick<PrismaClient, 'issueIdentifierAlias'>>,
   identifiers: string[],
   readableWhere: Prisma.IssueWhereInput | undefined,
 ): Promise<IssuePreviewRecord[]> {
@@ -139,9 +139,33 @@ export async function resolveIssuePreviews(
   const byIdentifier = new Map(issues.map((issue) => [issue.identifier.toUpperCase(), issue]));
   const records: IssuePreviewRecord[] = [];
 
+  const unresolvedDirect: string[] = [];
   for (const reference of direct) {
     const issue = byIdentifier.get(reference);
-    if (issue) records.push(toPreviewRecord(reference, issue));
+    if (issue) {
+      records.push(toPreviewRecord(reference, issue));
+    } else {
+      unresolvedDirect.push(reference);
+    }
+  }
+
+  if (unresolvedDirect.length > 0 && prisma.issueIdentifierAlias) {
+    const aliasRows = await prisma.issueIdentifierAlias.findMany({
+      where: {
+        identifier: { in: unresolvedDirect },
+        ...(readableWhere ? { issue: readableWhere } : {}),
+      },
+      include: {
+        issue: {
+          include: { state: true, team: true, labels: { select: { name: true } } },
+        },
+      },
+    });
+    const byAlias = new Map(aliasRows.map((row) => [row.identifier.toUpperCase(), row.issue]));
+    for (const reference of unresolvedDirect) {
+      const issue = byAlias.get(reference);
+      if (issue) records.push(toPreviewRecord(reference, issue));
+    }
   }
 
   for (const entry of viaAlias) {

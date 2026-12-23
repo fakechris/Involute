@@ -15,7 +15,7 @@ import type { PrismaClient } from '@prisma/client';
 import { mergeRequestUrl, parseCodeHostEvidenceUrl } from '@turnkeyai/involute-shared';
 
 import type { RepoRoute } from './github-repo-routes.js';
-import { listAllRepoRoutes, resolveCanonicalIssueRef, routeHost, routeProvider } from './github-repo-routes.js';
+import { extractGenericIssueIdentifiers, listAllRepoRoutes, resolveCanonicalIssueRef, routeHost, routeProvider } from './github-repo-routes.js';
 import { listGitLabMergeRequests } from './gitlab-api.js';
 import { resolveGitLabAccessForRepo } from './gitlab-connections.js';
 import { effectiveIssueIdentity } from './repository-identity.js';
@@ -224,21 +224,46 @@ export async function auditMergedPrTraceability(
         prUrl: pr.html_url,
       };
 
-      const ref = resolveCanonicalIssueRef({
+      let ref = resolveCanonicalIssueRef({
         branch: pr.head.ref,
         title: pr.title,
         route,
       });
+      let issue = null;
+      if (ref) {
+        const directIssue = await prisma.issue.findUnique({
+          where: { identifier: ref.identifier },
+          include: { team: true },
+        });
+        issue =
+          directIssue ??
+          (await prisma.issueIdentifierAlias?.findUnique({
+            where: { identifier: ref.identifier.toUpperCase() },
+            include: { issue: { include: { team: true } } },
+          }))?.issue ??
+          null;
+      } else if (prisma.issueIdentifierAlias) {
+        const candidates = [
+          ...extractGenericIssueIdentifiers(pr.head.ref),
+          ...extractGenericIssueIdentifiers(pr.title),
+        ];
+        for (const candidate of candidates) {
+          const aliasRow = await prisma.issueIdentifierAlias.findUnique({
+            where: { identifier: candidate },
+            include: { issue: { include: { team: true } } },
+          });
+          if (aliasRow?.issue) {
+            ref = { identifier: candidate, viaAlias: false };
+            issue = aliasRow.issue;
+            break;
+          }
+        }
+      }
       if (!ref) {
         anomalies.push({ ...base, identifier: null, reason: 'no-identifier' });
         continue;
       }
       const identifier = ref.identifier;
-
-      const issue = await prisma.issue.findUnique({
-        where: { identifier },
-        include: { team: true },
-      });
       if (!issue) {
         anomalies.push({ ...base, identifier, reason: 'unknown-identifier' });
         continue;

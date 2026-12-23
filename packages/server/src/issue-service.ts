@@ -1,5 +1,6 @@
 import { reserveWorkIdempotency, hashIdempotencyRequest, completeWorkIdempotency } from './idempotency.js';
 import { resolveRepositoryFields } from './repository-identity.js';
+import { allocateNextIssueIdentifier } from './identifier-alias.js';
 import { syncAutoAcceptBugsPolicy } from './autonomy-service.js';
 import { validProjectWebOrigins } from './web-origins.js';
 import type { BugReproducibility, Comment, FieldDefinition, Issue, IssueSeverity, Prisma, PrismaClient, WorkflowState, WorkflowStateType, WorkResolution } from '@prisma/client';
@@ -259,20 +260,7 @@ export async function createIssueWithAudit(
     ...(input.repositoryHost !== undefined ? { repositoryHost: input.repositoryHost } : {}),
   });
 
-  const updatedTeam = await prisma.team.update({
-      where: {
-        id: input.teamId,
-      },
-      data: {
-        nextIssueNumber: {
-          increment: 1,
-        },
-      },
-      select: {
-        key: true,
-        nextIssueNumber: true,
-      },
-    });
+  const identifier = await allocateNextIssueIdentifier(prisma, input.teamId);
 
   const created = await prisma.issue.create({
       data: {
@@ -282,7 +270,7 @@ export async function createIssueWithAudit(
         constraints: input.constraints ?? null,
         cycleId: input.cycleId ?? null,
         description: input.description ?? null,
-        identifier: `${updatedTeam.key.toUpperCase()}-${updatedTeam.nextIssueNumber - 1}`,
+        identifier,
         kind: input.kind ?? 'ISSUE',
         outcome: input.outcome ?? null,
         parentId: input.parentId ?? null,

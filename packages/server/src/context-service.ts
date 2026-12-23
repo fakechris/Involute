@@ -1,4 +1,5 @@
 import { isDeliveryExecutionReady, deliveryLinkBlocks } from './delivery-readiness.js';
+import { loadPreviousIdentifiers, normalizeIdentifierKey } from './identifier-alias.js';
 import type {
   ContractAmendment,
   CommitmentStatus,
@@ -98,28 +99,55 @@ export interface WorkContextBundle {
   reviewDecisions: Array<WorkReviewDecision & { reviewer: User }>;
   /** Proposed changes to the committed contract and what a person decided (INV-869), newest first. */
   contractAmendments: ContractAmendment[];
+  previousIdentifiers: string[];
   work: Issue;
 }
 
-export async function findWorkByIdOrIdentifier(
+export interface ResolvedWorkLookup {
+  work: Issue;
+  matchedAlias: string | null;
+}
+
+export async function resolveWorkByIdOrIdentifier(
   prisma: DatabaseClient,
   id: string,
-): Promise<Issue | null> {
+): Promise<ResolvedWorkLookup | null> {
   try {
     const byId = await prisma.issue.findUnique({
       where: { id },
     });
 
     if (byId) {
-      return byId;
+      return { work: byId, matchedAlias: null };
     }
   } catch {
     // Non-UUID identifiers fall through to the business-key lookup.
   }
 
-  return prisma.issue.findUnique({
-    where: { identifier: id },
+  const normalized = normalizeIdentifierKey(id);
+  const direct = await prisma.issue.findFirst({
+    where: { identifier: { equals: normalized, mode: 'insensitive' } },
   });
+  if (direct) {
+    return { work: direct, matchedAlias: null };
+  }
+
+  const alias = await prisma.issueIdentifierAlias?.findUnique({
+    where: { identifier: normalized },
+    include: { issue: true },
+  });
+  if (alias?.issue) {
+    return { work: alias.issue, matchedAlias: alias.identifier };
+  }
+  return null;
+}
+
+export async function findWorkByIdOrIdentifier(
+  prisma: DatabaseClient,
+  id: string,
+): Promise<Issue | null> {
+  const resolved = await resolveWorkByIdOrIdentifier(prisma, id);
+  return resolved?.work ?? null;
 }
 
 export async function getWorkContext(
@@ -133,7 +161,7 @@ export async function getWorkContext(
     throw createNotFoundError(ISSUE_NOT_FOUND_MESSAGE);
   }
 
-  const [ancestors, blockedBy, blocks, audits, claim, runs, evidence, reviewDecisions, contractAmendments] = await Promise.all([
+  const [ancestors, blockedBy, blocks, audits, claim, runs, evidence, reviewDecisions, contractAmendments, previousIdentifiers] = await Promise.all([
     loadAncestors(prisma, work),
     loadLinkedIssues(prisma, work.id, 'BLOCKS', 'incoming'),
     loadLinkedIssues(prisma, work.id, 'BLOCKS', 'outgoing'),
@@ -169,6 +197,7 @@ export async function getWorkContext(
       orderBy: { createdAt: 'desc' },
       take: MAX_CONTEXT_RUNS,
     }),
+    loadPreviousIdentifiers(prisma, work.id),
   ]);
 
   return {
@@ -181,6 +210,7 @@ export async function getWorkContext(
     runs,
     reviewDecisions,
     contractAmendments,
+    previousIdentifiers,
     work,
   };
 }

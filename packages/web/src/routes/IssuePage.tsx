@@ -10,7 +10,8 @@ import { fieldChange } from '../undo/field-gesture';
 import { recordCommentGesture, recordDeleteGesture, recordFieldGesture } from '../undo/status-undo';
 import { COMMENTS_CHANGED_EVENT, type CommentsChangedDetail } from '../undo/CommentUndoHost';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { isWorkIdentifier } from '../work/work-reference';
 
 import {
   AGENT_REQUEST_ANSWER_MUTATION,
@@ -91,6 +92,7 @@ function groupChains(requests: AgentRequestSummary[]): AgentRequestSummary[][] {
 
 export function IssuePage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { id } = useParams();
   const { data: liveData, previousData, error, loading, refetch } = useQuery<IssuePageQueryData, IssuePageQueryVariables>(ISSUE_PAGE_QUERY, {
     skip: !id,
@@ -195,6 +197,15 @@ export function IssuePage() {
   useEffect(() => {
     setLocalIssue(data?.issue ?? null);
   }, [data?.issue]);
+
+  useEffect(() => {
+    const resolved = data?.issue;
+    if (!id || !resolved) return;
+    if (id === resolved.id) return;
+    if (id.toUpperCase() === resolved.identifier.toUpperCase()) return;
+    if (!isWorkIdentifier(id)) return;
+    navigate(`/issue/${encodeURIComponent(resolved.identifier)}${location.search}${location.hash}`, { replace: true });
+  }, [data?.issue, id, location.hash, location.search, navigate]);
 
   useEffect(() => {
     if (!issueSnapshot) {
