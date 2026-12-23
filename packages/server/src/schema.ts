@@ -1,4 +1,5 @@
 import { commitBlockers } from './commit-blockers.js';
+import { loadPreviousIdentifiers, normalizeIdentifierKey } from './identifier-alias.js';
 import { deliveryLinksMissingWarning } from './delivery-links.js';
 import { readCoverageHints } from './semantic-coverage.js';
 import { triageService, triageSuggestionStats, type TriageFeedbackInput } from './semantic-triage.js';
@@ -1404,6 +1405,7 @@ const typeDefs = /* GraphQL */ `
   type Issue {
     id: ID!
     identifier: String!
+    previousIdentifiers: [String!]!
     title: String!
     description: String
     priority: Int!
@@ -4289,18 +4291,37 @@ const resolvers = {
         }
       }
 
-      const issue = await context.prisma.issue.findUnique({
+      const normalized = normalizeIdentifierKey(args.id);
+      const issue = await context.prisma.issue.findFirst({
         where: {
-          identifier: args.id,
+          identifier: {
+            equals: normalized,
+            mode: 'insensitive',
+          },
         },
         include: buildIssueDetailInclude(),
       });
 
       if (issue) {
         await assertCanReadIssue(context.prisma, context, issue.id);
+        return issue;
       }
 
-      return issue;
+      const alias = await context.prisma.issueIdentifierAlias.findUnique({
+        where: { identifier: normalized },
+        include: {
+          issue: {
+            include: buildIssueDetailInclude(),
+          },
+        },
+      });
+
+      if (alias?.issue) {
+        await assertCanReadIssue(context.prisma, context, alias.issue.id);
+        return alias.issue;
+      }
+
+      return null;
     },
     issuePreviews: async (
       _parent: unknown,
@@ -7164,6 +7185,8 @@ const resolvers = {
     },
   },
   Issue: {
+    previousIdentifiers: (parent: IssueParent, _args: unknown, context: GraphQLContext): Promise<string[]> =>
+      loadPreviousIdentifiers(context.prisma, parent.id),
     viewerCanWrite: (parent: IssueParent, _args: unknown, context: GraphQLContext): Promise<boolean> =>
       assertCanWriteIssue(context.prisma, context, parent.id).then(() => true, () => false),
     commitBlockers: (parent: IssueParent, _args: unknown, context: GraphQLContext) => commitBlockers(context.prisma, parent),

@@ -161,6 +161,9 @@ export async function searchIssues(
   const commentNeedles = [...new Set(parsed.terms.flatMap((term) => term.needles))].map(escapeLikePattern);
   const include = {
     state: true,
+    identifierAliases: {
+      select: { identifier: true },
+    },
     // Only comments that contain a word: they decide comment hits and snippets.
     comments: {
       where: { OR: commentNeedles.map((needle) => ({ body: { contains: needle, mode: 'insensitive' as const } })) },
@@ -216,8 +219,8 @@ export async function searchIssues(
   const attachmentsByIssue = await loadAttachmentMatches(prisma, candidates.map((issue) => issue.id), parsed);
 
   const hits = candidates
-    .map(({ comments, runs, ...issue }) =>
-      scoreIssue(issue, comments, runs, attachmentsByIssue.get(issue.id) ?? [], parsed, ranks.get(issue.id) ?? 0))
+    .map(({ comments, runs, identifierAliases, ...issue }) =>
+      scoreIssue(issue, identifierAliases, comments, runs, attachmentsByIssue.get(issue.id) ?? [], parsed, ranks.get(issue.id) ?? 0))
     .filter((hit): hit is IssueSearchHit => hit !== null);
   hits.sort((left, right) =>
     right.score - left.score
@@ -375,6 +378,7 @@ async function loadAttachmentMatches(
  */
 function scoreIssue(
   issue: Issue & { state: WorkflowState },
+  identifierAliases: Array<{ identifier: string }>,
   comments: Array<{ id: string; body: string }>,
   runs: Array<{ id: string; summary: string | null }>,
   attachments: SearchableAttachment[],
@@ -383,7 +387,9 @@ function scoreIssue(
 ): IssueSearchHit | null {
   const title = issue.title.toLowerCase();
   const contract = CONTRACT_FIELDS.map((field) => issue[field] ?? '').filter(Boolean);
-  const byIdentifier = identifierMatches(issue.identifier, parsed.identifier);
+  const byIdentifier =
+    identifierMatches(issue.identifier, parsed.identifier) ||
+    identifierAliases.some((alias) => identifierMatches(alias.identifier, parsed.identifier));
   let score = byIdentifier ? IDENTIFIER_WEIGHT : 0;
   let matchedField: SearchField | null = byIdentifier ? 'identifier' : null;
   let snippet: { text: string; commentId: string | null; attachment: SearchableAttachment | null } | null = null;
@@ -472,9 +478,22 @@ function fieldWeight(field: SearchField): number {
 
 function buildIdentifierWhere(identifier: ParsedSearchQuery['identifier']): Prisma.IssueWhereInput | null {
   if (!identifier) return null;
-  return identifier.prefix
-    ? { identifier: { equals: `${identifier.prefix}-${identifier.number}`, mode: 'insensitive' } }
-    : { identifier: { endsWith: `-${identifier.number}` } };
+  if (identifier.prefix) {
+    const full = `${identifier.prefix}-${identifier.number}`;
+    return {
+      OR: [
+        { identifier: { equals: full, mode: 'insensitive' } },
+        { identifierAliases: { some: { identifier: { equals: full, mode: 'insensitive' } } } },
+      ],
+    };
+  }
+  const suffix = `-${identifier.number}`;
+  return {
+    OR: [
+      { identifier: { endsWith: suffix } },
+      { identifierAliases: { some: { identifier: { endsWith: suffix } } } },
+    ],
+  };
 }
 
 function identifierMatches(value: string, identifier: ParsedSearchQuery['identifier']): boolean {

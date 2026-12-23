@@ -193,6 +193,7 @@ model Team {
   /// GitLab instances this team connects to (INV-3494).
   gitlabConnections GitLabConnection[]
   workDeletions   WorkDeletion[]
+  importBatches   ImportBatch[]
 
   @@index([key])
   savedViews      SavedView[]
@@ -313,6 +314,7 @@ model User {
   identities      UserIdentity[] @relation("UserIdentities")
   scheduledWork     WorkSchedule[]   @relation("WorkScheduleAgent")
   schedulesCreated  WorkSchedule[]   @relation("WorkScheduleCreator")
+  importBatches     ImportBatch[]    @relation("ImportBatchActor")
 }
 
 /// A link between a team and one node of an outside organisation.
@@ -542,6 +544,7 @@ model Issue {
 
   // A schedule that fires rounds of work on this item (INV-1582).
   schedule          WorkSchedule?
+  identifierAliases IssueIdentifierAlias[]
 }
 
 /// Semantic search vector of a work item (INV-927): one per item and model,
@@ -817,6 +820,76 @@ model LegacyLinearMapping {
   @@unique([oldId, entityType])
   @@unique([newId, entityType])
   @@index([entityType])
+}
+
+enum IdentifierAliasSource {
+  TEAM_MOVE
+  TEAM_RENAME
+  IMPORT
+}
+
+enum ImportSourceType {
+  INVOLUTE
+  LINEAR
+  REDMINE
+}
+
+enum ImportBatchStatus {
+  PREVIEW
+  RUNNING
+  APPLIED
+  ROLLED_BACK
+  FAILED
+}
+
+model IssueIdentifierAlias {
+  id           String                @id @default(uuid()) @db.Uuid
+  identifier   String                @unique
+  issueId      String                @db.Uuid
+  issue        Issue                 @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  sourceType   IdentifierAliasSource
+  sourceOrigin String?
+  createdAt    DateTime              @default(now())
+
+  @@index([issueId])
+}
+
+model ImportBatch {
+  id             String            @id @default(uuid()) @db.Uuid
+  sourceType     ImportSourceType
+  sourceOrigin   String
+  targetTeamId   String            @db.Uuid
+  targetTeam     Team              @relation(fields: [targetTeamId], references: [id], onDelete: Cascade)
+  targetParentId String?           @db.Uuid
+  status         ImportBatchStatus @default(PREVIEW)
+  options        Json              @default("{}")
+  summary        Json              @default("{}")
+  actorId        String?           @db.Uuid
+  actor          User?             @relation("ImportBatchActor", fields: [actorId], references: [id], onDelete: SetNull)
+  mappings       ImportMapping[]
+  createdAt      DateTime          @default(now())
+  completedAt    DateTime?
+  rolledBackAt   DateTime?
+
+  @@index([targetTeamId, createdAt])
+  @@index([sourceOrigin, createdAt])
+}
+
+model ImportMapping {
+  id            String      @id @default(uuid()) @db.Uuid
+  batchId       String      @db.Uuid
+  batch         ImportBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  sourceOrigin  String
+  entityType    String
+  oldId         String
+  newId         String
+  oldIdentifier String?
+  newIdentifier String?
+  createdAt     DateTime    @default(now())
+
+  @@unique([sourceOrigin, entityType, oldId])
+  @@index([batchId, entityType])
+  @@index([newId, entityType])
 }
 
 /**
