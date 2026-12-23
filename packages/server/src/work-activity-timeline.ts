@@ -289,6 +289,52 @@ const NEEDINFO_CLOSED: Record<string, string> = {
 const RUN_ENDED_WORDS: Record<string, string> = { COMPLETED: 'completed', FAILED: 'failed', BLOCKED: 'blocked', RUNNING: 'stopped', QUEUED: 'stopped' };
 
 /**
+ * The repository a delivery on this work item belongs to: the item's own, or
+ * the nearest ancestor's. A project owns the repository its items are fixed
+ * in, so a sub-issue under a project with a repository is code work too —
+ * without this, the deliveries on those items looked like they had nothing to
+ * commit (INV-3501).
+ */
+interface RepositoryOwner {
+  id: string;
+  parentId: string | null;
+  repository: string | null;
+  repositoryProvider: string | null;
+  repositoryHost: string | null;
+}
+
+/** The item's parent: the field it carries, else the CONTAINS edge that holds it. */
+async function parentIdOf(prisma: DatabaseClient, item: { id: string; parentId: string | null }): Promise<string | null> {
+  if (item.parentId) return item.parentId;
+  const contains = await prisma.workLink.findFirst({ where: { toId: item.id, type: 'CONTAINS' }, select: { fromId: true } });
+  return contains?.fromId ?? null;
+}
+
+async function resolveEffectiveRepository(
+  prisma: DatabaseClient,
+  work: RepositoryOwner,
+): Promise<{ repository: string; repositoryProvider: string | null; repositoryHost: string | null } | null> {
+  const visited = new Set<string>();
+  let current: RepositoryOwner | null = work;
+
+  for (let depth = 0; depth < 10 && current; depth += 1) {
+    if (visited.has(current.id)) return null;
+    visited.add(current.id);
+    if (current.repository) {
+      return { repository: current.repository, repositoryProvider: current.repositoryProvider, repositoryHost: current.repositoryHost };
+    }
+    const parentId: string | null = await parentIdOf(prisma, current);
+    if (!parentId) return null;
+    current = await prisma.issue.findUnique({
+      where: { id: parentId },
+      select: { id: true, parentId: true, repository: true, repositoryProvider: true, repositoryHost: true },
+    });
+  }
+
+  return null;
+}
+
+/**
  * The timeline of one work item, oldest first. No authorization here: callers
  * check read access first (`workTimelineFor` does). `readable` restricts which
  * linked work items may be named in entries, as getWorkContext does.
@@ -298,9 +344,19 @@ export async function loadWorkTimeline(
   workId: string,
   options: { starredOnly?: boolean; readable?: Prisma.IssueWhereInput } = {},
 ): Promise<WorkTimeline> {
-  const work = await prisma.issue.findUnique({ where: { id: workId }, select: { id: true, identifier: true, teamId: true, repository: true, repositoryProvider: true, repositoryHost: true } });
-  const workIdentity = resolveCodeHostIdentity({ repository: work?.repository, repositoryProvider: work?.repositoryProvider, repositoryHost: work?.repositoryHost });
+  const work = await prisma.issue.findUnique({
+    where: { id: workId },
+    select: { id: true, identifier: true, teamId: true, parentId: true, repository: true, repositoryProvider: true, repositoryHost: true },
+  });
   if (!work) throw createNotFoundError(ISSUE_NOT_FOUND_MESSAGE);
+  const effectiveRepository = await resolveEffectiveRepository(prisma, work);
+  const workIdentity = effectiveRepository
+    ? resolveCodeHostIdentity({
+        repository: effectiveRepository.repository,
+        repositoryProvider: effectiveRepository.repositoryProvider,
+        repositoryHost: effectiveRepository.repositoryHost,
+      })
+    : null;
   const take = TIMELINE_SOURCE_LIMIT + 1;
   const [audits, runs, evidence, comments, stars, needInfos] = await Promise.all([
     prisma.workAudit.findMany({ where: { workId }, include: { actor: true }, orderBy: [{ createdAt: 'asc' }, { revision: 'asc' }, { id: 'asc' }], take }),
@@ -351,7 +407,7 @@ export async function loadWorkTimeline(
         actorKind: run.actor?.actorKind ?? null,
         summary: `Run ${run.publicId} ${RUN_ENDED_WORDS[run.status] ?? run.status.toLowerCase()}${run.phase ? ` (${run.phase})` : ''}`,
         detail: [run.summary, missingCommit ? 'No commit was recorded for this delivery.' : null].filter(Boolean).join(' ') || null,
-        url: run.externalUrl ?? (run.pullRequestNumber && run.repository && workIdentity ? mergeRequestUrl({ ...workIdentity, path: run.repository }, run.pullRequestNumber) : null),
+        url: run.externalUrl ?? (run.pullRequestNumber && workIdentity ? mergeRequestUrl({ ...workIdentity, path: run.repository ?? effectiveRepository?.repository ?? '' }, run.pullRequestNumber) : null),
         changes: [],
         revision: null,
         sourceId: run.id,
