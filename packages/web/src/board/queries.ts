@@ -1220,6 +1220,9 @@ export const PROJECT_ISSUES_QUERY = gql`
         autoAcceptBugs
         webOrigins
         autonomy { level source name requested requestedBy observing }
+        migrationFrozenAt
+        migratedToOrigin
+        migratedToRoot
         createdAt
         updatedAt
         state {
@@ -1255,6 +1258,31 @@ export const PROJECT_ISSUES_QUERY = gql`
             }
           }
         }
+      }
+    }
+  }
+`;
+
+export const PROJECT_MIGRATION_FREEZE_SET_MUTATION = gql`
+  mutation ProjectMigrationFreezeSet(
+    $projectId: ID!
+    $frozen: Boolean!
+    $migratedToOrigin: String
+    $migratedToRoot: String
+  ) {
+    projectMigrationFreezeSet(
+      projectId: $projectId
+      frozen: $frozen
+      migratedToOrigin: $migratedToOrigin
+      migratedToRoot: $migratedToRoot
+    ) {
+      success
+      message
+      issue {
+        id
+        migrationFrozenAt
+        migratedToOrigin
+        migratedToRoot
       }
     }
   }

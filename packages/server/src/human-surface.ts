@@ -42,6 +42,8 @@ export type HumanSurface =
   | { kind: 'gap'; tracking: string; note: string };
 
 export const MUTATION_SURFACES: Record<string, HumanSurface> = {
+  projectMigrationFreezeSet: { kind: 'web', doc: 'PROJECT_MIGRATION_FREEZE_SET_MUTATION', components: ['routes/ProjectsPage.tsx'], label: 'Freeze for cutover', test: 'routes/ProjectsPage.test.tsx' },
+  importBatchRollback: { kind: 'web', doc: 'IMPORT_BATCH_ROLLBACK_MUTATION', components: ['routes/OpsPage.tsx'], label: 'Roll back batch', test: 'routes/OpsPage.test.tsx' },
   triageSuggestionExposure: { kind: 'web', doc: 'TRIAGE_SUGGESTION_EXPOSURE_MUTATION', components: ['components/TriageSuggestions.tsx'], label: 'Triage suggestions', test: 'components/TriageSuggestions.test.tsx' },
   triageSuggestionFeedback: { kind: 'web', doc: 'TRIAGE_SUGGESTION_FEEDBACK_MUTATION', components: ['components/TriageSuggestions.tsx'], label: 'Save correction', test: 'components/TriageSuggestions.test.tsx' },
   // INV-1489: Administration → Autonomy, Team settings → Autonomy, the project override (docs/autonomy-policy.md §2).
