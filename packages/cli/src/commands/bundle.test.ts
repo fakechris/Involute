@@ -9,7 +9,7 @@ import {
   type BundleManifest,
   type InvoluteBundlePayload,
 } from '@turnkeyai/involute-shared/bundle-format';
-import { runBundleExport } from './bundle.js';
+import { runBundleExport, runBundleImport, runBundleRollback } from './bundle.js';
 
 describe('involute bundle export (CLI)', () => {
   const dirsToClean: string[] = [];
@@ -226,5 +226,105 @@ describe('involute bundle export (CLI)', () => {
         fetchImpl: mockFetch,
       }),
     ).rejects.toThrow(/SHA-256 mismatch/);
+  });
+
+  it('reads an exported bundle directory and posts payload + base64 attachments to /api/bundle/import and /api/bundle/rollback', async () => {
+    const outDir = mkdtempSync(join(tmpdir(), 'involute-cli-bundle-roundtrip-'));
+    dirsToClean.push(outDir);
+
+    const fileBytes = Buffer.from('hello-attachment');
+    const fileSha = createHash('sha256').update(fileBytes).digest('hex');
+
+    const payload: InvoluteBundlePayload = {
+      manifest: {
+        schemaVersion: INVOLUTE_BUNDLE_SCHEMA_VERSION,
+        sourceOrigin: 'https://source.example.com',
+        exportedAt: '2026-12-23T12:00:00.000Z',
+        since: null,
+        includeRuns: false,
+        scope: { kind: 'team', teamId: 't1', teamKey: 'INV' },
+        counts: {
+          teams: 0,
+          states: 0,
+          labels: 0,
+          users: 0,
+          fieldDefinitions: 0,
+          issues: 0,
+          links: 0,
+          comments: 0,
+          attachments: 1,
+          runs: 0,
+          evidence: 0,
+        },
+        checksums: {},
+      },
+      teams: [],
+      states: [],
+      labels: [],
+      users: [],
+      fieldDefinitions: [],
+      issues: [],
+      links: [],
+      comments: [],
+      attachments: [
+        {
+          id: 'att-rt',
+          filename: 'note.txt',
+          mimeType: 'text/plain',
+          size: fileBytes.length,
+          originalUrl: '/uploads/note.txt',
+          bundlePath: 'attachments/att-rt-note.txt',
+          sha256: fileSha,
+          issueId: null,
+          commentId: null,
+          uploaderId: 'u-1',
+          createdAt: '2026-12-01T00:00:00.000Z',
+        },
+      ],
+    };
+
+    await runBundleExport({
+      serverUrl: 'https://source.example.com',
+      token: 'tok',
+      team: 'INV',
+      output: outDir,
+      fetchImpl: async (input) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        if (url.includes('/api/bundle/export')) return new Response(JSON.stringify(payload), { status: 200 });
+        return new Response(fileBytes, { status: 200 });
+      },
+    });
+
+    let postedImportBody: Record<string, unknown> | null = null;
+    const importRes = await runBundleImport({
+      serverUrl: 'https://target.example.com/graphql',
+      token: 'admin-tok',
+      file: outDir,
+      targetTeam: 'YSH',
+      under: 'YSH-1',
+      mode: 'delta',
+      dryRun: true,
+      fetchImpl: async (input, init) => {
+        expect(String(input)).toBe('https://target.example.com/api/bundle/import');
+        postedImportBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        return new Response(JSON.stringify({ batchId: 'batch-1', dryRun: true, counts: {} }), { status: 200 });
+      },
+    });
+    expect(importRes.batchId).toBe('batch-1');
+    expect((postedImportBody as unknown as { attachmentsByPath: Record<string, string> }).attachmentsByPath['attachments/att-rt-note.txt']).toBe(
+      fileBytes.toString('base64'),
+    );
+
+    const rbRes = await runBundleRollback({
+      serverUrl: 'https://target.example.com',
+      token: 'admin-tok',
+      batchId: 'batch-1',
+      fetchImpl: async (input, init) => {
+        expect(String(input)).toBe('https://target.example.com/api/bundle/rollback');
+        expect(JSON.parse(String(init?.body))).toEqual({ batchId: 'batch-1' });
+        return new Response(JSON.stringify({ batchId: 'batch-1', status: 'ROLLED_BACK', deleted: { issues: 1 } }), { status: 200 });
+      },
+    });
+    expect(rbRes.status).toBe('ROLLED_BACK');
   });
 });
