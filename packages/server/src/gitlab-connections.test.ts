@@ -1,9 +1,11 @@
 import type { Team } from '@prisma/client';
 import { PrismaClient } from '@prisma/client';
+import { GraphQLError } from 'graphql';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { DEFAULT_TEAM_KEY, resetAndSeed } from '../prisma/seed-helpers.ts';
 import { loadProjectEnvironment } from '../prisma/env.ts';
+import { getExposedError } from './errors.ts';
 import { createIssue } from './issue-service.ts';
 import {
   GITLAB_BASE_URL_INVALID_MESSAGE,
@@ -16,6 +18,7 @@ import {
   resolveGitLabAccessForRepo,
   verifyGitLabWebhookToken,
 } from './gitlab-connections.ts';
+import { SECRET_KEY_MISSING_MESSAGE } from './secret-box.ts';
 
 loadProjectEnvironment();
 const prisma = new PrismaClient();
@@ -130,5 +133,47 @@ describe('team GitLab connections (INV-3494)', () => {
     expect(await removeGitLabConnection(prisma, { teamId: team.id, connectionId: connection.id })).toEqual({ removed: true, baseUrl: GITLAB_URL });
     expect(await prisma.gitLabConnection.count()).toBe(0);
     expect(await removeGitLabConnection(prisma, { teamId: team.id, connectionId: connection.id })).toEqual({ removed: false });
+  });
+
+  it('seals with the key the deployment generated when the environment carries none (INV-3498)', async () => {
+    const deploymentKey = 'deployment-generated-sealing-key-0123456789abcdef';
+    await prisma.deploymentSecret.upsert({
+      where: { key: 'secretKey' },
+      create: { key: 'secretKey', value: deploymentKey },
+      update: { value: deploymentKey },
+    });
+    try {
+      const withoutKey = {} as NodeJS.ProcessEnv;
+      const connection = await connectGitLabToken(
+        prisma,
+        { teamId: team.id, baseUrl: GITLAB_URL, token: 'glpat-deployment-key', userId: user },
+        { env: withoutKey, fetch: ok({ username: 'cangkuyi-bot' }) },
+      );
+      expect(openGitLabToken(connection, { INVOLUTE_SECRET_KEY: deploymentKey })).toBe('glpat-deployment-key');
+      // The webhook secret of the same connection opens with the same key.
+      expect(openGitLabWebhookSecret(connection, { INVOLUTE_SECRET_KEY: deploymentKey })).toMatch(/^[0-9a-f]{48}$/);
+    } finally {
+      await prisma.deploymentSecret.deleteMany({ where: { key: 'secretKey' } });
+    }
+  });
+
+  it('says why a connection was refused instead of masking it', async () => {
+    await prisma.deploymentSecret.deleteMany({ where: { key: 'secretKey' } });
+    const withoutKey = {} as NodeJS.ProcessEnv;
+    const failure = await connectGitLabToken(
+      prisma,
+      { teamId: team.id, baseUrl: GITLAB_URL, token: 'glpat-test', userId: user },
+      { env: withoutKey, fetch: ok({ username: 'cangkuyi-bot' }) },
+    ).catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(GraphQLError);
+    expect(getExposedError(failure)?.message).toBe(SECRET_KEY_MISSING_MESSAGE);
+
+    const refusal = await connectGitLabToken(
+      prisma,
+      { teamId: team.id, baseUrl: GITLAB_URL, token: 'glpat-bad', userId: user },
+      { env, fetch: refused(401) },
+    ).catch((error: unknown) => error);
+    expect(getExposedError(refusal)?.message).toContain(GITLAB_TOKEN_REFUSED_MESSAGE);
   });
 });
