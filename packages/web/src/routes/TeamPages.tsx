@@ -272,7 +272,7 @@ const SECTIONS: Array<{ id: SettingsSection; label: string }> = [
   { id: 'triage', label: 'Bug triage' },
   { id: 'autonomy', label: 'Autonomy' },
   { id: 'fields', label: 'Fields' },
-  { id: 'agents', label: 'Agents' },
+  { id: 'agents', label: 'Agent credentials' },
 ];
 
 export function TeamSettingsPage() {

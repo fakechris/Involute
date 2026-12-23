@@ -50,10 +50,7 @@ describe('App keyboard shortcuts and help dialog', () => {
     expect(viewsLink).toBeInTheDocument();
     expect(within(viewsLink).getByText('G W')).toBeInTheDocument();
 
-    const projectsLink = screen.getByRole('link', { name: /^Projects/i });
-    expect(projectsLink).toBeInTheDocument();
-    expect(within(projectsLink).getByText('G P')).toBeInTheDocument();
-
+    // Projects is a team's own page (Teams → INV → Projects), not a Workspace item.
     // Members is a team's roster: it sits under the team (Teams → INV → Members), not in Workspace.
     // G E still opens it for the current team.
     const membersLinks = screen.queryAllByRole('link', { name: /^Members/i });
@@ -121,7 +118,7 @@ describe('App keyboard shortcuts and help dialog', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Keyboard shortcuts' });
     const label = within(dialog).getByText('Go to team settings');
     const row = label.closest('.shortcuts-dialog__item') as HTMLElement;
-    expect(within(row).getByText("Current team's settings; agent tokens are under Agents")).toBeInTheDocument();
+    expect(within(row).getByText("Current team's settings; agent tokens are under Agent credentials")).toBeInTheDocument();
     expect(within(row).getAllByText(/^[GA]$/, { selector: 'kbd' }).map((key) => key.textContent)).toEqual(['G', 'A']);
     expect(within(dialog).queryByText('Go to Access')).not.toBeInTheDocument();
   });

@@ -36,7 +36,6 @@ describe('deriveViewLabel', () => {
     expect(deriveViewLabel('/my-issues', '')).toBe('My Issues');
     expect(deriveViewLabel('/views', '')).toBe('Views');
     expect(deriveViewLabel('/projects', '')).toBe('Projects');
-    expect(deriveViewLabel('/members', '')).toBe('Members');
   });
 
   it('maps work detail paths to Work', () => {
@@ -48,6 +47,14 @@ describe('deriveViewLabel', () => {
     expect(deriveViewLabel('/settings', '')).toBeNull();
     expect(deriveViewLabel('/auth/callback', '')).toBeNull();
     expect(deriveViewLabel('/nope', '')).toBeNull();
+  });
+
+  it('does not record settings or roster pages as recent views', () => {
+    expect(deriveViewLabel('/settings', '?tab=security')).toBeNull();
+    expect(deriveViewLabel('/ops', '')).toBeNull();
+    expect(deriveViewLabel('/members', '?team=YSH')).toBeNull();
+    expect(deriveViewLabel('/teams/YSH/settings', '?section=agents')).toBeNull();
+    expect(deriveViewLabel('/teams/YSH/members', '')).toBeNull();
   });
 
   it('appends the team param', () => {
@@ -86,6 +93,15 @@ describe('pushRecentView', () => {
     expect(next.map((item) => item.path)).toEqual(['/a', '/b']);
     expect(next[0]?.at).toBe(3);
     expect(next).toHaveLength(2);
+  });
+
+  it('dedupes by title so two views never show the same label', () => {
+    const list: RecentViewEntry[] = [
+      { path: '/issue/INV-2', label: 'Work', at: 2 },
+      { path: '/backlog', label: 'Backlog', at: 1 },
+    ];
+    const next = pushRecentView(list, { path: '/issue/INV-3', label: 'Work', at: 3 });
+    expect(next.map((item) => item.path)).toEqual(['/issue/INV-3', '/backlog']);
   });
 
   it('caps the list length', () => {
@@ -134,6 +150,23 @@ describe('readRecentViews / writeRecentViews', () => {
       ]),
     });
     expect(readRecentViews(mixed).map((item) => item.path)).toEqual(['/a', '/b']);
+  });
+
+  it('cleans configuration pages and duplicate titles left by earlier builds', () => {
+    const storage = createMemoryStorage({
+      [RECENT_VIEWS_STORAGE_KEY]: JSON.stringify([
+        { path: '/teams/YSH/settings?section=agents', label: 'Team settings · YSH', at: 9 },
+        { path: '/teams/YSH/settings?section=general', label: 'Team settings · YSH', at: 8 },
+        { path: '/teams/YSH/members', label: 'Members · YSH', at: 7 },
+        { path: '/members?team=YSH', label: 'Members · YSH', at: 6 },
+        { path: '/settings?tab=members', label: 'Settings', at: 5 },
+        { path: '/', label: 'Board', at: 4 },
+        { path: '/issue/INV-1', label: 'Work', at: 3 },
+        { path: '/issue/INV-2', label: 'Work', at: 2 },
+        { path: '/inbox', label: 'Activity', at: 1 },
+      ]),
+    });
+    expect(readRecentViews(storage).map((item) => item.label)).toEqual(['Board', 'Work', 'Activity']);
   });
 
   it('does not throw when storage writes fail', () => {

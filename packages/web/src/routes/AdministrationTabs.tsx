@@ -113,6 +113,12 @@ export function AdminMembersTab() {
     ).then(refreshOn);
   }
 
+  // Adding someone who is already in the workspace to a team is one choice
+  // from their row; teammates are Members by default, guests Viewers.
+  function addToTeam(user: AdminPerson, team: TeamOption) {
+    changeTeamRole(user, team, user.globalRole === 'GUEST' ? 'VIEWER' : 'EDITOR');
+  }
+
   function removeFromTeam(user: AdminPerson, team: { id: string; key: string }) {
     if (!window.confirm(`Remove ${who(user)} from ${team.key}?`)) return;
     void attempt(
@@ -146,6 +152,35 @@ export function AdminMembersTab() {
       .map(([teamId, role]) => ({ role, teamId }));
     setLastInvite(null);
     setCopied(false);
+    // Someone already in the workspace cannot be invited again; put them on the
+    // chosen teams instead of failing with "already in the workspace".
+    const existing = people.find((person) => person.email?.trim().toLowerCase() === email.toLowerCase());
+    if (existing) {
+      if (chosen.length === 0) {
+        setNotice({ ok: false, text: `${email} is already in the workspace. Choose a team under Add to teams to add them.` });
+        return;
+      }
+      void (async () => {
+        const added: string[] = [];
+        for (const entry of chosen) {
+          const team = teams.find((candidate) => candidate.id === entry.teamId);
+          if (!team) continue;
+          const ok = await attempt(
+            () => runTeamUpsert({ variables: { input: { teamId: team.id, email, role: entry.role } } }),
+            (d) => d.teamMembershipUpsert,
+            `${email} is already in the workspace; added to ${team.key} as ${TEAM_ROLE_LABEL[entry.role]}.`,
+            setNotice,
+          );
+          if (!ok) return;
+          added.push(`${team.key} as ${TEAM_ROLE_LABEL[entry.role]}`);
+        }
+        setNotice({ ok: true, text: `${email} is already in the workspace; added to ${added.join(', ')}.` });
+        setInviteEmail('');
+        setInviteTeams({});
+        void refetch();
+      })();
+      return;
+    }
     void (async () => {
       let payload: { emailSent?: boolean | null; emailNote?: string | null; signInUrl?: string | null } | undefined;
       const ok = await attempt(
@@ -264,35 +299,55 @@ export function AdminMembersTab() {
             key: 'teams',
             header: 'Teams',
             width: 'minmax(140px, 1fr)',
-            render: (user) => (
-              <span className="admin-members__teams">
-                {user.teamMemberships.length === 0 ? <span className="data-table__secondary">No team</span> : null}
-                {/* Team access is edited here too, so changing someone's reach is one place (INV-853). */}
-                {user.teamMemberships.map((m) => (
-                  <span key={m.team.id} className="admin-members__team">
-                    <span className="mono">{m.team.key}</span>
+            render: (user) => {
+              const joinedTeamIds = new Set(user.teamMemberships.map((m) => m.team.id));
+              const addableTeams = teams.filter((team) => !joinedTeamIds.has(team.id));
+              return (
+                <span className="admin-members__teams">
+                  {user.teamMemberships.length === 0 ? <span className="data-table__secondary">No team</span> : null}
+                  {/* Team access is edited here too, so changing someone's reach is one place (INV-853). */}
+                  {user.teamMemberships.map((m) => (
+                    <span key={m.team.id} className="admin-members__team">
+                      <span className="mono">{m.team.key}</span>
+                      <Select
+                        size="sm"
+                        aria-label={`${who(user)} role in ${m.team.key}`}
+                        value={m.role}
+                        onChange={(e) => changeTeamRole(user, m.team, e.target.value as TeamRole)}
+                      >
+                        <option value="VIEWER">Viewer</option>
+                        <option value="EDITOR">Member</option>
+                        {user.globalRole !== 'GUEST' ? <option value="OWNER">Owner</option> : null}
+                      </Select>
+                      <Btn
+                        variant="ghost"
+                        aria-label={`Remove ${who(user)} from ${m.team.key}`}
+                        onClick={() => removeFromTeam(user, m.team)}
+                      >×</Btn>
+                    </span>
+                  ))}
+                  {user.email && addableTeams.length > 0 ? (
                     <Select
                       size="sm"
-                      aria-label={`${who(user)} role in ${m.team.key}`}
-                      value={m.role}
-                      onChange={(e) => changeTeamRole(user, m.team, e.target.value as TeamRole)}
+                      aria-label={`Add ${who(user)} to a team`}
+                      value=""
+                      onChange={(e) => {
+                        const team = teams.find((candidate) => candidate.id === e.target.value);
+                        if (team) addToTeam(user, team);
+                      }}
                     >
-                      <option value="VIEWER">Viewer</option>
-                      <option value="EDITOR">Member</option>
-                      {user.globalRole !== 'GUEST' ? <option value="OWNER">Owner</option> : null}
+                      <option value="">Add to team…</option>
+                      {addableTeams.map((team) => (
+                        <option key={team.id} value={team.id}>{team.key}</option>
+                      ))}
                     </Select>
-                    <Btn
-                      variant="ghost"
-                      aria-label={`Remove ${who(user)} from ${m.team.key}`}
-                      onClick={() => removeFromTeam(user, m.team)}
-                    >×</Btn>
-                  </span>
-                ))}
-                {user.globalRole === 'GUEST' && user.teamMemberships.length > 0 ? (
-                  <span className="admin-members__warning">A guest still sees all work of the teams listed here.</span>
-                ) : null}
-              </span>
-            ),
+                  ) : null}
+                  {user.globalRole === 'GUEST' && user.teamMemberships.length > 0 ? (
+                    <span className="admin-members__warning">A guest still sees all work of the teams listed here.</span>
+                  ) : null}
+                </span>
+              );
+            },
           },
           {
             key: 'status',

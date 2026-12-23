@@ -49,11 +49,11 @@ describe('Agent directory (INV-607)', () => {
     ));
   });
 
-  it('links credential issuing to the team settings Agents section (INV-850)', async () => {
+  it('links credential issuing to the team settings Agent credentials section (INV-850)', async () => {
     signIn();
     renderApp({ data: boardQueryResult, agentsData: { agents }, loading: false }, ['/agents']);
 
-    const link = await screen.findByRole('link', { name: 'Settings → Agents' });
+    const link = await screen.findByRole('link', { name: 'Settings → Agent credentials' });
     expect(link.getAttribute('href')).toMatch(/^\/teams\/[^/]+\/settings\?section=agents$/);
   });
 });

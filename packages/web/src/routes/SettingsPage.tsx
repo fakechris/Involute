@@ -7,7 +7,7 @@ import { Avatar, Btn } from '../components/Primitives';
 import { Checkbox, Field, TextInput } from '../components/controls';
 import { SettingsSectionHeader, SettingsShell } from '../components/SettingsShell';
 import { SegmentedControl } from '../components/status';
-import { AdminAgentsTab, AdminMembersTab, AdminSecurityTab, AdminTeamsTab } from './AdministrationTabs';
+import { AdminMembersTab, AdminSecurityTab, AdminTeamsTab } from './AdministrationTabs';
 import { AdminAutonomyTab } from './AutonomyTab';
 import { AdminRateLimitsTab } from './RateLimitsTab';
 import { AdminFieldsTab } from './FieldsTab';
@@ -20,13 +20,12 @@ import { readStoredTeamKey } from '../board/utils';
 import { ExtensionsTab } from './ExtensionsTab';
 import { GitHubSettingsTab } from './GitHubSettingsTab';
 
-type SettingsTab = 'profile' | 'preferences' | 'extensions' | 'github' | 'members' | 'teams' | 'agents' | 'security' | 'autonomy' | 'fields' | 'services' | 'labels' | 'features' | 'rate-limits';
+type SettingsTab = 'profile' | 'preferences' | 'extensions' | 'github' | 'members' | 'teams' | 'security' | 'autonomy' | 'fields' | 'services' | 'labels' | 'features' | 'rate-limits';
 
-/** Settings → Administration (docs/permissions.md §7); the server refuses everyone else. */
+/** Workspace settings → Administration (docs/permissions.md §7); the server refuses everyone else. Agent credentials live under each team's settings. */
 const ADMIN_TABS: ReadonlyArray<{ id: SettingsTab; label: string }> = [
   { id: 'members', label: 'Members' },
   { id: 'teams', label: 'Teams' },
-  { id: 'agents', label: 'Agents' },
   { id: 'security', label: 'Security' },
   { id: 'autonomy', label: 'Autonomy' },
   { id: 'fields', label: 'Fields' },
@@ -85,8 +84,8 @@ export function SettingsPage() {
 
   return (
     <SettingsShell
-      navLabel="Settings sections"
-      title="Settings"
+      navLabel="Workspace settings sections"
+      title="Workspace settings"
       groups={[
         { items: personalTabs },
         ...(adminTabs.length > 0 ? [{ label: 'Administration', items: adminTabs }] : []),
@@ -101,7 +100,6 @@ export function SettingsPage() {
       {tab === 'labels' && <LabelsTab />}
       {tab === 'members' && <AdminMembersTab />}
       {tab === 'teams' && <AdminTeamsTab />}
-      {tab === 'agents' && <AdminAgentsTab />}
       {tab === 'security' && <AdminSecurityTab />}
       {tab === 'autonomy' && <AdminAutonomyTab />}
       {tab === 'fields' && <AdminFieldsTab />}

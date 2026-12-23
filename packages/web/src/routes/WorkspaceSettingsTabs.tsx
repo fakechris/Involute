@@ -316,7 +316,7 @@ export function ServerFeaturesTab() {
 
 // --- Service actors -----------------------------------------------------------
 
-/** A SERVICE actor is an external program (CI, cron, a bridge) with its own identity; issue it a credential under Agents. */
+/** A SERVICE actor is an external program (CI, cron, a bridge) with its own identity; issue it a credential under Agent credentials. */
 export function ServiceActorForm({ onCreated }: { onCreated?: () => void }) {
   const [runCreate] = useMutation<
     { serviceActorCreate: Refusable<{ actor: { id: string; handle: string | null } | null }> },
