@@ -12,6 +12,7 @@ import {
   VIEWER_ASSERTION_HEADER,
 } from '@turnkeyai/involute-shared';
 import { createViewerAssertion } from '@turnkeyai/involute-shared/viewer-assertion';
+import { registerBundleCommand } from './commands/bundle.js';
 import { registerDoctorCommand } from './commands/doctor.js';
 import { registerExportCommand } from './commands/export.js';
 import { registerExecutorCommand, createExecutorMcpClient } from './commands/executor.js';
@@ -1703,6 +1704,7 @@ export function createProgram(): Command {
   registerConfigCommands(program);
   registerAuthCommands(program);
 
+  registerBundleCommand(program, () => readConfig(getConfigPath()));
   registerDoctorCommand(program, () => readConfig(getConfigPath()));
   registerExecutorCommand(program, async () => {
     const config = await readConfig(getConfigPath());
