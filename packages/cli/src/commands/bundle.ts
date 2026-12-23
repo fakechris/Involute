@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import type { Command } from 'commander';
 import {
@@ -146,6 +146,152 @@ export async function runBundleExport(options: BundleExportOptions): Promise<Bun
   };
 }
 
+
+export interface BundleImportCliOptions {
+  serverUrl: string;
+  token: string;
+  file: string;
+  targetTeam: string;
+  under?: string | undefined;
+  userMapFile?: string | undefined;
+  mode?: 'full' | 'delta' | undefined;
+  preserveNumbers?: boolean | undefined;
+  dryRun?: boolean | undefined;
+  fetchImpl?: typeof fetch | undefined;
+}
+
+export interface BundleRollbackCliOptions {
+  serverUrl: string;
+  token: string;
+  batchId: string;
+  fetchImpl?: typeof fetch | undefined;
+}
+
+async function readBundleDirectory(bundleDir: string): Promise<{
+  bundle: InvoluteBundlePayload;
+  attachmentsByPath: Record<string, string>;
+}> {
+  const dir = resolve(bundleDir);
+  const readJson = async <T>(name: string): Promise<T> => {
+    const raw = await readFile(join(dir, name), 'utf8');
+    return JSON.parse(raw) as T;
+  };
+
+  const manifest = await readJson<BundleManifest>(BUNDLE_FILE_NAMES.manifest);
+  const [teams, states, labels, users, fieldDefinitions, issues, links, comments, attachments] =
+    await Promise.all([
+      readJson<InvoluteBundlePayload['teams']>(BUNDLE_FILE_NAMES.teams),
+      readJson<InvoluteBundlePayload['states']>(BUNDLE_FILE_NAMES.states),
+      readJson<InvoluteBundlePayload['labels']>(BUNDLE_FILE_NAMES.labels),
+      readJson<InvoluteBundlePayload['users']>(BUNDLE_FILE_NAMES.users),
+      readJson<InvoluteBundlePayload['fieldDefinitions']>(BUNDLE_FILE_NAMES.fieldDefinitions),
+      readJson<InvoluteBundlePayload['issues']>(BUNDLE_FILE_NAMES.issues),
+      readJson<InvoluteBundlePayload['links']>(BUNDLE_FILE_NAMES.links),
+      readJson<InvoluteBundlePayload['comments']>(BUNDLE_FILE_NAMES.comments),
+      readJson<InvoluteBundlePayload['attachments']>(BUNDLE_FILE_NAMES.attachments),
+    ]);
+
+  let runsEvidence: InvoluteBundlePayload['runsEvidence'] | undefined;
+  try {
+    runsEvidence = await readJson<NonNullable<InvoluteBundlePayload['runsEvidence']>>(
+      BUNDLE_FILE_NAMES.runsEvidence,
+    );
+  } catch {
+    runsEvidence = undefined;
+  }
+
+  const bundle: InvoluteBundlePayload = {
+    manifest,
+    teams,
+    states,
+    labels,
+    users,
+    fieldDefinitions,
+    issues,
+    links,
+    comments,
+    attachments,
+    ...(runsEvidence ? { runsEvidence } : {}),
+  };
+
+  const validation = validateBundlePayload(bundle);
+  if (!validation.valid) {
+    throw new Error(`Invalid bundle directory "${dir}": ${validation.errors.join('; ')}`);
+  }
+
+  const attachmentsByPath: Record<string, string> = {};
+  for (const att of attachments) {
+    if (!att.bundlePath) continue;
+    try {
+      const bytes = await readFile(join(dir, att.bundlePath));
+      attachmentsByPath[att.bundlePath] = bytes.toString('base64');
+    } catch {
+      // Missing binary will be reported as a warning by the server importer
+    }
+  }
+
+  return { bundle, attachmentsByPath };
+}
+
+export async function runBundleImport(options: BundleImportCliOptions): Promise<Record<string, unknown>> {
+  const fetchFn = options.fetchImpl ?? fetch;
+  const { bundle, attachmentsByPath } = await readBundleDirectory(options.file);
+
+  let userMap: Record<string, string> | undefined;
+  if (options.userMapFile) {
+    const raw = await readFile(resolve(options.userMapFile), 'utf8');
+    userMap = JSON.parse(raw) as Record<string, string>;
+  }
+
+  const origin = normalizeServerOrigin(options.serverUrl);
+  const url = new URL('/api/bundle/import', origin).toString();
+  const response = await fetchFn(url, {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${options.token}`,
+      'content-type': 'application/json',
+      accept: 'application/json',
+    },
+    body: JSON.stringify({
+      bundle,
+      attachmentsByPath,
+      targetTeam: options.targetTeam,
+      under: options.under ?? null,
+      userMap,
+      mode: options.mode ?? 'full',
+      preserveNumbers: Boolean(options.preserveNumbers),
+      dryRun: Boolean(options.dryRun),
+    }),
+  });
+
+  if (!response.ok) {
+    const text = await response.text().catch(() => '');
+    throw new Error(`Bundle import failed (${response.status}): ${text || response.statusText}`);
+  }
+  return (await response.json()) as Record<string, unknown>;
+}
+
+export async function runBundleRollback(options: BundleRollbackCliOptions): Promise<Record<string, unknown>> {
+  const fetchFn = options.fetchImpl ?? fetch;
+  const origin = normalizeServerOrigin(options.serverUrl);
+  const url = new URL('/api/bundle/rollback', origin).toString();
+  const response = await fetchFn(url, {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${options.token}`,
+      'content-type': 'application/json',
+      accept: 'application/json',
+    },
+    body: JSON.stringify({ batchId: options.batchId }),
+  });
+
+  if (!response.ok) {
+    const text = await response.text().catch(() => '');
+    throw new Error(`Bundle rollback failed (${response.status}): ${text || response.statusText}`);
+  }
+  return (await response.json()) as Record<string, unknown>;
+}
+
 export function registerBundleCommand(program: Command, readCliConfig: BundleConfigReader): void {
   const bundleCmd = program
     .command('bundle')
@@ -202,6 +348,92 @@ export function registerBundleCommand(program: Command, readCliConfig: BundleCon
           `Counts: ${c.issues} issues, ${c.links} links, ${c.comments} comments, ${c.fieldDefinitions} fields, ${result.downloadedAttachments} attachments downloaded`,
         );
         console.log(`Watermark (manifest.exportedAt): ${result.manifest.exportedAt}`);
+      }
+    });
+
+  bundleCmd
+    .command('import')
+    .description('Import an InvoluteBundle v1 directory into a target Involute server (Admin only)')
+    .requiredOption('-f, --file <dir>', 'Path to the exported InvoluteBundle v1 directory')
+    .requiredOption('--target-team <key>', 'Target team key or UUID')
+    .option('--under <parentId>', 'Mount imported roots under an existing PROJECT or MILESTONE identifier/UUID')
+    .option('--user-map <jsonPath>', 'Path to JSON file mapping source emails/IDs to target emails/IDs')
+    .option('--mode <mode>', 'Import mode: full or delta', 'full')
+    .option('--preserve-numbers', 'Preserve source issue numbers (empty target team without --under only)', false)
+    .option('--dry-run', 'Preview import counts and identifier mapping without writing to DB', false)
+    .option('--server-url <url>', 'Override configured Involute server URL')
+    .option('--token <token>', 'Override configured Bearer auth token')
+    .option('--json', 'Output machine-readable JSON summary', false)
+    .action(async (opts: {
+      file: string;
+      targetTeam: string;
+      under?: string;
+      userMap?: string;
+      mode?: string;
+      preserveNumbers?: boolean;
+      dryRun?: boolean;
+      serverUrl?: string;
+      token?: string;
+      json?: boolean;
+    }) => {
+      const config = await readCliConfig();
+      const serverUrl = opts.serverUrl?.trim() || process.env.INVOLUTE_SERVER_URL?.trim() || config['server-url'];
+      const token = opts.token?.trim() || process.env.INVOLUTE_TOKEN?.trim() || config.token;
+      if (!serverUrl) throw new Error('Missing server URL. Pass --server-url or configure server-url.');
+      if (!token) throw new Error('Missing auth token. Pass --token or configure token.');
+
+      const mode = opts.mode === 'delta' ? 'delta' : 'full';
+      const result = await runBundleImport({
+        serverUrl,
+        token,
+        file: opts.file,
+        targetTeam: opts.targetTeam,
+        under: opts.under,
+        userMapFile: opts.userMap,
+        mode,
+        preserveNumbers: Boolean(opts.preserveNumbers),
+        dryRun: Boolean(opts.dryRun),
+      });
+
+      if (opts.json) {
+        console.log(JSON.stringify(result, null, 2));
+      } else {
+        console.log(
+          `${opts.dryRun ? '[DRY RUN] ' : ''}Bundle import (${mode}) -> team ${opts.targetTeam} (batch: ${String(result.batchId ?? 'preview')})`,
+        );
+        console.log(JSON.stringify(result.counts));
+      }
+    });
+
+  bundleCmd
+    .command('rollback')
+    .description('Safely roll back an applied ImportBatch by ID (Admin only)')
+    .requiredOption('--batch <batchId>', 'ImportBatch UUID to roll back')
+    .option('--server-url <url>', 'Override configured Involute server URL')
+    .option('--token <token>', 'Override configured Bearer auth token')
+    .option('--json', 'Output machine-readable JSON summary', false)
+    .action(async (opts: {
+      batch: string;
+      serverUrl?: string;
+      token?: string;
+      json?: boolean;
+    }) => {
+      const config = await readCliConfig();
+      const serverUrl = opts.serverUrl?.trim() || process.env.INVOLUTE_SERVER_URL?.trim() || config['server-url'];
+      const token = opts.token?.trim() || process.env.INVOLUTE_TOKEN?.trim() || config.token;
+      if (!serverUrl) throw new Error('Missing server URL. Pass --server-url or configure server-url.');
+      if (!token) throw new Error('Missing auth token. Pass --token or configure token.');
+
+      const result = await runBundleRollback({
+        serverUrl,
+        token,
+        batchId: opts.batch,
+      });
+
+      if (opts.json) {
+        console.log(JSON.stringify(result, null, 2));
+      } else {
+        console.log(`Rolled back batch ${opts.batch}: ${JSON.stringify(result.deleted)}`);
       }
     });
 }

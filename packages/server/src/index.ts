@@ -42,6 +42,7 @@ import {
   sweepStaleNotifications,
 } from './notification-email.js';
 import { handleBundleExportRequest } from './bundle-export.js';
+import { handleBundleImportRequest, handleBundleRollbackRequest } from './bundle-import.js';
 import { handleMcpRequest } from './mcp.js';
 import {
   getRateLimitOptions,
@@ -496,14 +497,29 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
       return;
     }
 
-    if (request.method === 'GET' && pathname === '/api/bundle/export') {
-      handleBundleExportRequest({
+    if (request.method === 'POST' && pathname === '/api/bundle/import') {
+      handleBundleImportRequest({
         auth: mcpAuth,
         request,
         response,
-        uploadsDir,
       }).catch((error: unknown) => {
-        console.error('Failed to handle bundle export request.', error);
+        console.error('Failed to handle bundle import request.', error);
+        if (!response.headersSent) {
+          response.statusCode = 500;
+          response.setHeader('content-type', 'application/json; charset=utf-8');
+          response.end(JSON.stringify({ error: 'Internal server error' }));
+        }
+      });
+      return;
+    }
+
+    if (request.method === 'POST' && pathname === '/api/bundle/rollback') {
+      handleBundleRollbackRequest({
+        auth: mcpAuth,
+        request,
+        response,
+      }).catch((error: unknown) => {
+        console.error('Failed to handle bundle rollback request.', error);
         if (!response.headersSent) {
           response.statusCode = 500;
           response.setHeader('content-type', 'application/json; charset=utf-8');
