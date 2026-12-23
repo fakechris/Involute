@@ -339,6 +339,10 @@ export async function loadWorkTimeline(
       sourceId: run.id,
     });
     if (run.endedAt) {
+      // A delivery on a code repository that named no commit: say so where the
+      // people read the work item. The server's hygiene list knows, but the
+      // work page did not (INV-3501).
+      const missingCommit = run.status === 'COMPLETED' && Boolean(workIdentity) && !run.commitSha;
       entries.push({
         key: `run:${run.id}:ended`,
         kind: 'RUN_ENDED',
@@ -346,7 +350,7 @@ export async function loadWorkTimeline(
         actor: run.actor,
         actorKind: run.actor?.actorKind ?? null,
         summary: `Run ${run.publicId} ${RUN_ENDED_WORDS[run.status] ?? run.status.toLowerCase()}${run.phase ? ` (${run.phase})` : ''}`,
-        detail: run.summary,
+        detail: [run.summary, missingCommit ? 'No commit was recorded for this delivery.' : null].filter(Boolean).join(' ') || null,
         url: run.externalUrl ?? (run.pullRequestNumber && run.repository && workIdentity ? mergeRequestUrl({ ...workIdentity, path: run.repository }, run.pullRequestNumber) : null),
         changes: [],
         revision: null,

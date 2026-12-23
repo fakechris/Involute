@@ -97,8 +97,19 @@ describe('issue timeline (INV-1116)', () => {
     expect(comment!.detail).toBe('Looks right');
     expect(evidence!.url).toBe('https://github.com/test/placement/pull/9');
     expect(ended!.summary).toBe('Run RUN-TL1 completed (verify)');
-    expect(ended!.detail).toBe('All green');
+    // The work item names a repository and this run recorded no commit: the
+    // timeline says so where a person reads the delivery (INV-3501).
+    expect(ended!.detail).toBe('All green No commit was recorded for this delivery.');
     expect(new Set(timeline.entries.map((entry) => entry.key)).size).toBe(timeline.entries.length);
+  });
+
+  it('does not fault a delivery that recorded its commit (INV-3501)', async () => {
+    const parentId = await testParentId(prisma, team.id);
+    const withCommit = await createIssue(prisma, { teamId: team.id, title: 'Timeline with commit', parentId, repository: 'test/placement', stateId: ready.id }, writeActorFromViewer(admin));
+    await prisma.workRun.create({ data: { publicId: 'RUN-TL2', workId: withCommit.id, actorId: agent.id, status: 'COMPLETED', phase: 'verify', summary: 'Shipped', commitSha: 'a'.repeat(40), startedAt: at(1), endedAt: at(2) } });
+    const timeline = await workTimelineFor(human(admin), withCommit.identifier);
+    const ended = timeline.entries.find((entry) => entry.kind === 'RUN_ENDED');
+    expect(ended!.detail).toBe('Shipped');
   });
 
   it('labels severity changes (INV-1115) by name', async () => {
