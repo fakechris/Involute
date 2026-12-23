@@ -7862,6 +7862,15 @@ kbd {
   gap: 8px;
 }
 
+.github-setup__connections {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
 .github-setup__connection {
   /* A connection is a card, not a table row: the row grid (three columns and a
      fixed height) squeezed the webhook facts into one narrow column and cut
@@ -7870,16 +7879,10 @@ kbd {
   flex-direction: column;
   align-items: stretch;
   gap: 8px;
-  height: auto;
   padding: 10px 12px;
-  cursor: default;
   background: var(--bg-raised);
   border: 1px solid var(--border);
   border-radius: var(--r-3);
-}
-
-.github-setup__connection:hover {
-  background: var(--bg-raised);
 }
 
 .github-setup__repos {

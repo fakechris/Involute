@@ -236,7 +236,7 @@ function TeamConnections({ entry, appReady, go, onChanged }: { entry: GitHubTeam
         <strong>{entry.team.name}</strong> <span className="mono observation-card__meta">{entry.team.key}</span>
       </div>
       {entry.connections.length === 0 ? <p className="settings-section__sub">Not connected to GitHub.</p> : null}
-      <ul className="issue-children" role="list" aria-label={`${entry.team.key} GitHub connections`}>
+      <ul className="github-setup__connections" role="list" aria-label={`${entry.team.key} GitHub connections`}>
         {entry.connections.map((connection) => (
           <ConnectionRow key={connection.id} connection={connection} canManage={entry.viewerCanManage} teamId={entry.team.id} onChanged={onChanged} />
         ))}
@@ -304,7 +304,7 @@ function ConnectionRow({ connection, canManage, teamId, onChanged }: { connectio
 
   const kind = connection.kind === 'APP_INSTALLATION' ? `GitHub App · ${connection.repositorySelection === 'selected' ? 'selected repositories' : 'all repositories'}` : 'token';
   return (
-    <li role="listitem" className="issue-children__row github-setup__connection">
+    <li role="listitem" className="github-setup__connection">
       <div className="github-setup__connection-head">
         <span className="mono">{connection.accountLogin}</span>
         <span className="observation-card__meta">{kind}</span>
