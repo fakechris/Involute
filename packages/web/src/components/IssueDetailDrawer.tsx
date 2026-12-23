@@ -11,6 +11,7 @@ import { ActorBadge } from './ActorBadge';
 import { DeliverySection } from './DeliveryPanel';
 import { WorkLinks } from './WorkLinks';
 import { WorkFiles } from './WorkFiles';
+import { IssueTimeline } from './IssueTimeline';
 import { PullRequestList } from './PullRequestLinks';
 import { IssueRelations } from './IssueRelations';
 import { IssueNeighbourhood } from './graph/IssueNeighbourhood';
@@ -202,12 +203,6 @@ export function IssueDetailDrawer({
   }, [issue?.id]);
 
   const states = useMemo(() => team?.states.nodes ?? [], [team]);
-  // Plain-text author label for the activity timeline, where a badge would not
-  // fit. The rendered discussion uses <ActorBadge> instead.
-  function commentAuthorLabel(comment: CommentSummary): string {
-    const base = comment.user?.name ?? comment.user?.email ?? 'Unknown author';
-    return comment.user?.handle ? `${base} (@${comment.user.handle})` : base;
-  }
 
   const comments = useMemo(
     () =>
@@ -218,60 +213,6 @@ export function IssueDetailDrawer({
         : [],
     [issue],
   );
-  const activityEntries = useMemo(() => {
-    if (!issue) {
-      return [];
-    }
-
-    const entries: Array<{
-      body?: string;
-      id: string;
-      meta: string;
-      title: string;
-    }> = [
-      {
-        id: `${issue.id}-created`,
-        meta: issue.createdAt,
-        title: `${issue.identifier} was created`,
-      },
-      {
-        id: `${issue.id}-state`,
-        meta: issue.updatedAt,
-        title: `Current state is ${issue.state.name}`,
-      },
-    ];
-
-    if (issue.assignee) {
-      entries.push({
-        id: `${issue.id}-assignee`,
-        meta: issue.updatedAt,
-        title: `Assigned to ${issue.assignee.name ?? issue.assignee.email ?? 'Unknown assignee'}`,
-      });
-    }
-
-    if (issue.labels.nodes.length > 0) {
-      entries.push({
-        id: `${issue.id}-labels`,
-        meta: issue.updatedAt,
-        title: 'Labels updated',
-        body: [...new Set(issue.labels.nodes.map((label) => label.name))].join(', '),
-      });
-    }
-
-    comments.forEach((comment) => {
-      entries.push({
-        id: comment.id,
-        meta: comment.createdAt,
-        title: `${commentAuthorLabel(comment)} commented`,
-      });
-    });
-
-    return entries.sort((left, right) => new Date(left.meta).getTime() - new Date(right.meta).getTime());
-  }, [
-    comments,
-    issue,
-  ]);
-
   if (!issue) {
     return null;
   }
@@ -648,20 +589,17 @@ export function IssueDetailDrawer({
               onOpen={(issueId) => navigate(`/issue/${issueId}`)}
             />
 
-            <div className="issue-panel__section">
-              <span className="issue-panel__label">Activity</span>
-              <div className="issue-activity" aria-label="Issue activity">
-                {activityEntries.map((entry) => (
-                  <article key={entry.id} className="issue-activity__item">
-                    <div className="issue-activity__meta">
-                      <strong>{entry.title}</strong>
-                      <time dateTime={entry.meta}>{formatCommentTimestamp(entry.meta)}</time>
-                    </div>
-                    {entry.body ? <MarkdownRenderer content={entry.body} size="sm" className="issue-activity__body" /> : null}
-                  </article>
-                ))}
-              </div>
-            </div>
+            {/*
+                Activity: the server's timeline, so a delivery is visible here too —
+                runs and evidence included, not only the fields (INV-3501).
+                Comments stay in their own section below.
+            */}
+            <IssueTimeline
+              issueId={activeIssue.id}
+              comments={[]}
+              refreshKey={`${activeIssue.revision}:${activeIssue.updatedAt}:${comments.length}`}
+              renderComment={() => null}
+            />
 
             <div className="issue-panel__section">
               <span className="issue-panel__label">Comments</span>
