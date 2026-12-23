@@ -1,6 +1,7 @@
 import { assertDeliveryExecution } from './delivery-grant.js';
 import { checkReportedCommit, commitNotInRepositoryMessage } from './commit-check.js';
 import { expectsCodeLinks } from './delivery-links.js';
+import { resolveEffectiveRepository } from './work-activity-timeline.js';
 import { effectiveProvider } from './repository-identity.js';
 import { assertExecutionAuthority, assertWorkToken } from './work-execution.js';
 import { LATE_RUN_REFUSED_MESSAGE, lateRunAllowance, lateRunReason } from './late-run.js';
@@ -247,10 +248,13 @@ export async function reportRun(
     if (status === 'COMPLETED' && scheduleRound === null && !effectiveCommitSha && !noCommitReason) {
       const withLabels = await transaction.issue.findUnique({
         where: { id: work.id },
-        select: { kind: true, repository: true, labels: { select: { name: true } } },
+        select: { id: true, parentId: true, kind: true, repository: true, repositoryProvider: true, repositoryHost: true, labels: { select: { name: true } } },
       });
-      if (withLabels && expectsCodeLinks(withLabels)) {
-        throw createValidationError(WORK_RUN_COMMIT_OR_REASON_REQUIRED_MESSAGE);
+      if (withLabels) {
+        const effectiveRepo = withLabels.repository ?? (await resolveEffectiveRepository(transaction, withLabels))?.repository ?? null;
+        if (expectsCodeLinks({ kind: withLabels.kind, repository: effectiveRepo, labels: withLabels.labels })) {
+          throw createValidationError(WORK_RUN_COMMIT_OR_REASON_REQUIRED_MESSAGE);
+        }
       }
     }
     const isNew = !run;

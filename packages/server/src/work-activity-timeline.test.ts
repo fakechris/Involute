@@ -114,6 +114,19 @@ describe('issue timeline (INV-1116)', () => {
     expect(ended!.detail).toBe('Shipped');
   });
 
+  it('knows the repository an item inherits from its project (INV-3501)', async () => {
+    // A project that got its repository after its items were created: the items
+    // carry no repository of their own, and the timeline still knows the code
+    // host they live in.
+    const project = await createIssue(prisma, { teamId: team.id, kind: 'PROJECT', title: 'Placement project', stateId: ready.id }, writeActorFromViewer(admin));
+    const child = await createIssue(prisma, { teamId: team.id, title: 'Sub item without its own repository', parentId: project.id, stateId: ready.id }, writeActorFromViewer(admin));
+    await prisma.issue.update({ where: { id: project.id }, data: { repository: 'test/placement', repositoryProvider: 'gitlab', repositoryHost: 'github.91jinrong.com' } });
+    await prisma.workRun.create({ data: { publicId: 'RUN-TL3', workId: child.id, actorId: agent.id, status: 'COMPLETED', phase: 'verify', summary: 'Fixed under the project', startedAt: at(1), endedAt: at(2) } });
+    const timeline = await workTimelineFor(human(admin), child.identifier);
+    const ended = timeline.entries.find((entry) => entry.kind === 'RUN_ENDED');
+    expect(ended!.detail).toBe('Fixed under the project No commit was recorded for this delivery.');
+  });
+
   it('labels severity changes (INV-1115) by name', async () => {
     await updateIssue(prisma, work.id, { severity: 'SEV2' }, writeActorFromViewer(admin));
     await updateIssue(prisma, work.id, { severity: 'SEV1' }, writeActorFromViewer(admin));
