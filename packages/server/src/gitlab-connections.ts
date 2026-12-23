@@ -3,6 +3,8 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { GitLabConnection, Prisma, PrismaClient } from '@prisma/client';
 import { hostOfBaseUrl, normalizeCodeHostHost, normalizeGitLabBaseUrl } from '@turnkeyai/involute-shared';
 
+import { resolveSealingEnvironment } from './deployment-secrets.js';
+import { createValidationError } from './errors.js';
 import { resolveRepoRoute } from './github-repo-routes.js';
 import { hasSecretKey, openSecret, sealSecret, SECRET_KEY_MISSING_MESSAGE } from './secret-box.js';
 
@@ -23,6 +25,22 @@ export const GITLAB_TOKEN_REFUSED_MESSAGE =
   'GitLab did not accept that token. Paste a personal or project access token with read_api (and read_repository for commit checks).';
 export const GITLAB_CONNECTION_TEAM_MISMATCH_MESSAGE = 'That GitLab connection belongs to another team.';
 export const GITLAB_CONNECTION_NOT_FOUND_MESSAGE = 'That GitLab connection does not exist.';
+export const GITLAB_ACCOUNT_MISSING_MESSAGE = 'GitLab returned the current user without a username.';
+
+/**
+ * The environment `sealSecret` and `openSecret` use (INV-3498): the
+ * environment's own key when it has one, otherwise the key this deployment
+ * generated for itself (INV-3372). A deployment that never had
+ * `INVOLUTE_SECRET_KEY` in its environment still has one — it lives in the
+ * database next to the values it seals — so a self-hosted instance can store
+ * GitLab credentials without an operator preparing a key first.
+ */
+export async function gitlabSealingEnv(
+  prisma: DatabaseClient,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<NodeJS.ProcessEnv> {
+  return resolveSealingEnvironment(prisma as PrismaClient, env);
+}
 
 export function gitlabWebhookUrl(appOrigin: string): string {
   return `${appOrigin.replace(/\/$/, '')}/api/webhooks/gitlab`;
@@ -52,21 +70,21 @@ export async function connectGitLabToken(
   input: { teamId: string; baseUrl: string; token: string; userId: string },
   options: { fetch?: FetchLike; env?: NodeJS.ProcessEnv } = {},
 ): Promise<GitLabConnection> {
-  const env = options.env ?? process.env;
-  if (!hasSecretKey(env)) throw new Error(SECRET_KEY_MISSING_MESSAGE);
+  const env = await gitlabSealingEnv(prisma, options.env ?? process.env);
+  if (!hasSecretKey(env)) throw createValidationError(SECRET_KEY_MISSING_MESSAGE);
   const baseUrl = normalizeGitLabBaseUrl(input.baseUrl);
-  if (!baseUrl) throw new Error(GITLAB_BASE_URL_INVALID_MESSAGE);
+  if (!baseUrl) throw createValidationError(GITLAB_BASE_URL_INVALID_MESSAGE);
   const host = hostOfBaseUrl(baseUrl);
-  if (!host) throw new Error(GITLAB_BASE_URL_INVALID_MESSAGE);
+  if (!host) throw createValidationError(GITLAB_BASE_URL_INVALID_MESSAGE);
   const token = input.token.trim();
-  if (!token) throw new Error(GITLAB_TOKEN_REFUSED_MESSAGE);
+  if (!token) throw createValidationError(GITLAB_TOKEN_REFUSED_MESSAGE);
   const response = await (options.fetch ?? defaultFetch)(`${baseUrl}/api/v4/user`, {
     headers: { Accept: 'application/json', 'PRIVATE-TOKEN': token, 'User-Agent': 'Involute' },
   });
-  if (!response.ok) throw new Error(`${GITLAB_TOKEN_REFUSED_MESSAGE} (HTTP ${response.status})`);
+  if (!response.ok) throw createValidationError(`${GITLAB_TOKEN_REFUSED_MESSAGE} (HTTP ${response.status})`);
   const user = (await response.json()) as { username?: unknown };
   const accountLogin = typeof user?.username === 'string' ? user.username.trim() : '';
-  if (!accountLogin) throw new Error('GitLab returned the current user without a username.');
+  if (!accountLogin) throw createValidationError(GITLAB_ACCOUNT_MISSING_MESSAGE);
   const existing = await prisma.gitLabConnection.findUnique({ where: { teamId_baseUrl: { teamId: input.teamId, baseUrl } } });
   const webhookSecretEncrypted = existing?.webhookSecretEncrypted ?? sealSecret(randomBytes(24).toString('hex'), env);
   const data = {
@@ -91,7 +109,7 @@ export async function removeGitLabConnection(
 ): Promise<{ removed: boolean; baseUrl?: string }> {
   const existing = await prisma.gitLabConnection.findUnique({ where: { id: input.connectionId } });
   if (!existing) return { removed: false };
-  if (existing.teamId !== input.teamId) throw new Error(GITLAB_CONNECTION_TEAM_MISMATCH_MESSAGE);
+  if (existing.teamId !== input.teamId) throw createValidationError(GITLAB_CONNECTION_TEAM_MISMATCH_MESSAGE);
   await prisma.gitLabConnection.delete({ where: { id: existing.id } });
   return { removed: true, baseUrl: existing.baseUrl };
 }
@@ -138,17 +156,18 @@ export async function resolveGitLabAccessForRepo(
 ): Promise<GitLabAccess | null> {
   const normalizedHost = normalizeCodeHostHost(host);
   if (!normalizedHost) return null;
+  const sealEnv = await gitlabSealingEnv(prisma, env);
   const route = await resolveRepoRoute(prisma as PrismaClient, repository, { provider: 'gitlab', host: normalizedHost });
   if (!route) return null;
   const team = await prisma.team.findUnique({ where: { key: route.teamKey }, select: { id: true } });
   if (!team) return null;
   const connection = await findActiveGitLabConnection(prisma, { teamId: team.id, host: normalizedHost });
-  if (connection && hasSecretKey(env)) {
+  if (connection && hasSecretKey(sealEnv)) {
     try {
       return {
         baseUrl: connection.baseUrl,
         host: connection.host,
-        token: openGitLabToken(connection, env),
+        token: openGitLabToken(connection, sealEnv),
         connectionId: connection.id,
         teamId: team.id,
         teamKey: route.teamKey,
@@ -157,8 +176,8 @@ export async function resolveGitLabAccessForRepo(
       return null;
     }
   }
-  const envToken = env.GITLAB_TOKEN?.trim();
-  const envBaseUrl = normalizeGitLabBaseUrl(env.GITLAB_BASE_URL ?? env.GITLAB_URL ?? '');
+  const envToken = sealEnv.GITLAB_TOKEN?.trim();
+  const envBaseUrl = normalizeGitLabBaseUrl(sealEnv.GITLAB_BASE_URL ?? sealEnv.GITLAB_URL ?? '');
   if (envToken && envBaseUrl && hostOfBaseUrl(envBaseUrl) === normalizedHost) {
     return { baseUrl: envBaseUrl, host: normalizedHost, token: envToken, connectionId: null, teamId: team.id, teamKey: route.teamKey };
   }
@@ -190,13 +209,14 @@ export async function verifyGitLabWebhookToken(
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<{ connection: GitLabConnection | null; source: 'env' | 'connection' } | null> {
   if (!token || token.length > 512) return null;
-  const envSecret = env.GITLAB_WEBHOOK_SECRET?.trim();
+  const sealEnv = await gitlabSealingEnv(prisma, env);
+  const envSecret = sealEnv.GITLAB_WEBHOOK_SECRET?.trim();
   if (envSecret && sameSecret(token, envSecret)) return { connection: null, source: 'env' };
-  if (!hasSecretKey(env)) return null;
+  if (!hasSecretKey(sealEnv)) return null;
   const candidates = await listActiveGitLabConnections(prisma, host);
   for (const connection of candidates) {
     try {
-      if (sameSecret(token, openGitLabWebhookSecret(connection, env))) return { connection, source: 'connection' };
+      if (sameSecret(token, openGitLabWebhookSecret(connection, sealEnv))) return { connection, source: 'connection' };
     } catch {
       /* a connection whose secret cannot be decrypted cannot match */
     }

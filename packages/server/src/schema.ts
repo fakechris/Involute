@@ -243,7 +243,7 @@ import { clearWorkSchedule, setWorkSchedule } from './work-schedule.js';
 import { APP_ADMIN_ONLY_MESSAGE, githubConfigured, githubWebhookUrl, instanceAppTokenSource, loadInstanceApp, startAppManifest } from './github-app.js';
 import { resolveEffectiveOrigin } from './workspace-origin.js';
 import { connectToken, listConnectionRepositories, startInstall } from './github-connections.js';
-import { connectGitLabToken, gitlabConfigured, gitlabWebhookUrl, openGitLabWebhookSecret, removeGitLabConnection } from './gitlab-connections.js';
+import { connectGitLabToken, gitlabConfigured, gitlabSealingEnv, gitlabWebhookUrl, openGitLabWebhookSecret, removeGitLabConnection } from './gitlab-connections.js';
 import { hostOfBaseUrl, normalizeCodeHostHost, normalizeGitLabBaseUrl } from '@turnkeyai/involute-shared';
 import { effectiveProvider } from './repository-identity.js';
 import { attachmentBatcher } from './attachment-batcher.js';
@@ -4168,7 +4168,7 @@ const resolvers = {
       const appOrigin = await resolveEffectiveOrigin(context.prisma);
       const last = await context.prisma.inboundGitHubDelivery.findFirst({ where: { provider: 'gitlab' }, orderBy: { receivedAt: 'desc' }, select: { receivedAt: true } });
       return {
-        secretKeyConfigured: hasSecretKey(),
+        secretKeyConfigured: hasSecretKey(await gitlabSealingEnv(context.prisma)),
         webhookUrl: gitlabWebhookUrl(appOrigin),
         envWebhookSecret: Boolean(process.env.GITLAB_WEBHOOK_SECRET?.trim()),
         envToken: Boolean(process.env.GITLAB_TOKEN?.trim()),
@@ -6505,7 +6505,8 @@ const resolvers = {
         await assertCanManageTeam(context.prisma, context, args.input.teamId);
         const connection = await connectGitLabToken(context.prisma, { ...args.input, userId: context.viewer!.id });
         gitlabConfigured();
-        const webhookSecret = hasSecretKey() ? openGitLabWebhookSecret(connection) : null;
+        const sealEnv = await gitlabSealingEnv(context.prisma);
+        const webhookSecret = hasSecretKey(sealEnv) ? openGitLabWebhookSecret(connection, sealEnv) : null;
         return { success: true as const, connection: { ...connection, webhookSecret } };
       }, { success: false as const, connection: null }),
     gitlabConnectionRemove: async (_parent: unknown, args: { id: string }, context: GraphQLContext) =>
@@ -8287,6 +8288,7 @@ async function githubTeamsFor(context: GraphQLContext) {
 async function gitlabTeamsFor(context: GraphQLContext) {
   const viewer = context.viewer!;
   const admin = viewer.globalRole === 'ADMIN';
+  const sealEnv = await gitlabSealingEnv(context.prisma);
   const memberships = await context.prisma.teamMembership.findMany({ where: { userId: viewer.id }, select: { teamId: true, role: true } });
   const roles = new Map(memberships.map((membership) => [membership.teamId, membership.role]));
   const teams = await context.prisma.team.findMany({
@@ -8323,8 +8325,8 @@ async function gitlabTeamsFor(context: GraphQLContext) {
       const viewerCanManage = viewer.actorKind === 'HUMAN' && (admin || roles.get(team.id) === 'OWNER');
       const connections = gitlabConnections.map((connection) => {
         let webhookSecret: string | null = null;
-        if (viewerCanManage && hasSecretKey()) {
-          try { webhookSecret = openGitLabWebhookSecret(connection); } catch { webhookSecret = null; }
+        if (viewerCanManage && hasSecretKey(sealEnv)) {
+          try { webhookSecret = openGitLabWebhookSecret(connection, sealEnv); } catch { webhookSecret = null; }
         }
         return { ...connection, webhookSecret };
       });
