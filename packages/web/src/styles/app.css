@@ -7833,6 +7833,10 @@ kbd {
 
 .github-setup__facts dd {
   margin: 0;
+  /* A webhook URL and a secret token are long: let them wrap instead of
+     pushing the card wider than its column (INV-3494 follow-up). */
+  overflow-wrap: anywhere;
+  min-width: 0;
 }
 
 .github-setup__form {
@@ -7859,8 +7863,23 @@ kbd {
 }
 
 .github-setup__connection {
+  /* A connection is a card, not a table row: the row grid (three columns and a
+     fixed height) squeezed the webhook facts into one narrow column and cut
+     the webhook URL and secret token off (INV-3494 follow-up). */
+  display: flex;
   flex-direction: column;
   align-items: stretch;
+  gap: 8px;
+  height: auto;
+  padding: 10px 12px;
+  cursor: default;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--r-3);
+}
+
+.github-setup__connection:hover {
+  background: var(--bg-raised);
 }
 
 .github-setup__repos {
