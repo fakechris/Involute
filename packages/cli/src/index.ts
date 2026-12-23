@@ -1355,7 +1355,7 @@ async function claimWorkViaCli(
 
 async function reportRunViaCli(
   workId: string,
-  input: { phase?: string; runId?: string; status?: string; summary?: string; commitSha?: string; prNumber?: string; followups?: string; noneLeft?: string },
+  input: { phase?: string; runId?: string; status?: string; summary?: string; commitSha?: string; noCommitReason?: string; prNumber?: string; followups?: string; noneLeft?: string },
 ): Promise<{ publicId: string; status: string; workIdentifier: string; warning?: string }> {
   const prNumber = input.prNumber === undefined ? undefined : Number(input.prNumber);
   if (prNumber !== undefined && (!/^[1-9][0-9]*$/.test(input.prNumber!) || !Number.isSafeInteger(prNumber))) {
@@ -1390,6 +1390,7 @@ async function reportRunViaCli(
         ...(input.phase ? { phase: input.phase } : {}),
         ...(input.summary ? { summary: input.summary } : {}),
         ...(input.commitSha ? { commitSha: input.commitSha } : {}),
+        ...(input.noCommitReason !== undefined ? { noCommitReason: input.noCommitReason } : {}),
         ...(prNumber !== undefined ? { pullRequestNumber: prNumber } : {}),
         // What a completed run leaves behind (INV-1231).
         ...(input.followups
@@ -1754,7 +1755,7 @@ export function createProgram(): Command {
   commentsCommand
     .command('list')
     .description('List comments for an issue')
-    .argument('<issueId>', 'Issue identifier (e.g., INV-1) or UUID')
+    .argument('<issueId>', 'Issue identifier (e.g., <TEAM>-1) or UUID')
     .option('--json', 'Output machine-readable JSON')
     .action(async function (this: Command, issueId: string, options: JsonOption) {
       await runWithCliErrorHandling(async () => {
@@ -1769,7 +1770,7 @@ export function createProgram(): Command {
   commentsCommand
     .command('add')
     .description('Add a comment to an issue')
-    .argument('<issueId>', 'Issue identifier (e.g., INV-1) or UUID')
+    .argument('<issueId>', 'Issue identifier (e.g., <TEAM>-1) or UUID')
     .requiredOption('--body <text>', 'Comment body text')
     .option('--json', 'Output machine-readable JSON')
     .action(async function (this: Command, issueId: string, options: JsonOption & { body: string }) {
@@ -2105,6 +2106,7 @@ export function createProgram(): Command {
     .option('--status <status>', 'queued, running, blocked, completed, failed')
     .option('--run-id <runId>', 'Existing RUN-N or run UUID; omit only to start a run')
     .option('--commit-sha <sha>', 'Full lowercase Git SHA for evidence verification')
+    .option('--no-commit-reason <reason>', 'With --status completed on a code repo: why no code commit was produced (INV-3509)')
     .option('--pr-number <number>', 'PR number in the bound repository')
     .option('--phase <phase>', 'High-level phase name')
     .option('--summary <summary>', 'Short status for humans')
@@ -2114,7 +2116,7 @@ export function createProgram(): Command {
     .action(async function (
       this: Command,
       id: string,
-      options: JsonOption & { phase?: string; runId?: string; status?: string; summary?: string; commitSha?: string; prNumber?: string; followups?: string; noneLeft?: string },
+      options: JsonOption & { phase?: string; runId?: string; status?: string; summary?: string; commitSha?: string; noCommitReason?: string; prNumber?: string; followups?: string; noneLeft?: string },
     ) {
       await runWithCliErrorHandling(async () => {
         const context = createCommandContext({ json: options.json ?? getGlobalJsonOption(this) });

@@ -330,3 +330,17 @@ configuration/authentication/compatibility is unresolved; 3 means service access
 failed. The native MCP equivalent is `protocol_get_guide(project_id, repository)`:
 inspect its `protocol` object, then refresh `tools/list`. Missing versions are
 unknown, never assumed compatible. See [client diagnostics](mcp-conformance.md).
+
+## Zero-hardcoding project binding discovery
+
+Repositories do not need to hardcode instance-specific issue identifiers (such as `INV-79`) or project UUIDs in `AGENTS.md`. Instead:
+
+1. Point the coding client at the target Involute instance's MCP URL (`/mcp` or `/mcp/readonly`) with a team-scoped `inv_agent_…` token.
+2. At session start, call `protocol_get_guide(repository: "<owner/repo>")`.
+3. Read `protocol.projectBinding` from the response:
+   - `teamKey`: active team key for the repository (or the credential's team key if the repository is not yet onboarded)
+   - `projectIdentifier` & `projectId`: the canonical `PROJECT` root on this instance
+   - `alias`: optional project reference prefix
+   - `availableProjects`: returned when the repository has no matching `PROJECT` yet so the agent can inspect existing roots before onboarding
+
+When a repository is migrated to another Involute instance or team prefix (for example from `INV-` to `YSH-`), switching the MCP endpoint and token is sufficient — no repository-side `AGENTS.md` identifier edits are required.

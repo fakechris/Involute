@@ -60,9 +60,10 @@ describe('issue timeline (INV-1116)', () => {
     // A work item with a state change, an assignment, a run, evidence and a
     // comment — written in one order, dated so they interleave.
     const parentId = await testParentId(prisma, team.id);
-    work = await createIssue(prisma, { teamId: team.id, title: 'Timeline subject', parentId, repository: 'test/placement', stateId: ready.id }, writeActorFromViewer(admin));
+    const backlog = await prisma.workflowState.findFirstOrThrow({ where: { teamId: team.id, type: 'BACKLOG' } });
+    work = await createIssue(prisma, { teamId: team.id, title: 'Timeline subject', parentId, repository: 'test/placement', stateId: backlog.id }, writeActorFromViewer(admin));
     work = await updateIssue(prisma, work.id, { assigneeId: agent.id, priority: 2 }, writeActorFromViewer(admin));
-    work = await updateIssue(prisma, work.id, { stateId: started.id }, writeActorFromViewer(agent, 'mcp'));
+    work = await updateIssue(prisma, work.id, { stateId: ready.id }, writeActorFromViewer(agent, 'mcp'));
     const audits = await prisma.workAudit.findMany({ where: { workId: work.id }, orderBy: { revision: 'asc' } });
     expect(audits).toHaveLength(3);
     await prisma.workAudit.update({ where: { id: audits[0]!.id }, data: { createdAt: at(0) } });
@@ -86,19 +87,44 @@ describe('issue timeline (INV-1116)', () => {
       ['RUN_ENDED', at(7).toISOString(), 'Builder'],
     ]);
     const [created, assigned, , moved, comment, evidence, ended] = timeline.entries;
-    expect(created!.summary).toBe(`Created in ${ready.name}`);
+    const backlog = await prisma.workflowState.findFirstOrThrow({ where: { teamId: team.id, type: 'BACKLOG' } });
+    expect(created!.summary).toBe(`Created in ${backlog.name}`);
     expect(assigned!.summary).toBe('Assigned to Builder; Priority No priority → High');
     expect(assigned!.changes).toEqual([
       { field: 'assignee', from: null, to: 'Builder' },
       { field: 'priority', from: 'No priority', to: 'High' },
     ]);
-    expect(moved!.summary).toBe(`Moved from ${ready.name} to ${started.name}`);
+    expect(moved!.summary).toBe(`Moved from ${backlog.name} to ${ready.name}`);
     expect(moved!.actorKind).toBe('AGENT');
     expect(comment!.detail).toBe('Looks right');
     expect(evidence!.url).toBe('https://github.com/test/placement/pull/9');
     expect(ended!.summary).toBe('Run RUN-TL1 completed (verify)');
-    expect(ended!.detail).toBe('All green');
+    // The work item names a repository and this run recorded no commit: the
+    // timeline says so where a person reads the delivery (INV-3501).
+    expect(ended!.detail).toBe('All green No commit was recorded for this delivery.');
     expect(new Set(timeline.entries.map((entry) => entry.key)).size).toBe(timeline.entries.length);
+  });
+
+  it('does not fault a delivery that recorded its commit (INV-3501)', async () => {
+    const parentId = await testParentId(prisma, team.id);
+    const withCommit = await createIssue(prisma, { teamId: team.id, title: 'Timeline with commit', parentId, repository: 'test/placement', stateId: ready.id }, writeActorFromViewer(admin));
+    await prisma.workRun.create({ data: { publicId: 'RUN-TL2', workId: withCommit.id, actorId: agent.id, status: 'COMPLETED', phase: 'verify', summary: 'Shipped', commitSha: 'a'.repeat(40), startedAt: at(1), endedAt: at(2) } });
+    const timeline = await workTimelineFor(human(admin), withCommit.identifier);
+    const ended = timeline.entries.find((entry) => entry.kind === 'RUN_ENDED');
+    expect(ended!.detail).toBe('Shipped');
+  });
+
+  it('knows the repository an item inherits from its project (INV-3501)', async () => {
+    // A project that got its repository after its items were created: the items
+    // carry no repository of their own, and the timeline still knows the code
+    // host they live in.
+    const project = await createIssue(prisma, { teamId: team.id, kind: 'PROJECT', title: 'Placement project', stateId: ready.id }, writeActorFromViewer(admin));
+    const child = await createIssue(prisma, { teamId: team.id, title: 'Sub item without its own repository', parentId: project.id, stateId: ready.id }, writeActorFromViewer(admin));
+    await prisma.issue.update({ where: { id: project.id }, data: { repository: 'test/placement', repositoryProvider: 'gitlab', repositoryHost: 'github.91jinrong.com' } });
+    await prisma.workRun.create({ data: { publicId: 'RUN-TL3', workId: child.id, actorId: agent.id, status: 'COMPLETED', phase: 'verify', summary: 'Fixed under the project', startedAt: at(1), endedAt: at(2) } });
+    const timeline = await workTimelineFor(human(admin), child.identifier);
+    const ended = timeline.entries.find((entry) => entry.kind === 'RUN_ENDED');
+    expect(ended!.detail).toBe('Fixed under the project No commit was recorded for this delivery.');
   });
 
   it('labels severity changes (INV-1115) by name', async () => {

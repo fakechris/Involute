@@ -15,7 +15,7 @@ New independently acceptable work discovered during a run, or a scoped follow-up
 
 - `work_search` first — abort if a duplicate title/scope exists.
 - Include `team`, `title`, and `description`.
-- **Hierarchy (`parent_id`)**: Always pass `parent_id` (e.g. `INV-2` or parent UUID) when nesting an Issue under a Milestone or Milestone under a Project. This guarantees top-down `CONTAINS` linking and prevents relationship inversion.
+- **Hierarchy (`parent_id`)**: Always pass `parent_id` (e.g. `<TEAM>-2` or parent UUID, discovered via `protocol_get_guide(repository)`) when nesting an Issue under a Milestone or Milestone under a Project. This guarantees top-down `CONTAINS` linking and prevents relationship inversion.
 - **Mandatory Structured Chinese Description**:
   Every proposal must follow the 3-section format:
   - `### 1. 目标与架构定位`: Role in system architecture, rationale.
@@ -37,4 +37,4 @@ New independently acceptable work discovered during a run, or a scoped follow-up
 - Agents do not unilaterally `work_commit` or reject candidates via MCP — humans commit.
 - **Status is read, not remembered**: A person may silently commit or decline your proposed candidates at any time (in the Web UI `/candidates` or via batch-commit CLI) without telling you in chat. Before mentioning or reporting the status of any previously proposed candidate, always read `agent_inbox` (`notifications`: `work.committed` / `work.rejected`, then `ack` handled IDs) or check `commitmentStatus` via `work_get_context` — never assume it is still `CANDIDATE` from session memory.
 - For unplanned hotfixes / bugfixes: run `pnpm hotfix:reflex` to propose and link with `DISCOVERED_DURING`.
-- All production code changes must link to a committed `INV-xxx` (enforced by Layer 1 Git guardrail).
+- All production code changes must link to a committed work identifier `<TEAM>-<n>` (e.g. `YSH-12`, enforced by the PR reference lint and server traceability guard).

@@ -1914,6 +1914,8 @@ const typeDefs = /* GraphQL */ `
     acceptanceDigest: String
     repository: String
     commitSha: String
+    "Why a completed code-repository run recorded no commit (INV-3509)."
+    noCommitReason: String
     pullRequestNumber: Int
     status: WorkRunStatus!
     phase: String
@@ -3985,6 +3987,8 @@ const typeDefs = /* GraphQL */ `
   input RunReportInput {
     claimToken: String
     commitSha: String
+    "With status completed on a code repository (INV-3509): why no code commit was produced. Mutually exclusive with commitSha."
+    noCommitReason: String
     pullRequestNumber: Int
     workId: String!
     runId: String
@@ -5586,6 +5590,7 @@ const resolvers = {
       args: {
         input: {
           commitSha?: string | null;
+          noCommitReason?: string | null;
           pullRequestNumber?: number | null;
           decisionRequested?: boolean | null;
           externalUrl?: string | null;
@@ -5621,7 +5626,7 @@ const resolvers = {
         const beyond = context.viewer
           ? await noteReportBeyondHandoff(context.prisma, { workId: existing.id, actorId: context.viewer.id, commitSha: input.commitSha, pullRequestNumber: input.pullRequestNumber }).catch(() => null)
           : null;
-        const noLinks = input.status === 'completed' ? await deliveryLinksMissingWarning(context.prisma, existing.id).catch(() => null) : null;
+        const noLinks = result.run.status === 'COMPLETED' ? await deliveryLinksMissingWarning(context.prisma, existing.id).catch(() => null) : null;
         const warnings = [...(result.followupsMissing ? [RUN_FOLLOWUPS_WARNING] : []), ...(result.commitUnverified ? [commitUnverifiedWarning(effectiveProvider(existing.repositoryProvider))] : []), ...(beyond ? [beyond] : []), ...(noLinks ? [noLinks] : [])];
         return {
           issue: await getIssueById(context.prisma, result.work.id),

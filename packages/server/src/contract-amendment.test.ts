@@ -126,8 +126,9 @@ describe('contract amendments (INV-869)', () => {
     const review = await prisma.workflowState.findFirstOrThrow({ where: { name: 'In Review', teamId: work.teamId } });
 
     const amendment = await proposeContractAmendment(prisma, { changes: { acceptance: 'fixed' }, reason: 'r', workId: work.id }, asAgent(agent));
-    // What usually happens next: the run is reported and the work moves to Review, bumping revision.
-    await updateIssue(prisma, work.id, { stateId: review.id, description: 'progress' }, asAgent(agent));
+    // An unrelated edit + state change bumps revision without making the amendment stale.
+    await updateIssue(prisma, work.id, { description: 'progress' }, asAgent(agent));
+    await updateIssue(prisma, work.id, { stateId: review.id }, asPerson(admin));
     await expect(acceptContractAmendment(prisma, { amendmentId: amendment.id }, asPerson(admin))).resolves.toBeTruthy();
 
     const second = await proposeContractAmendment(prisma, { changes: { scope: 'narrower' }, reason: 'r', workId: work.id }, asAgent(agent));
