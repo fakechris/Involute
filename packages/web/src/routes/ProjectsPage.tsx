@@ -740,10 +740,11 @@ function ProjectMigrationFreezePanel({
   const [root, setRoot] = useState(project.migratedToRoot ?? '');
   const [error, setError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
-  const [setFreeze, { loading }] = useMutation<
+  const [setFreeze, freezeState] = useMutation<
     { projectMigrationFreezeSet: { success: boolean; message?: string | null } },
     { projectId: string; frozen: boolean; migratedToOrigin?: string | null; migratedToRoot?: string | null }
   >(PROJECT_MIGRATION_FREEZE_SET_MUTATION);
+  const loading = Boolean(freezeState?.loading);
 
   async function handleToggle(frozen: boolean) {
     setError(null);
