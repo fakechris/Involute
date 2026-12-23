@@ -164,6 +164,30 @@ describe('Administration → Security', () => {
 });
 
 describe('Administration → Members team access (INV-853)', () => {
+  it('adds a workspace member to a team by choosing it from their row', async () => {
+    inRouter(<AdminMembersTab />);
+    const rowOf = (name: string) => screen.getByText(name).closest('[role="row"]') as HTMLElement;
+    const add = within(rowOf('Bo')).getByLabelText('Add Bo to a team') as HTMLSelectElement;
+    expect(within(add).queryByRole('option', { name: 'INV' })).toBeInTheDocument();
+    mutations.TeamMembershipUpsert!.mockResolvedValue(ok('teamMembershipUpsert'));
+    fireEvent.change(add, { target: { value: 'team-inv' } });
+    await waitFor(() => expect(mutations.TeamMembershipUpsert).toHaveBeenCalledWith({ variables: { input: { teamId: 'team-inv', email: 'bo@x.com', role: 'EDITOR' } } }));
+    expect(await screen.findByText('Bo is now Editor in INV.')).toBeInTheDocument();
+    // Ana is already on INV; her row offers no other team to add.
+    expect(within(rowOf('Ana')).queryByLabelText('Add Ana to a team')).not.toBeInTheDocument();
+  });
+
+  it('adds an existing workspace member to the chosen teams from the invite form', async () => {
+    inRouter(<AdminMembersTab />);
+    mutations.TeamMembershipUpsert!.mockResolvedValue(ok('teamMembershipUpsert'));
+    fireEvent.change(screen.getByLabelText('Invite email'), { target: { value: 'bo@x.com' } });
+    fireEvent.change(screen.getByLabelText('Role in INV'), { target: { value: 'VIEWER' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send invite' }));
+    await waitFor(() => expect(mutations.TeamMembershipUpsert).toHaveBeenCalledWith({ variables: { input: { teamId: 'team-inv', email: 'bo@x.com', role: 'VIEWER' } } }));
+    expect(mutations.UserInvite).not.toHaveBeenCalled();
+    expect(await screen.findByText(/already in the workspace; added to INV as Viewer/)).toBeInTheDocument();
+  });
+
   it('changes a person\'s team role and removes them from a team from the same row', async () => {
     queryData.AdminMembers = {
       ...(queryData.AdminMembers as object),

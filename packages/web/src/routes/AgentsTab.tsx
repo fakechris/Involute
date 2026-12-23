@@ -352,7 +352,7 @@ export function AgentsTab({ teamKey: fixedTeamKey }: { teamKey?: string } = {}) 
   if (!teamsQuery.loading && teams.length === 0) {
     return (
       <>
-        <SettingsSectionHeader title="Agents">
+        <SettingsSectionHeader title="Agent credentials">
           Only a team owner can issue or revoke agent credentials. You do not manage any team.
         </SettingsSectionHeader>
       </>
@@ -365,7 +365,7 @@ export function AgentsTab({ teamKey: fixedTeamKey }: { teamKey?: string } = {}) 
   return (
     <>
       <SettingsSectionHeader
-        title="Agents"
+        title="Agent credentials"
         actions={<Btn variant="accent" size="md" ref={issueButtonRef} onClick={openDialog}>Issue credential</Btn>}
       >
         Issue revocable MCP tokens for AI agents. Tokens are shown once and work on

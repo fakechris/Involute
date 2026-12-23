@@ -19,8 +19,16 @@ const PATHNAME_LABELS: Record<string, string> = {
   '/my-issues': 'My Issues',
   '/views': 'Views',
   '/projects': 'Projects',
-  '/members': 'Members',
 };
+
+// Pages for changing settings or a roster, not work views worth returning to.
+// Recording them filled Recent with six identical "Team settings · YSH" rows.
+const CONFIGURATION_PATH = /^\/(settings|ops|members)(\/|$)|^\/teams\/[^/]+\/(members|settings)(\/|$)/;
+
+function isConfigurationPath(path: string): boolean {
+  const pathname = path.split(/[?#]/, 1)[0] ?? '';
+  return CONFIGURATION_PATH.test(pathname);
+}
 
 function shortProjectName(repository: string): string {
   const shortName = repository.split('/').pop()?.trim();
@@ -31,11 +39,8 @@ export function deriveViewLabel(pathname: string, search: string): string | null
   let baseLabel = PATHNAME_LABELS[pathname];
 
   if (!baseLabel) {
-    const teamPage = /^\/teams\/([^/]+)\/(members|settings)$/.exec(pathname);
     if (/^\/(issue|issues|work)\/[^/]+$/.test(pathname)) {
       baseLabel = 'Work';
-    } else if (teamPage) {
-      return `${teamPage[2] === 'members' ? 'Members' : 'Team settings'} · ${decodeURIComponent(teamPage[1]!)}`;
     } else {
       return null;
     }
@@ -67,7 +72,10 @@ export function pushRecentView(
   entry: RecentViewEntry,
   cap: number = RECENT_VIEWS_CAP,
 ): RecentViewEntry[] {
-  return [entry, ...list.filter((item) => item.path !== entry.path)].slice(0, cap);
+  return [
+    entry,
+    ...list.filter((item) => item.path !== entry.path && item.label !== entry.label),
+  ].slice(0, cap);
 }
 
 interface StorageLike {
@@ -97,7 +105,19 @@ export function readRecentViews(storage: StorageLike): RecentViewEntry[] {
     if (!Array.isArray(parsed)) {
       return [];
     }
-    return parsed.filter(isRecentViewEntry).slice(0, RECENT_VIEWS_CAP);
+    const seenPaths = new Set<string>();
+    const seenLabels = new Set<string>();
+    return parsed
+      .filter(isRecentViewEntry)
+      // Drop configuration pages stored by earlier builds, and repeated titles.
+      .filter((item) => !isConfigurationPath(item.path))
+      .filter((item) => {
+        if (seenPaths.has(item.path) || seenLabels.has(item.label)) return false;
+        seenPaths.add(item.path);
+        seenLabels.add(item.label);
+        return true;
+      })
+      .slice(0, RECENT_VIEWS_CAP);
   } catch {
     return [];
   }

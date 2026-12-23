@@ -4,7 +4,7 @@ import { MarkdownRenderer } from '../components/MarkdownRenderer';
 
 import { ProjectSharing } from '../components/ProjectSharing';
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 
 import {
   BOARD_PAGE_QUERY,
@@ -105,7 +105,11 @@ const ALIAS_PATTERN = /^[A-Z]{2,10}$/;
 
 export function ProjectsPage() {
   const navigate = useNavigate();
-  const teamKey = readStoredTeamKey();
+  const [searchParams] = useSearchParams();
+  // Projects belong to a team. The sidebar links carry the team in the URL;
+  // older links without `team` still use the last team the person opened.
+  const queryTeamKey = searchParams.get('team')?.trim().toUpperCase() || null;
+  const teamKey = queryTeamKey ?? readStoredTeamKey();
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [dialogMode, setDialogMode] = useState<'create' | 'edit'>('create');

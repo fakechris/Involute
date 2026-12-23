@@ -113,7 +113,7 @@ function AgentList() {
       <PageBody>
         <p className="agent-directory__meta">
           {agents.length} actor{agents.length === 1 ? '' : 's'}. Only agents with a handle can be
-          mentioned. Credentials are issued by team owners in the team's <Link to={`/teams/${encodeURIComponent(readStoredTeamKey() ?? 'INV')}/settings?section=agents`}>Settings → Agents</Link>.
+          mentioned. Credentials are issued by team owners in the team's <Link to={`/teams/${encodeURIComponent(readStoredTeamKey() ?? 'INV')}/settings?section=agents`}>Settings → Agent credentials</Link>.
         </p>
 
       {agents.length === 0 ? (
@@ -147,7 +147,7 @@ function AgentList() {
                   </span>
                   {!agent.handle && agent.actorKind === 'AGENT' ? (
                     <span className="agent-directory__meta">
-                      No handle — cannot be mentioned. Issue it a new credential with a handle in Settings → Agents.
+                      No handle — cannot be mentioned. Issue it a new credential with a handle in Settings → Agent credentials.
                     </span>
                   ) : null}
                 </li>
@@ -282,7 +282,7 @@ function AgentProfile({ handle }: { handle: string }) {
       <section className="issue-panel__section">
         <span className="issue-panel__label">Origin</span>
         <p className="agent-directory__meta agent-directory__hint">
-          Issue a new credential for this actor in a team's <Link to={`/teams/${encodeURIComponent(credentials[0]?.teamKey ?? readStoredTeamKey() ?? 'INV')}/settings?section=agents`}>Settings → Agents</Link>.
+          Issue a new credential for this actor in a team's <Link to={`/teams/${encodeURIComponent(credentials[0]?.teamKey ?? readStoredTeamKey() ?? 'INV')}/settings?section=agents`}>Settings → Agent credentials</Link>.
         </p>
         {revokeError ? <p className="agent-lifecycle__error" role="alert">{revokeError}</p> : null}
         {credentials.length === 0 ? (

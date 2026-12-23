@@ -563,6 +563,11 @@ export function App() {
       }
     }
 
+    // A writer that ran before this listener attached (the shell teams query
+    // answering during the first render) left its teams in storage only.
+    setShellTeams(readStoredShellTeams());
+    setShellIssues(readStoredShellIssues());
+
     window.addEventListener(APP_SHELL_TEAMS_EVENT, handleTeamsUpdate as EventListener);
     window.addEventListener(APP_SHELL_ISSUES_EVENT, handleIssuesUpdate as EventListener);
     window.addEventListener('involute:active-team-key', handleActiveTeamUpdate as EventListener);
@@ -816,7 +821,7 @@ export function App() {
       {
         id: 'go-projects',
         label: 'Go to projects',
-        description: 'Open the projects list',
+        description: "Open the current team's projects",
         group: 'Navigation',
         shortcut: 'G P',
         run: () => navigate('/projects'),
@@ -933,7 +938,7 @@ export function App() {
       actions.push({
         id: 'go-access',
         label: 'Go to team settings',
-        description: "Current team's settings; agent tokens under Agents",
+        description: "Current team's settings; agent tokens under Agent credentials",
         group: 'Navigation',
         shortcut: 'G A',
         run: () => navigate('/settings/access'),
@@ -1130,32 +1135,10 @@ export function App() {
             </div>
           ) : null}
 
-          <div className="app-shell__team-section">
-            <div className="app-shell__section-label">Workspace</div>
-            <nav className="app-shell__nav-section">
-              <NavLink to="/projects" className={getNavLinkClassName} title="Go to Projects · G P">
-                <span className="app-shell__nav-icon"><IcoProject size={14} /></span>
-                <span className="app-shell__link-label">Projects</span>
-                <kbd className="app-shell__link-kbd" aria-hidden="true">G P</kbd>
-              </NavLink>
-              <NavLink to="/agents" className={getNavLinkClassName} title="Go to Agents">
-                <span className="app-shell__nav-icon"><IcoTeam size={14} /></span>
-                <span className="app-shell__link-label">Agents</span>
-              </NavLink>
-              <NavLink to="/settings" className={getNavLinkClassName} title="Go to Settings · G S">
-                <span className="app-shell__nav-icon"><IcoSettings size={14} /></span>
-                <span className="app-shell__link-label">Settings</span>
-                <kbd className="app-shell__link-kbd" aria-hidden="true">G S</kbd>
-              </NavLink>
-              {session?.viewer?.globalRole === 'ADMIN' ? (
-                <NavLink to="/ops" className={getNavLinkClassName} title="Go to Ops: sync, webhooks, traceability">
-                  <span className="app-shell__nav-icon"><IcoSettings size={14} /></span>
-                  <span className="app-shell__link-label">Operations</span>
-                </NavLink>
-              ) : null}
-            </nav>
-          </div>
-
+          {/* Teams come before the workspace's own destinations: most of the
+              work a person does belongs to a team, and a team's Projects,
+              Members and Settings live inside that team rather than at the
+              workspace level. Workspace keeps only what is workspace-wide. */}
           {shellTeams.length > 0 ? (
             <div className="app-shell__team-section">
               <div className="app-shell__section-label">Teams</div>
@@ -1197,7 +1180,7 @@ export function App() {
                           <NavLink
                             to={`/?team=${encodeURIComponent(team.key)}`}
                             end
-                            className={`app-shell__team-subnav-link${location.pathname !== '/backlog' && location.pathname !== '/cycles' && isActive ? ' app-shell__team-subnav-link--active' : ''}`}
+                            className={`app-shell__team-subnav-link${location.pathname !== '/backlog' && location.pathname !== '/cycles' && location.pathname !== '/projects' && isActive ? ' app-shell__team-subnav-link--active' : ''}`}
                             onClick={() => {
                               writeStoredTeamKey(team.key);
                               setActiveTeamKey(team.key);
@@ -1216,6 +1199,18 @@ export function App() {
                           >
                             <span className="app-shell__subnav-icon"><IcoIssues size={12} /></span>
                             Backlog
+                          </NavLink>
+                          {/* Projects belong to a team (Project.teamId); a workspace-wide list of projects hides whose they are. */}
+                          <NavLink
+                            to={`/projects?team=${encodeURIComponent(team.key)}`}
+                            className={`app-shell__team-subnav-link${location.pathname === '/projects' && isActive ? ' app-shell__team-subnav-link--active' : ''}`}
+                            onClick={() => {
+                              writeStoredTeamKey(team.key);
+                              setActiveTeamKey(team.key);
+                            }}
+                          >
+                            <span className="app-shell__subnav-icon"><IcoProject size={12} /></span>
+                            Projects
                           </NavLink>
                           <NavLink
                             to={`/cycles?team=${encodeURIComponent(team.key)}`}
@@ -1261,6 +1256,27 @@ export function App() {
               </div>
             </div>
           ) : null}
+
+          <div className="app-shell__team-section">
+            <div className="app-shell__section-label">Workspace</div>
+            <nav className="app-shell__nav-section">
+              <NavLink to="/agents" className={getNavLinkClassName} title="Go to Agents">
+                <span className="app-shell__nav-icon"><IcoTeam size={14} /></span>
+                <span className="app-shell__link-label">Agents</span>
+              </NavLink>
+              <NavLink to="/settings" className={getNavLinkClassName} title="Go to Workspace settings · G S">
+                <span className="app-shell__nav-icon"><IcoSettings size={14} /></span>
+                <span className="app-shell__link-label">Workspace settings</span>
+                <kbd className="app-shell__link-kbd" aria-hidden="true">G S</kbd>
+              </NavLink>
+              {session?.viewer?.globalRole === 'ADMIN' ? (
+                <NavLink to="/ops" className={getNavLinkClassName} title="Go to Ops: sync, webhooks, traceability">
+                  <span className="app-shell__nav-icon"><IcoSettings size={14} /></span>
+                  <span className="app-shell__link-label">Operations</span>
+                </NavLink>
+              ) : null}
+            </nav>
+          </div>
 
         </div>
 

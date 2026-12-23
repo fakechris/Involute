@@ -118,7 +118,7 @@ describe('App command palette', () => {
     const palette = await screen.findByRole('dialog', { name: 'Command palette' });
     const teamSettings = within(palette).getByRole('button', { name: /Go to team settings/ });
     expect(within(teamSettings).getByText('Go to team settings')).toBeInTheDocument();
-    expect(within(teamSettings).getByText("Current team's settings; agent tokens under Agents")).toBeInTheDocument();
+    expect(within(teamSettings).getByText("Current team's settings; agent tokens under Agent credentials")).toBeInTheDocument();
     expect(within(teamSettings).getByText('G A')).toBeInTheDocument();
     fireEvent.keyDown(window, { key: 'Escape' });
 
