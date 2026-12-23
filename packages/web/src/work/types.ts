@@ -224,6 +224,8 @@ export interface WorkContextWork {
   acceptance?: string | null;
   verification?: string | null;
   repository?: string | null;
+  repositoryProvider?: string | null;
+  repositoryHost?: string | null;
   state: WorkflowStateSummary;
   team: {
     id: string;

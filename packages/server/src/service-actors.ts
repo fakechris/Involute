@@ -44,6 +44,16 @@ export const GITHUB_WEBHOOK_ACTOR: ServiceActorSpec = {
   surface: 'github-webhook',
 };
 
+// Moves work items in response to GitLab events: branch created (push hook),
+// merge request opened/reopened/merged (INV-3494).
+export const GITLAB_WEBHOOK_ACTOR: ServiceActorSpec = {
+  description: 'Applies GitLab merge request and branch events to work-item state (INV-3494).',
+  email: 'gitlab-webhook@services.involute.local',
+  handle: 'gitlab-webhook',
+  name: 'GitLab Webhook',
+  surface: 'gitlab-webhook',
+};
+
 // Fails overdue requests and posts the notice (INV-562). It writes, so it has
 // an identity like any other writer.
 export const EXPIRY_SWEEPER_ACTOR: ServiceActorSpec = {
@@ -61,6 +71,7 @@ export const AUTONOMY_GATE_SURFACE = 'autonomy-gate';
 export const SERVICE_ACTORS: readonly ServiceActorSpec[] = [
   HOTFIX_REFLEX_ACTOR,
   GITHUB_WEBHOOK_ACTOR,
+  GITLAB_WEBHOOK_ACTOR,
   EXPIRY_SWEEPER_ACTOR,
 ];
 

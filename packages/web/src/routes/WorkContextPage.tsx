@@ -268,7 +268,12 @@ export function WorkContextPage() {
                       {run.externalUrl}
                     </a>
                   ) : null}
-                  <RunBinding run={run} contractDigest={bundle.work.contractDigest ?? null} />
+                  <RunBinding
+                    run={run}
+                    contractDigest={bundle.work.contractDigest ?? null}
+                    repositoryProvider={bundle.work.repositoryProvider}
+                    repositoryHost={bundle.work.repositoryHost}
+                  />
                 </li>
               ))}
             </ul>

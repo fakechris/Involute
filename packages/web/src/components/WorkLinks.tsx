@@ -1,7 +1,14 @@
 import { gql } from '@apollo/client';
 import { useQuery } from '@apollo/client/react';
 
-import { isRenderableImageUrl } from '@turnkeyai/involute-shared';
+import {
+  commitUrl,
+  isKnownCodeHostName,
+  isRenderableImageUrl,
+  parseCodeHostEvidenceUrl,
+  resolveCodeHostIdentity,
+  type CodeHostIdentity,
+} from '@turnkeyai/involute-shared';
 
 import { loadErrorMessage, useAuthenticationFailure } from '../lib/apollo';
 import type { PullRequestLink } from '../board/types';
@@ -23,7 +30,7 @@ import { SafeImage } from './SafeImage';
 export const WORK_LINKS_QUERY = gql`
   query WorkLinks($id: String!) {
     workContext(id: $id) {
-      work { id repository pullRequests { repository number url title state mergeSha updatedAt } }
+      work { id repository repositoryProvider repositoryHost pullRequests { repository number url title state mergeSha updatedAt } }
       runs { id publicId status repository commitSha pullRequestNumber externalUrl startedAt }
       evidence { id runId kind url summary createdAt retractedAt verifications { id status failureCode observedAt } }
     }
@@ -43,11 +50,21 @@ interface LinkRun {
 
 type LinkEvidence = Pick<WorkEvidenceSummary, 'id' | 'runId' | 'kind' | 'url' | 'summary' | 'createdAt' | 'retractedAt' | 'verifications'>;
 
-interface WorkLinksData {
-  workContext: { work: { id: string; repository: string | null; pullRequests: PullRequestLink[] }; runs: LinkRun[]; evidence: LinkEvidence[] } | null;
+interface LinkWork {
+  id: string;
+  repository: string | null;
+  repositoryProvider?: string | null;
+  repositoryHost?: string | null;
+  pullRequests: PullRequestLink[];
 }
 
-const PR_URL = /^https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/\d+/i;
+interface WorkLinksData {
+  workContext: {
+    work: LinkWork;
+    runs: LinkRun[];
+    evidence: LinkEvidence[];
+  } | null;
+}
 
 function hostOf(url: string): string | null {
   try {
@@ -57,9 +74,15 @@ function hostOf(url: string): string | null {
   }
 }
 
-function isCodeHost(url: string): boolean {
+function isCodeHost(url: string, workHost?: string | null): boolean {
+  if (parseCodeHostEvidenceUrl(url)) return true;
   const host = hostOf(url);
-  return Boolean(host && (host === 'github.com' || host.endsWith('.github.com') || host.includes('gitlab')));
+  return Boolean(host && (isKnownCodeHostName(host) || (workHost && host === workHost)));
+}
+
+/** A pull request / merge request URL is folded into the PR list, not repeated as code evidence. */
+function isPrUrl(url: string): boolean {
+  return parseCodeHostEvidenceUrl(url)?.type === 'pr';
 }
 
 /** A recognisable name for where an outside link points. */
@@ -82,16 +105,25 @@ function EvidenceShot({ url, kind }: { url: string; kind: string }) {
   return <SafeImage src={url} alt={kind} className="work-links__shot" allowExtensionless={allowExtensionless} />;
 }
 
-function Href({ url, children }: { url: string; children: React.ReactNode }) {
+function Href({ url, workHost, children }: { url: string; workHost?: string | null; children: React.ReactNode }) {
   // file:// links only open on the machine that wrote them; show them, do not pretend they open.
   if (url.startsWith('file:')) return <span className="mono" title={url}>{children}</span>;
   return (
     <a className="external-link" href={url} target="_blank" rel="noreferrer">
-      {isCodeHost(url) ? <IcoGitHub size={12} className="external-link__icon" /> : null}
+      {isCodeHost(url, workHost) ? <IcoGitHub size={12} className="external-link__icon" /> : null}
       {children}
       <IcoExternal size={11} className="external-link__arrow" />
     </a>
   );
+}
+
+function runIdentity(repository: string | null, work: LinkWork): CodeHostIdentity | null {
+  if (!repository) return null;
+  // A run on the work's own repository uses the work's code host; a run elsewhere falls back to GitHub.
+  if (work.repository === repository) {
+    return resolveCodeHostIdentity({ repository, repositoryProvider: work.repositoryProvider, repositoryHost: work.repositoryHost });
+  }
+  return resolveCodeHostIdentity({ repository });
 }
 
 export function WorkLinks({ workId }: { workId: string }) {
@@ -103,21 +135,28 @@ export function WorkLinks({ workId }: { workId: string }) {
   const context = data?.workContext;
   if (!context) return null;
 
+  const work = context.work;
+  const workIdentity = resolveCodeHostIdentity({
+    repository: work.repository,
+    repositoryProvider: work.repositoryProvider,
+    repositoryHost: work.repositoryHost,
+  });
+  const workHost = workIdentity?.host ?? null;
   const evidence = context.evidence.filter((item) => !item.retractedAt);
   const runs = [...context.runs].sort((a, b) => b.startedAt.localeCompare(a.startedAt));
   // Pull requests come folded from the server, one per PR; their evidence rows are not repeated.
-  const pullRequests = context.work.pullRequests ?? [];
-  const codeEvidence = evidence.filter((item) => isCodeHost(item.url) && !PR_URL.test(item.url));
+  const pullRequests = work.pullRequests ?? [];
+  const codeEvidence = evidence.filter((item) => isCodeHost(item.url, workHost) && !isPrUrl(item.url));
   const outside = [
-    ...evidence.filter((item) => !isCodeHost(item.url)).map((item) => ({ key: item.id, url: item.url, summary: item.summary, evidence: item })),
-    ...runs.filter((run) => run.externalUrl && !isCodeHost(run.externalUrl)).map((run) => ({ key: `run-${run.id}`, url: run.externalUrl!, summary: `${run.publicId} external URL`, evidence: null })),
+    ...evidence.filter((item) => !isCodeHost(item.url, workHost)).map((item) => ({ key: item.id, url: item.url, summary: item.summary, evidence: item })),
+    ...runs.filter((run) => run.externalUrl && !isCodeHost(run.externalUrl, workHost)).map((run) => ({ key: `run-${run.id}`, url: run.externalUrl!, summary: `${run.publicId} external URL`, evidence: null })),
   ];
   const groups = new Map<string, typeof outside>();
   for (const link of outside) {
     const source = linkSource(link.url);
     groups.set(source, [...(groups.get(source) ?? []), link]);
   }
-  const linkedRuns = runs.filter((run) => run.commitSha || (run.externalUrl && isCodeHost(run.externalUrl)));
+  const linkedRuns = runs.filter((run) => run.commitSha || (run.externalUrl && isCodeHost(run.externalUrl, workHost)));
   const total = pullRequests.length + linkedRuns.length + codeEvidence.length + outside.length;
 
   return (
@@ -128,18 +167,20 @@ export function WorkLinks({ workId }: { workId: string }) {
           No commit, pull request or link recorded yet{context.work.repository ? ` for ${context.work.repository}` : ''}. Runs that report a commit and PR, and evidence attached to the work, show here.
         </p>
       ) : null}
-      {pullRequests.length ? <PullRequestList pullRequests={pullRequests} repository={context.work.repository} /> : null}
+      {pullRequests.length ? <PullRequestList pullRequests={pullRequests} repository={work.repository} /> : null}
       {linkedRuns.length || codeEvidence.length ? (
         <ul className="issue-children" role="list" aria-label="Code">
           {linkedRuns.map((run) => {
-            const repository = run.repository ?? context.work.repository;
+            const repository = run.repository ?? work.repository;
+            const identity = runIdentity(repository, work);
+            const product = identity?.provider === 'gitlab' ? 'GitLab' : 'GitHub';
             return (
               <li key={run.id} role="listitem" className="issue-children__row work-links__row">
                 <span className="mono">{run.publicId}</span>
                 <span className="observation-card__meta">{run.status.toLowerCase()}</span>
                 {run.commitSha ? (
-                  repository ? (
-                    <a className="external-link mono" href={`https://github.com/${repository}/commit/${run.commitSha}`} target="_blank" rel="noreferrer" title={`Commit ${run.commitSha} on GitHub`}>
+                  identity ? (
+                    <a className="external-link mono" href={commitUrl(identity, run.commitSha)} target="_blank" rel="noreferrer" title={`Commit ${run.commitSha} on ${product}`}>
                       <IcoCommit size={12} className="external-link__icon" />
                       commit {run.commitSha.slice(0, 7)}
                       <IcoExternal size={11} className="external-link__arrow" />
@@ -148,7 +189,7 @@ export function WorkLinks({ workId }: { workId: string }) {
                     <span className="mono" title={run.commitSha}>commit {run.commitSha.slice(0, 7)}</span>
                   )
                 ) : null}
-                {run.externalUrl && isCodeHost(run.externalUrl) ? <Href url={run.externalUrl}>{run.externalUrl}</Href> : null}
+                {run.externalUrl && isCodeHost(run.externalUrl, workHost) ? <Href url={run.externalUrl} workHost={workHost}>{run.externalUrl}</Href> : null}
               </li>
             );
           })}
@@ -156,7 +197,7 @@ export function WorkLinks({ workId }: { workId: string }) {
             <li key={item.id} role="listitem" className="issue-children__row work-links__row">
               <EvidenceShot url={item.url} kind={item.kind} />
               <span className="observation-card__meta">{item.kind.toLowerCase()}</span>
-              <Href url={item.url}>{item.summary || item.url}</Href>
+              <Href url={item.url} workHost={workHost}>{item.summary || item.url}</Href>
               <EvidenceVerificationStatus evidence={item as WorkEvidenceSummary} />
             </li>
           ))}
@@ -169,7 +210,7 @@ export function WorkLinks({ workId }: { workId: string }) {
             {links.map((link) => (
               <li key={link.key} role="listitem" className="issue-children__row work-links__row">
                 {link.evidence ? <EvidenceShot url={link.url} kind={link.evidence.kind} /> : null}
-                <Href url={link.url}>{link.summary || link.url}</Href>
+                <Href url={link.url} workHost={workHost}>{link.summary || link.url}</Href>
                 {link.evidence ? <EvidenceVerificationStatus evidence={link.evidence as WorkEvidenceSummary} /> : null}
               </li>
             ))}

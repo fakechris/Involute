@@ -22,6 +22,7 @@ import { claimOwnUnattached } from './claim-uploads.js';
 import { parseFoundInSha } from './found-in.js';
 import { BUG_LABEL_NAME, BUG_REPORT_SOURCE } from './bug-constants.js';
 import { completeWorkIdempotency, hashIdempotencyRequest, reserveWorkIdempotency } from './idempotency.js';
+import { mergeRequestUrl, parseCodeHostEvidenceUrl, resolveCodeHostIdentity } from '@turnkeyai/involute-shared';
 
 type DatabaseClient = PrismaClient | Prisma.TransactionClient;
 
@@ -42,6 +43,8 @@ export interface BugReportInput {
   /** Where the bug belongs (id or identifier). Without it the report goes to triage as a candidate. */
   parentId?: string | null;
   repository?: string | null;
+  repositoryProvider?: string | null;
+  repositoryHost?: string | null;
   labelIds?: string[] | null;
   /** This reporter's own unattached uploads pasted into the description. */
   attachmentIds?: string[] | null;
@@ -103,6 +106,8 @@ export async function reportBug(prisma: PrismaClient, input: BugReportInput, act
       capture: capture ? (JSON.parse(JSON.stringify(capture)) as Prisma.InputJsonValue) : null,
       foundInSha,
       repository: input.repository ?? null,
+      repositoryProvider: input.repositoryProvider ?? null,
+      repositoryHost: input.repositoryHost ?? null,
       source: BUG_REPORT_SOURCE,
       teamId: input.teamId,
       title: input.title,
@@ -320,8 +325,14 @@ export async function recordFixedBugRun(
     },
   });
   const urls: Array<{ kind: 'PR' | 'ARTIFACT'; url: string }> = [];
-  if (input.pullRequestNumber && work.repository) urls.push({ kind: 'PR', url: `https://github.com/${work.repository}/pull/${input.pullRequestNumber}` });
-  if (input.evidenceUrl) urls.push({ kind: /\/pull\/\d+/.test(input.evidenceUrl) && !urls.length ? 'PR' : 'ARTIFACT', url: input.evidenceUrl });
+  const identity = resolveCodeHostIdentity({ repository: work.repository, repositoryProvider: work.repositoryProvider, repositoryHost: work.repositoryHost });
+  if (input.pullRequestNumber && work.repository && identity) {
+    urls.push({ kind: 'PR', url: mergeRequestUrl(identity, input.pullRequestNumber) });
+  }
+  if (input.evidenceUrl) {
+    const ref = parseCodeHostEvidenceUrl(input.evidenceUrl);
+    urls.push({ kind: ref?.type === 'pr' && !urls.length ? 'PR' : 'ARTIFACT', url: input.evidenceUrl });
+  }
   const evidence: WorkEvidence[] = [];
   for (const item of urls) {
     const row = await prisma.workEvidence.create({

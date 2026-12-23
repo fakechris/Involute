@@ -10,13 +10,36 @@
 // remains as fallback for repos without a PROJECT node.
 
 import type { PrismaClient } from '@prisma/client';
+import { DEFAULT_GITHUB_HOST, normalizeCodeHostHost, normalizeCodeHostProvider, type CodeHostProvider } from '@turnkeyai/involute-shared';
 
 export interface RepoRoute {
-  repository: string;        // e.g. "fakechris/Involute" | "fakechris/lumenbox"
+  repository: string;        // e.g. "fakechris/Involute" | "caiwu/cangkuyi"
   teamKey: string;           // e.g. "INV" | "LUM"
   identifierPattern: RegExp; // e.g. /(?:^|[^A-Za-z])(?:INV|inv)-([0-9]+)/
   projectId?: string | undefined; // Default project UUID if configured
   alias?: string | undefined;     // INV-459: extra accepted reference prefix
+  /** INV-3494: code host provider; omitted means GitHub (legacy callers/tests). */
+  provider?: CodeHostProvider | undefined;
+  /** INV-3494: code host hostname[:port]; omitted means github.com for GitHub. */
+  host?: string | undefined;
+}
+
+export function routeProvider(route: Pick<RepoRoute, 'provider'>): CodeHostProvider {
+  return route.provider ?? 'github';
+}
+
+export function routeHost(route: Pick<RepoRoute, 'provider' | 'host'>): string {
+  const provider = routeProvider(route);
+  return normalizeCodeHostHost(route.host) ?? (provider === 'github' ? DEFAULT_GITHUB_HOST : '');
+}
+
+export function codeHostRouteKey(route: Pick<RepoRoute, 'provider' | 'host' | 'repository'>): string {
+  return `${routeProvider(route)}|${routeHost(route)}|${route.repository.toLowerCase().trim()}`;
+}
+
+export interface RepoRouteQueryOptions {
+  provider?: CodeHostProvider | undefined;
+  host?: string | undefined;
 }
 
 export const DEFAULT_REPO_ROUTES: readonly RepoRoute[] = [
@@ -70,10 +93,15 @@ export function getRepoRoutes(): readonly RepoRoute[] {
   return DEFAULT_REPO_ROUTES;
 }
 
-export function findRepoRoute(repository: string): RepoRoute | undefined {
+export function findRepoRoute(repository: string, options: RepoRouteQueryOptions = {}): RepoRoute | undefined {
   const routes = getRepoRoutes();
   const normalizedRepo = repository.toLowerCase().trim();
-  return routes.find((r) => r.repository.toLowerCase().trim() === normalizedRepo);
+  const provider = options.provider ?? 'github';
+  const host = normalizeCodeHostHost(options.host) ?? (provider === 'github' ? DEFAULT_GITHUB_HOST : '');
+  return routes.find((r) =>
+    r.repository.toLowerCase().trim() === normalizedRepo &&
+    routeProvider(r) === provider &&
+    routeHost(r).toLowerCase() === host.toLowerCase());
 }
 
 /**
@@ -153,17 +181,45 @@ type ProjectRouteSource = {
   id: string;
   alias: string | null;
   repository: string;
+  repositoryProvider?: string | null;
+  repositoryHost?: string | null;
   team: { key: string };
 };
 
 function buildRouteFromProject(project: ProjectRouteSource): RepoRoute {
   const prefixes = [project.team.key, ...(project.alias ? [project.alias] : [])];
+  const provider = normalizeCodeHostProvider(project.repositoryProvider) ?? 'github';
+  const host = normalizeCodeHostHost(project.repositoryHost) ?? (provider === 'github' ? DEFAULT_GITHUB_HOST : undefined);
   return {
     repository: project.repository,
     teamKey: project.team.key,
     identifierPattern: buildIdentifierPattern(prefixes),
     projectId: project.id,
     ...(project.alias ? { alias: project.alias } : {}),
+    provider,
+    ...(host ? { host } : {}),
+  };
+}
+
+/** Prisma filter for the code host identity, treating legacy null provider/host as GitHub on github.com. */
+export function repositoryIdentityWhere(provider: CodeHostProvider, host: string): Record<string, unknown> {
+  const normalizedHost = normalizeCodeHostHost(host) ?? (provider === 'github' ? DEFAULT_GITHUB_HOST : '');
+  if (provider === 'github') {
+    const hostClause = normalizedHost.toLowerCase() === DEFAULT_GITHUB_HOST
+      ? { OR: [{ repositoryHost: null }, { repositoryHost: { equals: normalizedHost, mode: 'insensitive' as const } }] }
+      : { repositoryHost: { equals: normalizedHost, mode: 'insensitive' as const } };
+    return {
+      AND: [
+        { OR: [{ repositoryProvider: null }, { repositoryProvider: 'github' }] },
+        hostClause,
+      ],
+    };
+  }
+  return {
+    AND: [
+      { repositoryProvider: 'gitlab' },
+      { repositoryHost: { equals: normalizedHost, mode: 'insensitive' as const } },
+    ],
   };
 }
 
@@ -177,10 +233,15 @@ const PROJECT_ROUTE_INCLUDE = { team: { select: { key: true } } } as const;
 export async function resolveRepoRoute(
   prisma: Pick<PrismaClient, 'issue'>,
   repository: string,
+  options: RepoRouteQueryOptions = {},
 ): Promise<RepoRoute | null> {
+  const provider = options.provider ?? 'github';
+  const host = normalizeCodeHostHost(options.host) ?? (provider === 'github' ? DEFAULT_GITHUB_HOST : '');
+  if (!host) return null;
   const repositoryWhere = {
     kind: 'PROJECT' as const,
     repository: { equals: repository.trim(), mode: 'insensitive' as const },
+    ...repositoryIdentityWhere(provider, host),
   };
   const project =
     (await prisma.issue.findFirst({
@@ -197,11 +258,13 @@ export async function resolveRepoRoute(
       id: project.id,
       alias: project.alias,
       repository: project.repository,
+      repositoryProvider: project.repositoryProvider,
+      repositoryHost: project.repositoryHost,
       team: project.team,
     });
   }
 
-  return findRepoRoute(repository) ?? null;
+  return findRepoRoute(repository, { provider, host }) ?? null;
 }
 
 /**
@@ -224,18 +287,18 @@ export async function listAllRepoRoutes(prisma: PrismaClient): Promise<RepoRoute
     if (!project.repository) {
       continue;
     }
-    routes.set(
-      project.repository.toLowerCase().trim(),
-      buildRouteFromProject({
-        id: project.id,
-        alias: project.alias,
-        repository: project.repository,
-        team: project.team,
-      }),
-    );
+    const route = buildRouteFromProject({
+      id: project.id,
+      alias: project.alias,
+      repository: project.repository,
+      repositoryProvider: project.repositoryProvider,
+      repositoryHost: project.repositoryHost,
+      team: project.team,
+    });
+    routes.set(codeHostRouteKey(route), route);
   }
   for (const fallback of getRepoRoutes()) {
-    const key = fallback.repository.toLowerCase().trim();
+    const key = codeHostRouteKey(fallback);
     if (!routes.has(key)) {
       routes.set(key, fallback);
     }

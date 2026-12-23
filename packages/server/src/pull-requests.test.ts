@@ -22,6 +22,31 @@ describe('pull requests of a work item (INV-1703)', () => {
     ]);
   });
 
+  it('folds merge requests on a self-hosted GitLab instance and builds their URLs (INV-3494)', () => {
+    const host = 'github.91jinrong.com';
+    const prs = summarizePullRequests('caiwu/cangkuyi', [], [
+      evidence(`https://${host}/caiwu/cangkuyi/-/merge_requests/7`, 'GitLab MR !7: fix parser', '2026-12-21T01:00:00Z'),
+      evidence(`https://${host}/caiwu/cangkuyi/-/merge_requests/7`, 'GitLab MR !7: fix parser (Merged in abcdef1)', '2026-12-21T02:00:00Z'),
+    ], { repositoryProvider: 'gitlab', repositoryHost: host });
+    expect(prs).toEqual([{
+      repository: 'caiwu/cangkuyi',
+      number: 7,
+      url: `https://${host}/caiwu/cangkuyi/-/merge_requests/7`,
+      title: 'fix parser',
+      state: 'MERGED',
+      mergeSha: 'abcdef1',
+      updatedAt: at('2026-12-21T02:00:00Z'),
+    }]);
+
+    const linked = summarizePullRequests(
+      'caiwu/cangkuyi',
+      [{ repository: 'caiwu/cangkuyi', pullRequestNumber: 8, updatedAt: at('2026-12-21T03:00:00Z') }],
+      [],
+      { repositoryProvider: 'gitlab', repositoryHost: host },
+    );
+    expect(linked[0]).toMatchObject({ number: 8, state: 'LINKED', url: `https://${host}/caiwu/cangkuyi/-/merge_requests/8` });
+  });
+
   it('keeps a PR open until GitHub says it merged, links a run-only PR, ignores retracted evidence, newest first', () => {
     const prs = summarizePullRequests(
       'fakechris/Involute',

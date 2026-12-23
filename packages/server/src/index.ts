@@ -13,7 +13,7 @@ import { sweepStaleRuns } from './run-staleness.js';
 import { fireDueSchedules } from './work-schedule.js';
 import { sweepExpiredTombstones } from './work-tombstone.js';
 import { startBugAutoAccept } from './bug-auto-accept.js';
-import type { PrismaClient } from '@prisma/client';
+import type { InboundGitHubDelivery, Prisma, PrismaClient } from '@prisma/client';
 
 import { PrismaClient as PrismaClientConstructor } from '@prisma/client';
 import { createServer, type IncomingMessage, type Server as HttpServer } from 'node:http';
@@ -60,7 +60,14 @@ import { activeAdminCount } from './workspace-access.js';
 import { getUploadsDirectory } from './uploads.js';
 import { handleWebStatic } from './web-static.js';
 import { handleGitHubWebhook, processStoredGitHubEvent } from './github-webhook-handler.js';
+import { handleGitLabWebhook, processStoredGitLabEvent } from './gitlab-webhook-handler.js';
 import { startGitHubInboundWorker } from './github-inbound.js';
+import {
+  DefaultGitLabApiClient,
+  reconcileAllGitLabRepos,
+  startGitLabSyncScheduler,
+} from './gitlab-sync.js';
+import { hasActiveGitLabConnections, onGitLabConfigured as onGitLabConfiguredEvent } from './gitlab-connections.js';
 import {
   DefaultGitHubApiClient,
   reconcileAllConfiguredRepos,
@@ -114,6 +121,10 @@ export interface StartServerOptions {
   githubSyncIntervalMs?: number;
   /** Disable only the consumer; signed inbound receipts are still durably accepted. */
   githubInboundEnabled?: boolean;
+  /** Whether the GitLab reconciliation sync engine is enabled (INV-3494). */
+  gitlabSyncEnabled?: boolean;
+  /** Interval in ms for periodic GitLab reconciliation sync (default: 10 minutes). */
+  gitlabSyncIntervalMs?: number;
   /**
    * Semantic search (INV-927). Omitted: built from INVOLUTE_EMBEDDINGS (off
    * unless `local`); null: off. Tests pass an index over a fake embedder.
@@ -404,6 +415,29 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
             response.end(JSON.stringify({ ok: true }));
           }
         });
+      return;
+    }
+
+    // GitLab webhook endpoint (INV-3494): active per-team connections or GITLAB_WEBHOOK_SECRET.
+    if (pathname.startsWith('/api/webhooks/gitlab')) {
+      void (async () => {
+        const configured = Boolean(process.env.GITLAB_WEBHOOK_SECRET?.trim()) ||
+          (await hasActiveGitLabConnections(prisma).catch(() => false));
+        if (!configured) {
+          response.statusCode = 404;
+          response.setHeader('content-type', 'application/json');
+          response.end(JSON.stringify({ error: 'GitLab is not connected on this server (Settings → GitLab).' }));
+          return;
+        }
+        await handleGitLabWebhook({ prisma }, request, response);
+      })().catch((error: unknown) => {
+        console.error('[gitlab-webhook] Unhandled error in webhook handler:', error);
+        if (!response.headersSent) {
+          response.statusCode = 200;
+          response.setHeader('content-type', 'application/json');
+          response.end(JSON.stringify({ ok: true }));
+        }
+      });
       return;
     }
 
@@ -782,16 +816,20 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
       });
   };
 
+  const processInboundEvent: (tx: Prisma.TransactionClient, receipt: InboundGitHubDelivery) => Promise<import('./ops-alerts.js').DeferredOpsAlert[]> =
+    (tx, receipt) => receipt.provider === 'gitlab' ? processStoredGitLabEvent(tx, receipt) : processStoredGitHubEvent(tx, receipt);
   const configuredRetentionDays = Number(process.env.GITHUB_INBOUND_RETENTION_DAYS ?? 30);
   const retentionDays = Number.isInteger(configuredRetentionDays) && configuredRetentionDays > 0 ? configuredRetentionDays : 30;
   let stopGitHubInbound: (() => Promise<void>) | null = null;
   const startInbound = () => {
     if (stopGitHubInbound) return;
     if (retentionDays !== configuredRetentionDays) console.error('[github-inbound] Invalid retention setting; using 30 days.');
-    stopGitHubInbound = startGitHubInboundWorker(prisma, processStoredGitHubEvent, retentionDays);
+    stopGitHubInbound = startGitHubInboundWorker(prisma, processInboundEvent, retentionDays);
   };
 
-  const envInbound = options.githubInboundEnabled ?? Boolean(options.githubWebhookSecret ?? process.env.GITHUB_WEBHOOK_SECRET?.trim());
+  const envInbound = options.githubInboundEnabled ?? Boolean(
+    options.githubWebhookSecret ?? (process.env.GITHUB_WEBHOOK_SECRET?.trim() || process.env.GITLAB_WEBHOOK_SECRET?.trim()),
+  );
   if (envGitHubSync) startSync();
   if (envInbound) startInbound();
   // A GitHub App created in Settings → GitHub turns both on, now and after restarts (INV-1677).
@@ -805,6 +843,37 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
     .then(([app, connections]) => {
       if (app || connections > 0) onGitHubConfigured();
     })
+    .catch(() => undefined);
+
+  // GitLab workers (INV-3494): a team connection in Settings → GitLab turns both on.
+  let stopGitLabSync: (() => void) | undefined;
+  const startGitLabSync = () => {
+    if (stopGitLabSync) return;
+    const client = new DefaultGitLabApiClient(prisma);
+    stopGitLabSync = startGitLabSyncScheduler(prisma, {
+      intervalMs: options.gitlabSyncIntervalMs,
+      gitlabClient: client,
+    });
+    void reconcileAllGitLabRepos(prisma, client)
+      .then((results) => {
+        for (const res of results) {
+          console.log(`[gitlab-sync] Cold-start reconciliation completed for ${res.repository}: watermark=${res.watermarkAfter.toISOString()}, processed=${res.processedCount}, errors=${res.errorCount}`);
+        }
+      })
+      .catch((error: unknown) => {
+        console.error('[gitlab-sync] Cold-start reconciliation failed:', error);
+      });
+  };
+  let onGitLabConfigured: () => void = () => undefined;
+  onGitLabConfigured = () => {
+    if (options.gitlabSyncEnabled === undefined) startGitLabSync();
+    if (options.githubInboundEnabled === undefined) startInbound();
+  };
+  const unsubscribeGitLab = onGitLabConfiguredEvent(() => onGitLabConfigured());
+  const envGitLabSync = options.gitlabSyncEnabled ?? Boolean(process.env.GITLAB_TOKEN?.trim());
+  if (envGitLabSync) startGitLabSync();
+  void hasActiveGitLabConnections(prisma)
+    .then((active) => { if (active) onGitLabConfigured(); })
     .catch(() => undefined);
 
   const stopEvidenceVerifier = process.env.EVIDENCE_VERIFIER_ENABLED === 'true' ? startEvidenceVerifier(prisma) : null;
@@ -825,8 +894,12 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
         await semanticIndex?.embedder.dispose?.();
       }
       unsubscribeGitHub();
+      unsubscribeGitLab();
       if (stopGitHubSync) {
         stopGitHubSync();
+      }
+      if (stopGitLabSync) {
+        stopGitLabSync();
       }
       if (outboxTimer) {
         clearInterval(outboxTimer);

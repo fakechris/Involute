@@ -19,22 +19,30 @@ export interface InboundEnvelope {
 }
 
 /** A successful return means a durable, uniquely identified receipt exists. */
-export async function acceptGitHubDelivery(prisma: PrismaClient, input: InboundEnvelope) {
+export async function acceptInboundDelivery(
+  prisma: PrismaClient,
+  provider: 'github' | 'gitlab',
+  input: InboundEnvelope,
+) {
   const payloadHash = createHash('sha256').update(input.rawBody).digest('hex');
   return prisma.$transaction(async tx => {
     await tx.inboundGitHubDelivery.createMany({ data: {
-      id: randomUUID(), provider: 'github', deliveryId: input.deliveryId,
+      id: randomUUID(), provider, deliveryId: input.deliveryId,
       eventType: input.eventType, repository: input.repository,
       payload: input.payload, payloadHash,
     }, skipDuplicates: true });
     const receipt = await tx.inboundGitHubDelivery.findUniqueOrThrow({
-      where: { provider_deliveryId: { provider: 'github', deliveryId: input.deliveryId } },
+      where: { provider_deliveryId: { provider, deliveryId: input.deliveryId } },
     });
     if (receipt.payloadHash !== payloadHash || receipt.eventType !== input.eventType || receipt.repository !== input.repository) {
       throw new InboundRequestError(409, 'DELIVERY_PAYLOAD_CONFLICT');
     }
     return receipt;
   });
+}
+
+export async function acceptGitHubDelivery(prisma: PrismaClient, input: InboundEnvelope) {
+  return acceptInboundDelivery(prisma, 'github', input);
 }
 
 export async function claimGitHubDelivery(prisma: PrismaClient): Promise<InboundGitHubDelivery | null> {
@@ -122,7 +130,8 @@ export async function processClaimedGitHubDelivery(
     });
     if (!recorded) return 'stale';
     if (dead) await emitOpsAlert(prisma, {
-      kind: 'github_inbound.dead_letter', summary: 'GitHub delivery quarantined after repeated failures',
+      kind: receipt.provider === 'gitlab' ? 'gitlab_inbound.dead_letter' : 'github_inbound.dead_letter',
+      summary: `${receipt.provider === 'gitlab' ? 'GitLab' : 'GitHub'} delivery quarantined after repeated failures`,
       details: { receiptId: receipt.id, repository: receipt.repository, attempts: receipt.attempts, errorCode },
     }, process.env.OPS_WEBHOOK_URL?.trim() || null);
     return dead ? 'dead' : 'retry';

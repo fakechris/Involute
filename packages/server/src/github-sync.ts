@@ -16,7 +16,7 @@
 import type { PrismaClient } from '@prisma/client';
 
 import type { RepoRoute } from './github-repo-routes.js';
-import { listAllRepoRoutes } from './github-repo-routes.js';
+import { listAllRepoRoutes, routeProvider } from './github-repo-routes.js';
 import { emitOpsAlert } from './ops-alerts.js';
 import type { PullRequestPayload } from './github-webhook-handler.js';
 import { processGitHubPrEvent } from './github-webhook-handler.js';
@@ -432,7 +432,7 @@ export async function reconcileAllConfiguredRepos(
   githubClient: GitHubApiClient,
   options: Partial<ReconcileOptions> = {},
 ): Promise<ReconcileResult[]> {
-  const routes = await listAllRepoRoutes(prisma);
+  const routes = (await listAllRepoRoutes(prisma)).filter((route) => routeProvider(route) === 'github');
   const results: ReconcileResult[] = [];
 
   const retryBefore = new Date(Date.now() - GITHUB_SYNC_SKIP_RETRY_MS);

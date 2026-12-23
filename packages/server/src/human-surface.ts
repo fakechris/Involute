@@ -54,6 +54,8 @@ export const MUTATION_SURFACES: Record<string, HumanSurface> = {
   githubTokenConnect: { kind: 'web', doc: 'GITHUB_TOKEN_CONNECT_MUTATION', components: ['routes/GitHubSettingsTab.tsx'], label: 'Connect with token', test: 'routes/GitHubSettingsTab.test.tsx' },
   githubConnectionRemove: { kind: 'web', doc: 'GITHUB_CONNECTION_REMOVE_MUTATION', components: ['routes/GitHubSettingsTab.tsx'], label: 'Disconnect', test: 'routes/GitHubSettingsTab.test.tsx' },
   githubAppManifestStart: { kind: 'web', doc: 'GITHUB_APP_MANIFEST_START_MUTATION', components: ['routes/GitHubSettingsTab.tsx'], label: 'Create GitHub App', test: 'routes/GitHubSettingsTab.test.tsx' },
+  gitlabConnectionConnect: { kind: 'web', doc: 'GITLAB_CONNECTION_CONNECT_MUTATION', components: ['routes/GitLabSettingsTab.tsx'], label: 'Connect GitLab', test: 'routes/GitLabSettingsTab.test.tsx' },
+  gitlabConnectionRemove: { kind: 'web', doc: 'GITLAB_CONNECTION_REMOVE_MUTATION', components: ['routes/GitLabSettingsTab.tsx'], label: 'Disconnect GitLab', test: 'routes/GitLabSettingsTab.test.tsx' },
   workScheduleClear: { kind: 'web', doc: 'WORK_SCHEDULE_CLEAR_MUTATION', components: ['components/WorkSchedulePanel.tsx'], label: 'Remove schedule', test: 'components/WorkSchedulePanel.test.tsx' },
   fieldDefinitionDeactivate: { kind: 'web', doc: 'FIELD_DEFINITION_DEACTIVATE_MUTATION', components: ['routes/FieldsTab.tsx'], label: 'Deactivate', test: 'routes/FieldsTab.test.tsx' },
   fieldDefinitionRename: { kind: 'web', doc: 'FIELD_DEFINITION_RENAME_MUTATION', components: ['routes/FieldsTab.tsx'], label: 'Rename key', test: 'routes/FieldsTab.test.tsx' },
@@ -348,4 +350,8 @@ export const NOTIFICATION_SURFACES: Record<string, NotificationSurface> = {
   'ops.github_inbound.dead_letter': { kind: 'inbox', actionable: 'info' },
   'ops.github_inbound.payload_conflict': { kind: 'inbox', actionable: 'info' },
   'ops.github.pr_unverified_reference': { kind: 'inbox', actionable: 'info' },
+  'ops.gitlab_sync.dead_letter': { kind: 'inbox', actionable: 'info' },
+  'ops.gitlab_inbound.dead_letter': { kind: 'inbox', actionable: 'info' },
+  'ops.gitlab_inbound.payload_conflict': { kind: 'inbox', actionable: 'info' },
+  'ops.gitlab.unverified_reference': { kind: 'inbox', actionable: 'info' },
 };

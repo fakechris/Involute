@@ -1,4 +1,5 @@
 import { assertDeliveryExecution } from './delivery-grant.js';
+import { resolveRepositoryFields } from './repository-identity.js';
 import { tryAutoCommit } from './autonomy-gate.js';
 import { POLICY_AUDIT } from './autonomy-policy.js';
 import { AUTONOMY_GATE_SURFACE } from './service-actors.js';
@@ -146,6 +147,9 @@ export interface ProposeWorkInput {
   /** Existing work this proposal blocks — each becomes new BLOCKS X. */
   blocks?: string[] | null;
   repository?: string | null;
+  /** INV-3494: code host identity (github | gitlab, hostname); derived from a repository URL when omitted. */
+  repositoryProvider?: string | null;
+  repositoryHost?: string | null;
   scope?: string | null;
   /** Where the candidate came from: agent / web / cli / import. */
   source?: string | null;
@@ -327,6 +331,15 @@ export async function placeNewWork<T extends CreateIssueInput>(prisma: Prisma.Tr
   const parent = await findWorkByIdOrIdentifier(prisma, input.parentId.trim());
   if (!parent || parent.teamId !== input.teamId) throw createNotFoundError(PARENT_ISSUE_NOT_FOUND_MESSAGE);
   if (parent.commitmentStatus === 'REJECTED') throw createValidationError(WORK_COMMIT_PARENT_REJECTED_MESSAGE);
+  if (!input.repository && parent.repository) {
+    return {
+      ...input,
+      parentId: parent.id,
+      repository: parent.repository,
+      repositoryProvider: input.repositoryProvider ?? parent.repositoryProvider,
+      repositoryHost: input.repositoryHost ?? parent.repositoryHost,
+    };
+  }
   return { ...input, parentId: parent.id, repository: input.repository || parent.repository };
 }
 
@@ -423,6 +436,18 @@ export async function proposeWork(
     if (input.kind !== undefined && input.kind !== null) createInput.kind = input.kind;
     if (input.outcome !== undefined) createInput.outcome = input.outcome;
     if (input.repository !== undefined) createInput.repository = input.repository;
+    if (input.repositoryProvider !== undefined) createInput.repositoryProvider = input.repositoryProvider;
+    if (input.repositoryHost !== undefined) createInput.repositoryHost = input.repositoryHost;
+    if (input.repository !== undefined || input.repositoryProvider !== undefined || input.repositoryHost !== undefined) {
+      const resolved = await resolveRepositoryFields(transaction, input.teamId, {
+        ...(input.repository !== undefined ? { repository: input.repository } : {}),
+        ...(input.repositoryProvider !== undefined ? { repositoryProvider: input.repositoryProvider } : {}),
+        ...(input.repositoryHost !== undefined ? { repositoryHost: input.repositoryHost } : {}),
+      });
+      createInput.repository = resolved.repository;
+      createInput.repositoryProvider = resolved.repositoryProvider;
+      createInput.repositoryHost = resolved.repositoryHost;
+    }
     if (input.scope !== undefined) createInput.scope = input.scope;
     if (input.source !== undefined && targetType !== 'BACKLOG' && !wantsDone) createInput.source = input.source;
     if (input.verification !== undefined) createInput.verification = input.verification;
@@ -453,6 +478,8 @@ export async function proposeWork(
       // A child without a repository inherits its parent's (CONTAINS needs both).
       if (!createInput.repository) {
         createInput.repository = parentWork.repository;
+        createInput.repositoryProvider = parentWork.repositoryProvider;
+        createInput.repositoryHost = parentWork.repositoryHost;
       }
     }
 
@@ -679,7 +706,7 @@ async function placeForCommit(
       // Triaged reports can arrive without a repository (INV-749): placing
       // them takes the parent's, which CONTAINS requires on both ends.
       if (!work.repository?.trim() && parent.repository) {
-        await transaction.issue.update({ where: { id: work.id }, data: { repository: parent.repository } });
+        await transaction.issue.update({ where: { id: work.id }, data: { repository: parent.repository, repositoryProvider: parent.repositoryProvider, repositoryHost: parent.repositoryHost } });
       }
       await createWorkLink(transaction, { actor, fromId: parent.id, toId: work.id, type: 'CONTAINS' });
     }

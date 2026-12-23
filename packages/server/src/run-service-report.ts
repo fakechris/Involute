@@ -1,5 +1,6 @@
 import { assertDeliveryExecution } from './delivery-grant.js';
 import { checkReportedCommit, commitNotInRepositoryMessage } from './commit-check.js';
+import { effectiveProvider } from './repository-identity.js';
 import { assertExecutionAuthority, assertWorkToken } from './work-execution.js';
 import { LATE_RUN_REFUSED_MESSAGE, lateRunAllowance, lateRunReason } from './late-run.js';
 import { snapshotContract, SHA_PATTERN } from './evidence-contract.js';
@@ -70,8 +71,11 @@ export async function reportRun(
   let commitUnverified = false;
   if (input.commitSha) {
     const target = await requireWork(prisma, input.workId);
-    const check = target.repository ? await checkReportedCommit(prisma, target.repository, input.commitSha) : 'unknown';
-    if (check === 'missing') throw createValidationError(commitNotInRepositoryMessage(input.commitSha, target.repository!));
+    const provider = effectiveProvider(target.repositoryProvider);
+    const check = target.repository
+      ? await checkReportedCommit(prisma, target.repository, input.commitSha, { provider, host: target.repositoryHost })
+      : 'unknown';
+    if (check === 'missing') throw createValidationError(commitNotInRepositoryMessage(input.commitSha, target.repository!, provider));
     commitUnverified = check === 'unknown';
   }
 

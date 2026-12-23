@@ -12,9 +12,13 @@
 // DefaultGitHubApiClient in github-sync.ts.
 
 import type { PrismaClient } from '@prisma/client';
+import { mergeRequestUrl, parseCodeHostEvidenceUrl } from '@turnkeyai/involute-shared';
 
 import type { RepoRoute } from './github-repo-routes.js';
-import { listAllRepoRoutes, resolveCanonicalIssueRef } from './github-repo-routes.js';
+import { listAllRepoRoutes, resolveCanonicalIssueRef, routeHost, routeProvider } from './github-repo-routes.js';
+import { listGitLabMergeRequests } from './gitlab-api.js';
+import { resolveGitLabAccessForRepo } from './gitlab-connections.js';
+import { effectiveIssueIdentity } from './repository-identity.js';
 
 export const TRACEABILITY_AUDIT_DEFAULT_DAYS = 7;
 export const TRACEABILITY_AUDIT_MAX_DAYS = 90;
@@ -30,7 +34,7 @@ export interface MergedPullRequest {
   };
 }
 
-export type ListMergedPrs = (repoFullName: string, sinceDate: Date) => Promise<MergedPullRequest[]>;
+export type ListMergedPrs = (repoFullName: string, sinceDate: Date, route?: RepoRoute) => Promise<MergedPullRequest[]>;
 
 export interface TraceabilityAuditOptions {
   prisma: PrismaClient;
@@ -139,6 +143,45 @@ export async function defaultListMergedPrs(
   return merged;
 }
 
+/** Default GitLab lister for merged MRs inside the window, using the route's team credential. */
+export async function defaultListGitLabMergedMrs(
+  prisma: PrismaClient,
+  route: RepoRoute,
+  sinceDate: Date,
+): Promise<MergedPullRequest[]> {
+  const host = routeHost(route);
+  const access = await resolveGitLabAccessForRepo(prisma, route.repository, host);
+  if (!access) throw new Error(`No GitLab connection for ${host}/${route.repository}`);
+  const target = { baseUrl: access.baseUrl, token: access.token };
+  const sinceMs = sinceDate.getTime();
+  const merged: MergedPullRequest[] = [];
+  for (let page = 1; page <= 10; page++) {
+    const batch = await listGitLabMergeRequests(target, route.repository, {
+      state: 'merged', updatedAfter: sinceDate, orderBy: 'updated_at', sort: 'desc', perPage: 100, page,
+    });
+    if (!Array.isArray(batch) || batch.length === 0) break;
+    let reachedOlder = false;
+    for (const mr of batch) {
+      const updatedMs = new Date(mr.updated_at).getTime();
+      if (Number.isFinite(updatedMs) && updatedMs < sinceMs) {
+        reachedOlder = true;
+        break;
+      }
+      if (!mr.merged_at || new Date(mr.merged_at).getTime() < sinceMs) continue;
+      merged.push({
+        number: mr.iid,
+        title: mr.title,
+        html_url: mr.web_url ?? mergeRequestUrl({ provider: 'gitlab', host, path: route.repository }, mr.iid),
+        merged_at: mr.merged_at,
+        updated_at: mr.updated_at,
+        head: { ref: mr.source_branch },
+      });
+    }
+    if (reachedOlder || batch.length < 100) break;
+  }
+  return merged;
+}
+
 /**
  * Scan recently merged PRs across the configured repo routes and classify
  * traceability anomalies. A repo whose API call fails is captured in
@@ -150,8 +193,11 @@ export async function auditMergedPrTraceability(
   const { prisma, now = new Date() } = options;
   const days = resolveAuditDays(options.days);
   const sinceDate = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
-  const listMerged = options.listMergedPrs ?? defaultListMergedPrs;
   const repos = options.repos ?? (await listAllRepoRoutes(prisma));
+  const listMerged = options.listMergedPrs ?? (async (repoFullName: string, since: Date, route?: RepoRoute) => {
+    if (route && routeProvider(route) === 'gitlab') return defaultListGitLabMergedMrs(prisma, route, since);
+    return defaultListMergedPrs(repoFullName, since);
+  });
 
   const anomalies: TraceabilityAnomaly[] = [];
   const repoErrors: TraceabilityRepoError[] = [];
@@ -160,7 +206,7 @@ export async function auditMergedPrTraceability(
   for (const route of repos) {
     let mergedPrs: MergedPullRequest[];
     try {
-      mergedPrs = await listMerged(route.repository, sinceDate);
+      mergedPrs = await listMerged(route.repository, sinceDate, route);
     } catch (error) {
       repoErrors.push({
         repository: route.repository,
@@ -205,24 +251,33 @@ export async function auditMergedPrTraceability(
 
       // Alias references are legal when the issue actually belongs to the
       // aliased project; otherwise the membership claim is fake.
-      if (
-        ref.viaAlias &&
-        (issue.repository ?? '').toLowerCase().trim() !== route.repository.toLowerCase().trim()
-      ) {
+      const issueIdentity = effectiveIssueIdentity(issue);
+      const routeIdentityMatches = Boolean(issueIdentity &&
+        issueIdentity.path.toLowerCase() === route.repository.toLowerCase().trim() &&
+        issueIdentity.provider === routeProvider(route) &&
+        issueIdentity.host.toLowerCase() === routeHost(route).toLowerCase());
+      if (ref.viaAlias && !routeIdentityMatches) {
         anomalies.push({ ...base, identifier, reason: 'project-mismatch' });
         continue;
       }
 
       // The webhook handler attaches evidence with the PR html_url on open
-      // and merge. A bare `contains /pull/<n>` would false-match /pull/123
-      // when auditing PR #12, so widen then enforce a digit boundary in JS.
+      // and merge. Parse the URL rather than substring-matching so /pull/12
+      // never matches /pull/123 and GitLab MR URLs are checked the same way.
       const candidates = await prisma.workEvidence.findMany({
-        where: { retractedAt: null, workId: issue.id, url: { contains: `/pull/` } },
+        where: {
+          retractedAt: null, workId: issue.id,
+          OR: [{ url: { contains: '/pull/' } }, { url: { contains: '/merge_requests/' } }],
+        },
         select: { url: true },
       });
-      const evidence = candidates.some((row) =>
-        new RegExp(`/pull/${pr.number}(?:\\D|$)`).test(row.url),
-      );
+      const evidence = candidates.some((row) => {
+        const parsed = parseCodeHostEvidenceUrl(row.url);
+        return Boolean(parsed && parsed.type === 'pr' && Number(parsed.id) === pr.number &&
+          parsed.provider === routeProvider(route) &&
+          parsed.host.toLowerCase() === routeHost(route).toLowerCase() &&
+          parsed.repository.toLowerCase() === route.repository.toLowerCase().trim());
+      });
       if (!evidence) {
         anomalies.push({ ...base, identifier, reason: 'no-evidence' });
       }

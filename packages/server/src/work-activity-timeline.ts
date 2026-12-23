@@ -1,4 +1,5 @@
 import type { ActorKind, Prisma, PrismaClient, User, WorkTimelineStar } from '@prisma/client';
+import { mergeRequestUrl, resolveCodeHostIdentity } from '@turnkeyai/involute-shared';
 
 import { assertCanReadIssue, assertCanWriteIssue, buildReadableIssueWhere } from './access-control.js';
 import { requireAuthentication, type GraphQLContext } from './auth.js';
@@ -297,7 +298,8 @@ export async function loadWorkTimeline(
   workId: string,
   options: { starredOnly?: boolean; readable?: Prisma.IssueWhereInput } = {},
 ): Promise<WorkTimeline> {
-  const work = await prisma.issue.findUnique({ where: { id: workId }, select: { id: true, identifier: true, teamId: true } });
+  const work = await prisma.issue.findUnique({ where: { id: workId }, select: { id: true, identifier: true, teamId: true, repository: true, repositoryProvider: true, repositoryHost: true } });
+  const workIdentity = resolveCodeHostIdentity({ repository: work?.repository, repositoryProvider: work?.repositoryProvider, repositoryHost: work?.repositoryHost });
   if (!work) throw createNotFoundError(ISSUE_NOT_FOUND_MESSAGE);
   const take = TIMELINE_SOURCE_LIMIT + 1;
   const [audits, runs, evidence, comments, stars, needInfos] = await Promise.all([
@@ -345,7 +347,7 @@ export async function loadWorkTimeline(
         actorKind: run.actor?.actorKind ?? null,
         summary: `Run ${run.publicId} ${RUN_ENDED_WORDS[run.status] ?? run.status.toLowerCase()}${run.phase ? ` (${run.phase})` : ''}`,
         detail: run.summary,
-        url: run.externalUrl ?? (run.pullRequestNumber && run.repository ? `https://github.com/${run.repository}/pull/${run.pullRequestNumber}` : null),
+        url: run.externalUrl ?? (run.pullRequestNumber && run.repository && workIdentity ? mergeRequestUrl({ ...workIdentity, path: run.repository }, run.pullRequestNumber) : null),
         changes: [],
         revision: null,
         sourceId: run.id,

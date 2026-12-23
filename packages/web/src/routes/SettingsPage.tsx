@@ -19,8 +19,9 @@ import type { BoardPageQueryData, BoardPageQueryVariables, UserSummary, UserUpda
 import { readStoredTeamKey } from '../board/utils';
 import { ExtensionsTab } from './ExtensionsTab';
 import { GitHubSettingsTab } from './GitHubSettingsTab';
+import { GitLabSettingsTab } from './GitLabSettingsTab';
 
-type SettingsTab = 'profile' | 'preferences' | 'extensions' | 'github' | 'members' | 'teams' | 'security' | 'autonomy' | 'fields' | 'services' | 'labels' | 'features' | 'rate-limits';
+type SettingsTab = 'profile' | 'preferences' | 'extensions' | 'github' | 'gitlab' | 'members' | 'teams' | 'security' | 'autonomy' | 'fields' | 'services' | 'labels' | 'features' | 'rate-limits';
 
 /** Workspace settings → Administration (docs/permissions.md §7); the server refuses everyone else. Agent credentials live under each team's settings. */
 const ADMIN_TABS: ReadonlyArray<{ id: SettingsTab; label: string }> = [
@@ -74,6 +75,8 @@ export function SettingsPage() {
     { id: 'extensions', label: 'Extensions' },
     // Every person sees it: Admins create the App, team Owners connect their accounts (INV-1677).
     { id: 'github', label: 'GitHub' },
+    // Same rule as GitHub: team Owners connect the GitLab instances their projects live on (INV-3494).
+    { id: 'gitlab', label: 'GitLab' },
     ...(isAdmin ? ADMIN_TABS : []),
   ];
   const tab: SettingsTab = tabs.find((candidate) => candidate.id === requested)?.id ?? 'profile';
@@ -97,6 +100,7 @@ export function SettingsPage() {
       {tab === 'preferences' && <PreferencesTab />}
       {tab === 'extensions' && <ExtensionsTab />}
       {tab === 'github' && <GitHubSettingsTab />}
+      {tab === 'gitlab' && <GitLabSettingsTab />}
       {tab === 'labels' && <LabelsTab />}
       {tab === 'members' && <AdminMembersTab />}
       {tab === 'teams' && <AdminTeamsTab />}

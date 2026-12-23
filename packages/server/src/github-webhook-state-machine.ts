@@ -11,7 +11,7 @@
 import type { Prisma, WorkflowStateType } from '@prisma/client';
 
 import { isIncidentWork } from './labels.js';
-import { GITHUB_WEBHOOK_ACTOR, ensureServiceActor } from './service-actors.js';
+import { GITHUB_WEBHOOK_ACTOR, ensureServiceActor, type ServiceActorSpec } from './service-actors.js';
 import { recordWorkAudit, selectIssueSnapshot, type WriteActor } from './work-service.js';
 
 export const LOWER_RANK_TYPES_OF: Record<WorkflowStateType, WorkflowStateType[]> = {
@@ -55,6 +55,8 @@ export interface MonotonicForwardInput {
   sourcePrId?: string;
   payload?: Prisma.InputJsonValue | undefined;
   eventTimestamp?: string | Date;
+  /** Service identity recorded on the audit; defaults to the GitHub webhook actor. */
+  serviceActor?: ServiceActorSpec | undefined;
 }
 
 export interface ProvenanceRollbackInput {
@@ -65,6 +67,8 @@ export interface ProvenanceRollbackInput {
   eventType: string;
   payload?: Prisma.InputJsonValue | undefined;
   eventTimestamp?: string | Date;
+  /** Service identity recorded on the audit; defaults to the GitHub webhook actor. */
+  serviceActor?: ServiceActorSpec | undefined;
 }
 
 /**
@@ -129,16 +133,17 @@ async function recordEventLog(
  */
 async function auditTransition(
   tx: TransactionClient,
-  input: { before: Prisma.IssueGetPayload<Record<string, never>> | null; eventSourceKey: string; eventType: string; issueId: string; actor?: WriteActor | undefined },
+  input: { before: Prisma.IssueGetPayload<Record<string, never>> | null; eventSourceKey: string; eventType: string; issueId: string; actor?: WriteActor | undefined; serviceActor?: ServiceActorSpec | undefined },
 ): Promise<void> {
   const after = await tx.issue.findUniqueOrThrow({ where: { id: input.issueId } });
-  const base = input.actor ?? (await ensureServiceActor(tx, GITHUB_WEBHOOK_ACTOR));
+  const spec = input.serviceActor ?? GITHUB_WEBHOOK_ACTOR;
+  const base = input.actor ?? (await ensureServiceActor(tx, spec));
   await recordWorkAudit(tx, {
     actor: {
       ...base,
       reason: input.eventType,
       sourceMessageId: input.eventSourceKey,
-      surface: GITHUB_WEBHOOK_ACTOR.surface,
+      surface: spec.surface,
     },
     after: selectIssueSnapshot(after),
     before: input.before ? selectIssueSnapshot(input.before) : null,
@@ -225,6 +230,7 @@ export async function applyMonotonicForward(
       eventSourceKey: input.eventSourceKey,
       eventType: input.eventType,
       issueId: input.issueId,
+      serviceActor: input.serviceActor,
     });
     return {
       applied: true,
@@ -365,6 +371,7 @@ export async function applyProvenanceRollback(
       eventSourceKey: input.eventSourceKey,
       eventType: input.eventType,
       issueId: input.issueId,
+      serviceActor: input.serviceActor,
     });
     return {
       applied: true,

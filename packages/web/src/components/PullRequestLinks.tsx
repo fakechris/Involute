@@ -1,3 +1,5 @@
+import { commitUrlForPullRequestUrl, parseCodeHostEvidenceUrl } from '@turnkeyai/involute-shared';
+
 import type { PullRequestLink } from '../board/types';
 import { IcoCommit, IcoExternal, IcoPullRequest } from './Icons';
 import { Badge, type BadgeTone } from './status';
@@ -19,6 +21,15 @@ function stateOf(pr: PullRequestLink) {
   return STATE[pr.state] ?? { label: pr.state.toLowerCase(), tone: 'neutral' as BadgeTone };
 }
 
+/** Which product a PR/MR lives on, from its URL shape — the hostname never says (INV-3494). */
+function hostProduct(url: string): string {
+  return parseCodeHostEvidenceUrl(url)?.provider === 'gitlab' ? 'GitLab' : 'GitHub';
+}
+
+function mergeCommitHref(pr: PullRequestLink, sha: string): string {
+  return commitUrlForPullRequestUrl(pr.url, sha) ?? `https://github.com/${pr.repository}/commit/${sha}`;
+}
+
 export function PullRequestList({ pullRequests, repository }: { pullRequests: PullRequestLink[] | null | undefined; repository: string | null | undefined }) {
   const prs = pullRequests ?? [];
   if (prs.length === 0) {
@@ -29,17 +40,18 @@ export function PullRequestList({ pullRequests, repository }: { pullRequests: Pu
     <ul className="pull-requests" aria-label="Pull requests">
       {prs.map((pr) => {
         const state = stateOf(pr);
+        const product = hostProduct(pr.url);
         return (
           <li key={pr.url} className="pull-requests__row">
             <Badge tone={state.tone}>{state.label}</Badge>
-            <a href={pr.url} target="_blank" rel="noreferrer" title={`Open on GitHub${pr.title ? `: ${pr.title}` : ''}`} className={`external-link pull-requests__link pull-requests__link--${pr.state.toLowerCase()}`}>
+            <a href={pr.url} target="_blank" rel="noreferrer" title={`Open on ${product}${pr.title ? `: ${pr.title}` : ''}`} className={`external-link pull-requests__link pull-requests__link--${pr.state.toLowerCase()}`}>
               <IcoPullRequest size={13} className="external-link__icon" />
               <span className="mono">#{pr.number}</span>
               {pr.title ? <span className="pull-requests__title"> {pr.title}</span> : null}
               <IcoExternal size={11} className="external-link__arrow" />
             </a>
             {pr.mergeSha ? (
-              <a className="external-link mono" href={`https://github.com/${pr.repository}/commit/${pr.mergeSha}`} target="_blank" rel="noreferrer" title="Merge commit on GitHub">
+              <a className="external-link mono" href={mergeCommitHref(pr, pr.mergeSha)} target="_blank" rel="noreferrer" title={`Merge commit on ${product}`}>
                 <IcoCommit size={12} className="external-link__icon" />
                 {pr.mergeSha.slice(0, 7)}
               </a>

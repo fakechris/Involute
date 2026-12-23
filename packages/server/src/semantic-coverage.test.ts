@@ -28,7 +28,7 @@ describe('deterministic coverage findings', () => {
     expect(findings()).toEqual([]);
     expect(findings({ ...evidence, referenceExists: false })).toContain('reference existence has not been established by code');
     expect(findings({ ...evidence, url: 'https://github.com/other/repo/pull/2' })).toEqual(expect.arrayContaining(['reference repository differs from work', 'PR differs from latest execution']));
-    expect(findings({ ...evidence, url: 'https://example.com/log' })).toContain('reference is not a supported GitHub PR/run');
+    expect(findings({ ...evidence, url: 'https://example.com/log' })).toContain('reference is not a supported code-host PR/run');
     expect(findings(evidence, { ...run, contractRevision: 'old' })).toContain('execution contract is old or missing');
   });
   it.each(['Deploy production', '真实部署上线'])('fixture and test descriptions cannot prove %s', text => {
