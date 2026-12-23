@@ -61,3 +61,16 @@ export {
   isAttrField,
   readIqlSort,
 } from './iql.js';
+
+export {
+  formatMessage,
+  interpolate,
+  isPluralForms,
+  LOCALE_HEADER,
+  pickPluralForm,
+  placeholders,
+  templatePlaceholders,
+  type MessageTemplate,
+  type MessageValues,
+  type PluralForms,
+} from './messages.js';

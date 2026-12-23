@@ -1,4 +1,5 @@
 import { getServerBaseUrl } from './apollo';
+import { localeHeaders } from '../i18n';
 
 const SIGN_IN_RETURN_KEY = 'involute.signInReturn';
 /** A sign-in takes minutes; an older saved page is from an abandoned one (INV-2147). */
@@ -37,6 +38,7 @@ export async function fetchSessionState(): Promise<SessionState> {
   try {
     const response = await fetch(`${getServerBaseUrl()}/auth/session`, {
       credentials: 'include',
+      headers: localeHeaders(),
     });
 
     if (!response.ok && response.status !== 401) {
@@ -124,6 +126,7 @@ export function clearSignInReturn(): void {
 export async function logoutSession(): Promise<boolean> {
   const response = await fetch(`${getServerBaseUrl()}/auth/logout`, {
     credentials: 'include',
+    headers: localeHeaders(),
     method: 'POST',
   });
 

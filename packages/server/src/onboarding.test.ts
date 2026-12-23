@@ -1,6 +1,7 @@
 import { PrismaClient as PrismaClientConstructor } from '@prisma/client';
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { LOCALE_HEADER } from '@turnkeyai/involute-shared';
 
 import { loadProjectEnvironment } from '../prisma/env.ts';
 import { resetAndSeed } from '../prisma/seed-helpers.ts';
@@ -148,6 +149,21 @@ describe('the first-run guide (INV-3348)', () => {
 
     expect(response.status).toBe(204);
     expect(response.headers.get('access-control-allow-origin')).toBe('http://localhost:4201');
+  });
+
+  it('lets the web app name the language it shows on every sign-in route (INV-3475)', async () => {
+    // With that header the browser asks before each of these requests; a
+    // preflight that leaves it out fails the session request itself.
+    for (const [path, method] of [['/auth/session', 'GET'], ['/auth/logout', 'POST'], ['/auth/onboarding/setup', 'POST']] as const) {
+      const response = await fetch(`${server.url}${path}`, {
+        headers: { 'access-control-request-headers': `content-type,${LOCALE_HEADER}`, 'access-control-request-method': method, origin: 'http://localhost:4201' },
+        method: 'OPTIONS',
+      });
+
+      expect(response.status).toBe(204);
+      expect(response.headers.get('access-control-allow-credentials')).toBe('true');
+      expect(response.headers.get('access-control-allow-headers')?.toLowerCase().split(',')).toEqual(expect.arrayContaining(['content-type', 'authorization', LOCALE_HEADER]));
+    }
   });
 
   it('refuses a wrong setup code and takes the right one', async () => {

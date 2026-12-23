@@ -4,6 +4,8 @@ import { randomBytes } from 'node:crypto';
 import type { PrismaClient } from '@prisma/client';
 import type { ServerResponse, IncomingMessage } from 'node:http';
 
+import { LOCALE_HEADER } from '@turnkeyai/involute-shared';
+
 import { resolveRequestAuthentication, type GraphQLContextOptions } from './auth.js';
 import { saveProviderCredential } from './auth-provider-credentials.js';
 import { originFromRequest } from './workspace-origin.js';
@@ -691,7 +693,9 @@ function respondCorsPreflight(
   response.statusCode = 204;
   applyCorsHeaders(response, appOrigin, requestOrigin);
   response.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
-  response.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization');
+  // The web app names the language it shows on every request (INV-3475). A
+  // header left out here makes the browser refuse the request itself.
+  response.setHeader('Access-Control-Allow-Headers', `Content-Type,Authorization,${LOCALE_HEADER}`);
   response.end();
 }
 

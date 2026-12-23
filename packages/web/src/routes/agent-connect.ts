@@ -7,6 +7,8 @@
  * (agent-connect.test.ts checks every file and key against that document).
  */
 
+import type { PlainMessageKey } from '../i18n';
+
 /** A server address and the token that opens it. */
 export interface AgentConnection {
   url: string;
@@ -24,8 +26,8 @@ export interface AgentClientRecipe {
   entry: (connection: AgentConnection) => string;
   /** A command that writes the same entry, where the client has one. */
   command?: ((connection: AgentConnection) => string) | undefined;
-  /** What the command cannot do by itself. */
-  note?: string | undefined;
+  /** What the command cannot do by itself, named by its message key. */
+  note?: PlainMessageKey | undefined;
 }
 
 function bearer(token: string): string {
@@ -66,7 +68,7 @@ export const AGENT_CLIENTS: readonly AgentClientRecipe[] = [
     entry: (connection) =>
       `[mcp_servers.involute]\nurl = "${connection.url}"\nhttp_headers = { "Authorization" = "${bearer(connection.token)}" }`,
     command: (connection) => `codex mcp add involute --url ${connection.url}`,
-    note: 'The command does not take the token. Enter it when Codex asks, or paste the entry above.',
+    note: 'settings.agents.codexCommandNote',
   },
   {
     id: 'cursor',

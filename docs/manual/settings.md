@@ -8,6 +8,16 @@
 
 Workspace roles and team roles are separate. If a control isn't visible, verify both your role and the active team. See [Permissions](../permissions.md) before granting access or changing visibility.
 
+## Choose the language
+
+The interface reads in English or 简体中文. Until you choose, it follows the language of your browser: a Chinese browser language gets 简体中文, anything else gets English.
+
+To choose, open **Settings** → **Preferences** → **Language** (**工作区设置** → **偏好** → **语言**) and pick **English** or **简体中文**. Each language is named in itself, so you find yours whichever language is showing. The same switch is in the sidebar's **Tweaks** (**界面调整**) panel, in the command palette (**⌘K** or **Ctrl+K**, then *Switch language* / *切换语言*), and at the bottom of the sign-in page and the first-run guide.
+
+界面已是中文时，点侧栏底部的「界面调整」，或按 **⌘K** / **Ctrl+K** 搜「切换语言」，选 **English** 即可切回。
+
+The choice is kept in this browser. Boards, issue pages and the queues are still translated page by page; until a page is, its text reads in English.
+
 ## Connect GitHub
 
 1. Open **Settings** → **GitHub**. A workspace Admin uses **Create GitHub App** once for the deployment, when there isn't already an app.

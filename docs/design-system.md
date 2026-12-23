@@ -100,6 +100,40 @@
     | 工作的负责人 | **Assignee** | Owner（Owner 只指团队 Owner 与 Human owner） |
     | 工作的种类 | **Kind**（Issue / Epic / Decision …） | Type（Type 只指 Bug / Feature / Improvement / Research / Incident） |
 
+    **中文受控词汇表（INV-3475）**　中文与上表逐条对应：上表换一个词，这里跟着换。改词只改这张表和语言包，不改代码。
+
+    | 概念 | 用这个词 | 不用 |
+    |---|---|---|
+    | 人对已完成工作说是 / 否 | **接受** / **退回** | 批准、通过、驳回 |
+    | 人对候选说是 / 否 | **承诺** / **拒绝** | 批准、提交、通过 |
+    | 人对合同修改、交付变更说是 / 否 | **批准** / **拒绝** | 同意、审核通过 |
+    | 撤销系统自动做的决定 | **撤销……**（写出撤销的是什么） | 退回给我、回退 |
+    | 候选队列 | **候选** | 待审队列、提案 |
+    | 通知列表 | **动态** | 收件箱、消息、通知中心 |
+    | 等你决定的列表 | **需要你** | 待处理、待办（待办只指 Backlog） |
+    | 工作状态 | **待办 / 就绪 / 进行中 / 评审中 / 已完成 / 已取消** | 未开始、处理中、审核中、关闭 |
+    | 不做就关闭工作 | **取消**（对话框的放弃按钮写保持打开 / 返回） | 不做就关 |
+    | 工作的种类 | **工单 / 史诗 / 里程碑 / 项目 / 决策** | 问题、任务、Issue |
+    | 类型 | **缺陷 / 功能 / 改进 / 调研 / 事故** | Bug、故障 |
+    | 工作的上级 / 下级 | **上级** / **子工单** | 父级、子任务、包含 |
+    | agent 领走工作 | **认领** / **释放** | 租约、占用、领取 |
+    | agent 问人 | **提问** / **请求信息** | 需要信息、needinfo |
+    | 工作的负责人 | **经办人** | 负责人、所有者（负责人只指团队 Owner） |
+    | 团队角色 | **负责人（Owner）/ 编辑者（Editor）/ 查看者（Viewer）** | 成员（成员只指工作区角色 USER） |
+    | Agent | **智能体** | 代理、助手、bot |
+    | 凭据与令牌 | **凭据**（credential）/ **令牌**（token） | 证书、密钥（密钥只指应用的 key / secret） |
+    | 暂缓候选 | **暂缓** | 延后、推迟、snooze |
+    | 其它 | 看板、设置、团队、工作区、标签、证据、运行、评审、后续事项、复盘、时限（SLA）、工作健康度 | 卫生、清理 |
+
+13. **界面文字进语言包（INV-3475）**：人读的文字（JSX 文本、`title` / `aria-label` / `placeholder`、提示与对话框里拼出的句子）写在 `src/i18n/locales/<语言>/` 的语言包里，组件用 `useT()` 取词；组件不直接 `import { t }`（这样切换语言时不会重渲染，`i18n-guard.test.ts` 挡下）。
+    - 英文语言包定键（`area.group.name`），其它语言按键逐条对齐，漏一条不编译；每条消息都要被用到。句子里的元素用 `<Message id values />`，整句留在语言包里；带复数的消息英文写 `one` / `other`，中文只写 `other`。
+    - 日期、数字、列表用 `i18n/format.ts` 的 `format*`（跟随应用语言，不是浏览器语言）。常量表（快捷键表、设置分区表）存消息键（`PlainMessageKey`），渲染时再取词。
+    - 中文用全角标点；中文与字母、数字之间留一个空格。每种语言用自己的名字显示（English / 简体中文），当前语言下也找得到。
+    - 新组件不写内联英文：`untranslated-baseline.json` 记录各文件现存的内联文本数，只降不升；三元表达式和 `&&` 里的字面量也算（`{busy ? 'Saving…' : 'Save'}` 是两条）。迁完一个文件，在同一个改动里用 `UPDATE_I18N_BASELINE=1` 调低基线。第 10 条的用词检查同时查两份语言包。
+    - 出错时存消息键，渲染时再取词；不要在出错那一刻就翻译好存起来，否则之后切换语言，这条提示还是旧语言。服务端返回的原话照存。
+    - `DialogShell` 的关闭按钮和遮罩名称默认取语言包（`common.close` / `common.closeNamed`），各页不必再传；只有在含义不同时才传自己的 `closeLabel`。
+    - 界面发出的请求都带 `x-involute-locale`（`localeHeaders()`），服务端按它决定生成的文案用什么语言。Web 直接请求、自己应答预检的路由（`/auth/*` 这类）要放行这个头，否则浏览器在预检时就拒绝整个请求。
+
 ---
 
 ## 四、原语目录与归属
@@ -132,6 +166,8 @@
 | `ProjectBadge`（`getProjectColorClass`） | `components/ProjectBadge.tsx` + `styles/app.css`（`.project-badge`、`.proj-color-*`） | `IssueCard` 内联徽章、各页复制的 `issue-card__repo-badge` |
 | `TriageSuggestions` | `components/TriageSuggestions.tsx` + `styles/content.css`（`.triage-suggestions*`） | Candidates 与 Bug 分诊共用的建议、明确曝光确认与人工纠正；引用只按纯文本显示 |
 | 状态色 | `components/StatusIcon.tsx`（`getStatusColorVar` / `statusKindForStateType`） | `graph-colors.ts` 与时间线 CSS 里的重复 hex |
+| `Message`（+ `useT` / `useLocale`、`t`、`format*`、`stateLabel`） | `i18n/Message.tsx` + `i18n/messages.ts` + `i18n/use-locale.ts` + `i18n/format.ts` + `i18n/locales/<语言>/*.ts` | 组件里内联的英文、模板字符串拼出的句子、`toLocaleDateString` 一类跟随浏览器语言的格式化（INV-3475） |
+| `LanguageControl` | `components/LanguageControl.tsx`（基于 `SegmentedControl`） | 各页自写语言切换；偏好、Tweaks 面板、命令面板、登录页与向导页共用 |
 | `NeighbourhoodOmissionNote`（`neighbourhoodOmissionSentence`，看板芯片经 `NeighbourhoodTruncationHint`） | `components/graph/IssueNeighbourhood.tsx` | 工单抽屉 / 整页邻域 / 看板芯片各自写的笼统截断句（INV-1767：写明每一类少了多少，留下的是未结束且最近更新的项；无省略时不出现） |
 
 ListRow 打开规则：列表行（My Issues / Bugs / Search / Incidents / Health）用 `IssueRow open="drawer"`：单击在当前路由加 `?issue=<identifier>`，由 App 壳里的 `IssueDrawerHost` 打开抽屉（Board / Backlog 自带抽屉）；链接 href 仍是 `/issue/:identifier`，⌘/Ctrl/中键交给浏览器打开整页；关闭只去掉 `issue` 参数（INV-1387）。Needs you 与 In Review 不变；In Review 卡片的工单号仍进入 `/work/:id`（上下文页）。

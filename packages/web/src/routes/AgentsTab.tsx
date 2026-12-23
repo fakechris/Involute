@@ -14,6 +14,7 @@ import { Btn } from '../components/Primitives';
 import { SettingsSectionHeader } from '../components/SettingsShell';
 import { getGraphqlUrl } from '../lib/apollo';
 import { copyText } from '../lib/clipboard';
+import { formatDate, Message, useT, type PlainMessageKey } from '../i18n';
 
 import { AGENT_CLIENTS, ANY_CLIENT_ID, mcpAddress } from './agent-connect';
 
@@ -30,14 +31,14 @@ function deriveHandle(name: string): string {
   return name.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32);
 }
 
-const SCOPE_DESCRIPTIONS: Record<string, string> = {
-  read: 'Search, read context, list ready work',
-  propose: 'Create candidate work',
-  claim: 'Claim committed work',
-  report: 'Report runs and attach evidence',
-  update: 'Update non-contract fields',
-  link: 'Create typed work links',
-  answer: 'Answer requests addressed to this actor',
+const SCOPE_DESCRIPTIONS: Record<string, PlainMessageKey> = {
+  read: 'settings.agents.scope.read',
+  propose: 'settings.agents.scope.propose',
+  claim: 'settings.agents.scope.claim',
+  report: 'settings.agents.scope.report',
+  update: 'settings.agents.scope.update',
+  link: 'settings.agents.scope.link',
+  answer: 'settings.agents.scope.answer',
 };
 
 interface AgentCredentialSummary {
@@ -144,12 +145,13 @@ function useCopy() {
 }
 
 function CopyOutcomeNote({ outcome }: { outcome: CopyOutcome }) {
+  const t = useT();
   return (
     <span
       className={['agents-issued__copy-state', outcome === 'copied' ? 'agents-issued__copy-state--copied' : null, outcome === 'failed' ? 'agents-issued__copy-state--failed' : null].filter(Boolean).join(' ')}
       role="status"
     >
-      {outcome === 'copied' ? 'Copied.' : outcome === 'failed' ? 'Could not copy. Select the text and copy it.' : ''}
+      {outcome === 'copied' ? t('settings.agents.copy.copied') : outcome === 'failed' ? t('settings.agents.copy.failed') : ''}
     </span>
   );
 }
@@ -166,6 +168,7 @@ function CopyValue({ copyLabel, value, multiline }: { copyLabel: string; value: 
 }
 
 export function AgentsTab({ teamKey: fixedTeamKey }: { teamKey?: string } = {}) {
+  const t = useT();
   const teamsQuery = useQuery<{ teams: AgentsQueryData['teams'] }>(gql`
     query AgentsTeams {
       teams {
@@ -287,7 +290,7 @@ export function AgentsTab({ teamKey: fixedTeamKey }: { teamKey?: string } = {}) 
     // arrives. On the token step a slip would lose the token for good, so it
     // asks first.
     if (dialog === 'form' && pending) return;
-    if (dialog === 'token' && !tokenSaved && !window.confirm('Hide the token? Involute cannot show it again. If it is lost, revoke the credential and issue a new one.')) return;
+    if (dialog === 'token' && !tokenSaved && !window.confirm(t('settings.agents.confirmHide'))) return;
     setDialog('closed');
     setIssued(null);
     setError(null);
@@ -318,7 +321,7 @@ export function AgentsTab({ teamKey: fixedTeamKey }: { teamKey?: string } = {}) 
       });
       const payload = result.data?.agentCredentialCreate;
       if (!payload?.success || !payload?.token) {
-        setError(payload?.message || 'Could not issue the credential. Check the handle and email, and that you may manage this team.');
+        setError(payload?.message || t('settings.agents.error.create'));
         return;
       }
       setIssued({
@@ -332,28 +335,28 @@ export function AgentsTab({ teamKey: fixedTeamKey }: { teamKey?: string } = {}) 
       setDialog('token');
       await Promise.all([refetch(), directory.refetch()]);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not issue the credential.');
+      setError(e instanceof Error ? e.message : t('settings.agents.error.createShort'));
     } finally {
       setPending(false);
     }
   }
 
   async function handleRevoke(id: string) {
-    if (!window.confirm('Revoke this credential? Connected agents lose access immediately.')) return;
+    if (!window.confirm(t('settings.agents.confirmRevoke'))) return;
     setError(null);
     try {
       await runRevoke({ variables: { id } });
       await refetch();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not revoke the credential.');
+      setError(e instanceof Error ? e.message : t('settings.agents.error.revoke'));
     }
   }
 
   if (!teamsQuery.loading && teams.length === 0) {
     return (
       <>
-        <SettingsSectionHeader title="Agent credentials">
-          Only a team owner can issue or revoke agent credentials. You do not manage any team.
+        <SettingsSectionHeader title={t('settings.agents.title')}>
+          {t('settings.agents.noTeam')}
         </SettingsSectionHeader>
       </>
     );
@@ -365,19 +368,18 @@ export function AgentsTab({ teamKey: fixedTeamKey }: { teamKey?: string } = {}) 
   return (
     <>
       <SettingsSectionHeader
-        title="Agent credentials"
-        actions={<Btn variant="accent" size="md" ref={issueButtonRef} onClick={openDialog}>Issue credential</Btn>}
+        title={t('settings.agents.title')}
+        actions={<Btn variant="accent" size="md" ref={issueButtonRef} onClick={openDialog}>{t('settings.agents.issue')}</Btn>}
       >
-        Issue revocable MCP tokens for AI agents. Tokens are shown once and work on
-        <span className="mono"> /mcp </span> only. Only team owners can manage them.
+        <Message id="settings.agents.intro" values={{ endpoint: <span className="mono"> {t('settings.agents.mcpPath')} </span> }} />
       </SettingsSectionHeader>
 
       {teams.length > 1 && !fixedTeamKey && (
         <div className="form-stack agents-tab__team">
-          <Field label="Team">
+          <Field label={t('settings.agents.team')}>
             <Select value={effectiveKey} onChange={(e) => setTeamKey(e.target.value)}>
-              {teams.map((t) => (
-                <option key={t.id} value={t.key}>{t.name}</option>
+              {teams.map((team) => (
+                <option key={team.id} value={team.key}>{team.name}</option>
               ))}
             </Select>
           </Field>
@@ -387,18 +389,18 @@ export function AgentsTab({ teamKey: fixedTeamKey }: { teamKey?: string } = {}) 
       {error && dialog === 'closed' ? <p role="alert" className="dialog-shell__error">{error}</p> : null}
 
       {loading ? (
-        <p role="status" className="field__hint">Loading agents…</p>
+        <p role="status" className="field__hint">{t('settings.agents.loading')}</p>
       ) : (
         <DataTable
-          label="Agent credentials"
+          label={t('settings.agents.table.label')}
           rows={credentials}
           rowKey={(cred) => cred.id}
-          empty="No agent credentials yet."
+          empty={t('settings.agents.table.empty')}
           rowClassName={(cred) => (cred.revokedAt ? 'data-table__row--muted' : undefined)}
           columns={[
             {
               key: 'credential',
-              header: 'Credential · actor',
+              header: t('settings.agents.table.credential'),
               render: (cred) => (
                 <span className="data-table__primary">
                   <span>{cred.name}</span>
@@ -406,15 +408,15 @@ export function AgentsTab({ teamKey: fixedTeamKey }: { teamKey?: string } = {}) 
                     <Link to={`/agents/${cred.user.handle ?? cred.user.id}`}>
                       {cred.user.handle ? `@${cred.user.handle}` : cred.user.name || cred.user.email}
                     </Link>
-                    {cred.user.owner ? ` · owner ${cred.user.owner.name ?? cred.user.owner.handle ?? cred.user.owner.id}` : ' · no owner'}
-                    {cred.user.deactivatedAt ? ' · actor deactivated' : ''}
+                    {cred.user.owner ? t('settings.agents.table.owner', { name: cred.user.owner.name ?? cred.user.owner.handle ?? cred.user.owner.id }) : t('settings.agents.table.noOwner')}
+                    {cred.user.deactivatedAt ? t('settings.agents.table.deactivated') : ''}
                   </span>
                 </span>
               ),
             },
             {
               key: 'scopes',
-              header: 'Scopes',
+              header: t('settings.agents.table.scopes'),
               render: (cred) => <span className="mono data-table__secondary agents-tab__scopes">{cred.scopes.join(', ')}</span>,
             },
             {
@@ -422,8 +424,8 @@ export function AgentsTab({ teamKey: fixedTeamKey }: { teamKey?: string } = {}) 
               header: '',
               align: 'end',
               render: (cred) => (cred.revokedAt
-                ? <span className="data-table__secondary">revoked</span>
-                : <Btn variant="danger" onClick={() => void handleRevoke(cred.id)}>Revoke</Btn>),
+                ? <span className="data-table__secondary">{t('settings.agents.table.revoked')}</span>
+                : <Btn variant="danger" onClick={() => void handleRevoke(cred.id)}>{t('settings.agents.revoke')}</Btn>),
             },
           ]}
         />
@@ -432,8 +434,8 @@ export function AgentsTab({ teamKey: fixedTeamKey }: { teamKey?: string } = {}) 
       {dialog === 'form' ? (
         <DialogShell
           variant="modal"
-          title="Issue a credential"
-          backdropLabel="Close without issuing"
+          title={t('settings.agents.dialog.title')}
+          backdropLabel={t('settings.agents.dialog.backdrop')}
           onClose={() => closeDialog()}
           onSubmit={(event) => void handleCreate(event)}
           footer={
@@ -441,64 +443,64 @@ export function AgentsTab({ teamKey: fixedTeamKey }: { teamKey?: string } = {}) 
               <div className="dialog-shell__footer-start">
                 {error ? <p role="alert" className="dialog-shell__error">{error}</p> : null}
               </div>
-              <Btn variant="ghost" size="md" disabled={pending} onClick={() => closeDialog()}>Cancel</Btn>
+              <Btn variant="ghost" size="md" disabled={pending} onClick={() => closeDialog()}>{t('common.cancel')}</Btn>
               <Btn type="submit" variant="accent" size="md" disabled={!canSubmit} loading={pending}>
-                {pending ? 'Issuing…' : 'Issue credential'}
+                {pending ? t('settings.agents.dialog.issuing') : t('settings.agents.issue')}
               </Btn>
             </>
           }
         >
           <div className="form-stack">
-            <Field label="Agent name">
-              <TextInput aria-label="Agent name" placeholder="e.g. Codex review" value={name} onChange={(e) => setName(e.target.value)} />
+            <Field label={t('settings.agents.form.name')}>
+              <TextInput aria-label={t('settings.agents.form.name')} placeholder={t('settings.agents.form.namePlaceholder')} value={name} onChange={(e) => setName(e.target.value)} />
             </Field>
             <Field
-              label="Handle"
-              hint="Mention as @handle."
+              label={t('settings.agents.form.handle')}
+              hint={t('settings.agents.form.handleHint')}
               error={handleTaken
-                ? `@${effectiveHandle} already belongs to ${handleOwner?.name ?? handleOwner?.email ?? 'another actor'}. Pick another handle.`
-                : handleInvalid ? 'Handles are 1–32 characters of a-z, 0-9, _ or -.' : undefined}
+                ? t('settings.agents.form.handleTaken', { handle: effectiveHandle, name: handleOwner?.name ?? handleOwner?.email ?? t('settings.agents.form.anotherActor') })
+                : handleInvalid ? t('settings.agents.form.handleInvalid') : undefined}
             >
               <TextInput
-                aria-label="Handle"
-                placeholder="handle"
+                aria-label={t('settings.agents.form.handle')}
+                placeholder={t('settings.agents.form.handlePlaceholder')}
                 value={effectiveHandle}
                 onChange={(e) => { setHandleTouched(true); setHandle(e.target.value); }}
               />
             </Field>
             <Field
-              label="Email"
-              error={emailInvalid ? 'That is not an email address.' : undefined}
+              label={t('settings.agents.form.email')}
+              error={emailInvalid ? t('settings.agents.form.emailInvalid') : undefined}
               hint={!emailInvalid && existingByEmail
-                ? `This adds a credential to the existing actor ${existingByEmail.name ?? existingByEmail.email}${existingByEmail.handle ? ` (@${existingByEmail.handle})` : ''}; no new actor is created.`
-                : 'Optional; generated if blank.'}
+                ? t('settings.agents.form.emailExisting', { name: existingByEmail.name ?? existingByEmail.email ?? '', handle: existingByEmail.handle ? ` (@${existingByEmail.handle})` : '' })
+                : t('settings.agents.form.emailOptional')}
             >
-              <TextInput aria-label="Email" placeholder="agent@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
+              <TextInput aria-label={t('settings.agents.form.email')} placeholder={t('settings.agents.form.emailPlaceholder')} value={email} onChange={(e) => setEmail(e.target.value)} />
             </Field>
-            <Field label="Accountable owner" htmlFor="agent-owner">
+            <Field label={t('settings.agents.form.owner')} htmlFor="agent-owner">
               <Select value={effectiveOwnerId} onChange={(e) => setOwnerId(e.target.value)}>
-                {humans.length === 0 ? <option value="">{owners.loading ? 'Loading people…' : 'You'}</option> : null}
+                {humans.length === 0 ? <option value="">{owners.loading ? t('settings.agents.form.loadingPeople') : t('settings.agents.form.you')}</option> : null}
                 {humans.map((user) => (
-                  <option key={user.id} value={user.id}>{user.name ?? user.email ?? user.id}{user.id === viewerId ? ' (you)' : ''}</option>
+                  <option key={user.id} value={user.id}>{user.name ?? user.email ?? user.id}{user.id === viewerId ? t('settings.agents.form.youSuffix') : ''}</option>
                 ))}
               </Select>
             </Field>
-            <Field label="Runtime">
-              <TextInput aria-label="Runtime" placeholder="e.g. codex, claude-code" value={runtime} onChange={(e) => setRuntime(e.target.value)} />
+            <Field label={t('settings.agents.form.runtime')}>
+              <TextInput aria-label={t('settings.agents.form.runtime')} placeholder={t('settings.agents.form.runtimePlaceholder')} value={runtime} onChange={(e) => setRuntime(e.target.value)} />
             </Field>
-            <Field label="Description" hint="Shown in the directory.">
-              <TextInput aria-label="Description" placeholder="What this agent does" value={description} onChange={(e) => setDescription(e.target.value)} />
+            <Field label={t('settings.agents.form.description')} hint={t('settings.agents.form.descriptionHint')}>
+              <TextInput aria-label={t('settings.agents.form.description')} placeholder={t('settings.agents.form.descriptionPlaceholder')} value={description} onChange={(e) => setDescription(e.target.value)} />
             </Field>
-            <Field label="Agent card URL">
-              <TextInput aria-label="Agent card URL" placeholder="Optional" value={agentCardUrl} onChange={(e) => setAgentCardUrl(e.target.value)} />
+            <Field label={t('settings.agents.form.cardUrl')}>
+              <TextInput aria-label={t('settings.agents.form.cardUrl')} placeholder={t('settings.agents.form.optional')} value={agentCardUrl} onChange={(e) => setAgentCardUrl(e.target.value)} />
             </Field>
             <div className="field">
-              <span className="field__label">Scopes (Linear-style; read is always granted)</span>
+              <span className="field__label">{t('settings.agents.form.scopes')}</span>
               <div className="checkbox-group">
                 {AGENT_SCOPES.map((scope) => (
                   <Checkbox
                     key={scope}
-                    title={SCOPE_DESCRIPTIONS[scope]}
+                    title={SCOPE_DESCRIPTIONS[scope] ? t(SCOPE_DESCRIPTIONS[scope]!) : undefined}
                     label={<span className="mono">{scope}</span>}
                     checked={scopes.includes(scope)}
                     disabled={scope === 'read'}
@@ -507,8 +509,8 @@ export function AgentsTab({ teamKey: fixedTeamKey }: { teamKey?: string } = {}) 
                 ))}
               </div>
             </div>
-            <Field label="Expiry date (optional)">
-              <TextInput type="date" value={expiresAt} onChange={(e) => setExpiresAt(e.target.value)} aria-label="Expiry date (optional)" />
+            <Field label={t('settings.agents.form.expiry')}>
+              <TextInput type="date" value={expiresAt} onChange={(e) => setExpiresAt(e.target.value)} aria-label={t('settings.agents.form.expiry')} />
             </Field>
           </div>
         </DialogShell>
@@ -517,18 +519,18 @@ export function AgentsTab({ teamKey: fixedTeamKey }: { teamKey?: string } = {}) 
       {dialog === 'token' && issued ? (
         <DialogShell
           variant="modal"
-          title="Credential issued"
+          title={t('settings.agents.token.title')}
           eyebrow={[issued.name, issued.handle ? `@${issued.handle}` : null].filter(Boolean).join(' · ')}
-          ariaLabel="Issued credential"
-          closeLabel="Hide the token"
-          backdropLabel="Hide the token"
+          ariaLabel={t('settings.agents.token.ariaLabel')}
+          closeLabel={t('settings.agents.token.hide')}
+          backdropLabel={t('settings.agents.token.hide')}
           onClose={() => closeDialog()}
           footer={
             <>
               <div className="dialog-shell__footer-start">
-                <span className="observation-hint">You can revoke it on this page at any time.</span>
+                <span className="observation-hint">{t('settings.agents.token.revokeAnyTime')}</span>
               </div>
-              <Btn variant="accent" size="md" onClick={() => closeDialog(true)}>Close — I saved the token</Btn>
+              <Btn variant="accent" size="md" onClick={() => closeDialog(true)}>{t('settings.agents.token.closeSaved')}</Btn>
             </>
           }
         >
@@ -545,6 +547,7 @@ export function AgentsTab({ teamKey: fixedTeamKey }: { teamKey?: string } = {}) 
  * moment to hand over the address and the client's configuration.
  */
 function IssuedCredentialSetup({ credential, copyTokenRef }: { credential: IssuedCredential; copyTokenRef: RefObject<HTMLButtonElement | null> }) {
+  const t = useT();
   const { outcome, copy } = useCopy();
   const [clientId, setClientId] = useState(ANY_CLIENT_ID);
   const url = mcpAddress(getGraphqlUrl(), window.location.origin);
@@ -554,49 +557,48 @@ function IssuedCredentialSetup({ credential, copyTokenRef }: { credential: Issue
   return (
     <div className="agents-issued">
       <p className="agents-issued__warning" role="alert">
-        <strong className="agents-issued__warning-title">Copy this token now.</strong>
-        Involute shows it only this once. After this dialog closes, the token cannot be shown again.
-        If it is lost, revoke the credential and issue a new one.
+        <strong className="agents-issued__warning-title">{t('settings.agents.issued.copyNow')}</strong>
+        {t('settings.agents.issued.warning')}
       </p>
 
-      <Field label="Token" hint="Click the token to select all of it.">
+      <Field label={t('settings.agents.issued.token')} hint={t('settings.agents.issued.tokenHint')}>
         <div className="agents-issued__value agents-issued__value--secret">
           <code>{credential.token}</code>
-          <Btn variant="accent" size="md" ref={copyTokenRef} onClick={() => void copy(credential.token)}>Copy token</Btn>
+          <Btn variant="accent" size="md" ref={copyTokenRef} onClick={() => void copy(credential.token)}>{t('settings.agents.issued.copyToken')}</Btn>
           <CopyOutcomeNote outcome={outcome} />
         </div>
       </Field>
 
       <dl className="agents-issued__facts">
         <div>
-          <dt>Agent</dt>
+          <dt>{t('settings.agents.issued.agent')}</dt>
           <dd>
             {agentPage ? (
               // A new tab: leaving this page would unmount the dialog and its one-time token.
-              <Link to={agentPage} target="_blank" rel="noreferrer" title="Opens in a new tab">Open the page of {credential.name}</Link>
+              <Link to={agentPage} target="_blank" rel="noreferrer" title={t('settings.agents.issued.opensNewTab')}>{t('settings.agents.issued.openPage', { name: credential.name })}</Link>
             ) : credential.name}
           </dd>
         </div>
         <div>
-          <dt>Scopes</dt>
+          <dt>{t('settings.agents.issued.scopes')}</dt>
           <dd><span className="mono agents-tab__scopes">{credential.scopes.join(', ')}</span></dd>
         </div>
         {credential.expiresAt ? (
           <div>
-            <dt>Expires</dt>
-            <dd>{new Date(credential.expiresAt).toLocaleDateString()}</dd>
+            <dt>{t('settings.agents.issued.expires')}</dt>
+            <dd>{formatDate(credential.expiresAt)}</dd>
           </div>
         ) : null}
       </dl>
 
       <section className="agents-issued__section">
-        <h3 className="agents-issued__section-title">Connect the agent</h3>
-        <Field label="Server address" hint="The MCP endpoint of this Involute. Read-only agents use the same address ending in /mcp/readonly.">
-          <CopyValue copyLabel="Copy address" value={url} />
+        <h3 className="agents-issued__section-title">{t('settings.agents.issued.connect')}</h3>
+        <Field label={t('settings.agents.issued.serverAddress')} hint={t('settings.agents.issued.serverAddressHint')}>
+          <CopyValue copyLabel={t('settings.agents.issued.copyAddress')} value={url} />
         </Field>
-        <Field label="Client" hint="The entry below is written for this client.">
-          <Select aria-label="Client" value={clientId} onChange={(e) => setClientId(e.target.value)}>
-            <option value={ANY_CLIENT_ID}>Any other client</option>
+        <Field label={t('settings.agents.issued.client')} hint={t('settings.agents.issued.clientHint')}>
+          <Select aria-label={t('settings.agents.issued.client')} value={clientId} onChange={(e) => setClientId(e.target.value)}>
+            <option value={ANY_CLIENT_ID}>{t('settings.agents.issued.anyClient')}</option>
             {AGENT_CLIENTS.map((candidate) => (
               <option key={candidate.id} value={candidate.id}>{candidate.label}</option>
             ))}
@@ -605,26 +607,26 @@ function IssuedCredentialSetup({ credential, copyTokenRef }: { credential: Issue
         {recipe ? (
           <>
             <Field
-              label="Configuration"
-              hint={<>In <code>{recipe.file}</code>, under <code>{recipe.key}</code>. Keep the token as plain text: a variable does not reach an app started from the Dock.</>}
+              label={t('settings.agents.issued.configuration')}
+              hint={<Message id="settings.agents.issued.configHint" values={{ file: <code>{recipe.file}</code>, key: <code>{recipe.key}</code> }} />}
             >
               {/* Keyed by client: a copy result belongs to the value that was copied, not to the next client's entry. */}
-              <CopyValue key={recipe.id} copyLabel="Copy configuration" value={recipe.entry({ token: credential.token, url })} multiline />
+              <CopyValue key={recipe.id} copyLabel={t('settings.agents.issued.copyConfiguration')} value={recipe.entry({ token: credential.token, url })} multiline />
             </Field>
             {recipe.command ? (
-              <Field label="Command" hint={recipe.note}>
-                <CopyValue key={`${recipe.id}-command`} copyLabel="Copy command" value={recipe.command({ token: credential.token, url })} multiline />
+              <Field label={t('settings.agents.issued.command')} hint={recipe.note ? t(recipe.note) : undefined}>
+                <CopyValue key={`${recipe.id}-command`} copyLabel={t('settings.agents.issued.copyCommand')} value={recipe.command({ token: credential.token, url })} multiline />
               </Field>
             ) : null}
           </>
         ) : (
-          <Field label="Header" hint="Send it with every request to the server address.">
-            <CopyValue copyLabel="Copy header" value={`Authorization: Bearer ${credential.token}`} />
+          <Field label={t('settings.agents.issued.header')} hint={t('settings.agents.issued.headerHint')}>
+            <CopyValue copyLabel={t('settings.agents.issued.copyHeader')} value={`Authorization: Bearer ${credential.token}`} />
           </Field>
         )}
         <p className="field__hint">
-          Every client, and how to check the connection:{' '}
-          <a href={AGENT_SETUP_GUIDE_URL} target="_blank" rel="noreferrer">Agent setup guide</a>.
+          {t('settings.agents.issued.guidePrefix')}{' '}
+          <a href={AGENT_SETUP_GUIDE_URL} target="_blank" rel="noreferrer">{t('settings.agents.issued.guideLink')}</a>{t('settings.agents.issued.guideStop')}
         </p>
       </section>
     </div>

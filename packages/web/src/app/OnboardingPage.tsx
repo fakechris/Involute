@@ -2,12 +2,14 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { Btn } from '../components/Primitives';
 import { Field, TextInput } from '../components/controls';
+import { LanguageControl } from '../components/LanguageControl';
 import { PageBody, PageHeader } from '../components/layout';
 import { ListRow } from '../components/list';
 import { EmptyState, InlineError, LoadingState } from '../components/status';
 import { getServerBaseUrl } from '../lib/apollo';
 import { describeAuthError } from '../lib/auth-errors';
 import { fetchSessionState, getProviderLoginUrl, rememberSignInReturn, type SessionViewer } from '../lib/session';
+import { Message, localeHeaders, useT, type PlainMessageKey } from '../i18n';
 
 interface OnboardingProvider {
   id: string;
@@ -29,6 +31,9 @@ interface OnboardingState {
   providers: OnboardingProvider[];
 }
 
+/** Why a step did not finish: the message that names it, read in the language shown now, or the server's own words. */
+type Failure = { key: PlainMessageKey } | { text: string };
+
 /**
  * The first-run guide (INV-3348).
  *
@@ -45,16 +50,18 @@ export function OnboardingPage({ authError }: { authError?: string | null | unde
   const [state, setState] = useState<OnboardingState | null>(null);
   const [viewer, setViewer] = useState<SessionViewer | null>(null);
   const [code, setCode] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Failure | null>(null);
   const [busy, setBusy] = useState(false);
   // The account system whose details are being typed (INV-3372).
   const [editing, setEditing] = useState<string | null>(null);
   const [clientId, setClientId] = useState('');
   const [clientSecret, setClientSecret] = useState('');
+  const t = useT();
+  const failureText = (failure: Failure) => ('key' in failure ? t(failure.key) : failure.text);
 
   const load = useCallback(async () => {
     try {
-      const response = await fetch(`${getServerBaseUrl()}/auth/onboarding`, { credentials: 'include' });
+      const response = await fetch(`${getServerBaseUrl()}/auth/onboarding`, { credentials: 'include', headers: localeHeaders() });
       if (!response.ok) throw new Error('The server did not answer.');
       const next = (await response.json()) as OnboardingState;
       setState(next);
@@ -71,7 +78,7 @@ export function OnboardingPage({ authError }: { authError?: string | null | unde
         return waiting?.id ?? null;
       });
     } catch {
-      setError('The server did not answer. Check that it is running, then reload this page.');
+      setError({ key: 'auth.onboarding.didNotAnswer' });
     }
   }, []);
 
@@ -82,13 +89,13 @@ export function OnboardingPage({ authError }: { authError?: string | null | unde
       .catch(() => setViewer(null));
   }, [load]);
 
-  async function post(path: string, body: Record<string, unknown>): Promise<string | null> {
+  async function post(path: string, body: Record<string, unknown>): Promise<Failure | null> {
     setBusy(true);
     try {
       const response = await fetch(`${getServerBaseUrl()}${path}`, {
         body: JSON.stringify(body),
         credentials: 'include',
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', ...localeHeaders() },
         method: 'POST',
       });
       if (response.ok) {
@@ -97,9 +104,9 @@ export function OnboardingPage({ authError }: { authError?: string | null | unde
         return null;
       }
       const payload = (await response.json().catch(() => ({}))) as { error?: string };
-      return payload.error ?? 'That did not work. Try again.';
+      return payload.error ? { text: payload.error } : { key: 'auth.onboarding.didNotWork' };
     } catch {
-      return 'The server did not answer. Check that it is running, then try again.';
+      return { key: 'auth.onboarding.didNotAnswerRetry' };
     } finally {
       setBusy(false);
     }
@@ -143,7 +150,7 @@ export function OnboardingPage({ authError }: { authError?: string | null | unde
     return (
       <main>
         <PageBody>
-          {error ? <InlineError>{error}</InlineError> : <LoadingState>Checking this workspace…</LoadingState>}
+          {error ? <InlineError>{failureText(error)}</InlineError> : <LoadingState>{t('auth.onboarding.checking')}</LoadingState>}
         </PageBody>
       </main>
     );
@@ -163,21 +170,21 @@ export function OnboardingPage({ authError }: { authError?: string | null | unde
   if (state.initialized) {
     return (
       <main>
-        <PageHeader title="This workspace is set up" />
+        <PageHeader title={t('auth.onboarding.ready.title')} />
         <PageBody width="narrow">
           {viewer ? (
             <>
-              <p>You are an administrator of this workspace.</p>
+              <p>{t('auth.onboarding.ready.admin')}</p>
               <ul>
-                <ListRow title="Open the board" to="/" meta="Board" />
-                <ListRow title="Invite your team" to="/settings?tab=members" meta="Members" />
-                <ListRow title="Connect a repository" to="/settings?tab=github" meta="GitHub" />
+                <ListRow title={t('auth.onboarding.openBoard')} to="/" meta={t('auth.onboarding.openBoard.meta')} />
+                <ListRow title={t('auth.onboarding.inviteTeam')} to="/settings?tab=members" meta={t('auth.onboarding.inviteTeam.meta')} />
+                <ListRow title={t('auth.onboarding.connectRepository')} to="/settings?tab=github" meta={t('auth.onboarding.connectRepository.meta')} />
               </ul>
             </>
           ) : (
             <EmptyState
-              title="Sign in to continue"
-              body="This workspace has an administrator. Sign in with the account you were invited with."
+              title={t('auth.signIn.title')}
+              body={t('auth.onboarding.ready.signIn')}
               action={
                 signInProvider ? (
                   <a
@@ -199,20 +206,20 @@ export function OnboardingPage({ authError }: { authError?: string | null | unde
   return (
     <main>
       <PageHeader
-        title="Set up this workspace"
-        hint="The first person who signs in becomes the administrator."
+        title={t('auth.onboarding.setUp.title')}
+        hint={t('auth.onboarding.setUp.hint')}
       />
       <PageBody width="narrow">
         {callbackRefusal ? (
-          <InlineError>{`${callbackRefusal.title}. ${callbackRefusal.body}`}</InlineError>
+          <InlineError>{t('auth.onboarding.refusal', { title: callbackRefusal.title, body: callbackRefusal.body })}</InlineError>
         ) : null}
-        {error ? <InlineError>{error}</InlineError> : null}
+        {error ? <InlineError>{failureText(error)}</InlineError> : null}
 
         {state.setupRequired ? (
           <section>
-            <h2>{step}. Prove you own this deployment</h2>
-            <p>Read the setup code in the server log and type it here.</p>
-            <Field label="Setup code">
+            <h2>{t('auth.onboarding.prove.title', { step })}</h2>
+            <p>{t('auth.onboarding.prove.hint')}</p>
+            <Field label={t('auth.onboarding.prove.code')}>
               <TextInput
                 autoComplete="off"
                 onChange={(event) => setCode(event.target.value)}
@@ -221,15 +228,15 @@ export function OnboardingPage({ authError }: { authError?: string | null | unde
               />
             </Field>
             <Btn variant="accent" disabled={busy || code.trim().length === 0} onClick={() => void checkCode()}>
-              {busy ? 'Checking…' : 'Check the code'}
+              {busy ? t('auth.onboarding.prove.checking') : t('auth.onboarding.prove.check')}
             </Btn>
           </section>
         ) : null}
 
         {!state.setupRequired ? (
           <section>
-            <h2>{step + 1}. Choose the account system</h2>
-            <p>Everybody in this workspace signs in with the account system you choose here.</p>
+            <h2>{t('auth.onboarding.account.title', { step: step + 1 })}</h2>
+            <p>{t('auth.onboarding.account.hint')}</p>
             <ul>
               {state.providers.map((provider) => (
                 <ListRow
@@ -237,10 +244,10 @@ export function OnboardingPage({ authError }: { authError?: string | null | unde
                   title={provider.name}
                   meta={
                     !provider.enabled
-                      ? 'Not offered by this deployment'
+                      ? t('auth.onboarding.account.notOffered')
                       : provider.configured
-                        ? 'Ready'
-                        : 'Needs the application details'
+                        ? t('auth.onboarding.account.ready')
+                        : t('auth.onboarding.account.needsDetails')
                   }
                   trailing={
                     !provider.enabled ? undefined : provider.configured ? (
@@ -249,11 +256,11 @@ export function OnboardingPage({ authError }: { authError?: string | null | unde
                         disabled={busy}
                         onClick={() => void chooseProvider(provider.id)}
                       >
-                        {state.selectedProvider === provider.id ? 'Chosen' : `Use ${provider.name}`}
+                        {state.selectedProvider === provider.id ? t('auth.onboarding.account.chosen') : t('auth.onboarding.account.use', { name: provider.name })}
                       </Btn>
                     ) : (
                       <Btn variant="accent" disabled={busy} onClick={() => setEditing(provider.id)}>
-                        Add the details
+                        {t('auth.onboarding.account.addDetails')}
                       </Btn>
                     )
                   }
@@ -265,21 +272,20 @@ export function OnboardingPage({ authError }: { authError?: string | null | unde
 
         {editingProvider && !state.setupRequired ? (
           <section>
-            <h2>{step + 2}. Add the application details</h2>
+            <h2>{t('auth.onboarding.details.title', { step: step + 2 })}</h2>
             <p>
-              Register this address in {editingProvider.name}, then type the application key and the application
-              secret here.
+              <Message id="auth.onboarding.details.hint" values={{ name: editingProvider.name }} />
             </p>
             <p className="mono">{editingProvider.callbackUrl}</p>
-            <Field label="Application key">
+            <Field label={t('auth.onboarding.details.key')}>
               <TextInput
                 autoComplete="off"
                 onChange={(event) => setClientId(event.target.value)}
-                placeholder="The key from the application page"
+                placeholder={t('auth.onboarding.details.keyPlaceholder')}
                 value={clientId}
               />
             </Field>
-            <Field label="Application secret">
+            <Field label={t('auth.onboarding.details.secret')}>
               <TextInput
                 autoComplete="off"
                 onChange={(event) => setClientSecret(event.target.value)}
@@ -292,15 +298,17 @@ export function OnboardingPage({ authError }: { authError?: string | null | unde
               disabled={busy || clientId.trim().length === 0 || clientSecret.trim().length === 0}
               onClick={() => void saveDetails(editingProvider.id)}
             >
-              {busy ? 'Saving…' : 'Save the details'}
+              {busy ? t('auth.onboarding.details.saving') : t('auth.onboarding.details.save')}
             </Btn>
           </section>
         ) : null}
 
         {selected && !state.setupRequired ? (
           <section>
-            <h2>{editingProvider ? step + 3 : step + 2}. Sign in</h2>
-            <p>Sign in with {selected.name}. That account becomes the administrator.</p>
+            <h2>{t('auth.onboarding.signIn.title', { step: editingProvider ? step + 3 : step + 2 })}</h2>
+            <p>
+              <Message id="auth.onboarding.signIn.hint" values={{ name: selected.name }} />
+            </p>
             <a
               className="ui-action ui-action--accent ui-action--md"
               href={getProviderLoginUrl(selected.startUrl)}
@@ -310,6 +318,11 @@ export function OnboardingPage({ authError }: { authError?: string | null | unde
             </a>
           </section>
         ) : null}
+
+        {/* Until the administrator exists, this is the only place to choose the language. */}
+        <div className="auth-language">
+          <LanguageControl />
+        </div>
       </PageBody>
     </main>
   );

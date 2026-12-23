@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import { highlight } from '../components/highlight';
+import { useLocale, useT } from '../i18n';
 import { WORK_SEARCH_QUERY } from '../work/queries';
 import { matchLabel } from '../work/search-labels';
 import type { WorkSearchQueryData } from '../work/types';
@@ -10,6 +11,8 @@ import type { WorkSearchQueryData } from '../work/types';
 export interface PaletteAction {
   description?: string;
   group: string;
+  /** The group's stable name, for when `group` is shown in the app's language. */
+  groupId?: string;
   hint?: string;
   id: string;
   label: string;
@@ -33,6 +36,8 @@ export function CommandPalette({
   open: boolean;
 }) {
   const navigate = useNavigate();
+  const t = useT();
+  const locale = useLocale();
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -67,7 +72,8 @@ export function CommandPalette({
       id: `issue-${hit.issue.id}`,
       label: `${hit.issue.identifier} · ${hit.issue.title}`,
       description: hit.snippet ?? `${hit.issue.team.key} · ${hit.issue.state.name}`,
-      group: 'Issues',
+      group: t('shell.palette.group.issues'),
+      groupId: 'issues',
       // A title or number match shows the state, unless the snippet came from a file (INV-1117).
       hint: (hit.matchedField === 'title' || hit.matchedField === 'identifier') && !hit.attachmentFilename
         ? hit.issue.state.name
@@ -75,12 +81,13 @@ export function CommandPalette({
       run: () => navigate(`/issue/${hit.issue.id}`),
     }));
     const serverIds = new Set(serverIssues.map((action) => action.id));
+    const groupOf = (action: PaletteAction) => action.groupId ?? action.group;
     return [
-      ...localMatches.filter((action) => action.group !== 'Issues'),
+      ...localMatches.filter((action) => groupOf(action) !== 'issues'),
       ...serverIssues,
-      ...localMatches.filter((action) => action.group === 'Issues' && !serverIds.has(action.id)),
+      ...localMatches.filter((action) => groupOf(action) === 'issues' && !serverIds.has(action.id)),
     ];
-  }, [actions, navigate, query, searchHits]);
+  }, [actions, locale, navigate, query, searchHits, t]);
 
   useEffect(() => {
     if (!open) {
@@ -157,26 +164,26 @@ export function CommandPalette({
   const waitingForSearch = query.trim().length > 0 && (searching || searchText !== query.trim()) && !searchHits;
 
   return (
-    <div className="command-palette" role="dialog" aria-modal="true" aria-label="Command palette">
+    <div className="command-palette" role="dialog" aria-modal="true" aria-label={t('shell.palette.label')}>
       <button
         type="button"
         className="command-palette__backdrop"
-        aria-label="Close command palette"
+        aria-label={t('shell.palette.close')}
         onClick={onClose}
       />
       <section className="command-palette__panel">
         <div className="command-palette__search-row">
           <input
             ref={inputRef}
-            aria-label="Search commands"
+            aria-label={t('shell.palette.searchLabel')}
             className="command-palette__input"
-            placeholder="Type a command or search issues…"
+            placeholder={t('shell.palette.placeholder')}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
           />
           <span className="command-palette__hint">Esc</span>
         </div>
-        <div className="command-palette__results" role="listbox" aria-label="Command results">
+        <div className="command-palette__results" role="listbox" aria-label={t('shell.palette.results')}>
           {filteredActions.length > 0 ? (
             groupedActions.map(([group, actionsInGroup]) => (
               <section key={group} className="command-palette__group">
@@ -207,20 +214,20 @@ export function CommandPalette({
               </section>
             ))
           ) : waitingForSearch ? (
-            <p className="command-palette__empty">Searching all work…</p>
+            <p className="command-palette__empty">{t('shell.palette.searching')}</p>
           ) : (
-            <p className="command-palette__empty">No matching commands or issues.</p>
+            <p className="command-palette__empty">{t('shell.palette.empty')}</p>
           )}
         </div>
         <footer className="command-palette__footer">
           <span>
             <kbd>↑</kbd>
             <kbd>↓</kbd>
-            Navigate
+            {t('shell.palette.navigate')}
           </span>
           <span>
             <kbd>↵</kbd>
-            Open
+            {t('shell.palette.open')}
           </span>
           {query.trim() ? (
             // The palette shows the top hits; the page lists all of them, with filters (INV-926).
@@ -232,11 +239,11 @@ export function CommandPalette({
                 onClose();
               }}
             >
-              View all results →
+              {t('shell.palette.viewAll')}
             </button>
           ) : null}
           <span className="command-palette__footer-copy">
-            {waitingForSearch && filteredActions.length > 0 ? 'Searching all work…' : 'Searches titles, descriptions, contracts and comments'}
+            {waitingForSearch && filteredActions.length > 0 ? t('shell.palette.searching') : t('shell.palette.footer')}
           </span>
         </footer>
       </section>

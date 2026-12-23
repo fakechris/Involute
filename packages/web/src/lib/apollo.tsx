@@ -11,6 +11,7 @@ import { RetryLink } from '@apollo/client/link/retry';
 import type { PropsWithChildren } from 'react';
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { VIEWER_ASSERTION_HEADER } from '@turnkeyai/involute-shared';
+import { localeHeaders } from '../i18n';
 import { rateLimitRetryAfterSeconds, reportRateLimited, saveFailureMessage } from './rate-limit';
 import { readLocalStorageValue } from './storage';
 
@@ -209,6 +210,8 @@ export function createApolloClient(onAuthenticationError?: () => void) {
         ...viewerHeaders,
         // Names the request on the server's rate-limit diagnosis page (INV-2406).
         ...(operation.operationName ? { [OPERATION_NAME_HEADER]: operation.operationName } : {}),
+        // The language the app shows, for the text the server composes (INV-3475).
+        ...localeHeaders(),
       },
     };
   });
@@ -340,7 +343,7 @@ export function AppApolloProvider({ children }: PropsWithChildren) {
       if (checking || document.visibilityState === 'hidden') return;
       checking = true;
       try {
-        const response = await fetch(`${getServerBaseUrl()}/auth/session`, { credentials: 'include' });
+        const response = await fetch(`${getServerBaseUrl()}/auth/session`, { credentials: 'include', headers: localeHeaders() });
         const session = response.ok ? ((await response.json()) as { authenticated?: boolean }) : null;
         if (session?.authenticated) {
           setAuthenticationFailed(false);

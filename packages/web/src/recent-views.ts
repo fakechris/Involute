@@ -1,3 +1,5 @@
+import { t, type PlainMessageKey } from './i18n';
+
 export interface RecentViewEntry {
   path: string;
   label: string;
@@ -7,18 +9,19 @@ export interface RecentViewEntry {
 export const RECENT_VIEWS_STORAGE_KEY = 'involute.recentViews';
 export const RECENT_VIEWS_CAP = 8;
 
-const PATHNAME_LABELS: Record<string, string> = {
-  '/': 'Board',
-  '/backlog': 'Backlog',
-  '/candidates': 'Candidates',
-  '/in-review': 'In Review',
-  '/bugs': 'Bugs',
-  '/incidents': 'Incidents',
-  '/graph': 'Graph',
-  '/inbox': 'Activity',
-  '/my-issues': 'My Issues',
-  '/views': 'Views',
-  '/projects': 'Projects',
+/** Where a view lives, by the message that names it; read in the language the app shows. */
+const PATHNAME_LABELS: Record<string, PlainMessageKey> = {
+  '/': 'shell.nav.board',
+  '/backlog': 'shell.nav.backlog',
+  '/candidates': 'shell.nav.candidates',
+  '/in-review': 'shell.nav.inReview',
+  '/bugs': 'shell.nav.bugs',
+  '/incidents': 'shell.nav.incidents',
+  '/graph': 'shell.nav.graph',
+  '/inbox': 'shell.nav.activity',
+  '/my-issues': 'shell.nav.myIssues',
+  '/views': 'shell.nav.views',
+  '/projects': 'shell.nav.projects',
 };
 
 // Pages for changing settings or a roster, not work views worth returning to.
@@ -35,36 +38,71 @@ function shortProjectName(repository: string): string {
   return shortName || repository;
 }
 
-export function deriveViewLabel(pathname: string, search: string): string | null {
-  let baseLabel = PATHNAME_LABELS[pathname];
+/** What names a view, before the language is applied. */
+interface ViewParts {
+  base: PlainMessageKey;
+  team: string | null;
+  project: string | null;
+  issue: string | null;
+}
 
-  if (!baseLabel) {
+function viewParts(pathname: string, search: string): ViewParts | null {
+  let base = PATHNAME_LABELS[pathname];
+
+  if (!base) {
     if (/^\/(issue|issues|work)\/[^/]+$/.test(pathname)) {
-      baseLabel = 'Work';
+      base = 'shell.recent.work';
     } else {
       return null;
     }
   }
 
-  let label = baseLabel;
   const params = new URLSearchParams(search);
-
-  const team = params.get('team');
-  if (team) {
-    label += ` · ${team}`;
-  }
-
   const project = params.get('project');
-  if (project && project !== 'all') {
-    label += project === '__none__' ? ' · No project' : ` · ${shortProjectName(project)}`;
+
+  return { base, team: params.get('team'), project: project && project !== 'all' ? project : null, issue: params.get('issue') };
+}
+
+/** The view's name in the language the app shows. */
+export function deriveViewLabel(pathname: string, search: string): string | null {
+  const parts = viewParts(pathname, search);
+  if (!parts) {
+    return null;
   }
 
-  const issue = params.get('issue');
-  if (issue) {
-    label += ` · ${issue}`;
+  let label = t(parts.base);
+
+  if (parts.team) {
+    label += t('shell.recent.suffix', { name: parts.team });
+  }
+
+  if (parts.project) {
+    label += parts.project === '__none__' ? t('shell.recent.noProject') : t('shell.recent.suffix', { name: shortProjectName(parts.project) });
+  }
+
+  if (parts.issue) {
+    label += t('shell.recent.suffix', { name: parts.issue });
   }
 
   return label;
+}
+
+/**
+ * The title a view shows now, read from where it leads. A title stored by an
+ * earlier build is only used when its path is not a view any more.
+ */
+function viewTitle(entry: RecentViewEntry): string {
+  const queryAt = entry.path.indexOf('?');
+  return deriveViewLabel(queryAt < 0 ? entry.path : entry.path.slice(0, queryAt), queryAt < 0 ? '' : entry.path.slice(queryAt + 1)) ?? entry.label;
+}
+
+/**
+ * The same page, or the same title. Titles are compared in the language shown
+ * now, never as stored: a view visited in English and again in Chinese is one
+ * view, not two.
+ */
+function sameView(left: RecentViewEntry, right: RecentViewEntry): boolean {
+  return left.path === right.path || viewTitle(left) === viewTitle(right);
 }
 
 export function pushRecentView(
@@ -74,7 +112,7 @@ export function pushRecentView(
 ): RecentViewEntry[] {
   return [
     entry,
-    ...list.filter((item) => item.path !== entry.path && item.label !== entry.label),
+    ...list.filter((item) => !sameView(item, entry)),
   ].slice(0, cap);
 }
 
@@ -105,19 +143,14 @@ export function readRecentViews(storage: StorageLike): RecentViewEntry[] {
     if (!Array.isArray(parsed)) {
       return [];
     }
-    const seenPaths = new Set<string>();
-    const seenLabels = new Set<string>();
-    return parsed
-      .filter(isRecentViewEntry)
-      // Drop configuration pages stored by earlier builds, and repeated titles.
-      .filter((item) => !isConfigurationPath(item.path))
-      .filter((item) => {
-        if (seenPaths.has(item.path) || seenLabels.has(item.label)) return false;
-        seenPaths.add(item.path);
-        seenLabels.add(item.label);
-        return true;
-      })
-      .slice(0, RECENT_VIEWS_CAP);
+    const kept: RecentViewEntry[] = [];
+    for (const item of parsed) {
+      if (!isRecentViewEntry(item) || isConfigurationPath(item.path)) continue;
+      // Configuration pages were stored by earlier builds; so was the same view
+      // twice, once per language, before titles were told apart without one.
+      if (!kept.some((existing) => sameView(existing, item))) kept.push(item);
+    }
+    return kept.slice(0, RECENT_VIEWS_CAP);
   } catch {
     return [];
   }
