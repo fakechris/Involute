@@ -31,7 +31,7 @@ export const WORK_LINKS_QUERY = gql`
   query WorkLinks($id: String!) {
     workContext(id: $id) {
       work { id repository repositoryProvider repositoryHost pullRequests { repository number url title state mergeSha updatedAt } }
-      runs { id publicId status repository commitSha pullRequestNumber externalUrl startedAt }
+      runs { id publicId status repository commitSha noCommitReason pullRequestNumber externalUrl startedAt }
       evidence { id runId kind url summary createdAt retractedAt verifications { id status failureCode observedAt } }
     }
   }
@@ -43,6 +43,7 @@ interface LinkRun {
   status: string;
   repository: string | null;
   commitSha: string | null;
+  noCommitReason?: string | null;
   pullRequestNumber: number | null;
   externalUrl: string | null;
   startedAt: string;
@@ -156,7 +157,10 @@ export function WorkLinks({ workId }: { workId: string }) {
     const source = linkSource(link.url);
     groups.set(source, [...(groups.get(source) ?? []), link]);
   }
-  const linkedRuns = runs.filter((run) => run.commitSha || (run.externalUrl && isCodeHost(run.externalUrl, workHost)));
+  // Every run is a delivery worth showing: a run that recorded no commit is
+  // still what happened on this work item, and hiding it made the delivery
+  // invisible (INV-3501).
+  const linkedRuns = runs;
   const total = pullRequests.length + linkedRuns.length + codeEvidence.length + outside.length;
 
   return (
@@ -164,7 +168,7 @@ export function WorkLinks({ workId }: { workId: string }) {
       <h2>Commits & links · {total}</h2>
       {total === 0 ? (
         <p className="observation-hint">
-          No commit, pull request or link recorded yet{context.work.repository ? ` for ${context.work.repository}` : ''}. Runs that report a commit and PR, and evidence attached to the work, show here.
+          No commit, pull request or link recorded yet{context.work.repository ? ` for ${context.work.repository}` : ''}. Every run and every piece of evidence attached to the work show here.
         </p>
       ) : null}
       {pullRequests.length ? <PullRequestList pullRequests={pullRequests} repository={work.repository} /> : null}
@@ -190,6 +194,11 @@ export function WorkLinks({ workId }: { workId: string }) {
                   )
                 ) : null}
                 {run.externalUrl && isCodeHost(run.externalUrl, workHost) ? <Href url={run.externalUrl} workHost={workHost}>{run.externalUrl}</Href> : null}
+                {!run.commitSha && run.noCommitReason ? (
+                  <span className="observation-card__meta" title={run.noCommitReason}>No commit: {run.noCommitReason}</span>
+                ) : !run.commitSha && !run.externalUrl ? (
+                  <span className="observation-card__meta" title="This delivery named no commit and no link.">no commit recorded</span>
+                ) : null}
               </li>
             );
           })}

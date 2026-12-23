@@ -29,6 +29,8 @@ import {
   WORKFLOW_STATE_TEAM_UPDATE_MISMATCH_MESSAGE,
   WORK_COMMIT_REQUIRES_ACCEPTANCE_MESSAGE,
   WORK_CONTRACT_UPDATE_FORBIDDEN_MESSAGE,
+  WORK_UPDATE_REVIEW_REQUIRES_RUN_REPORT_MESSAGE,
+  WORK_UPDATE_STARTED_REQUIRES_CLAIM_MESSAGE,
   PROJECT_ALIAS_FORMAT_MESSAGE,
   PROJECT_ALIAS_KIND_MESSAGE,
   PROJECT_ALIAS_TAKEN_MESSAGE,
@@ -473,6 +475,23 @@ export async function updateIssue(
           researchClosedByAgent = true;
         } else {
           assertActorCan(actor.actorKind, 'accept');
+        }
+      }
+
+      // INV-3509: committed work enters In Progress through work_claim and
+      // In Review through run_report(completed), so who is working and what
+      // was delivered stay structured instead of bypassed via work_update.
+      // Incidents still move to In Review via work_update(resolved_at).
+      if (
+        actor.actorKind === 'AGENT' &&
+        existingIssue.commitmentStatus === 'COMMITTED' &&
+        state.id !== existingIssue.stateId
+      ) {
+        if (state.type === 'STARTED') {
+          throw createValidationError(WORK_UPDATE_STARTED_REQUIRES_CLAIM_MESSAGE);
+        }
+        if (state.type === 'REVIEW' && !(await isIncidentWork(transaction, existingIssue.id))) {
+          throw createValidationError(WORK_UPDATE_REVIEW_REQUIRES_RUN_REPORT_MESSAGE);
         }
       }
 

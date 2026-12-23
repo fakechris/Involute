@@ -14,7 +14,7 @@ Starting work, hitting a blocker, or finishing a claim.
 ## How
 
 - `work_id` + `status` (`running` | `blocked` | `completed`) + short `phase` / `summary`.
-- `completed` also says what the run leaves behind (INV-1231): `followups: { work_ids: ["INV-123"] }` for work it led to — propose or file it first; each is linked DISCOVERED_DURING — or `followups: { none_reason: "..." }`. Missing: a warning until 2026-11-17, refused after. CLI: `--followups INV-1,INV-2` or `--none-left "..."`.
+- `completed` also says what the run leaves behind (INV-1231): `followups: { work_ids: ["<TEAM>-123"] }` for work it led to — propose or file it first; each is linked DISCOVERED_DURING — or `followups: { none_reason: "..." }`. Missing: a warning until 2026-11-17, refused after. CLI: `--followups <TEAM>-1,<TEAM>-2` or `--none-left "..."`.
 - Use `idempotency_key` for safe retries.
 - Reuse `run_id` when continuing the same run.
 - **No secrets** in summaries.
@@ -34,7 +34,7 @@ When a `completed` run went through any review (local codex, PR bots, a person),
 - **source** — who raised it (e.g. `codex r2`, `coderabbit #515:491`, a person's handle);
 - **finding** — one-line summary;
 - **reason** — why not now (out of scope, pre-existing, cost exceeds the stake, disagree because …);
-- **where it went** — a new `INV-n`, `won't do`, or `answered in the PR`.
+- **where it went** — a new `<TEAM>-<n>`, `won't do`, or `answered in the PR`.
 
 If nothing was declined, write `Declined findings: none.` Fixed findings need no entry here; the commits and PR already show them. A deferral that needs follow-up gets its own item first, and the receipt names it.
 

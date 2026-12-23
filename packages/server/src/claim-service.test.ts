@@ -23,6 +23,7 @@ import {
   AGENT_PROPOSE_PARENT_REJECTED_MESSAGE,
   AGENT_PROPOSE_PARENT_REQUIRED_MESSAGE,
   RESEARCH_INITIAL_DONE_ONLY_MESSAGE,
+  WORK_UPDATE_STARTED_REQUIRES_CLAIM_MESSAGE,
 } from './errors.ts';
 import { claimWork, commitWork, proposeWork, rejectWork } from './claim-service.ts';
 import { commitBlockers } from './commit-blockers.ts';
@@ -490,11 +491,20 @@ describe('claim service', () => {
       { actorId: human.id, actorKind: 'HUMAN', surface: 'test' },
     );
 
+    await expect(
+      updateIssue(
+        prisma,
+        committed.id,
+        { stateId: inProgress.id },
+        { actorId: agent.id, actorKind: 'AGENT', surface: 'mcp' },
+      ),
+    ).rejects.toThrow(WORK_UPDATE_STARTED_REQUIRES_CLAIM_MESSAGE);
+
     await updateIssue(
       prisma,
       committed.id,
       { stateId: inProgress.id },
-      { actorId: agent.id, actorKind: 'AGENT', surface: 'mcp' },
+      { actorId: human.id, actorKind: 'HUMAN', surface: 'web' },
     );
 
     expect(await prisma.workClaim.findUnique({ where: { workId: committed.id } })).toBeNull();
