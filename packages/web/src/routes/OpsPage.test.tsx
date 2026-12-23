@@ -3,6 +3,8 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  IMPORT_BATCHES_QUERY,
+  IMPORT_BATCH_ROLLBACK_MUTATION,
   OPS_INBOUND_REPLAY_MUTATION,
   OPS_SYNC_DEAD_LETTER_CLEAR_MUTATION,
   WEBHOOK_CREATE_MUTATION,
@@ -18,7 +20,34 @@ const mutationFor = (doc: unknown) => {
 let refused = false;
 
 vi.mock('@apollo/client/react', () => ({
-  useQuery: vi.fn(() => ({
+  useQuery: vi.fn((doc: unknown) => {
+    if (doc === IMPORT_BATCHES_QUERY) {
+      return {
+        data: refused
+          ? undefined
+          : {
+              importBatches: [
+                {
+                  id: 'batch-1',
+                  sourceType: 'INVOLUTE_BUNDLE',
+                  sourceOrigin: 'https://source.example.com',
+                  targetTeamId: 'team-1',
+                  targetTeamKey: 'YSH',
+                  targetParentId: null,
+                  status: 'APPLIED',
+                  summary: { counts: { issuesCreated: 3 } },
+                  createdAt: '2026-09-27T00:00:00.000Z',
+                  completedAt: '2026-09-27T00:01:00.000Z',
+                  rolledBackAt: null,
+                },
+              ],
+            },
+        loading: false,
+        error: undefined,
+        refetch: vi.fn(),
+      };
+    }
+    return {
     data: refused
       ? undefined
       : {
@@ -38,7 +67,7 @@ vi.mock('@apollo/client/react', () => ({
     loading: false,
     error: refused ? { message: 'The ops page and its actions are for workspace admins.', errors: [{ extensions: { code: 'FORBIDDEN' } }] } : undefined,
     refetch: vi.fn(),
-  })),
+  };}),
   useLazyQuery: vi.fn(() => [vi.fn(), { data: undefined, loading: false, error: undefined }]),
   useMutation: vi.fn((doc: unknown) => [mutationFor(doc), { loading: false }]),
 }));
@@ -102,6 +131,18 @@ describe('the ops page (INV-796)', () => {
       }),
     );
     expect(await screen.findByRole('status')).toHaveTextContent('s3cret');
+  });
+
+  it('lists import batches and rolls back an applied batch', async () => {
+    mutationFor(IMPORT_BATCH_ROLLBACK_MUTATION).mockResolvedValue({
+      data: { importBatchRollback: { success: true, message: 'Batch rolled back.' } },
+    });
+    renderPage();
+    expect(await screen.findByLabelText('Import batches')).toHaveTextContent('https://source.example.com');
+    fireEvent.click(screen.getByRole('button', { name: 'Roll back batch' }));
+    await waitFor(() =>
+      expect(mutationFor(IMPORT_BATCH_ROLLBACK_MUTATION)).toHaveBeenCalledWith({ variables: { batchId: 'batch-1' } }),
+    );
   });
 
   it('tells a non-admin the page is not for them when the server refuses', async () => {

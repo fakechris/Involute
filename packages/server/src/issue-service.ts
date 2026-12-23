@@ -1,6 +1,7 @@
 import { reserveWorkIdempotency, hashIdempotencyRequest, completeWorkIdempotency } from './idempotency.js';
 import { resolveRepositoryFields } from './repository-identity.js';
 import { allocateNextIssueIdentifier } from './identifier-alias.js';
+import { assertProjectNotFrozen } from './project-freeze.js';
 import { syncAutoAcceptBugsPolicy } from './autonomy-service.js';
 import { validProjectWebOrigins } from './web-origins.js';
 import type { BugReproducibility, Comment, FieldDefinition, Issue, IssueSeverity, Prisma, PrismaClient, WorkflowState, WorkflowStateType, WorkResolution } from '@prisma/client';
@@ -330,6 +331,7 @@ export async function updateIssue(
 ): Promise<Issue> {
   // Inside a caller's transaction (accepting a contract amendment, INV-869) the
   // update joins it, so the caller's own writes commit or roll back with it.
+  await assertProjectNotFrozen(prisma, id);
   const inTransaction = <T>(run: (transaction: Prisma.TransactionClient) => Promise<T>): Promise<T> =>
     '$transaction' in prisma ? prisma.$transaction(run) : run(prisma);
   return inTransaction(async (transaction) => {
@@ -1017,6 +1019,7 @@ export async function createComment(
   input: CreateCommentInput,
   userId: string,
 ): Promise<Comment> {
+  await assertProjectNotFrozen(prisma, input.issueId);
   const issue = await prisma.issue.findUnique({
     where: {
       id: input.issueId,

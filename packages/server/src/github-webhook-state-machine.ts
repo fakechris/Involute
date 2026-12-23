@@ -11,6 +11,7 @@
 import type { Prisma, WorkflowStateType } from '@prisma/client';
 
 import { isIncidentWork } from './labels.js';
+import { findFrozenProjectAncestor } from './project-freeze.js';
 import { GITHUB_WEBHOOK_ACTOR, ensureServiceActor, type ServiceActorSpec } from './service-actors.js';
 import { recordWorkAudit, selectIssueSnapshot, type WriteActor } from './work-service.js';
 
@@ -155,6 +156,10 @@ export async function applyMonotonicForward(
   tx: TransactionClient,
   input: MonotonicForwardInput,
 ): Promise<StateTransitionResult> {
+  const frozenProject = await findFrozenProjectAncestor(tx, input.issueId);
+  if (frozenProject) {
+    return { applied: false, reason: 'project-frozen', issueId: input.issueId };
+  }
   const isNewEvent = await recordEventLog(tx, {
     issueId: input.issueId,
     eventSourceKey: input.eventSourceKey,
@@ -306,6 +311,10 @@ export async function applyProvenanceRollback(
   tx: TransactionClient,
   input: ProvenanceRollbackInput,
 ): Promise<StateTransitionResult> {
+  const frozenProject = await findFrozenProjectAncestor(tx, input.issueId);
+  if (frozenProject) {
+    return { applied: false, reason: 'project-frozen', issueId: input.issueId };
+  }
   const isNewEvent = await recordEventLog(tx, {
     issueId: input.issueId,
     eventSourceKey: input.eventSourceKey,

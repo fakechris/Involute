@@ -134,6 +134,56 @@ export interface TraceabilityAuditData {
   };
 }
 
+export const IMPORT_BATCHES_QUERY = gql`
+  query ImportBatches($limit: Int) {
+    importBatches(limit: $limit) {
+      id
+      sourceType
+      sourceOrigin
+      targetTeamId
+      targetTeamKey
+      targetParentId
+      status
+      summary
+      createdAt
+      completedAt
+      rolledBackAt
+    }
+  }
+`;
+
+export const IMPORT_BATCH_ROLLBACK_MUTATION = gql`
+  mutation ImportBatchRollback($batchId: ID!) {
+    importBatchRollback(batchId: $batchId) {
+      success
+      message
+      batch {
+        id
+        status
+        rolledBackAt
+      }
+    }
+  }
+`;
+
+export interface ImportBatchItem {
+  id: string;
+  sourceType: string;
+  sourceOrigin: string;
+  targetTeamId: string;
+  targetTeamKey: string;
+  targetParentId: string | null;
+  status: string;
+  summary: Record<string, unknown> | null;
+  createdAt: string;
+  completedAt: string | null;
+  rolledBackAt: string | null;
+}
+
+export interface ImportBatchesData {
+  importBatches: ImportBatchItem[];
+}
+
 export interface MutationResult {
   success: boolean;
   message?: string | null;

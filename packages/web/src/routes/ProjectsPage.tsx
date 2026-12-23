@@ -18,6 +18,7 @@ import {
   ISSUE_CREATE_MUTATION,
   ISSUE_UPDATE_MUTATION,
   ISSUE_DELETE_MUTATION,
+  PROJECT_MIGRATION_FREEZE_SET_MUTATION,
 } from '../board/queries';
 import type {
   BoardPageQueryData,
@@ -504,6 +505,7 @@ export function ProjectsPage() {
           onDelete={() => handleDelete(selectedProject.id)}
           navigate={navigate}
           teamKey={currentTeamKey}
+          onChanged={() => void refetch()}
         />
         {projectDialog}
       </>
@@ -608,6 +610,7 @@ function ProjectDetailView({
   onDelete,
   navigate,
   teamKey,
+  onChanged,
 }: {
   project: ProjectIssueSummary;
   onBack: () => void;
@@ -615,6 +618,7 @@ function ProjectDetailView({
   onDelete: () => void;
   navigate: ReturnType<typeof useNavigate>;
   teamKey: string | null;
+  onChanged: () => void;
 }) {
   // What a share holder opens: the board, scoped to this team and project.
   const shareParams = new URLSearchParams({
@@ -690,6 +694,8 @@ function ProjectDetailView({
 
         <ProjectSharing projectId={project.id} shareUrl={shareUrl} />
 
+        <ProjectMigrationFreezePanel project={project} onChanged={onChanged} />
+
         {issues.length > 0 ? (
           <div className="projects-issues">
             {issues.map((issue) => (
@@ -719,5 +725,94 @@ function ProjectDetailView({
         )}
       </PageBody>
     </div>
+  );
+}
+
+function ProjectMigrationFreezePanel({
+  project,
+  onChanged,
+}: {
+  project: ProjectIssueSummary;
+  onChanged: () => void;
+}) {
+  const isFrozen = Boolean(project.migrationFrozenAt);
+  const [origin, setOrigin] = useState(project.migratedToOrigin ?? '');
+  const [root, setRoot] = useState(project.migratedToRoot ?? '');
+  const [error, setError] = useState<string | null>(null);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [setFreeze, freezeState] = useMutation<
+    { projectMigrationFreezeSet: { success: boolean; message?: string | null } },
+    { projectId: string; frozen: boolean; migratedToOrigin?: string | null; migratedToRoot?: string | null }
+  >(PROJECT_MIGRATION_FREEZE_SET_MUTATION);
+  const loading = Boolean(freezeState?.loading);
+
+  async function handleToggle(frozen: boolean) {
+    setError(null);
+    setStatusMessage(null);
+    try {
+      const result = (
+        await setFreeze({
+          variables: {
+            projectId: project.id,
+            frozen,
+            migratedToOrigin: frozen && origin.trim() ? origin.trim() : null,
+            migratedToRoot: frozen && root.trim() ? root.trim() : null,
+          },
+        })
+      ).data?.projectMigrationFreezeSet;
+      if (result?.success) {
+        setStatusMessage(result.message ?? (frozen ? 'Project frozen for cutover.' : 'Project unfrozen.'));
+        onChanged();
+      } else {
+        setError(result?.message ?? 'Could not update freeze state.');
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update freeze state.');
+    }
+  }
+
+  return (
+    <section className="work-context__section" aria-label="Migration cutover">
+      <h3>Migration cutover</h3>
+      {isFrozen ? (
+        <p role="status">
+          This project is frozen read-only since {new Date(project.migrationFrozenAt!).toLocaleString()}.
+          {project.migratedToOrigin ? ` Migrated to ${project.migratedToOrigin}` : ''}
+          {project.migratedToRoot ? ` (${project.migratedToRoot})` : ''}.
+        </p>
+      ) : (
+        <div className="request-actions">
+          <Field label="Target instance URL">
+            <TextInput
+              aria-label="Target instance URL"
+              value={origin}
+              onChange={(e) => setOrigin(e.target.value)}
+              placeholder="https://internal.example.com"
+            />
+          </Field>
+          <Field label="Target root identifier">
+            <TextInput
+              aria-label="Target root identifier"
+              value={root}
+              onChange={(e) => setRoot(e.target.value)}
+              placeholder="Target project key"
+            />
+          </Field>
+        </div>
+      )}
+      <div className="request-actions">
+        {isFrozen ? (
+          <Btn variant="subtle" size="sm" disabled={loading} onClick={() => void handleToggle(false)}>
+            Unfreeze project
+          </Btn>
+        ) : (
+          <Btn variant="subtle" size="sm" disabled={loading} onClick={() => void handleToggle(true)}>
+            Freeze for cutover
+          </Btn>
+        )}
+      </div>
+      {error ? <p role="alert">{error}</p> : null}
+      {statusMessage ? <p role="status">{statusMessage}</p> : null}
+    </section>
   );
 }

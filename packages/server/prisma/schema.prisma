@@ -461,6 +461,10 @@ model Issue {
   // INV-1075: on a PROJECT, bugs whose fix GitHub confirms (merged, checks green)
   // are accepted by the Auto-Accept Gate. Off by default; only people turn it on.
   autoAcceptBugs    Boolean           @default(false)
+  // INV-3493: project-level read-only freeze during online migration cutover.
+  migrationFrozenAt DateTime?
+  migratedToOrigin  String?
+  migratedToRoot    String?
   // INV-1146: on a PROJECT, the web origins (scheme://host[:port]) its app is
   // served from, so the bug-capture extension can route a report to it.
   webOrigins        String[]          @default([])

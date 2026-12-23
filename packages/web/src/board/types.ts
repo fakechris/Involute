@@ -897,6 +897,9 @@ export interface ProjectIssueSummary {
   webOrigins?: string[];
   /** Resolved autonomy of the project's work (INV-1489). */
   autonomy?: { level: number; source: string; name: string; requested: number; requestedBy: string; observing?: boolean } | null;
+  migrationFrozenAt?: string | null;
+  migratedToOrigin?: string | null;
+  migratedToRoot?: string | null;
   priority: number;
   kind: 'PROJECT';
   createdAt: string;

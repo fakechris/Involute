@@ -1,5 +1,7 @@
 import { commitBlockers } from './commit-blockers.js';
+import { rollbackImportBatch } from './bundle-import.js';
 import { loadPreviousIdentifiers, normalizeIdentifierKey } from './identifier-alias.js';
+import { setProjectMigrationFreeze } from './project-freeze.js';
 import { deliveryLinksMissingWarning } from './delivery-links.js';
 import { readCoverageHints } from './semantic-coverage.js';
 import { triageService, triageSuggestionStats, type TriageFeedbackInput } from './semantic-triage.js';
@@ -632,6 +634,8 @@ const typeDefs = /* GraphQL */ `
     webhooks(teamId: String!): [WebhookSubscriptionRecord!]!
     "Sync, inbound queue, outbox and webhooks at a glance; admins only (INV-796)."
     opsOverview: OpsOverview!
+    "Recent native bundle import batches for admin review and rollback (INV-3493)."
+    importBatches(limit: Int): [ImportBatchRecord!]!
     notifications(first: Int, after: String, unreadOnly: Boolean): NotificationConnection!
     unreadNotificationCount: Int!
   }
@@ -788,6 +792,10 @@ const typeDefs = /* GraphQL */ `
     workflowStateUpdate(id: String!, input: WorkflowStateUpdateInput!): WorkflowStateMutationPayload!
     workflowStateDelete(id: String!): WorkflowStateDeletePayload!
     userSetGlobalRole(userId: String!, role: GlobalRole!, reason: String): UserRolePayload!
+    "Freeze or unfreeze a PROJECT node read-only during migration cutover; admins only (INV-3493)."
+    projectMigrationFreezeSet(projectId: ID!, frozen: Boolean!, migratedToOrigin: String, migratedToRoot: String): ProjectMigrationFreezePayload!
+    "Safely roll back an applied ImportBatch if no subsequent writes occurred; admins only (INV-3493)."
+    importBatchRollback(batchId: ID!): ImportBatchRollbackPayload!
   }
 
   type Team {
@@ -1120,6 +1128,32 @@ const typeDefs = /* GraphQL */ `
     message: String
   }
 
+  type ImportBatchRecord {
+    id: ID!
+    sourceType: String!
+    sourceOrigin: String!
+    targetTeamId: ID!
+    targetTeamKey: String!
+    targetParentId: ID
+    status: String!
+    summary: Json!
+    createdAt: DateTime!
+    completedAt: DateTime
+    rolledBackAt: DateTime
+  }
+
+  type ImportBatchRollbackPayload {
+    success: Boolean!
+    message: String
+    batch: ImportBatchRecord
+  }
+
+  type ProjectMigrationFreezePayload {
+    success: Boolean!
+    message: String
+    issue: Issue
+  }
+
   type UserRolePayload {
     success: Boolean!
     user: User
@@ -1446,6 +1480,12 @@ const typeDefs = /* GraphQL */ `
     repositoryHost: String
     alias: String
     autoAcceptBugs: Boolean!
+    "PROJECT only (INV-3493): timestamp when frozen read-only for migration cutover."
+    migrationFrozenAt: DateTime
+    "PROJECT only (INV-3493): destination instance origin recorded when frozen."
+    migratedToOrigin: String
+    "PROJECT only (INV-3493): destination root work item identifier recorded when frozen."
+    migratedToRoot: String
     "PROJECT only (INV-1146): the http(s) origins its app is served from, as scheme://host[:port]."
     webOrigins: [String!]!
     "Browser environment captured with a bug report (INV-1146): url, title, viewport, userAgent, colorScheme, appVersion, consoleErrors, failedRequests, element, screenshotAttachmentId, screenshotUrl. Null when none was sent."
@@ -5025,6 +5065,28 @@ const resolvers = {
       ]);
       return { ...overview, webhooks };
     },
+    importBatches: async (_parent: unknown, args: { limit?: number | null }, context: GraphQLContext) => {
+      assertOpsAdmin(context);
+      const take = Math.max(1, Math.min(args.limit ?? 50, 200));
+      const rows = await context.prisma.importBatch.findMany({
+        take,
+        orderBy: { createdAt: 'desc' },
+        include: { targetTeam: { select: { key: true } } },
+      });
+      return rows.map((row) => ({
+        id: row.id,
+        sourceType: row.sourceType,
+        sourceOrigin: row.sourceOrigin,
+        targetTeamId: row.targetTeamId,
+        targetTeamKey: row.targetTeam.key,
+        targetParentId: row.targetParentId,
+        status: row.status,
+        summary: row.summary,
+        createdAt: row.createdAt,
+        completedAt: row.completedAt,
+        rolledBackAt: row.rolledBackAt,
+      }));
+    },
     webhooks: async (
       _parent: unknown,
       args: { teamId: string },
@@ -6187,6 +6249,55 @@ const resolvers = {
         assertSettingsAdmin(context);
         return { label: await createLabel(context.prisma, args.name), success: true as const };
       }, { label: null, success: false as const }),
+    projectMigrationFreezeSet: async (
+      _parent: unknown,
+      args: { projectId: string; frozen: boolean; migratedToOrigin?: string | null; migratedToRoot?: string | null },
+      context: GraphQLContext,
+    ) =>
+      runMutation(async () => {
+        assertOpsAdmin(context);
+        const issue = await setProjectMigrationFreeze(context.prisma, {
+          projectId: args.projectId,
+          frozen: args.frozen,
+          migratedToOrigin: args.migratedToOrigin,
+          migratedToRoot: args.migratedToRoot,
+        });
+        return {
+          success: true as const,
+          message: args.frozen ? 'Project frozen for migration cutover.' : 'Project unfrozen.',
+          issue,
+        };
+      }, { issue: null, success: false as const }),
+    importBatchRollback: async (
+      _parent: unknown,
+      args: { batchId: string },
+      context: GraphQLContext,
+    ) =>
+      runMutation(async () => {
+        assertOpsAdmin(context);
+        await rollbackImportBatch({ prisma: context.prisma, batchId: args.batchId });
+        const row = await context.prisma.importBatch.findUniqueOrThrow({
+          where: { id: args.batchId },
+          include: { targetTeam: { select: { key: true } } },
+        });
+        return {
+          success: true as const,
+          message: 'Import batch rolled back.',
+          batch: {
+            id: row.id,
+            sourceType: row.sourceType,
+            sourceOrigin: row.sourceOrigin,
+            targetTeamId: row.targetTeamId,
+            targetTeamKey: row.targetTeam.key,
+            targetParentId: row.targetParentId,
+            status: row.status,
+            summary: row.summary,
+            createdAt: row.createdAt,
+            completedAt: row.completedAt,
+            rolledBackAt: row.rolledBackAt,
+          },
+        };
+      }, { batch: null, success: false as const }),
     labelUpdate: async (
       _parent: unknown,
       args: { id: string; name: string },

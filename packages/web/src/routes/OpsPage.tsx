@@ -8,6 +8,8 @@ import { Btn } from '../components/Primitives';
 import { EmptyState, InlineError, LoadingState } from '../components/status';
 
 import {
+  IMPORT_BATCHES_QUERY,
+  IMPORT_BATCH_ROLLBACK_MUTATION,
   OPS_INBOUND_REPLAY_MUTATION,
   OPS_OVERVIEW_QUERY,
   OPS_SYNC_DEAD_LETTER_CLEAR_MUTATION,
@@ -16,6 +18,7 @@ import {
   WEBHOOK_DELETE_MUTATION,
   WEBHOOK_ROTATE_SECRET_MUTATION,
   WEBHOOK_UPDATE_MUTATION,
+  type ImportBatchesData,
   type MutationResult,
   type OpsOverviewData,
   type OpsWebhook,
@@ -187,6 +190,11 @@ export function OpsPage() {
             <section id="traceability" className="work-context__section">
               <h2>Traceability audit</h2>
               <TraceabilityAudit />
+            </section>
+
+            <section id="import-batches" className="work-context__section">
+              <h2>Import batches</h2>
+              <ImportBatchesSection />
             </section>
 
             <section id="audit" className="work-context__section">
@@ -466,6 +474,106 @@ function TraceabilityAudit() {
           </ul>
         </>
       ) : null}
+    </div>
+  );
+}
+
+const BATCH_STATUS_LABEL: Record<string, string> = {
+  PENDING: 'Pending',
+  DRY_RUN: 'Dry run',
+  APPLIED: 'Applied',
+  ROLLED_BACK: 'Rolled back',
+  FAILED: 'Failed',
+};
+
+function formatBatchSummary(summary: Record<string, unknown> | null): string {
+  if (!summary) return '—';
+  const counts = summary.counts as Record<string, unknown> | undefined;
+  const created = typeof counts?.issuesCreated === 'number' ? counts.issuesCreated : null;
+  const updated = typeof counts?.issuesUpdated === 'number' ? counts.issuesUpdated : null;
+  const warnings = Array.isArray(summary.warnings) ? summary.warnings.length : 0;
+  const parts: string[] = [];
+  if (created !== null) parts.push(`${created} created`);
+  if (updated !== null && updated > 0) parts.push(`${updated} updated`);
+  if (warnings > 0) parts.push(`${warnings} warnings`);
+  return parts.length > 0 ? parts.join(' · ') : 'Recorded';
+}
+
+function ImportBatchesSection() {
+  const { data, loading, error, refetch } = useQuery<ImportBatchesData>(IMPORT_BATCHES_QUERY, {
+    variables: { limit: 30 },
+    fetchPolicy: 'network-only',
+  });
+  const [runRollback, { loading: rollingBack }] = useMutation<
+    { importBatchRollback: MutationResult },
+    { batchId: string }
+  >(IMPORT_BATCH_ROLLBACK_MUTATION);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionMessage, setActionMessage] = useState<string | null>(null);
+
+  if (loading && !data) return <LoadingState>Loading import batches…</LoadingState>;
+  if (error) return <InlineError>{loadErrorMessage(error)}</InlineError>;
+
+  const batches = data?.importBatches ?? [];
+  if (batches.length === 0) {
+    return <EmptyState size="inline" title="No import batches yet." />;
+  }
+
+  async function handleRollback(batchId: string) {
+    setActionError(null);
+    setActionMessage(null);
+    try {
+      const result = (await runRollback({ variables: { batchId } })).data?.importBatchRollback;
+      if (result?.success) {
+        setActionMessage(result.message ?? 'Batch rolled back.');
+        await refetch();
+      } else {
+        setActionError(result?.message ?? 'Could not roll back batch.');
+      }
+    } catch (err) {
+      setActionError(loadErrorMessage(err) ?? 'Could not roll back batch.');
+    }
+  }
+
+  return (
+    <div>
+      {actionError ? <InlineError>{actionError}</InlineError> : null}
+      {actionMessage ? <p role="status">{actionMessage}</p> : null}
+      <table className="ops-table" aria-label="Import batches">
+        <thead>
+          <tr>
+            <th>Source origin</th>
+            <th>Team</th>
+            <th>Status</th>
+            <th>Summary</th>
+            <th>Created</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {batches.map((batch) => (
+            <tr key={batch.id}>
+              <td className="mono">{batch.sourceOrigin}</td>
+              <td className="mono">{batch.targetTeamKey}</td>
+              <td>{BATCH_STATUS_LABEL[batch.status] ?? batch.status}</td>
+              <td>{formatBatchSummary(batch.summary)}</td>
+              <td>{when(batch.createdAt)}</td>
+              <td>
+                {batch.status === 'APPLIED' ? (
+                  <Btn
+                    variant="subtle"
+                    size="sm"
+                    disabled={rollingBack}
+                    onClick={() => void handleRollback(batch.id)}
+                  >
+                    Roll back batch
+                  </Btn>
+                ) : null}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }

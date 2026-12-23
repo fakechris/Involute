@@ -1,4 +1,5 @@
 import { assertDeliveryExecution } from './delivery-grant.js';
+import { assertProjectNotFrozen } from './project-freeze.js';
 import { resolveRepositoryFields } from './repository-identity.js';
 import { tryAutoCommit } from './autonomy-gate.js';
 import { POLICY_AUDIT } from './autonomy-policy.js';
@@ -360,6 +361,8 @@ export async function proposeWork(
   actor: WriteActor = INTERNAL_WRITE_ACTOR,
 ): Promise<Issue> {
   assertActorCan(actor.actorKind, 'propose');
+  if (input.parentId) await assertProjectNotFrozen(prisma, input.parentId);
+  if (input.relatedWorkId) await assertProjectNotFrozen(prisma, input.relatedWorkId);
   const proposalIsBug = (input.labels ?? []).some((label) => label.trim().toLowerCase() === 'bug');
   const proposalIsIncident = namesIncident(input.labels);
   // An incident's description is its impact statement (INV-1123): say that, not only that the format is wrong.
@@ -1072,6 +1075,7 @@ export async function claimWork(
   input: ClaimWorkInput = {},
   actor: WriteActor = INTERNAL_WRITE_ACTOR,
 ): Promise<{ claim: WorkClaim; work: Issue; claimToken: string | null; resumedRun: ResumedRun | null }> {
+  await assertProjectNotFrozen(prisma, id);
   assertActorCan(actor.actorKind, 'claim');
 
   if (!actor.actorId) {
