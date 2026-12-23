@@ -41,6 +41,7 @@ import {
   processNotificationEmails,
   sweepStaleNotifications,
 } from './notification-email.js';
+import { handleBundleExportRequest } from './bundle-export.js';
 import { handleMcpRequest } from './mcp.js';
 import {
   getRateLimitOptions,
@@ -492,6 +493,40 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
             response.end('Internal server error');
           }
         });
+      return;
+    }
+
+    if (request.method === 'GET' && pathname === '/api/bundle/export') {
+      handleBundleExportRequest({
+        auth: mcpAuth,
+        request,
+        response,
+        uploadsDir,
+      }).catch((error: unknown) => {
+        console.error('Failed to handle bundle export request.', error);
+        if (!response.headersSent) {
+          response.statusCode = 500;
+          response.setHeader('content-type', 'application/json; charset=utf-8');
+          response.end(JSON.stringify({ error: 'Internal server error' }));
+        }
+      });
+      return;
+    }
+
+    if (request.method === 'GET' && pathname === '/api/bundle/export') {
+      handleBundleExportRequest({
+        auth: mcpAuth,
+        request,
+        response,
+        uploadsDir,
+      }).catch((error: unknown) => {
+        console.error('Failed to handle bundle export request.', error);
+        if (!response.headersSent) {
+          response.statusCode = 500;
+          response.setHeader('content-type', 'application/json; charset=utf-8');
+          response.end(JSON.stringify({ error: 'Internal server error' }));
+        }
+      });
       return;
     }
 
