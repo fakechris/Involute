@@ -6,7 +6,11 @@ export type OpsAlertKind =
   | 'github_sync.dead_letter'
   | 'github_inbound.dead_letter'
   | 'github_inbound.payload_conflict'
-  | 'github.pr_unverified_reference';
+  | 'github.pr_unverified_reference'
+  | 'gitlab_sync.dead_letter'
+  | 'gitlab_inbound.dead_letter'
+  | 'gitlab_inbound.payload_conflict'
+  | 'gitlab.unverified_reference';
 
 export interface OpsAlert {
   details: Record<string, unknown>;

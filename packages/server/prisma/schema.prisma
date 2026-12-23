@@ -190,6 +190,8 @@ model Team {
   externalRefs    ExternalOrganizationRef[]
   /// GitHub accounts and organisations this team is connected to (INV-1677).
   githubConnections GitHubConnection[]
+  /// GitLab instances this team connects to (INV-3494).
+  gitlabConnections GitLabConnection[]
   workDeletions   WorkDeletion[]
 
   @@index([key])
@@ -447,6 +449,10 @@ model Issue {
   acceptance        String?
   verification      String?
   repository        String?
+  // INV-3494: code host identity. Null provider/host mean GitHub on github.com
+  // (rows written before GitLab support). GitLab repositories carry both.
+  repositoryProvider String?
+  repositoryHost     String?
   // INV-459: per-project reference alias (e.g. LUM on the lumenbox PROJECT
   // node) — alias-prefixed PR references canonicalize to the team key.
   alias             String?
@@ -1765,6 +1771,34 @@ model GitHubConnection {
 
   @@unique([teamId, provider, accountLogin])
   @@index([accountLogin])
+}
+
+/// A team's connection to one GitLab instance (INV-3494), SaaS or self-hosted.
+/// The token and the per-connection webhook secret are sealed with
+/// INVOLUTE_SECRET_KEY (secret-box.ts); the host may be any hostname.
+model GitLabConnection {
+  id                     String    @id @default(uuid()) @db.Uuid
+  teamId                 String    @db.Uuid
+  team                   Team      @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  provider               String    @default("gitlab")
+  /// scheme://host[:port], no trailing slash, no path.
+  baseUrl                String
+  /// hostname[:port], matched against Issue.repositoryHost and webhook URLs.
+  host                   String
+  /// The GitLab username that owns the token.
+  accountLogin           String
+  tokenEncrypted         String
+  webhookSecretEncrypted String
+  /// ACTIVE | DISCONNECTED
+  status                 String    @default("ACTIVE")
+  lastError              String?
+  lastCheckedAt          DateTime?
+  createdById            String?   @db.Uuid
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+
+  @@unique([teamId, baseUrl])
+  @@index([host])
 }
 
 /// The deployment's own GitHub App (INV-1677), created once by a workspace

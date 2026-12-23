@@ -73,7 +73,7 @@ import { amendmentChanges, proposeContractAmendment } from './contract-amendment
 import { dependencyHints } from './mention-links.js';
 import { RESEARCH_NO_ATTACHMENT_WARNING } from './research-closure.js';
 import { RUN_FOLLOWUPS_WARNING, resolveFollowups } from './run-followups.js';
-import { checkReportedCommit, COMMIT_UNVERIFIED_WARNING, commitNotInRepositoryMessage } from './commit-check.js';
+import { checkReportedCommit, COMMIT_UNVERIFIED_WARNING, commitNotInRepositoryMessage, commitUnverifiedWarning } from './commit-check.js';
 import { repositoryOfCall, resolveInboxRepository } from './inbox-project.js';
 import { noteReportBeyondHandoff, parseHandoff, readHandoff } from './agent-request-handoff-card.js';
 import { researchLacksAttachment, researchLacksDownstream } from './work-hygiene.js';
@@ -562,6 +562,8 @@ async function callMcpAction(
       assignOptional(proposeInput, 'reproducibility', parseReproducibility(args.reproducibility));
       assignOptional(proposeInput, 'foundInSha', parseFoundInSha(args.found_in_sha));
       assignOptional(proposeInput, 'repository', optionalString(args.repository));
+      assignOptional(proposeInput, 'repositoryProvider', optionalString(args.repository_provider));
+      assignOptional(proposeInput, 'repositoryHost', optionalString(args.repository_host));
       assignOptional(proposeInput, 'verification', optionalString(args.verification));
       assignOptional(proposeInput, 'attributes', parseAttributesArg(args.attributes));
       const kind = optionalString(args.kind);
@@ -640,6 +642,8 @@ async function callMcpAction(
       assignOptional(proposeInput, 'parentId', optionalString(args.parent_id));
       assignOptional(proposeInput, 'relatedWorkId', optionalString(args.related_work_id));
       assignOptional(proposeInput, 'repository', optionalString(args.repository));
+      assignOptional(proposeInput, 'repositoryProvider', optionalString(args.repository_provider));
+      assignOptional(proposeInput, 'repositoryHost', optionalString(args.repository_host));
       assignOptional(proposeInput, 'idempotencyKey', optionalString(args.idempotency_key));
       const relatedType = optionalString(args.related_work_type);
       if (relatedType) proposeInput.relatedWorkType = parseWorkLinkType(relatedType, 'related_work_type');
@@ -659,12 +663,19 @@ async function callMcpAction(
       validateFixedBugEvidence(fixed);
       // The fix's commit must be in the repository before anything is filed (INV-2334).
       let commitUnverified = false;
+      let commitProvider: 'github' | 'gitlab' = 'github';
       if (intoReview && fixed.commitSha) {
         const placedBy = optionalString(args.parent_id) ?? optionalString(args.related_work_id);
-        const repository = optionalString(args.repository)
-          ?? (placedBy ? (await requireWork(context.prisma, placedBy).catch(() => null))?.repository ?? null : null);
-        const check = repository ? await checkReportedCommit(context.prisma, repository, fixed.commitSha) : 'unknown';
-        if (check === 'missing') throw createValidationError(commitNotInRepositoryMessage(fixed.commitSha, repository!));
+        const placedWork = placedBy ? await requireWork(context.prisma, placedBy).catch(() => null) : null;
+        const repository = optionalString(args.repository) ?? placedWork?.repository ?? null;
+        const repositoryProvider = optionalString(args.repository_provider) ?? placedWork?.repositoryProvider ?? null;
+        const repositoryHost = optionalString(args.repository_host) ?? placedWork?.repositoryHost ?? null;
+        const provider = repositoryProvider?.trim().toLowerCase() === 'gitlab' ? 'gitlab' : 'github';
+        commitProvider = provider;
+        const check = repository
+          ? await checkReportedCommit(context.prisma, repository, fixed.commitSha, { provider, host: repositoryHost })
+          : 'unknown';
+        if (check === 'missing') throw createValidationError(commitNotInRepositoryMessage(fixed.commitSha, repository!, provider));
         commitUnverified = check === 'unknown';
       }
       const bugActor = { ...writeActorFromViewer(context.viewer, 'mcp'), agentCredentialId: context.agentCredentialId ?? null };
@@ -680,7 +691,7 @@ async function callMcpAction(
       const parent = created.parentId
         ? await context.prisma.issue.findUnique({ where: { id: created.parentId }, select: { identifier: true, kind: true, title: true } })
         : null;
-      if (recorded && commitUnverified) notes.push(COMMIT_UNVERIFIED_WARNING);
+      if (recorded && commitUnverified) notes.push(commitUnverifiedWarning(commitProvider));
       if (parent && !proposeInput.parentId) {
         notes.push(`No parent_id given: placed under ${parent.kind} ${parent.identifier} (${parent.title}), inherited from the related work (norm v1, INV-718). If that is the wrong place, move it with work_update(parent_id).`);
       }
@@ -778,6 +789,7 @@ async function callMcpAction(
         ['description', 'description'], ['outcome', 'outcome'], ['scope', 'scope'],
         ['constraints', 'constraints'], ['acceptance', 'acceptance'],
         ['verification', 'verification'], ['repository', 'repository'],
+        ['repository_provider', 'repositoryProvider'], ['repository_host', 'repositoryHost'],
         ['cycle_id', 'cycleId'], ['alias', 'alias'],
       ] as const) {
         if (args[wire] !== undefined) updateInput[field] = args[wire] === null ? null : requiredString(args[wire], wire);
@@ -979,7 +991,7 @@ async function callMcpAction(
           : []),
         ...(lacksAttachment ? [RESEARCH_NO_ATTACHMENT_WARNING] : []),
         ...(reported.followupsMissing ? [RUN_FOLLOWUPS_WARNING] : []),
-        ...(reported.commitUnverified ? [COMMIT_UNVERIFIED_WARNING] : []),
+        ...(reported.commitUnverified ? [commitUnverifiedWarning(work.repositoryProvider === 'gitlab' ? 'gitlab' : 'github')] : []),
       ];
       // A delegated executor's report beyond its hand-off card is noted on the request (INV-1583).
       const actorId = context.viewer?.id;
@@ -1555,6 +1567,8 @@ const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
           description: 'Identifiers of existing work that waits on this item (this BLOCKS each).',
         },
         repository: { type: 'string' },
+        repository_provider: { type: 'string', description: 'Code host provider: github or gitlab. Inferred from the repository URL or a connected GitLab host when omitted (INV-3494).' },
+        repository_host: { type: 'string', description: 'Code host host[:port] (for example gitlab.example.com); inferred from the repository URL when omitted.' },
         idempotency_key: { type: 'string' },
         source: { type: 'string', description: 'Origin of this candidate; defaults to agent' },
         initial_state: {
@@ -1617,6 +1631,8 @@ const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
           description: 'Defaults to DISCOVERED_DURING when related_work_id is set.',
         },
         repository: { type: 'string' },
+        repository_provider: { type: 'string', description: 'Code host provider: github or gitlab. Inferred from the repository URL or a connected GitLab host when omitted (INV-3494).' },
+        repository_host: { type: 'string', description: 'Code host host[:port]; inferred from the repository URL when omitted.' },
         initial_state: {
           type: 'string',
           description: 'UNSTARTED (Ready, default), STARTED, or REVIEW if already fixed — then pass commit_sha, pr_number or evidence_url and the server records the completed run with that evidence (INV-997). BACKLOG is ignored for bugs.',
@@ -1730,6 +1746,8 @@ const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
         acceptance: { type: ['string', 'null'] },
         verification: { type: ['string', 'null'] },
         repository: { type: ['string', 'null'] },
+        repository_provider: { type: ['string', 'null'], description: 'Code host provider: github or gitlab; null clears with the repository (INV-3494).' },
+        repository_host: { type: ['string', 'null'], description: 'Code host host[:port]; null clears with the repository.' },
         cascade_repository: {
           type: 'boolean',
           description: 'When updating repository, cascade the repository change to all CONTAINS descendants (default: true).',

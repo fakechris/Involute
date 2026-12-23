@@ -98,6 +98,6 @@ describe('run_report checks the reported commit (INV-2334)', () => {
     expect(checker).not.toHaveBeenCalled();
     const second = await reportRun(prisma, { workId: work.id, status: 'running', commitSha: SHA, claimToken }, asAgent());
     expect(second.commitUnverified).toBe(false);
-    expect(checker).toHaveBeenCalledWith('fakechris/Involute', SHA);
+    expect(checker).toHaveBeenCalledWith('fakechris/Involute', SHA, 'github');
   });
 });

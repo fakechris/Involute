@@ -243,6 +243,8 @@ export const ISSUE_UPDATE_MUTATION = gql`
         foundInSha
         kind
         repository
+        repositoryProvider
+        repositoryHost
         commitmentStatus
         resolution
         attributes
@@ -925,6 +927,8 @@ export const ISSUE_CREATE_MUTATION = gql`
         priority
         severity
         repository
+        repositoryProvider
+        repositoryHost
         createdAt
         updatedAt
         state {
@@ -1165,6 +1169,8 @@ export const BUGS_PAGE_QUERY = gql`
         priority
         severity
         repository
+        repositoryProvider
+        repositoryHost
         createdAt
         updatedAt
         state {
@@ -1208,6 +1214,8 @@ export const PROJECT_ISSUES_QUERY = gql`
         severity
         kind
         repository
+        repositoryProvider
+        repositoryHost
         alias
         autoAcceptBugs
         webOrigins

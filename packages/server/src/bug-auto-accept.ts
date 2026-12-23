@@ -2,7 +2,11 @@ import type { Prisma, PrismaClient } from '@prisma/client';
 
 import { ensureAutoAcceptActor } from './auto-accept-gate.js';
 import { lockWorkGraph } from './graph-integrity.js';
+import { hostOfBaseUrl, normalizeCodeHostHost } from '@turnkeyai/involute-shared';
 import { configuredGitHubVerifier, verifyBugFix, type BugFixObservation, type GitHubVerifierOptions } from './github-evidence-verifier.js';
+import { resolveGitLabAccessForRepo } from './gitlab-connections.js';
+import { verifyGitLabBugFix, type GitLabVerifierOptions } from './gitlab-evidence-verifier.js';
+import { effectiveProvider } from './repository-identity.js';
 import { reviewWorkInTransaction } from './run-service-review.js';
 import { isIntermittent } from './reproducibility.js';
 import { autoDecisionReason } from './autonomy-gate.js';
@@ -34,11 +38,12 @@ export function intermittentReason(reproducibility: 'SOMETIMES' | 'ONCE'): strin
   return `the bug ${how}; a merged fix with green CI cannot prove it gone, so a person accepts it (${reproducibility})`;
 }
 
-function reasonFor(observation: BugFixObservation): string {
+function reasonFor(observation: BugFixObservation, provider: 'github' | 'gitlab' = 'github'): string {
   const code = observation.failureCode ?? 'UNKNOWN';
+  const label = provider === 'gitlab' ? 'GitLab' : 'GitHub';
   const human: Record<string, string> = {
-    VERIFIER_NOT_CONFIGURED: 'GitHub verification is not configured for this repository',
-    SOURCE_NOT_ALLOWED: 'this repository is not on the verifier allow-list',
+    VERIFIER_NOT_CONFIGURED: `${label} verification is not configured for this repository`,
+    SOURCE_NOT_ALLOWED: provider === 'gitlab' ? 'the GitLab connection does not cover this host' : 'this repository is not on the verifier allow-list',
     EXECUTION_NOT_BOUND: 'the run has no commit sha',
     PR_NOT_MERGED: 'the pull request is not merged',
     HEAD_CHANGED: 'the pull request head no longer matches the run',
@@ -48,9 +53,17 @@ function reasonFor(observation: BugFixObservation): string {
     NO_PASSING_CHECK: 'no CI check passed on the fix commit',
     CHECK_FAILED: 'a CI check failed on the fix commit',
     CHECK_PENDING: 'CI checks are still running',
-    RATE_OR_PERMISSION_LIMIT: 'GitHub rate limit or permission refused',
+    RATE_OR_PERMISSION_LIMIT: `${label} rate limit or permission refused`,
   };
-  return `${human[code] ?? 'GitHub could not confirm the fix'} (${code})`;
+  return `${human[code] ?? `${label} could not confirm the fix`} (${code})`;
+}
+
+export type BugAutoAcceptOptions = GitHubVerifierOptions & { gitlab?: GitLabVerifierOptions | undefined };
+
+function projectKey(teamId: string, repository: string | null, provider: string | null | undefined, host: string | null | undefined): string {
+  const p = effectiveProvider(provider);
+  const h = normalizeCodeHostHost(host) ?? (p === 'github' ? 'github.com' : '');
+  return `${teamId}|${p}|${h}|${(repository ?? '').toLowerCase()}`;
 }
 
 /**
@@ -84,7 +97,7 @@ async function policyCheck(prisma: PrismaClient, work: { id: string; teamId: str
 
 export async function sweepBugAutoAccept(
   prisma: PrismaClient,
-  options: GitHubVerifierOptions = configuredGitHubVerifier(),
+  options: BugAutoAcceptOptions = configuredGitHubVerifier(),
   now = new Date(),
 ): Promise<{ accepted: number; skipped: number }> {
   // Two doors into the gate (INV-1075 → INV-1492): the legacy per-project
@@ -92,7 +105,7 @@ export async function sweepBugAutoAccept(
   // A repository name is only unique within a team: the switch covers that team's bugs.
   const projects = await prisma.issue.findMany({
     where: { kind: 'PROJECT', autoAcceptBugs: true, commitmentStatus: 'COMMITTED', repository: { not: null } },
-    select: { repository: true, teamId: true },
+    select: { repository: true, repositoryProvider: true, repositoryHost: true, teamId: true },
   });
   const policyTeams = await prisma.workflowPolicy.findMany({ where: { active: true, level: { gte: 2 }, scope: { in: ['TEAM', 'PROJECT'] } }, select: { scope: true, scopeId: true } });
   const teamIds = new Set<string>(policyTeams.filter((row) => row.scope === 'TEAM').map((row) => row.scopeId));
@@ -104,14 +117,26 @@ export async function sweepBugAutoAccept(
   const inReview = await prisma.issue.findMany({
     where: {
       OR: [
-        ...(projects.length ? [{ AND: [{ OR: projects.map((project) => ({ teamId: project.teamId, repository: project.repository! })) }, { labels: BUG_LABEL }] }] : []),
+        ...(projects.length ? [{ AND: [{
+          OR: projects.map((project) => {
+            const provider = effectiveProvider(project.repositoryProvider);
+            const host = normalizeCodeHostHost(project.repositoryHost) ?? (provider === 'github' ? 'github.com' : '');
+            return {
+              teamId: project.teamId,
+              repository: project.repository!,
+              ...(provider === 'github'
+                ? { AND: [{ OR: [{ repositoryProvider: null }, { repositoryProvider: 'github' }] }, ...(host === 'github.com' ? [{ OR: [{ repositoryHost: null }, { repositoryHost: { equals: host, mode: 'insensitive' as const } }] }] : [{ repositoryHost: { equals: host, mode: 'insensitive' as const } }])] }
+                : { AND: [{ repositoryProvider: 'gitlab' }, { repositoryHost: { equals: host, mode: 'insensitive' as const } }] }),
+            };
+          }),
+        }, { labels: BUG_LABEL }] }] : []),
         ...(teamIds.size ? [{ teamId: { in: [...teamIds] } }] : []),
       ],
       ...reviewWhere,
     },
-    select: { id: true, teamId: true, kind: true, parentId: true, priority: true, severity: true, reproducibility: true, source: true, description: true, acceptance: true, repository: true, labels: { select: { name: true } } },
+    select: { id: true, teamId: true, kind: true, parentId: true, priority: true, severity: true, reproducibility: true, source: true, description: true, acceptance: true, repository: true, repositoryProvider: true, repositoryHost: true, labels: { select: { name: true } } },
   });
-  const legacyKey = new Set(projects.map((project) => `${project.teamId}|${project.repository}`));
+  const legacyKey = new Set(projects.map((project) => projectKey(project.teamId, project.repository, project.repositoryProvider, project.repositoryHost)));
   // Longest-unchecked first, recently checked left out, so bugs that wait for a
   // person can never crowd out the rest (never checked sorts first).
   const lastChecked = new Map<string, number>();
@@ -133,7 +158,8 @@ export async function sweepBugAutoAccept(
     const run = await prisma.workRun.findFirst({ where: { workId: id }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], include: { actor: { select: { id: true, actorKind: true } } } });
     // Which door: the legacy switch covers this team's bugs in that repository; everything else is policy.
     const isBug = work.labels.some((label) => label.name.toLowerCase() === 'bug');
-    const legacy = isBug && legacyKey.has(`${work.teamId}|${work.repository}`);
+    const provider = effectiveProvider(work.repositoryProvider);
+    const legacy = isBug && legacyKey.has(projectKey(work.teamId, work.repository, work.repositoryProvider, work.repositoryHost));
     let policy: PolicyCheck | null = null;
     if (!legacy) {
       policy = await policyCheck(prisma, work, run?.actor ?? null);
@@ -162,16 +188,29 @@ export async function sweepBugAutoAccept(
       continue;
     }
 
-    const observation = await verifyBugFix({ repository: run.repository, commitSha: run.commitSha, pullRequestNumber: run.pullRequestNumber }, options);
+    let observation: BugFixObservation;
+    if (provider === 'gitlab') {
+      const host = normalizeCodeHostHost(work.repositoryHost) ?? hostOfBaseUrl(options.gitlab?.baseUrl ?? '') ?? '';
+      let gitlabOptions = options.gitlab;
+      if (!gitlabOptions && host) {
+        const access = await resolveGitLabAccessForRepo(prisma, run.repository, host).catch(() => null);
+        if (access) gitlabOptions = { baseUrl: access.baseUrl, token: access.token, ...(options.fetch ? { fetch: options.fetch } : {}) };
+      }
+      observation = gitlabOptions && host
+        ? await verifyGitLabBugFix({ repository: run.repository, commitSha: run.commitSha, pullRequestNumber: run.pullRequestNumber }, gitlabOptions, host)
+        : { status: 'UNAVAILABLE', failureCode: 'VERIFIER_NOT_CONFIGURED', source: {}, checks: [] };
+    } else {
+      observation = await verifyBugFix({ repository: run.repository, commitSha: run.commitSha, pullRequestNumber: run.pullRequestNumber }, options);
+    }
     if (observation.status !== 'VERIFIED') {
-      skipped += await record(prisma, id, run.id, gate.id, now, [reasonFor(observation)], observation);
+      skipped += await record(prisma, id, run.id, gate.id, now, [reasonFor(observation, provider)], observation);
       continue;
     }
 
     const where = observation.source.mode === 'pr'
-      ? `PR #${String(observation.source.prNumber)} merged`
+      ? `${provider === 'gitlab' ? 'MR !' : 'PR #'}${String(observation.source.prNumber)} merged`
       : `commit ${run.commitSha.slice(0, 12)} on ${String(observation.source.defaultBranch)}`;
-    const confirmed = `GitHub confirms ${where}; ${observation.checks.length} CI check(s) green.`;
+    const confirmed = `${provider === 'gitlab' ? 'GitLab' : 'GitHub'} confirms ${where}; ${observation.checks.length} CI check(s) green.`;
     let reason = `Auto-accepted: ${confirmed}`;
     if (policy) {
       // GitHub's facts complete the condition; the policy decides, and the audit names it (INV-1492).

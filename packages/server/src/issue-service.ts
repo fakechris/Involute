@@ -1,4 +1,5 @@
 import { reserveWorkIdempotency, hashIdempotencyRequest, completeWorkIdempotency } from './idempotency.js';
+import { resolveRepositoryFields } from './repository-identity.js';
 import { syncAutoAcceptBugsPolicy } from './autonomy-service.js';
 import { validProjectWebOrigins } from './web-origins.js';
 import type { BugReproducibility, Comment, FieldDefinition, Issue, IssueSeverity, Prisma, PrismaClient, WorkflowState, WorkflowStateType, WorkResolution } from '@prisma/client';
@@ -85,6 +86,9 @@ export interface CreateIssueInput {
   priority?: number | null;
   projectId?: string | null;
   repository?: string | null;
+  /** INV-3494: code host identity; resolved from repository URL when omitted. */
+  repositoryProvider?: string | null;
+  repositoryHost?: string | null;
   scope?: string | null;
   /** Impact, independent of priority (INV-1115). */
   severity?: IssueSeverity | null;
@@ -131,6 +135,9 @@ export interface UpdateIssueInput {
   /** Why the change was made; recorded on the audit row. Required to cancel a bug (INV-1118). */
   reason?: string | null;
   repository?: string | null;
+  /** INV-3494: code host provider (github | gitlab) and host; see repository-identity.ts. */
+  repositoryProvider?: string | null;
+  repositoryHost?: string | null;
   /** Why work is closed, when moving it to a CANCELED state (INV-1118). */
   resolution?: string | null;
   scope?: string | null;
@@ -246,6 +253,12 @@ export async function createIssueWithAudit(
     typeName: typeNameFromLabels(labelNames),
   }, input.attributes, (input.commitmentStatus ?? 'COMMITTED') === 'CANDIDATE' ? 'candidate' : 'committed');
 
+  const repositoryFields = await resolveRepositoryFields(prisma, input.teamId, {
+    ...(input.repository !== undefined ? { repository: input.repository } : {}),
+    ...(input.repositoryProvider !== undefined ? { repositoryProvider: input.repositoryProvider } : {}),
+    ...(input.repositoryHost !== undefined ? { repositoryHost: input.repositoryHost } : {}),
+  });
+
   const updatedTeam = await prisma.team.update({
       where: {
         id: input.teamId,
@@ -283,7 +296,9 @@ export async function createIssueWithAudit(
         ...(input.capture ? { capture: input.capture } : {}),
         foundInSha: parseFoundInSha(input.foundInSha) ?? null,
         projectId: input.projectId ?? null,
-        repository: input.repository ?? null,
+        repository: repositoryFields.repository,
+        repositoryProvider: repositoryFields.repositoryProvider,
+        repositoryHost: repositoryFields.repositoryHost,
         scope: input.scope ?? null,
         source: input.source ?? null,
         stateId: state.id,
@@ -765,8 +780,25 @@ export async function updateIssue(
       data.verification = input.verification ?? null;
     }
 
-    if ('repository' in input) {
-      data.repository = input.repository ?? null;
+    const repositoryFieldsRequested = 'repository' in input || 'repositoryProvider' in input || 'repositoryHost' in input;
+    let resolvedRepository = {
+      repository: existingIssue.repository,
+      repositoryProvider: existingIssue.repositoryProvider,
+      repositoryHost: existingIssue.repositoryHost,
+    };
+    if (repositoryFieldsRequested) {
+      resolvedRepository = await resolveRepositoryFields(transaction, existingIssue.teamId, {
+        ...('repository' in input ? { repository: input.repository } : {}),
+        ...('repositoryProvider' in input ? { repositoryProvider: input.repositoryProvider } : {}),
+        ...('repositoryHost' in input ? { repositoryHost: input.repositoryHost } : {}),
+      }, {
+        repository: existingIssue.repository,
+        repositoryProvider: existingIssue.repositoryProvider,
+        repositoryHost: existingIssue.repositoryHost,
+      });
+      data.repository = resolvedRepository.repository;
+      data.repositoryProvider = resolvedRepository.repositoryProvider;
+      data.repositoryHost = resolvedRepository.repositoryHost;
     }
 
     if ('alias' in input) {
@@ -790,8 +822,12 @@ export async function updateIssue(
       data.kind = input.kind;
     }
 
-    const nextRepository = 'repository' in input ? input.repository ?? null : existingIssue.repository;
-    const repositoryChanged = 'repository' in input && nextRepository !== existingIssue.repository;
+    const nextRepository = resolvedRepository.repository;
+    const repositoryChanged = repositoryFieldsRequested && (
+      nextRepository !== existingIssue.repository ||
+      resolvedRepository.repositoryProvider !== existingIssue.repositoryProvider ||
+      resolvedRepository.repositoryHost !== existingIssue.repositoryHost
+    );
 
     if (repositoryChanged && input.cascadeRepository) {
       const descendantIds = await getContainsDescendantIds(transaction, id);
@@ -803,6 +839,8 @@ export async function updateIssue(
           where: { id: { in: descendantIds } },
           data: {
             repository: nextRepository,
+            repositoryProvider: resolvedRepository.repositoryProvider,
+            repositoryHost: resolvedRepository.repositoryHost,
             revision: { increment: 1 },
           },
         });
@@ -816,6 +854,8 @@ export async function updateIssue(
             after: selectIssueSnapshot({
               ...descendant,
               repository: nextRepository,
+              repositoryProvider: resolvedRepository.repositoryProvider,
+              repositoryHost: resolvedRepository.repositoryHost,
               revision: descendant.revision + 1,
             }),
             before: selectIssueSnapshot(descendant),
@@ -829,11 +869,13 @@ export async function updateIssue(
       });
     }
 
-    if (nextParentId !== undefined || 'repository' in input || 'kind' in input) {
+    if (nextParentId !== undefined || repositoryFieldsRequested || 'kind' in input) {
       await assertNodeHierarchy(transaction, {
         ...existingIssue,
         parentId: nextParentId === undefined ? existingIssue.parentId : nextParentId,
         repository: nextRepository,
+        repositoryProvider: resolvedRepository.repositoryProvider,
+        repositoryHost: resolvedRepository.repositoryHost,
         kind: input.kind ?? existingIssue.kind,
       }, nextParentId !== undefined);
     }

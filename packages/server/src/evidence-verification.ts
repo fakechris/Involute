@@ -4,10 +4,20 @@ import { randomUUID } from 'node:crypto';
 import type { Issue, Prisma, PrismaClient, WorkRun } from '@prisma/client';
 import { digest, snapshotContract, VERIFICATION_MAX_AGE_MS } from './evidence-contract.js';
 import { configuredGitHubVerifier, verifyGitHubEvidence, type GitHubVerifierOptions, type VerificationObservation } from './github-evidence-verifier.js';
+import { resolveGitLabAccessForRepo } from './gitlab-connections.js';
+import { GITLAB_VERIFIER_ID, GITLAB_VERIFIER_VERSION, verifyGitLabEvidence, type GitLabVerifierOptions } from './gitlab-evidence-verifier.js';
+import { effectiveHost, effectiveProvider } from './repository-identity.js';
 
 type DatabaseClient = PrismaClient | Prisma.TransactionClient;
-const VERIFIER_ID = 'github-app';
-const VERIFIER_VERSION = '1';
+const GITHUB_VERIFIER_ID = 'github-app';
+const GITHUB_VERIFIER_VERSION = '1';
+export type VerifyEvidenceOptions = GitHubVerifierOptions & { gitlab?: GitLabVerifierOptions | undefined };
+
+function verifierFor(provider: string | null | undefined): { id: string; version: string } {
+  return effectiveProvider(provider) === 'gitlab'
+    ? { id: GITLAB_VERIFIER_ID, version: GITLAB_VERIFIER_VERSION }
+    : { id: GITHUB_VERIFIER_ID, version: GITHUB_VERIFIER_VERSION };
+}
 const RETRY_MS = 5 * 60_000;
 const json = (value: unknown) => JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
 
@@ -32,11 +42,12 @@ export async function assessVerifiedEvidence(tx: DatabaseClient, work: Issue, ru
     include: { verifications: { orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1 } },
   });
   const covered = new Set<string>();
+  const expectedVerifier = verifierFor(work.repositoryProvider);
   if (!evidence.length) reasons.push('no verified execution evidence');
   for (const item of evidence) {
     const result = item.verifications[0];
     const observation = result?.result as { covered?: unknown; source?: { prNumber?: unknown } } | undefined;
-    if (!result || result.status !== 'VERIFIED' || result.verifierId !== VERIFIER_ID || result.verifierVersion !== VERIFIER_VERSION ||
+    if (!result || result.status !== 'VERIFIED' || result.verifierId !== expectedVerifier.id || result.verifierVersion !== expectedVerifier.version ||
         result.runId !== run.id || result.repository !== run.repository || result.commitSha !== run.commitSha ||
         observation?.source?.prNumber !== run.pullRequestNumber ||
         result.contractRevision !== current.contractRevision || result.acceptanceDigest !== current.acceptanceDigest ||
@@ -51,7 +62,7 @@ export async function assessVerifiedEvidence(tx: DatabaseClient, work: Issue, ru
 }
 
 /** Internal worker/DB operator entry, deliberately absent from GraphQL/MCP mutations. */
-export async function verifyEvidence(prisma: PrismaClient, evidenceId: string, options: GitHubVerifierOptions = configuredGitHubVerifier()) {
+export async function verifyEvidence(prisma: PrismaClient, evidenceId: string, options: VerifyEvidenceOptions = configuredGitHubVerifier()) {
   const evidence = await prisma.workEvidence.findUniqueOrThrow({ where: { id: evidenceId }, include: { run: true, work: true } });
   // Migration does not turn historical declarations into verification requests.
   if (!evidence.verificationNextAt) throw new Error('EVIDENCE_NOT_REQUESTED');
@@ -66,18 +77,36 @@ export async function verifyEvidence(prisma: PrismaClient, evidenceId: string, o
     const contract = snapshotContract(evidence.work);
     const technical = evidence.work.deliveryRootId ? await deliveryTechnicalContract(prisma, evidence.work).catch(() => null) : null;
     const verificationContract = technical ?? contract.acceptance;
+    const provider = effectiveProvider(evidence.work.repositoryProvider);
+    const verifier = verifierFor(provider);
     const binding = {
-      evidenceId: evidence.id, verifierId: VERIFIER_ID, verifierVersion: VERIFIER_VERSION,
+      evidenceId: evidence.id, verifierId: verifier.id, verifierVersion: verifier.version,
       repository: run?.repository ?? null, commitSha: run?.commitSha ?? null, runId: run?.id ?? null,
       contractRevision: run?.contractRevision ?? null, acceptanceDigest: run?.acceptanceDigest ?? null,
     };
     const unavailable: VerificationObservation = { status: 'UNAVAILABLE', failureCode: 'EXECUTION_NOT_BOUND',
       externalRunId: null, checks: [], covered: [], source: {} };
     await prisma.evidenceVerification.create({ data: { ...binding, status: 'PENDING', resultDigest: digest({ status: 'PENDING' }), result: { status: 'PENDING' } } });
-    const observed = run?.repository && run.commitSha && run.pullRequestNumber && verificationContract && run.contractRevision === contract.contractRevision
-      ? await verifyGitHubEvidence({ url: evidence.url, repository: run.repository, commitSha: run.commitSha,
-          pullRequestNumber: run.pullRequestNumber, acceptance: verificationContract }, options)
-      : unavailable;
+    let observed: VerificationObservation;
+    if (run?.repository && run.commitSha && run.pullRequestNumber && verificationContract && run.contractRevision === contract.contractRevision) {
+      const request = { url: evidence.url, repository: run.repository, commitSha: run.commitSha,
+        pullRequestNumber: run.pullRequestNumber, acceptance: verificationContract };
+      if (provider === 'gitlab') {
+        const host = effectiveHost('gitlab', evidence.work.repositoryHost);
+        let gitlabOptions = options.gitlab;
+        if (!gitlabOptions) {
+          const access = await resolveGitLabAccessForRepo(prisma, run.repository, host).catch(() => null);
+          if (access) gitlabOptions = { baseUrl: access.baseUrl, token: access.token, ...(options.fetch ? { fetch: options.fetch } : {}) };
+        }
+        observed = gitlabOptions
+          ? await verifyGitLabEvidence(request, gitlabOptions)
+          : { status: 'UNAVAILABLE', failureCode: 'VERIFIER_NOT_CONFIGURED', externalRunId: null, checks: [], covered: [], source: {} };
+      } else {
+        observed = await verifyGitHubEvidence(request, options);
+      }
+    } else {
+      observed = unavailable;
+    }
 
     return await prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT id FROM "Issue" WHERE id = ${evidence.workId}::uuid FOR UPDATE`;

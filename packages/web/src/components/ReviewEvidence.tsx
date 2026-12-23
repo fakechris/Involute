@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useMutation } from '@apollo/client/react';
+import { mergeRequestUrl, resolveCodeHostIdentity } from '@turnkeyai/involute-shared';
 
 import { EVIDENCE_RETRACT_MUTATION } from '../work/queries';
 import type { WorkEvidenceSummary, WorkRunSummary } from '../work/types';
@@ -10,8 +11,23 @@ import { InlineError } from './status';
  * — commit, pull request, and whether the contract changed since — and what
  * the server observed about each piece of evidence.
  */
-export function RunBinding({ run, contractDigest }: { run: WorkRunSummary; contractDigest?: string | null }) {
-  const prUrl = run.repository && run.pullRequestNumber ? `https://github.com/${run.repository}/pull/${run.pullRequestNumber}` : null;
+export function RunBinding({
+  run,
+  contractDigest,
+  repositoryProvider,
+  repositoryHost,
+}: {
+  run: WorkRunSummary;
+  contractDigest?: string | null;
+  /** Code host identity of the work (INV-3494); absent means GitHub on github.com. */
+  repositoryProvider?: string | null | undefined;
+  repositoryHost?: string | null | undefined;
+}) {
+  const identity = run.repository
+    ? resolveCodeHostIdentity({ repository: run.repository, repositoryProvider, repositoryHost })
+    : null;
+  const prUrl = identity && run.pullRequestNumber ? mergeRequestUrl(identity, run.pullRequestNumber) : null;
+  const prLabel = identity?.provider === 'gitlab' ? `MR !${run.pullRequestNumber}` : `PR #${run.pullRequestNumber}`;
   const stale = Boolean(run.contractRevision && contractDigest && run.contractRevision !== contractDigest);
   return (
     <span className="review-binding">
@@ -26,7 +42,7 @@ export function RunBinding({ run, contractDigest }: { run: WorkRunSummary; contr
       )}
       {prUrl ? (
         <a href={prUrl} target="_blank" rel="noreferrer">
-          PR #{run.pullRequestNumber}
+          {prLabel}
         </a>
       ) : null}
       {run.contractRevision ? (

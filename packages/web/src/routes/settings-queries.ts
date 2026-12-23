@@ -474,3 +474,81 @@ export const GITHUB_PROJECT_CREATE_MUTATION = gql`
     }
   }
 `;
+
+// --- GitLab (INV-3494) ----------------------------------------------------------
+
+export interface GitLabConnectionInfo {
+  id: string;
+  baseUrl: string;
+  host: string;
+  accountLogin: string;
+  status: 'ACTIVE' | 'DISCONNECTED';
+  lastError: string | null;
+  lastCheckedAt: string | null;
+  webhookSecret: string | null;
+  createdAt: string;
+}
+
+export interface GitLabRepositoryHealth {
+  repository: string;
+  host: string;
+  project: { id: string; identifier: string };
+  syncedThrough: string | null;
+  lastSyncAt: string | null;
+  deadLetters: number;
+  credential: 'team-token' | 'env' | 'none';
+}
+
+export interface GitLabTeamSetup {
+  team: { id: string; key: string; name: string };
+  viewerCanManage: boolean;
+  connections: GitLabConnectionInfo[];
+  repositories: GitLabRepositoryHealth[];
+}
+
+export interface GitLabSetup {
+  secretKeyConfigured: boolean;
+  webhookUrl: string;
+  envWebhookSecret: boolean;
+  envToken: boolean;
+  lastDeliveryAt: string | null;
+  teams: GitLabTeamSetup[];
+}
+
+export const GITLAB_SETUP_QUERY = gql`
+  query GitLabSetup {
+    gitlabSetup {
+      secretKeyConfigured
+      webhookUrl
+      envWebhookSecret
+      envToken
+      lastDeliveryAt
+      teams {
+        team { id key name }
+        viewerCanManage
+        connections { id baseUrl host accountLogin status lastError lastCheckedAt webhookSecret createdAt }
+        repositories { repository host project { id identifier } syncedThrough lastSyncAt deadLetters credential }
+      }
+    }
+  }
+`;
+
+export const GITLAB_CONNECTION_CONNECT_MUTATION = gql`
+  mutation GitLabConnectionConnect($input: GitLabConnectionConnectInput!) {
+    gitlabConnectionConnect(input: $input) {
+      success
+      message
+      connection { id }
+    }
+  }
+`;
+
+export const GITLAB_CONNECTION_REMOVE_MUTATION = gql`
+  mutation GitLabConnectionRemove($id: String!) {
+    gitlabConnectionRemove(id: $id) {
+      success
+      message
+      removed
+    }
+  }
+`;

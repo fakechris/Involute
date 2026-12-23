@@ -1,5 +1,11 @@
 import { ResolutionSelect, type WorkResolution } from '../components/CloseReasonDialog';
 import { useMutation, useQuery } from '@apollo/client/react';
+import {
+  isValidRepositoryPath,
+  normalizeCodeHostHost,
+  parseRepositoryLocation,
+  type CodeHostProvider,
+} from '@turnkeyai/involute-shared';
 import { MarkdownRenderer } from '../components/MarkdownRenderer';
 
 import { ProjectSharing } from '../components/ProjectSharing';
@@ -100,8 +106,17 @@ function ProjectProgressBar({
   );
 }
 
-const REPOSITORY_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const ALIAS_PATTERN = /^[A-Z]{2,10}$/;
+
+function originalHost(provider: CodeHostProvider, host: string | null | undefined): string {
+  return normalizeCodeHostHost(host) ?? (provider === 'github' ? 'github.com' : '');
+}
+
+function hostFormValue(provider: CodeHostProvider, host: string | null | undefined): string {
+  const normalized = originalHost(provider, host);
+  // github.com is the default for GitHub; leave the box empty so the placeholder shows it.
+  return provider === 'github' && normalized === 'github.com' ? '' : normalized;
+}
 
 export function ProjectsPage() {
   const navigate = useNavigate();
@@ -119,16 +134,19 @@ export function ProjectsPage() {
   // Canceling a project says why (INV-1118).
   const [formResolution, setFormResolution] = useState<WorkResolution | ''>('');
   const [formLeadId, setFormLeadId] = useState('');
-  // GitHub routing (INV-793): which repository the project owns, and the
-  // extra reference prefix its PRs may use (LUM-398 for lumenbox).
+  // Code-host routing (INV-793, INV-3494): which repository the project owns
+  // (GitHub or GitLab, on any host), and the extra reference prefix its PRs
+  // and merge requests may use (LUM-398 for lumenbox).
   const [formRepository, setFormRepository] = useState('');
+  const [formProvider, setFormProvider] = useState<CodeHostProvider>('github');
+  const [formHost, setFormHost] = useState('');
   const [formAlias, setFormAlias] = useState('');
   const [formCascade, setFormCascade] = useState(true);
   const [formAutoAccept, setFormAutoAccept] = useState(false);
   // Where the project's web app runs (INV-1146): the bug-capture extension
   // files a page's bug under the project that owns its origin.
   const [formWebOrigins, setFormWebOrigins] = useState('');
-  const [editingOriginal, setEditingOriginal] = useState<{ repository: string; alias: string; autoAcceptBugs: boolean; webOrigins: string[] } | null>(null);
+  const [editingOriginal, setEditingOriginal] = useState<{ repository: string; provider: CodeHostProvider; host: string; alias: string; autoAcceptBugs: boolean; webOrigins: string[] } | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -169,6 +187,8 @@ export function ProjectsPage() {
     setFormStateId(teamStates[0]?.id ?? '');
     setFormLeadId('');
     setFormRepository('');
+    setFormProvider('github');
+    setFormHost('');
     setFormAlias('');
     setFormCascade(true);
     setFormAutoAccept(false);
@@ -186,12 +206,22 @@ export function ProjectsPage() {
     setFormStateId(project.state?.id ?? '');
     setFormResolution('');
     setFormLeadId(project.assignee?.id ?? '');
+    const provider: CodeHostProvider = project.repositoryProvider === 'gitlab' ? 'gitlab' : 'github';
     setFormRepository(project.repository ?? '');
+    setFormProvider(provider);
+    setFormHost(hostFormValue(provider, project.repositoryHost));
     setFormAlias(project.alias ?? '');
     setFormCascade(true);
     setFormAutoAccept(project.autoAcceptBugs ?? false);
     setFormWebOrigins((project.webOrigins ?? []).join('\n'));
-    setEditingOriginal({ repository: project.repository ?? '', alias: project.alias ?? '', autoAcceptBugs: project.autoAcceptBugs ?? false, webOrigins: project.webOrigins ?? [] });
+    setEditingOriginal({
+      repository: project.repository ?? '',
+      provider,
+      host: originalHost(provider, project.repositoryHost),
+      alias: project.alias ?? '',
+      autoAcceptBugs: project.autoAcceptBugs ?? false,
+      webOrigins: project.webOrigins ?? [],
+    });
     setFormError(null);
     setIsDialogOpen(true);
   }
@@ -199,12 +229,30 @@ export function ProjectsPage() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!formName.trim()) return;
-    const repository = formRepository.trim();
+    const rawRepository = formRepository.trim();
     const alias = formAlias.trim().toUpperCase();
     // Comma or line separated; the server normalizes and checks each one.
     const webOrigins = formWebOrigins.split(/[\s,]+/).map((origin) => origin.trim()).filter(Boolean);
-    if (repository && !REPOSITORY_PATTERN.test(repository)) {
-      setFormError('Repository is owner/name, such as fakechris/lumenbox.');
+    const provider = formProvider;
+    // A pasted repository URL or SSH remote fills the host and keeps only its path.
+    const location = rawRepository ? parseRepositoryLocation(rawRepository) : null;
+    if (rawRepository && !location) {
+      setFormError(provider === 'gitlab'
+        ? 'Repository is group/project, or paste the repository URL, such as https://gitlab.example.com/caiwu/cangkuyi.'
+        : 'Repository is owner/name, such as fakechris/lumenbox, or paste its GitHub URL.');
+      return;
+    }
+    const repository = location?.path ?? '';
+    const typedHost = formHost.trim();
+    const host = normalizeCodeHostHost(typedHost || location?.host || '') ?? (provider === 'github' ? 'github.com' : '');
+    if (repository && provider === 'gitlab' && !host) {
+      setFormError('Enter the GitLab host, such as gitlab.example.com, or paste the repository URL.');
+      return;
+    }
+    if (repository && !isValidRepositoryPath(repository, provider)) {
+      setFormError(provider === 'gitlab'
+        ? 'Repository is group/project (subgroups are allowed), such as caiwu/cangkuyi.'
+        : 'Repository is owner/name, such as fakechris/lumenbox.');
       return;
     }
     if (alias && !ALIAS_PATTERN.test(alias)) {
@@ -225,7 +273,7 @@ export function ProjectsPage() {
           description: formDesc || null,
           kind: 'PROJECT',
           assigneeId: formLeadId || null,
-          ...(repository ? { repository } : {}),
+          ...(repository ? { repository, repositoryProvider: provider, repositoryHost: host } : {}),
         };
         if (targetStateId) {
           input.stateId = targetStateId;
@@ -247,7 +295,7 @@ export function ProjectsPage() {
             setFormError(`The project was created, but its ${alias ? 'alias was' : 'web origins were'} not saved: ${aliased.data?.issueUpdate.message ?? 'refused.'}`);
             setDialogMode('edit');
             setSelectedProjectId(projectId);
-            setEditingOriginal({ repository, alias: '', autoAcceptBugs: false, webOrigins: [] });
+            setEditingOriginal({ repository, provider, host, alias: '', autoAcceptBugs: false, webOrigins: [] });
             return;
           }
         }
@@ -263,8 +311,12 @@ export function ProjectsPage() {
         if (cancelingProject && formResolution) {
           input.resolution = formResolution;
         }
-        if (repository !== (editingOriginal?.repository ?? '')) {
+        const identityChanged = provider !== (editingOriginal?.provider ?? 'github')
+          || host !== (editingOriginal?.host ?? 'github.com');
+        if (repository !== (editingOriginal?.repository ?? '') || identityChanged) {
           input.repository = repository || null;
+          input.repositoryProvider = repository ? provider : null;
+          input.repositoryHost = repository ? host : null;
           input.cascadeRepository = formCascade;
         }
         if (alias !== (editingOriginal?.alias ?? '')) {
@@ -333,12 +385,37 @@ export function ProjectsPage() {
           />
         </Field>
         <div className="field-grid">
-          <Field label="GitHub repository">
+          <Field label="Code host">
+            <Select
+              aria-label="Code host"
+              value={formProvider}
+              onChange={(e) => setFormProvider(e.target.value === 'gitlab' ? 'gitlab' : 'github')}
+            >
+              <option value="github">GitHub</option>
+              <option value="gitlab">GitLab</option>
+            </Select>
+          </Field>
+          <Field
+            label="Repository host"
+            hint={formProvider === 'gitlab'
+              ? 'The GitLab instance, gitlab.com or a self-hosted host such as github.91jinrong.com.'
+              : 'Leave empty for github.com.'}
+          >
             <TextInput
-              aria-label="GitHub repository"
+              aria-label="Repository host"
+              value={formHost}
+              onChange={(e) => setFormHost(e.target.value)}
+              placeholder={formProvider === 'gitlab' ? 'gitlab.example.com' : 'github.com'}
+            />
+          </Field>
+        </div>
+        <div className="field-grid">
+          <Field label="Repository">
+            <TextInput
+              aria-label="Repository"
               value={formRepository}
               onChange={(e) => setFormRepository(e.target.value)}
-              placeholder="owner/name"
+              placeholder={formProvider === 'gitlab' ? 'group/project or repository URL' : 'owner/name'}
             />
           </Field>
           <Field label="Reference alias">
@@ -351,7 +428,7 @@ export function ProjectsPage() {
           </Field>
         </div>
         <p className="field__hint">
-          PRs and branches in this repository are routed to this project. With an alias, they may reference work as{' '}
+          Merge requests, pull requests and branches in this repository are routed to this project. With an alias, they may reference work as{' '}
           <span className="mono">{(formAlias.trim() || 'ALIAS').toUpperCase()}-123</span> as well as by the team key.
         </p>
         <Field
@@ -375,7 +452,11 @@ export function ProjectsPage() {
             onChanged={() => void refetch()}
           />
         ) : null}
-        {dialogMode === 'edit' && editingOriginal?.repository && formRepository.trim() !== editingOriginal.repository ? (
+        {dialogMode === 'edit' && editingOriginal?.repository && (
+          formRepository.trim() !== editingOriginal.repository
+          || (formProvider !== editingOriginal.provider)
+          || (normalizeCodeHostHost(formHost) ?? (formProvider === 'github' ? 'github.com' : '')) !== editingOriginal.host
+        ) ? (
           <Checkbox
             checked={formCascade}
             onChange={(e) => setFormCascade(e.target.checked)}
@@ -470,7 +551,7 @@ export function ProjectsPage() {
                   <div className="projects-card__head">
                     <span className="mono projects-identifier">{project.identifier}</span>
                     <span className="projects-card__title">{project.title}</span>
-                    <ProjectBadge repository={project.repository} titlePrefix="Repository" />
+                    <ProjectBadge repository={project.repository} repositoryHost={project.repositoryHost} titlePrefix="Repository" />
                     {project.alias && (
                       <span className="mono projects-card__alias" title={`PRs may reference this project's work as ${project.alias}-123`}>
                         {project.alias}
@@ -594,7 +675,13 @@ function ProjectDetailView({
               Lead: {project.assignee.name}
             </span>
           )}
-          {project.repository && <span>Repository: {project.repository}</span>}
+          {project.repository && (
+            <span>
+              Repository: {project.repositoryProvider === 'gitlab' && project.repositoryHost
+                ? `${project.repositoryHost}/${project.repository}`
+                : project.repository}
+            </span>
+          )}
           {project.alias && <span>Alias: <span className="mono">{project.alias}</span></span>}
           <span>{issues.length} child issues (CONTAINS)</span>
         </div>

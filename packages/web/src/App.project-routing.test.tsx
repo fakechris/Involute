@@ -44,7 +44,7 @@ describe('project routing settings', () => {
 
     fireEvent.change(within(dialog).getByLabelText('Reference alias'), { target: { value: 'lum' } });
     expect(within(dialog).getByText('LUM-123')).toBeInTheDocument();
-    fireEvent.change(within(dialog).getByLabelText('GitHub repository'), { target: { value: 'fakechris/lumenbox-next' } });
+    fireEvent.change(within(dialog).getByLabelText('Repository'), { target: { value: 'fakechris/lumenbox-next' } });
     fireEvent.click(within(dialog).getByLabelText(/Move the project/));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save', hidden: true }));
 
@@ -92,13 +92,34 @@ describe('project routing settings', () => {
     fireEvent.click((await screen.findAllByRole('button', { name: /New project/ }))[0]!);
     const dialog = screen.getByRole('dialog', { hidden: true });
     fireEvent.change(within(dialog).getByPlaceholderText('Project name'), { target: { value: 'fakechris/widgets' } });
-    fireEvent.change(within(dialog).getByLabelText('GitHub repository'), { target: { value: 'fakechris/widgets' } });
+    fireEvent.change(within(dialog).getByLabelText('Repository'), { target: { value: 'fakechris/widgets' } });
     fireEvent.change(within(dialog).getByLabelText('Reference alias'), { target: { value: 'wid' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create', hidden: true }));
 
     await waitFor(() => expect(issueUpdate).toHaveBeenCalled());
     expect(issueCreate.mock.calls[0]![0].variables.input).toMatchObject({ kind: 'PROJECT', repository: 'fakechris/widgets' });
     expect(issueUpdate.mock.calls[0]![0].variables).toEqual({ id: 'proj-new', input: { alias: 'WID' } });
+  });
+
+  it('creates a project on a self-hosted GitLab from a pasted repository URL', async () => {
+    const issueCreate = vi.fn().mockResolvedValue({ data: { issueCreate: { success: true, message: null, issue: { ...project, id: 'proj-gitlab' } } } });
+    mockMutations({ issueCreate });
+    renderApp({ data, loading: false }, ['/projects']);
+
+    fireEvent.click((await screen.findAllByRole('button', { name: /New project/ }))[0]!);
+    const dialog = screen.getByRole('dialog', { hidden: true });
+    fireEvent.change(within(dialog).getByPlaceholderText('Project name'), { target: { value: 'Cangkuyi' } });
+    fireEvent.change(within(dialog).getByLabelText('Code host'), { target: { value: 'gitlab' } });
+    fireEvent.change(within(dialog).getByLabelText('Repository'), { target: { value: 'https://github.91jinrong.com/caiwu/cangkuyi' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create', hidden: true }));
+
+    await waitFor(() => expect(issueCreate).toHaveBeenCalled());
+    expect(issueCreate.mock.calls[0]![0].variables.input).toMatchObject({
+      kind: 'PROJECT',
+      repository: 'caiwu/cangkuyi',
+      repositoryProvider: 'gitlab',
+      repositoryHost: 'github.91jinrong.com',
+    });
   });
 
   it('sets the web origins the capture extension routes by (INV-1146)', async () => {

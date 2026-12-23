@@ -237,12 +237,15 @@ import {
 } from './claim-service.js';
 import { attachEvidence, reportRun, reviewWork } from './run-service.js';
 import { readRunFollowups, resolveFollowups, RUN_FOLLOWUPS_WARNING } from './run-followups.js';
-import { COMMIT_UNVERIFIED_WARNING } from './commit-check.js';
+import { COMMIT_UNVERIFIED_WARNING, commitUnverifiedWarning } from './commit-check.js';
 import { noteReportBeyondHandoff, readHandoff } from './agent-request-handoff-card.js';
 import { clearWorkSchedule, setWorkSchedule } from './work-schedule.js';
 import { APP_ADMIN_ONLY_MESSAGE, githubConfigured, githubWebhookUrl, instanceAppTokenSource, loadInstanceApp, startAppManifest } from './github-app.js';
 import { resolveEffectiveOrigin } from './workspace-origin.js';
 import { connectToken, listConnectionRepositories, startInstall } from './github-connections.js';
+import { connectGitLabToken, gitlabConfigured, gitlabWebhookUrl, openGitLabWebhookSecret, removeGitLabConnection } from './gitlab-connections.js';
+import { hostOfBaseUrl, normalizeCodeHostHost, normalizeGitLabBaseUrl } from '@turnkeyai/involute-shared';
+import { effectiveProvider } from './repository-identity.js';
 import { attachmentBatcher } from './attachment-batcher.js';
 import { reviewDeliveryBatcher } from './review-delivery.js';
 import { pullRequestBatcher } from './pull-requests.js';
@@ -532,6 +535,8 @@ const typeDefs = /* GraphQL */ `
     serverFeatures: [ServerFeature!]!
     "How this deployment connects to GitHub (INV-1677): the instance App and what the server has."
     githubSetup: GitHubSetup!
+    """How teams connect GitLab instances (INV-3494)."""
+    gitlabSetup: GitLabSetup!
     "The repositories a team connection can read, live from GitHub (INV-1677)."
     githubConnectionRepositories(connectionId: String!): [GitHubRepository!]!
     users: UserConnection!
@@ -666,6 +671,8 @@ const typeDefs = /* GraphQL */ `
     "A team Owner connects an owner with a read-only token instead of the App (INV-1677)."
     githubTokenConnect(input: GitHubTokenConnectInput!): GitHubConnectionPayload!
     githubConnectionRemove(id: String!): GitHubConnectionRemovePayload!
+    gitlabConnectionConnect(input: GitLabConnectionConnectInput!): GitLabConnectionPayload!
+    gitlabConnectionRemove(id: String!): GitLabConnectionRemovePayload!
     "Create or change a field definition (INV-1503): Admin for the workspace, team Owner for a team or project. A new version; values stay."
     fieldDefinitionSet(input: FieldDefinitionSetInput!): FieldDefinitionPayload!
     "Deactivate a field definition (INV-1503); values stay on items and return on reactivation."
@@ -1431,6 +1438,10 @@ const typeDefs = /* GraphQL */ `
     acceptance: String
     verification: String
     repository: String
+    "Code host provider: github or gitlab. Null on older rows means github (INV-3494)."
+    repositoryProvider: String
+    "Code host host[:port]; null means github.com for GitHub (INV-3494)."
+    repositoryHost: String
     alias: String
     autoAcceptBugs: Boolean!
     "PROJECT only (INV-1146): the http(s) origins its app is served from, as scheme://host[:port]."
@@ -2620,6 +2631,10 @@ const typeDefs = /* GraphQL */ `
     assigneeId: String
     labelIds: [String!]
     repository: String
+    "github or gitlab; inferred from the repository URL or a connected GitLab host when omitted (INV-3494)."
+    repositoryProvider: String
+    "host[:port] of the code host; inferred from the repository URL when omitted."
+    repositoryHost: String
     "Required unless kind is PROJECT (INV-744): id or identifier of the PROJECT (No milestone), MILESTONE, EPIC or ISSUE it goes under. The repository is inherited when omitted."
     parentId: String
     "Field values { key: value } checked against the definitions that apply (INV-1503)."
@@ -2645,6 +2660,8 @@ const typeDefs = /* GraphQL */ `
     "Where it belongs (id or identifier: its PROJECT for No milestone, a MILESTONE, EPIC or ISSUE). Omit when unsure: the report goes to triage as a candidate."
     parentId: String
     repository: String
+    repositoryProvider: String
+    repositoryHost: String
     labelIds: [String!]
     "Ids of this reporter's own unattached uploads pasted into the description. Someone else's file refuses the report."
     attachmentIds: [ID!]
@@ -2940,6 +2957,8 @@ const typeDefs = /* GraphQL */ `
     "Why, recorded on the audit; required to cancel a bug."
     reason: String
     repository: String
+    repositoryProvider: String
+    repositoryHost: String
     cascadeRepository: Boolean
     # Contract fields. Humans may rewrite them on committed work; agents are
     # refused once the work is committed.
@@ -3416,6 +3435,69 @@ const typeDefs = /* GraphQL */ `
     removed: Boolean!
   }
 
+  "How this deployment connects to GitLab instances, self-hosted or gitlab.com (INV-3494)."
+  type GitLabSetup {
+    secretKeyConfigured: Boolean!
+    "Where GitLab projects send their webhooks."
+    webhookUrl: String!
+    envWebhookSecret: Boolean!
+    envToken: Boolean!
+    lastDeliveryAt: DateTime
+    teams: [GitLabTeamSetup!]!
+  }
+
+  type GitLabTeamSetup {
+    team: Team!
+    viewerCanManage: Boolean!
+    connections: [GitLabConnectionInfo!]!
+    repositories: [GitLabRepositoryHealth!]!
+  }
+
+  type GitLabRepositoryHealth {
+    repository: String!
+    host: String!
+    project: Issue!
+    syncedThrough: DateTime
+    lastSyncAt: DateTime
+    deadLetters: Int!
+    "Which credential reads it: team-token, env, or none."
+    credential: String!
+  }
+
+  "A team's link to one GitLab instance (INV-3494). Secrets are never returned."
+  type GitLabConnectionInfo {
+    id: ID!
+    baseUrl: String!
+    host: String!
+    accountLogin: String!
+    "ACTIVE or DISCONNECTED"
+    status: String!
+    lastError: String
+    lastCheckedAt: DateTime
+    "The X-Gitlab-Token to configure in GitLab; returned only to someone who can manage the team."
+    webhookSecret: String
+    createdAt: DateTime!
+  }
+
+  input GitLabConnectionConnectInput {
+    teamId: String!
+    "Instance URL as scheme://host[:port] (a bare host assumes https)."
+    baseUrl: String!
+    token: String!
+  }
+
+  type GitLabConnectionPayload {
+    success: Boolean!
+    message: String
+    connection: GitLabConnectionInfo
+  }
+
+  type GitLabConnectionRemovePayload {
+    success: Boolean!
+    message: String
+    removed: Boolean!
+  }
+
   input GitHubAppManifestStartInput {
     "An organisation login to own the App; empty means the Admin's own account."
     owner: String
@@ -3635,6 +3717,10 @@ const typeDefs = /* GraphQL */ `
     acceptance: String
     verification: String
     repository: String
+    "github or gitlab; inferred from the repository URL or a connected GitLab host when omitted (INV-3494)."
+    repositoryProvider: String
+    "Code host host[:port]; inferred from the repository URL when omitted."
+    repositoryHost: String
     kind: WorkKind
     """Parent that CONTAINS this item (identifier or id). Committing requires one; DISCOVERED_DURING/DERIVED_FROM proposals inherit it when omitted."""
     parentId: String
@@ -4063,7 +4149,7 @@ const resolvers = {
       const environment = getServerEnvironment();
       const appOrigin = await resolveEffectiveOrigin(context.prisma);
       const app = await loadInstanceApp(context.prisma);
-      const last = await context.prisma.inboundGitHubDelivery.findFirst({ orderBy: { receivedAt: 'desc' }, select: { receivedAt: true } });
+      const last = await context.prisma.inboundGitHubDelivery.findFirst({ where: { provider: 'github' }, orderBy: { receivedAt: 'desc' }, select: { receivedAt: true } });
       return {
         secretKeyConfigured: hasSecretKey(),
         webhookUrl: githubWebhookUrl(appOrigin),
@@ -4077,12 +4163,25 @@ const resolvers = {
         teams: await githubTeamsFor(context),
       };
     },
+    gitlabSetup: async (_parent: unknown, _args: unknown, context: GraphQLContext) => {
+      if (!context.viewer) throw createValidationError('Sign in to see how this deployment connects to GitLab.');
+      const appOrigin = await resolveEffectiveOrigin(context.prisma);
+      const last = await context.prisma.inboundGitHubDelivery.findFirst({ where: { provider: 'gitlab' }, orderBy: { receivedAt: 'desc' }, select: { receivedAt: true } });
+      return {
+        secretKeyConfigured: hasSecretKey(),
+        webhookUrl: gitlabWebhookUrl(appOrigin),
+        envWebhookSecret: Boolean(process.env.GITLAB_WEBHOOK_SECRET?.trim()),
+        envToken: Boolean(process.env.GITLAB_TOKEN?.trim()),
+        lastDeliveryAt: last?.receivedAt ?? null,
+        teams: await gitlabTeamsFor(context),
+      };
+    },
     githubConnectionRepositories: async (_parent: unknown, args: { connectionId: string }, context: GraphQLContext) => {
       const connection = await context.prisma.gitHubConnection.findUnique({ where: { id: args.connectionId } });
       if (!connection || !(await viewerInTeam(context, connection.teamId))) throw createNotFoundError('That GitHub connection does not exist or is not on a team you belong to.');
       const repositories = await listConnectionRepositories(connection, { app: await instanceAppTokenSource(context.prisma) });
       const projects = await context.prisma.issue.findMany({
-        where: { kind: 'PROJECT', teamId: connection.teamId, commitmentStatus: { not: 'REJECTED' }, repository: { in: repositories.map((repo) => repo.fullName), mode: 'insensitive' } },
+        where: { kind: 'PROJECT', teamId: connection.teamId, commitmentStatus: { not: 'REJECTED' }, repository: { in: repositories.map((repo) => repo.fullName), mode: 'insensitive' }, OR: [{ repositoryProvider: null }, { repositoryProvider: 'github' }] },
       });
       const byRepository = new Map(projects.map((project) => [project.repository!.toLowerCase(), project]));
       return repositories.map((repo) => ({ ...repo, project: byRepository.get(repo.fullName.toLowerCase()) ?? null }));
@@ -5502,7 +5601,7 @@ const resolvers = {
           ? await noteReportBeyondHandoff(context.prisma, { workId: existing.id, actorId: context.viewer.id, commitSha: input.commitSha, pullRequestNumber: input.pullRequestNumber }).catch(() => null)
           : null;
         const noLinks = input.status === 'completed' ? await deliveryLinksMissingWarning(context.prisma, existing.id).catch(() => null) : null;
-        const warnings = [...(result.followupsMissing ? [RUN_FOLLOWUPS_WARNING] : []), ...(result.commitUnverified ? [COMMIT_UNVERIFIED_WARNING] : []), ...(beyond ? [beyond] : []), ...(noLinks ? [noLinks] : [])];
+        const warnings = [...(result.followupsMissing ? [RUN_FOLLOWUPS_WARNING] : []), ...(result.commitUnverified ? [commitUnverifiedWarning(effectiveProvider(existing.repositoryProvider))] : []), ...(beyond ? [beyond] : []), ...(noLinks ? [noLinks] : [])];
         return {
           issue: await getIssueById(context.prisma, result.work.id),
           run: result.run,
@@ -6401,6 +6500,22 @@ const resolvers = {
         await context.prisma.gitHubConnection.delete({ where: { id: connection.id } });
         return { success: true as const, removed: true };
       }, { success: false as const, removed: false }),
+    gitlabConnectionConnect: async (_parent: unknown, args: { input: { teamId: string; baseUrl: string; token: string } }, context: GraphQLContext) =>
+      runMutationWithReason(async () => {
+        await assertCanManageTeam(context.prisma, context, args.input.teamId);
+        const connection = await connectGitLabToken(context.prisma, { ...args.input, userId: context.viewer!.id });
+        gitlabConfigured();
+        const webhookSecret = hasSecretKey() ? openGitLabWebhookSecret(connection) : null;
+        return { success: true as const, connection: { ...connection, webhookSecret } };
+      }, { success: false as const, connection: null }),
+    gitlabConnectionRemove: async (_parent: unknown, args: { id: string }, context: GraphQLContext) =>
+      runMutationWithReason(async () => {
+        const connection = await context.prisma.gitLabConnection.findUnique({ where: { id: args.id } });
+        if (!connection) return { success: true as const, removed: false };
+        await assertCanManageTeam(context.prisma, context, connection.teamId);
+        const result = await removeGitLabConnection(context.prisma, { teamId: connection.teamId, connectionId: connection.id });
+        return { success: true as const, removed: result.removed };
+      }, { success: false as const, removed: false }),
     workflowPolicyClear: async (
       _parent: unknown,
       args: { input: { scope: AutonomyScope; scopeId: string; reason: string } },
@@ -7247,7 +7362,7 @@ const resolvers = {
         batcher = pullRequestBatcher(context.prisma);
         PULL_REQUEST_BATCHERS.set(context, batcher);
       }
-      return batcher({ id: parent.id, repository: parent.repository ?? null });
+      return batcher({ id: parent.id, repository: parent.repository ?? null, repositoryProvider: parent.repositoryProvider ?? null, repositoryHost: parent.repositoryHost ?? null });
     },
     bugSla: async (parent: IssueParent, _args: Record<string, never>, context: GraphQLContext) => {
       if (parent.commitmentStatus !== 'COMMITTED') return null;
@@ -8137,7 +8252,10 @@ async function githubTeamsFor(context: GraphQLContext) {
     include: { githubConnections: { orderBy: { createdAt: 'asc' } } },
   });
   const projects = await context.prisma.issue.findMany({
-    where: { kind: 'PROJECT', teamId: { in: teams.map((team) => team.id) }, repository: { not: null }, commitmentStatus: { not: 'REJECTED' } },
+    where: {
+      kind: 'PROJECT', teamId: { in: teams.map((team) => team.id) }, repository: { not: null },
+      commitmentStatus: { not: 'REJECTED' }, OR: [{ repositoryProvider: null }, { repositoryProvider: 'github' }],
+    },
     orderBy: { repository: 'asc' },
   });
   const repositories = [...new Set(projects.map((project) => project.repository!))];
@@ -8162,6 +8280,61 @@ async function githubTeamsFor(context: GraphQLContext) {
       connections: githubConnections,
       repositories: await Promise.all(projects.filter((project) => project.teamId === team.id).map(health)),
     })),
+  );
+}
+
+/** The teams a viewer sees in Settings → GitLab, with their instances and repository health (INV-3494). */
+async function gitlabTeamsFor(context: GraphQLContext) {
+  const viewer = context.viewer!;
+  const admin = viewer.globalRole === 'ADMIN';
+  const memberships = await context.prisma.teamMembership.findMany({ where: { userId: viewer.id }, select: { teamId: true, role: true } });
+  const roles = new Map(memberships.map((membership) => [membership.teamId, membership.role]));
+  const teams = await context.prisma.team.findMany({
+    where: { archivedAt: null, ...(admin ? {} : { id: { in: [...roles.keys()] } }) },
+    orderBy: { key: 'asc' },
+    include: { gitlabConnections: { orderBy: { createdAt: 'asc' } } },
+  });
+  const projects = await context.prisma.issue.findMany({
+    where: {
+      kind: 'PROJECT', teamId: { in: teams.map((team) => team.id) }, repository: { not: null },
+      commitmentStatus: { not: 'REJECTED' }, repositoryProvider: 'gitlab',
+    },
+    orderBy: { repository: 'asc' },
+  });
+  const envBaseUrl = normalizeGitLabBaseUrl(process.env.GITLAB_BASE_URL ?? process.env.GITLAB_URL ?? '');
+  const envHost = envBaseUrl ? hostOfBaseUrl(envBaseUrl) : null;
+  const health = async (project: (typeof projects)[number]) => {
+    const host = normalizeCodeHostHost(project.repositoryHost) ?? '';
+    const label = `${host}/${project.repository}`.toLowerCase();
+    const watermark = await context.prisma.syncWatermark.findUnique({ where: { key: `gitlab_sync_${label}` } });
+    const deadLetters = await context.prisma.syncDeadLetter.count({ where: { repository: label, attempts: { gte: 3 } } });
+    const connection = host
+      ? await context.prisma.gitLabConnection.findFirst({ where: { teamId: project.teamId, status: 'ACTIVE', host: { equals: host, mode: 'insensitive' } } })
+      : null;
+    const credential = connection ? 'team-token' : (process.env.GITLAB_TOKEN?.trim() && envHost && envHost === host ? 'env' : 'none');
+    return {
+      repository: project.repository!, host, project,
+      syncedThrough: watermark?.watermark ?? null, lastSyncAt: watermark?.updatedAt ?? null,
+      deadLetters, credential,
+    };
+  };
+  return Promise.all(
+    teams.map(async ({ gitlabConnections, ...team }) => {
+      const viewerCanManage = viewer.actorKind === 'HUMAN' && (admin || roles.get(team.id) === 'OWNER');
+      const connections = gitlabConnections.map((connection) => {
+        let webhookSecret: string | null = null;
+        if (viewerCanManage && hasSecretKey()) {
+          try { webhookSecret = openGitLabWebhookSecret(connection); } catch { webhookSecret = null; }
+        }
+        return { ...connection, webhookSecret };
+      });
+      return {
+        team,
+        viewerCanManage,
+        connections,
+        repositories: await Promise.all(projects.filter((project) => project.teamId === team.id).map(health)),
+      };
+    }),
   );
 }
 

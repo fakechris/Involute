@@ -488,6 +488,8 @@ export const WORK_CONTEXT_PAGE_QUERY = gql`
         acceptance
         verification
         repository
+        repositoryProvider
+        repositoryHost
         contractDigest
         state {
           id

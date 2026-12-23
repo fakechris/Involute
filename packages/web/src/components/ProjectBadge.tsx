@@ -21,13 +21,16 @@ export function getProjectColorClass(repository?: string | null): string | null 
   return `proj-color-${hash % 10}`;
 }
 
-/** `owner/name` → `name`. */
+/** `owner/name` or `group/sub/project` → `name` / `project`. */
 export function projectShortName(repository: string): string {
-  return repository.includes('/') ? repository.split('/')[1]! : repository;
+  const segments = repository.split('/').filter(Boolean);
+  return segments.length > 0 ? segments[segments.length - 1]! : repository;
 }
 
 export interface ProjectBadgeProps {
   repository: string | null | undefined;
+  /** Code host shown on hover for self-hosted repositories (INV-3494). */
+  repositoryHost?: string | null | undefined;
   /** A project without a repository (INV-1918) is named by its title instead. */
   name?: string | null | undefined;
   /** Shown when there is no project; omit to render nothing then. */
@@ -42,6 +45,7 @@ export interface ProjectBadgeProps {
 
 export function ProjectBadge({
   repository,
+  repositoryHost,
   name,
   emptyLabel,
   onSelect,
@@ -81,7 +85,7 @@ export function ProjectBadge({
       className={['project-badge', select ? 'project-badge--interactive' : null, getProjectColorClass(repository), className]
         .filter(Boolean)
         .join(' ')}
-      title={`${titlePrefix}: ${repository}`}
+      title={`${titlePrefix}: ${repositoryHost && repositoryHost !== 'github.com' ? `${repositoryHost}/` : ''}${repository}`}
       data-testid={testId}
       onClick={select}
       onKeyDown={

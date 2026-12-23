@@ -12,7 +12,10 @@ import {
 
 export { CONTAINS_KINDS_MESSAGE };
 
-type Node = Pick<Issue, 'id' | 'kind' | 'teamId' | 'repository' | 'parentId'>;
+type Node = Pick<Issue, 'id' | 'kind' | 'teamId' | 'repository' | 'parentId'> & {
+  repositoryProvider?: string | null | undefined;
+  repositoryHost?: string | null | undefined;
+};
 
 /** All application hierarchy writers acquire this lock before reading graph state. */
 export async function lockWorkGraph(tx: Prisma.TransactionClient, teamId: string): Promise<void> {
@@ -27,7 +30,13 @@ export function assertContainsEndpoints(parent: Node, child: Node): void {
   if (parentRepo || childRepo) {
     if (!parentRepo || !childRepo) throw createValidationError(CONTAINS_REPOSITORY_REQUIRED_MESSAGE);
     if (parentRepo !== parentRepo.trim() || childRepo !== childRepo.trim()) throw createValidationError(CONTAINS_REPOSITORY_WHITESPACE_MESSAGE);
-    if (parentRepo !== childRepo) throw createValidationError(CONTAINS_CROSS_REPOSITORY_MESSAGE);
+    const parentProvider = parent.repositoryProvider ?? 'github';
+    const childProvider = child.repositoryProvider ?? 'github';
+    const parentHost = parent.repositoryHost ?? (parentProvider === 'github' ? 'github.com' : '');
+    const childHost = child.repositoryHost ?? (childProvider === 'github' ? 'github.com' : '');
+    if (parentRepo !== childRepo || parentProvider !== childProvider || parentHost.toLowerCase() !== childHost.toLowerCase()) {
+      throw createValidationError(CONTAINS_CROSS_REPOSITORY_MESSAGE);
+    }
   }
   if (!isLegalContains(parent.kind, child.kind)) throw createValidationError(CONTAINS_KINDS_MESSAGE);
 }

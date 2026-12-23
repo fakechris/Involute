@@ -12,10 +12,13 @@ export interface ContractFields {
   scope: string | null;
   constraints: string | null;
   repository: string | null;
+  /** Code host identity (INV-3494); omitted means GitHub on github.com. Not part of the contract digest. */
+  repositoryProvider?: string | null | undefined;
+  repositoryHost?: string | null | undefined;
 }
 
 export const SHA_PATTERN = /^[a-f0-9]{40}$/;
-export const REPOSITORY_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+export const REPOSITORY_PATTERN = /^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)+$/;
 export const VERIFICATION_MAX_AGE_MS = 10 * 60_000;
 
 export function digest(value: unknown): string {

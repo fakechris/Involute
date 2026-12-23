@@ -173,6 +173,9 @@ export interface IssueSummary {
   resolution?: WorkResolution | null;
   description?: string | null;
   repository?: string | null;
+  /** Code host identity (INV-3494); null means GitHub on github.com. */
+  repositoryProvider?: string | null;
+  repositoryHost?: string | null;
   /** Browser environment captured with a bug report (INV-1146). */
   capture?: BugCapture | null;
   outcome?: string | null;
@@ -598,6 +601,9 @@ export interface IssueCreateMutationVariables {
     /** Required unless kind is PROJECT: id or identifier of where it goes (INV-744). */
     parentId?: string;
     repository?: string | null;
+    /** Code host identity (INV-3494): github or gitlab, and its host. */
+    repositoryProvider?: string | null;
+    repositoryHost?: string | null;
     /** Field values (INV-1505). */
     attributes?: Record<string, FieldValue>;
   };
@@ -663,6 +669,9 @@ export interface IssueUpdateMutationVariables {
     cycleId?: string | null;
     parentId?: string | null;
     repository?: string | null;
+    /** Code host identity (INV-3494): github or gitlab, and its host. */
+    repositoryProvider?: string | null;
+    repositoryHost?: string | null;
     /** Move the CONTAINS subtree to the new repository too. */
     cascadeRepository?: boolean;
     alias?: string | null;
@@ -878,6 +887,8 @@ export interface ProjectIssueSummary {
   title: string;
   description?: string | null;
   repository?: string | null;
+  repositoryProvider?: string | null;
+  repositoryHost?: string | null;
   /** Reference prefix PRs may use instead of the team key, e.g. LUM (INV-459). */
   alias?: string | null;
   /** Verified bug fixes are accepted by the Auto-Accept Gate (INV-1075). */

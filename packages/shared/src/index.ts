@@ -21,6 +21,31 @@ export interface ViewerAssertionClaims {
 export { isRenderableImageUrl, normalizeImageHostSuffixes, type RenderableImageOptions } from './image-url.js';
 
 export {
+  CODE_HOST_PROVIDERS,
+  DEFAULT_GITHUB_HOST,
+  REPOSITORY_PATH_PATTERN,
+  commitUrl,
+  commitUrlForPullRequestUrl,
+  hostOfBaseUrl,
+  isKnownCodeHostName,
+  isValidRepositoryPath,
+  mergeRequestUrl,
+  normalizeCodeHostHost,
+  normalizeCodeHostProvider,
+  normalizeGitLabBaseUrl,
+  parseCodeHostEvidenceUrl,
+  parseRepositoryLocation,
+  pipelineUrl,
+  repositoryWebUrl,
+  resolveCodeHostIdentity,
+  type CodeHostEvidenceRef,
+  type CodeHostEvidenceType,
+  type CodeHostIdentity,
+  type CodeHostProvider,
+  type RepositoryLocation,
+} from './code-host.js';
+
+export {
   assertValidIql,
   describeIql,
   IQL_FIELDS,

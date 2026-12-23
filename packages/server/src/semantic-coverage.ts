@@ -1,5 +1,6 @@
 import type { PrismaClient, WorkRun } from '@prisma/client';
-import { digest, parseAcceptance, parseGitHubEvidence, snapshotContract, type ContractFields } from './evidence-contract.js';
+import { parseCodeHostEvidenceUrl, resolveCodeHostIdentity } from '@turnkeyai/involute-shared';
+import { digest, parseAcceptance, snapshotContract, type ContractFields } from './evidence-contract.js';
 import { createSemanticAdvice, createPrismaAdviceJournal, baselineProvider, createJevProvider, type AdviceProvider, type AdviceJournal } from './semantic-advice.js';
 import type { GraphQLContext } from './auth.js';
 import { assertCanReadIssue } from './access-control.js';
@@ -23,11 +24,14 @@ export function codeFindings(work: ContractFields, criteria: Criterion[], eviden
   const findings: CodeFinding[] = [];
   for (const criterion of criteria) for (const item of evidence) {
     const reasons: string[] = [];
-    const ref = parseGitHubEvidence(item.url);
+    const parsed = parseCodeHostEvidenceUrl(item.url);
+    const ref = parsed && parsed.type !== 'commit' ? { ...parsed, id: Number(parsed.id) } : null;
+    const identity = resolveCodeHostIdentity({ repository: work.repository, repositoryProvider: work.repositoryProvider, repositoryHost: work.repositoryHost });
     const run = runs.find(r => r.id === item.runId);
-    if (!ref) reasons.push('reference is not a supported GitHub PR/run');
+    if (!ref) reasons.push('reference is not a supported code-host PR/run');
     if (!item.referenceExists) reasons.push('reference existence has not been established by code');
     if (ref && ref.repository.toLowerCase() !== work.repository?.toLowerCase()) reasons.push('reference repository differs from work');
+    if (ref && identity && (ref.provider !== identity.provider || ref.host !== identity.host)) reasons.push('reference host differs from work');
     if (run?.repository !== work.repository) reasons.push('evidence execution repository is missing or different');
     if (!latest?.commitSha || !run || run.commitSha !== latest.commitSha) reasons.push('evidence execution SHA is missing or different');
     const shas = item.summary?.match(/\b[a-f0-9]{40}\b/gi) ?? [];
@@ -77,9 +81,12 @@ export function createCoverageService(prisma: PrismaClient, options: { config?: 
     if (!criteria.length) return { status: 'disabled', criteria: [] };
     const evidence: CoverageEvidence[] = data.evidence.slice(0, 32).map(e => {
       const v = e.verifications[0];
-      const ref = parseGitHubEvidence(e.url);
+      const parsed = parseCodeHostEvidenceUrl(e.url);
+      const ref = parsed && parsed.type !== 'commit' ? parsed : null;
+      const identity = resolveCodeHostIdentity({ repository: data.work.repository, repositoryProvider: data.work.repositoryProvider, repositoryHost: data.work.repositoryHost });
+      const verifierId = identity?.provider === 'gitlab' ? 'gitlab-api' : 'github-app';
       const observation = v?.result as { source?: { prNumber?: number }; externalRunId?: string } | undefined;
-      const referenceExists = Boolean(ref && v?.verifierId === 'github-app' && v.verifierVersion === '1' && v.status === 'VERIFIED' && v.runId === e.runId && v.repository === data.work.repository && v.commitSha === data.runs[0]?.commitSha && v.contractRevision === data.revision && observation?.source?.prNumber === data.runs[0]?.pullRequestNumber && (ref.type !== 'run' || v.externalRunId === String(ref.id)));
+      const referenceExists = Boolean(ref && identity && ref.provider === identity.provider && ref.host === identity.host && ref.repository.toLowerCase() === (data.work.repository ?? '').toLowerCase() && v?.verifierId === verifierId && v.verifierVersion === '1' && v.status === 'VERIFIED' && v.runId === e.runId && v.repository === data.work.repository && v.commitSha === data.runs[0]?.commitSha && v.contractRevision === data.revision && observation?.source?.prNumber === data.runs[0]?.pullRequestNumber && (ref.type !== 'run' || v.externalRunId === ref.id));
       return { id: e.id, kind: e.kind, url: e.url.slice(0, 1000), summary: e.summary?.slice(0, 1000) ?? null, runId: e.runId,
         origin: /fixture|mock|test.only/i.test(`${e.summary} ${e.url}`) ? 'fixture' : referenceExists ? 'api' : 'unverified',
         referenceExists,
