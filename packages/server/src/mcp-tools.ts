@@ -961,6 +961,7 @@ async function callMcpAction(
       const runInput: Parameters<typeof reportRun>[1] = { workId: work.id, claimToken: optionalString(args.claim_token) ?? null };
       assignOptional(runInput, 'runId', optionalString(args.run_id));
       assignOptional(runInput, 'commitSha', optionalString(args.commit_sha));
+      assignOptional(runInput, 'noCommitReason', optionalString(args.no_commit_reason));
       assignOptional(runInput, 'pullRequestNumber', optionalNumber(args.pr_number));
       assignOptional(runInput, 'status', optionalString(args.status));
       assignOptional(runInput, 'phase', optionalString(args.phase));
@@ -982,7 +983,7 @@ async function callMcpAction(
       }
       const reported = await reportRun(context.prisma, runInput, { ...writeActorFromViewer(context.viewer, 'mcp'), agentCredentialId: context.agentCredentialId ?? null });
       // Advisory only: the report is already committed, so a failed check is skipped.
-      const completed = runInput.status === 'completed';
+      const completed = reported.run.status === 'COMPLETED';
       const lacksDownstream = completed && (await researchLacksDownstream(context.prisma, work.id, runInput.summary).catch(() => false));
       const lacksAttachment = completed && (await researchLacksAttachment(context.prisma, work.id).catch(() => false));
       const warnings = [
@@ -1724,7 +1725,7 @@ const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
   {
     name: 'work_update',
     annotations: { readOnlyHint: false, destructiveHint: false },
-    description: 'Update work fields. Requires expected_revision. Does not mark work Done — except a committed ISSUE with Type: Research, which an agent may move to Done (state DONE); never CANCELED (INV-912). On COMMITTED work agents cannot change the contract fields (acceptance, scope, verification, outcome, constraints) — propose them with work_propose_amendment.',
+    description: 'Update work fields. Requires expected_revision. On COMMITTED work, start work with work_claim (not state STARTED) and submit for review with run_report(status: "completed") (not state REVIEW; Type: Incident with resolved_at is exempted). Does not mark work Done — except a committed ISSUE with Type: Research, which an agent may move to Done (state DONE); never CANCELED (INV-912). On COMMITTED work agents cannot change the contract fields (acceptance, scope, verification, outcome, constraints) — propose them with work_propose_amendment.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1818,7 +1819,7 @@ const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
   {
     name: 'run_report',
     annotations: { readOnlyHint: false, destructiveHint: false },
-    description: 'Report a high-level run phase, block, or completion. Completed runs may move work to In Review, never Done. When a person should see the result (a UI change, a bug, a research figure), also attach the picture: work_attach_file, then evidence kind "screenshot", or pass an https image on S3, Aliyun OSS, Qiniu or INVOLUTE_IMAGE_HOSTS as that screenshot. A picture is not required for every completion. Code delivery still names commit_sha and pr_number.',
+    description: 'Report a high-level run phase, block, or completion. Completed runs may move work to In Review, never Done. On a code repository ISSUE (non-research, non-incident, non-scheduled), status completed requires commit_sha (the full 40-char SHA from git rev-parse HEAD) or no_commit_reason explaining why no code commit was produced; pr_number is optional for local/direct-push repos and recommended when a PR/MR exists. When a person should see the result (a UI change, a bug, a research figure), also attach the picture: work_attach_file, then evidence kind "screenshot", or pass an https image on S3, Aliyun OSS, Qiniu or INVOLUTE_IMAGE_HOSTS as that screenshot.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1829,6 +1830,10 @@ const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
           description: 'Existing RUN-N public ID or UUID to update. IMPORTANT: To start a new run, OMIT this field. Do NOT pass claim.id or client-generated UUID here.',
         },
         commit_sha: { type: 'string', pattern: '^[a-f0-9]{40}$' },
+        no_commit_reason: {
+          type: 'string',
+          description: 'With status completed on a code repository (INV-3509): why no code commit was produced (e.g. config/ops change, no code change needed, or change lives in another repository). Required when commit_sha is omitted on a code ISSUE; mutually exclusive with commit_sha.',
+        },
         pr_number: { type: 'integer', minimum: 1 },
         status: { type: 'string', enum: ['queued', 'running', 'blocked', 'completed', 'failed'] },
         phase: { type: 'string' },

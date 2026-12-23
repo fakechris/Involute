@@ -310,7 +310,7 @@ async function parentIdOf(prisma: DatabaseClient, item: { id: string; parentId: 
   return contains?.fromId ?? null;
 }
 
-async function resolveEffectiveRepository(
+export async function resolveEffectiveRepository(
   prisma: DatabaseClient,
   work: RepositoryOwner,
 ): Promise<{ repository: string; repositoryProvider: string | null; repositoryHost: string | null } | null> {
@@ -399,6 +399,11 @@ export async function loadWorkTimeline(
       // people read the work item. The server's hygiene list knows, but the
       // work page did not (INV-3501).
       const missingCommit = run.status === 'COMPLETED' && Boolean(workIdentity) && !run.commitSha;
+      const commitNote = run.noCommitReason
+        ? `No commit: ${run.noCommitReason}`
+        : missingCommit
+          ? 'No commit was recorded for this delivery.'
+          : null;
       entries.push({
         key: `run:${run.id}:ended`,
         kind: 'RUN_ENDED',
@@ -406,7 +411,7 @@ export async function loadWorkTimeline(
         actor: run.actor,
         actorKind: run.actor?.actorKind ?? null,
         summary: `Run ${run.publicId} ${RUN_ENDED_WORDS[run.status] ?? run.status.toLowerCase()}${run.phase ? ` (${run.phase})` : ''}`,
-        detail: [run.summary, missingCommit ? 'No commit was recorded for this delivery.' : null].filter(Boolean).join(' ') || null,
+        detail: [run.summary, commitNote].filter(Boolean).join(' ') || null,
         url: run.externalUrl ?? (run.pullRequestNumber && workIdentity ? mergeRequestUrl({ ...workIdentity, path: run.repository ?? effectiveRepository?.repository ?? '' }, run.pullRequestNumber) : null),
         changes: [],
         revision: null,

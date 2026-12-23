@@ -76,7 +76,7 @@ describe('run followups (INV-1231)', () => {
   }
 
   const complete = (identifier: string, token: string, extra: Record<string, unknown> = {}) =>
-    callTool('run_report', { work_id: identifier, claim_token: token, status: 'completed', summary: 'Done', ...extra });
+    callTool('run_report', { work_id: identifier, claim_token: token, status: 'completed', no_commit_reason: 'No code commit in test.', summary: 'Done', ...extra });
 
   it('links the work a run led to, freezes it on the run, and does not link twice', async () => {
     const { item, token } = await claimed();

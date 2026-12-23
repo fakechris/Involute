@@ -53,6 +53,32 @@ describe('WorkLinks', () => {
     expect(screen.getByText('no commit recorded')).toBeInTheDocument();
   });
 
+  it('shows the explicit no-commit reason when a run finishes without code changes (INV-3509)', () => {
+    query.data = {
+      workContext: {
+        work: { id: 'work-1', repository: 'fakechris/Involute', pullRequests: [] },
+        runs: [
+          {
+            id: 'r2',
+            publicId: 'RUN-15',
+            status: 'COMPLETED',
+            repository: 'fakechris/Involute',
+            commitSha: null,
+            noCommitReason: 'Config-only verification on staging.',
+            pullRequestNumber: null,
+            externalUrl: null,
+            startedAt: '2026-12-23T08:00:00.000Z',
+          },
+        ],
+        evidence: [],
+      },
+    };
+    render(<WorkLinks workId="work-1" />);
+    expect(screen.getByText('RUN-15')).toBeInTheDocument();
+    expect(screen.getByText('No commit: Config-only verification on staging.')).toBeInTheDocument();
+    expect(screen.queryByText('no commit recorded')).not.toBeInTheDocument();
+  });
+
   it('renders an allowlisted screenshot without an extension, and an image artifact, and leaves an ordinary link as a link', () => {
     query.data = {
       workContext: {

@@ -47,6 +47,18 @@ export const WORK_REJECT_FORBIDDEN_MESSAGE = 'Agents cannot reject work.';
 export const WORK_ACCEPT_FORBIDDEN_MESSAGE = 'Agents cannot accept or cancel work.';
 export const WORK_CONTRACT_UPDATE_FORBIDDEN_MESSAGE =
   'Agents cannot rewrite committed contract fields. Propose the change with work_propose_amendment (fields plus a reason); a person accepts or rejects it in one click under Contract on the issue page (/issue/<id>#contract).';
+export const WORK_UPDATE_STARTED_REQUIRES_CLAIM_MESSAGE =
+  'Moving committed work to In Progress requires work_claim so the active executor is recorded. Call work_claim instead of work_update.';
+export const WORK_UPDATE_REVIEW_REQUIRES_RUN_REPORT_MESSAGE =
+  'Moving committed work to In Review requires run_report with status "completed" (and commit_sha or no_commit_reason for code repositories). Call run_report instead of work_update.';
+export const WORK_RUN_COMMIT_OR_REASON_REQUIRED_MESSAGE =
+  'A completed run on a code repository requires commit_sha (the full 40-character SHA from git rev-parse HEAD) or no_commit_reason explaining why no code commit was produced.';
+export const WORK_RUN_COMMIT_AND_NO_COMMIT_CONFLICT_MESSAGE =
+  'Pass either commit_sha or no_commit_reason, not both.';
+export const WORK_RUN_NO_COMMIT_REASON_BLANK_MESSAGE =
+  'no_commit_reason cannot be blank: explain why no code commit was produced.';
+export const WORK_RUN_NO_COMMIT_REASON_NOT_COMPLETED_MESSAGE =
+  'no_commit_reason is given with status: completed, when the run finishes without a code commit.';
 export const CONTRACT_AMENDMENT_AGENTS_ONLY_MESSAGE =
   'A person edits a committed contract directly under Contract on the issue page; an amendment is how an agent asks for that edit.';
 export const CONTRACT_AMENDMENT_REQUIRES_COMMITTED_MESSAGE =
@@ -360,6 +372,12 @@ const exposedErrorCodes = new Map<string, string>([
   [WORK_REJECT_FORBIDDEN_MESSAGE, 'FORBIDDEN'],
   [WORK_ACCEPT_FORBIDDEN_MESSAGE, 'FORBIDDEN'],
   [WORK_CONTRACT_UPDATE_FORBIDDEN_MESSAGE, 'FORBIDDEN'],
+  [WORK_UPDATE_STARTED_REQUIRES_CLAIM_MESSAGE, 'BAD_USER_INPUT'],
+  [WORK_UPDATE_REVIEW_REQUIRES_RUN_REPORT_MESSAGE, 'BAD_USER_INPUT'],
+  [WORK_RUN_COMMIT_OR_REASON_REQUIRED_MESSAGE, 'BAD_USER_INPUT'],
+  [WORK_RUN_COMMIT_AND_NO_COMMIT_CONFLICT_MESSAGE, 'BAD_USER_INPUT'],
+  [WORK_RUN_NO_COMMIT_REASON_BLANK_MESSAGE, 'BAD_USER_INPUT'],
+  [WORK_RUN_NO_COMMIT_REASON_NOT_COMPLETED_MESSAGE, 'BAD_USER_INPUT'],
   [CONTRACT_AMENDMENT_AGENTS_ONLY_MESSAGE, 'BAD_USER_INPUT'],
   [CONTRACT_AMENDMENT_REQUIRES_COMMITTED_MESSAGE, 'BAD_USER_INPUT'],
   [CONTRACT_AMENDMENT_FIELDS_MESSAGE, 'BAD_USER_INPUT'],

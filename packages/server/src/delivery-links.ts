@@ -15,17 +15,25 @@ export function deliveryLinksWarning(repository: string): string {
 }
 
 /** Research and incidents deliver a report, not a commit; decisions and containers deliver nothing to link. */
-function expectsCodeLinks(work: { kind: string; repository: string | null; labels: Array<{ name: string }> }): boolean {
+export function expectsCodeLinks(work: { kind: string; repository: string | null; labels: Array<{ name: string }> }): boolean {
   if (work.kind !== 'ISSUE' || !work.repository) return false;
   return !work.labels.some((label) => ['research', INCIDENT_LABEL_NAME.toLowerCase()].includes(label.name.toLowerCase()));
 }
 
-/** The ids among `workIds` that have a delivery link: a run with commit / PR / URL, or unretracted evidence. */
+/** The ids among `workIds` that have a delivery link: a run with commit / no-commit reason / PR / URL, or unretracted evidence. */
 export async function workIdsWithDeliveryLinks(prisma: DatabaseClient, workIds: string[]): Promise<Set<string>> {
   if (!workIds.length) return new Set();
   const [runs, evidence] = await Promise.all([
     prisma.workRun.findMany({
-      where: { workId: { in: workIds }, OR: [{ commitSha: { not: null } }, { pullRequestNumber: { not: null } }, { externalUrl: { not: null } }] },
+      where: {
+        workId: { in: workIds },
+        OR: [
+          { commitSha: { not: null } },
+          { noCommitReason: { not: null } },
+          { pullRequestNumber: { not: null } },
+          { externalUrl: { not: null } },
+        ],
+      },
       select: { workId: true },
       distinct: ['workId'],
     }),
