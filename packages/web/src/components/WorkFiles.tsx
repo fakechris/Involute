@@ -4,6 +4,7 @@ import { isRenderableImageUrl } from '@lumenopen/involute-shared';
 
 import { FILE_UPLOAD_MUTATION } from '../board/queries';
 import type { FileUploadMutationData, FileUploadMutationVariables } from '../board/types';
+import { useT } from '../i18n';
 import { extraImageHosts } from '../image-hosts';
 import { InlineError } from './status';
 import { Btn } from './Primitives';
@@ -24,6 +25,9 @@ export interface WorkFile {
 
 const IMAGE_MIME = /^image\/(png|jpe?g|gif|webp)$/;
 
+/** Why an upload failed: the server's own words, or the app's own message (a key, read when it shows). */
+type FileFailure = { server: string } | { local: true };
+
 function showThumb(file: WorkFile): boolean {
   if (file.mimeType === 'image/svg+xml') return false;
   if (IMAGE_MIME.test(file.mimeType)) return true;
@@ -39,13 +43,14 @@ function isMarkdown(file: WorkFile): boolean {
  * markdown, and a way to add another file that is already attached to the work.
  */
 export function WorkFiles({ workId, files, onChanged }: { workId: string; files: WorkFile[]; onChanged?: () => void }) {
+  const t = useT();
   const inputRef = useRef<HTMLInputElement>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<FileFailure | null>(null);
   const [viewing, setViewing] = useState<WorkFile | null>(null);
   const [runUpload, state] = useMutation<FileUploadMutationData, FileUploadMutationVariables>(FILE_UPLOAD_MUTATION);
 
   async function onPick(file: File) {
-    setError(null);
+    setFailure(null);
     try {
       const content = await readFileAsBase64(file);
       const result = await runUpload({
@@ -60,19 +65,19 @@ export function WorkFiles({ workId, files, onChanged }: { workId: string; files:
       });
       const payload = result.data?.fileUpload;
       if (!payload?.success || !payload.attachment?.url) {
-        setError(payload?.message ?? 'Could not add the file.');
+        setFailure(payload?.message ? { server: payload.message } : { local: true });
         return;
       }
       onChanged?.();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Could not add the file.');
+      setFailure(caught instanceof Error ? { server: caught.message } : { local: true });
     }
   }
 
   return (
     <div className="issue-panel__section">
-      <h2>Files · {files.length}</h2>
-      <ul className="issue-children" role="list" aria-label="Files">
+      <h2>{t('misc.files.title', { count: files.length })}</h2>
+      <ul className="issue-children" role="list" aria-label={t('misc.files.listLabel')}>
         {files.map((file) => (
           <li key={file.id} role="listitem" className="issue-children__row work-files__row">
             {showThumb(file) ? (
@@ -86,7 +91,7 @@ export function WorkFiles({ workId, files, onChanged }: { workId: string; files:
             <span className="observation-card__meta">{file.mimeType} · {Math.max(1, Math.round(file.size / 1024))} KB</span>
             {isMarkdown(file) && file.textContent ? (
               <details className="work-files__preview" open>
-                <summary>Preview</summary>
+                <summary>{t('misc.files.preview')}</summary>
                 <MarkdownRenderer content={file.textContent} />
               </details>
             ) : null}
@@ -103,8 +108,8 @@ export function WorkFiles({ workId, files, onChanged }: { workId: string; files:
           if (file) void onPick(file);
         }}
       />
-      <Btn variant="ghost" disabled={state?.loading} onClick={() => inputRef.current?.click()}>Add file</Btn>
-      {error ? <InlineError>{error}</InlineError> : null}
+      <Btn variant="ghost" disabled={state?.loading} onClick={() => inputRef.current?.click()}>{t('misc.files.add')}</Btn>
+      {failure ? <InlineError>{'server' in failure ? failure.server : t('misc.files.addFailed')}</InlineError> : null}
       {viewing ? <ImageViewer src={viewing.url} alt={viewing.filename} onClose={() => setViewing(null)} /> : null}
     </div>
   );

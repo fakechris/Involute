@@ -15,6 +15,11 @@ import {
 import { Select, TextArea } from './controls';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { Btn } from './Primitives';
+import { useT } from '../i18n';
+import type { PlainMessageKey } from '../i18n';
+
+/** The priority a work item carries, by number: 0 is no priority at all. */
+const PRIORITY_KEYS: PlainMessageKey[] = ['priority.none', 'priority.urgent', 'priority.high', 'priority.medium', 'priority.low'];
 
 export type PeekSaveResult = {
   ok: true;
@@ -90,6 +95,7 @@ export function IssuePeek({
   onOpenAside: () => void;
   onClose: () => void;
 }) {
+  const t = useT();
   const draft = session.drafts[issue.id] ?? null;
   // Closing the preview puts the keyboard focus and the scroll position back
   // where they were when it opened. Switching issues does not unmount this.
@@ -119,7 +125,7 @@ export function IssuePeek({
     try {
       result = await saveDescription(sent);
     } catch (error) {
-      result = { ok: false, conflict: false, message: error instanceof Error ? error.message : 'Could not save.', server: null };
+      result = { ok: false, conflict: false, message: error instanceof Error ? error.message : t('bugs.peek.saveFailed'), server: null };
     }
     onSession((current) => applyPeekSave(current, sent.issueId, sent.generation, result));
   }
@@ -140,24 +146,24 @@ export function IssuePeek({
   const stateOptions = states.filter((state) => state.type !== 'CANCELED' || state.id === issue.state.id);
   const meta = [
     issue.state.name,
-    issue.assignee?.name ?? 'Unassigned',
-    ['No priority', 'Urgent', 'High', 'Medium', 'Low'][issue.priority] ?? '',
+    issue.assignee?.name ?? t('assignee.unassigned'),
+    PRIORITY_KEYS[issue.priority] ? t(PRIORITY_KEYS[issue.priority]!) : '',
     ...issue.labels.nodes.map((label) => label.name),
   ].filter(Boolean).join(' · ');
   const body = draft?.text ?? issue.description ?? '';
 
   return (
-    <aside className="issue-peek" role="dialog" aria-label={`Peek ${issue.identifier}`}>
+    <aside className="issue-peek" role="dialog" aria-label={t('bugs.peek.label', { identifier: issue.identifier })}>
       <div className="mono issue-peek__id">{issue.identifier}</div>
       <strong>{issue.title}</strong>
       <div className="issue-peek__meta">{meta}</div>
       <div className="issue-peek__fields">
         <label className="issue-peek__field">
-          Status
+          {t('issue.field.status')}
           <Select
             className="issue-peek__select"
             size="sm"
-            aria-label="Status"
+            aria-label={t('issue.field.status')}
             disabled={!canWrite || phase === 'saving'}
             value={issue.state.id}
             onChange={(event) => {
@@ -168,11 +174,11 @@ export function IssuePeek({
           </Select>
         </label>
         <label className="issue-peek__field">
-          Assignee
+          {t('assignee.label')}
           <Select
             className="issue-peek__select"
             size="sm"
-            aria-label="Assignee"
+            aria-label={t('assignee.label')}
             disabled={!canWrite || phase === 'saving'}
             value={issue.assignee?.id ?? ''}
             onChange={(event) => {
@@ -180,21 +186,21 @@ export function IssuePeek({
               if (assigneeId !== (issue.assignee?.id ?? null)) void changeField({ assigneeId });
             }}
           >
-            <option value="">Unassigned</option>
+            <option value="">{t('assignee.unassigned')}</option>
             {users.map((user) => <option key={user.id} value={user.id}>{user.name ?? user.email ?? user.id}</option>)}
           </Select>
         </label>
       </div>
       {draft?.fieldMessage ? <p className="issue-peek__note" role="alert">{draft.fieldMessage}</p> : null}
-      {!canWrite ? <p className="issue-peek__note">Read only</p> : null}
-      {draft?.kept && phase !== 'saving' ? <p className="issue-peek__note">Draft kept from before this preview was closed or switched.</p> : null}
+      {!canWrite ? <p className="issue-peek__note">{t('bugs.peek.readOnly')}</p> : null}
+      {draft?.kept && phase !== 'saving' ? <p className="issue-peek__note">{t('bugs.peek.draftKept')}</p> : null}
       {asideNote ? <p className="issue-peek__note">{asideNote}</p> : null}
       {editing && draft && active ? (
         <>
           <TextArea
             className="issue-peek__input"
             size="sm"
-            aria-label="Description"
+            aria-label={t('issue.field.description')}
             value={draft.text}
             disabled={phase === 'saving' || !active}
             onChange={(event) => onSession((current) => current.openIssueId === issue.id ? changePeekText(current, event.target.value) : current)}
@@ -207,43 +213,43 @@ export function IssuePeek({
           />
           {phase === 'conflict' ? (
             <div className="issue-peek__conflict" role="alert">
-              <p className="issue-peek__note">{draft.message ?? 'The server has a newer copy. Your draft is still here.'}</p>
-              <p className="issue-peek__label">Server</p>
-              <pre className="issue-peek__diff">{draft.serverText ?? 'The server text could not be loaded. Your draft is unchanged.'}</pre>
-              <p className="issue-peek__label">Your draft</p>
+              <p className="issue-peek__note">{draft.message ?? t('bugs.peek.newerCopy')}</p>
+              <p className="issue-peek__label">{t('bugs.peek.server')}</p>
+              <pre className="issue-peek__diff">{draft.serverText ?? t('bugs.peek.serverTextFailed')}</pre>
+              <p className="issue-peek__label">{t('bugs.peek.yourDraft')}</p>
               <pre className="issue-peek__diff">{draft.text}</pre>
               <div className="issue-peek__actions">
                 {draft.serverRevision == null && loadServerCopy ? <Btn variant="ghost" onClick={async () => {
                   const server = await loadServerCopy(issue.id);
-                  onSession((current) => applyPeekSave(current, issue.id, draft.generation, { ok: false, conflict: true, message: server ? 'The server has a newer copy.' : 'The server text could not be loaded. Try again.', server }));
-                }}>Retry loading server copy</Btn> : null}
-                <Btn variant="accent" disabled={draft.serverRevision == null} onClick={() => void commit(requestPeekReapply)}>Apply my draft</Btn>
-                <Btn variant="ghost" disabled={draft.serverText == null} onClick={() => onSession(discardPeekDraft)}>Discard my draft</Btn>
+                  onSession((current) => applyPeekSave(current, issue.id, draft.generation, { ok: false, conflict: true, message: server ? t('bugs.peek.newerCopyShort') : t('bugs.peek.serverTextFailedShort'), server }));
+                }}>{t('bugs.peek.retryServer')}</Btn> : null}
+                <Btn variant="accent" disabled={draft.serverRevision == null} onClick={() => void commit(requestPeekReapply)}>{t('bugs.peek.applyDraft')}</Btn>
+                <Btn variant="ghost" disabled={draft.serverText == null} onClick={() => onSession(discardPeekDraft)}>{t('bugs.peek.discardDraft')}</Btn>
               </div>
             </div>
           ) : (
             <div className="issue-peek__actions">
-              <Btn variant="accent" loading={phase === 'saving'} disabled={!canWrite} onClick={() => void commit(requestPeekSave)}>Save</Btn>
-              <Btn variant="ghost" disabled={phase === 'saving'} onClick={() => onSession(cancelPeekEdit)}>Cancel</Btn>
+              <Btn variant="accent" loading={phase === 'saving'} disabled={!canWrite} onClick={() => void commit(requestPeekSave)}>{t('issue.action.save')}</Btn>
+              <Btn variant="ghost" disabled={phase === 'saving'} onClick={() => onSession(cancelPeekEdit)}>{t('common.cancel')}</Btn>
             </div>
           )}
-          {phase === 'error' && draft.message ? <p className="issue-peek__note" role="alert">{draft.message} Your draft is still here.</p> : null}
+          {phase === 'error' && draft.message ? <p className="issue-peek__note" role="alert">{draft.message} {t('bugs.peek.draftStillHere')}</p> : null}
         </>
       ) : (
         <>
-          {draft?.phase === 'saved' ? <p className="issue-peek__note">Saved</p> : null}
-          {ready ? (body ? <MarkdownRenderer content={body} clamp={12} size="sm" className="issue-peek__body" /> : null) : <p className="issue-peek__note">Loading description…</p>}
-          {canWrite && ready && active ? <div className="issue-peek__actions"><Btn variant="subtle" onClick={() => onSession(beginPeekEdit)}>Edit description</Btn></div> : null}
+          {draft?.phase === 'saved' ? <p className="issue-peek__note">{t('bugs.peek.saved')}</p> : null}
+          {ready ? (body ? <MarkdownRenderer content={body} clamp={12} size="sm" className="issue-peek__body" /> : null) : <p className="issue-peek__note">{t('issue.detail.loadingDescription')}</p>}
+          {canWrite && ready && active ? <div className="issue-peek__actions"><Btn variant="subtle" onClick={() => onSession(beginPeekEdit)}>{t('issue.field.editDescription')}</Btn></div> : null}
         </>
       )}
       <div className="issue-peek__actions">
-        {returnTo ? <Btn variant="ghost" onClick={onBack}>Back to {returnTo.identifier}</Btn> : null}
+        {returnTo ? <Btn variant="ghost" onClick={onBack}>{t('bugs.peek.backTo', { identifier: returnTo.identifier })}</Btn> : null}
         {parent ? (
-          <Btn variant="ghost" onClick={onFollow}>Parent {parent.identifier}</Btn>
+          <Btn variant="ghost" onClick={onFollow}>{t('bugs.peek.parent', { identifier: parent.identifier })}</Btn>
         ) : null}
-        <Btn variant="ghost" onClick={onOpenAside}>Open</Btn>
+        <Btn variant="ghost" onClick={onOpenAside}>{t('bugs.peek.open')}</Btn>
       </div>
-      <div className="issue-peek__meta">Space or Esc to close · Enter to open</div>
+      <div className="issue-peek__meta">{t('bugs.peek.hint')}</div>
     </aside>
   );
 }

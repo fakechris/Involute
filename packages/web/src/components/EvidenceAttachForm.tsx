@@ -7,14 +7,16 @@ import { EVIDENCE_ATTACH_MUTATION, type MutationResult } from '../ops/queries';
 import { Select } from './controls';
 import { readFileAsBase64 } from './RichTextEditor';
 import { InlineError } from './status';
+import { useT } from '../i18n';
+import type { PlainMessageKey } from '../i18n';
 
-const KINDS = [
-  ['pr', 'Pull request'],
-  ['test', 'Test result'],
-  ['log', 'Log'],
-  ['artifact', 'Artifact'],
-  ['screenshot', 'Screenshot'],
-] as const;
+const KINDS: Array<[string, PlainMessageKey]> = [
+  ['pr', 'delivery.attach.kind.pr'],
+  ['test', 'delivery.attach.kind.test'],
+  ['log', 'delivery.attach.kind.log'],
+  ['artifact', 'delivery.attach.kind.artifact'],
+  ['screenshot', 'delivery.attach.kind.screenshot'],
+];
 
 /**
  * A person records evidence on work after the fact (INV-796) — typically a
@@ -22,6 +24,7 @@ const KINDS = [
  * person's name with no run, so it never counts as verified execution.
  */
 export function EvidenceAttachForm({ workId }: { workId: string }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const [kind, setKind] = useState<string>('pr');
   const [url, setUrl] = useState('');
@@ -48,12 +51,12 @@ export function EvidenceAttachForm({ workId }: { workId: string }) {
       });
       const payload = result.data?.fileUpload;
       if (!payload?.success || !payload.attachment?.url) {
-        setError(payload?.message ?? 'Could not upload the screenshot.');
+        setError(payload?.message ?? t('delivery.attach.uploadFailed'));
         return;
       }
       setUrl(payload.attachment.url);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Could not upload the screenshot.');
+      setError(caught instanceof Error ? caught.message : t('delivery.attach.uploadFailed'));
     }
   }
 
@@ -63,36 +66,36 @@ export function EvidenceAttachForm({ workId }: { workId: string }) {
       const result = (await run({ variables: { input: { workId, kind, url: url.trim(), summary: summary.trim() || null } } })).data
         ?.evidenceAttach;
       if (!result?.success) {
-        setError(result?.message ?? 'Could not attach the evidence.');
+        setError(result?.message ?? t('delivery.attach.failed'));
         return;
       }
       setOpen(false);
       setUrl('');
       setSummary('');
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Could not attach the evidence.');
+      setError(caught instanceof Error ? caught.message : t('delivery.attach.failed'));
     }
   }
 
   if (!open) {
     return (
       <button type="button" className="ui-action" onClick={() => setOpen(true)}>
-        Attach evidence
+        {t('delivery.attach.button')}
       </button>
     );
   }
   return (
     <div className="request-actions">
-      <Select aria-label="Evidence kind" value={kind} onChange={(event) => setKind(event.target.value)}>
-        {KINDS.map(([value, label]) => (
+      <Select aria-label={t('delivery.attach.kindAria')} value={kind} onChange={(event) => setKind(event.target.value)}>
+        {KINDS.map(([value, key]) => (
           <option key={value} value={value}>
-            {label}
+            {t(key)}
           </option>
         ))}
       </Select>
       {kind === 'screenshot' ? (
         <input
-          aria-label="Screenshot file"
+          aria-label={t('delivery.attach.screenshotAria')}
           type="file"
           accept="image/png,image/jpeg,image/gif,image/webp"
           onChange={(event) => {
@@ -102,13 +105,13 @@ export function EvidenceAttachForm({ workId }: { workId: string }) {
           }}
         />
       ) : null}
-      <input aria-label="Evidence URL" placeholder="https://…" value={url} onChange={(event) => setUrl(event.target.value)} />
-      <input aria-label="Evidence summary" placeholder="What it shows (optional)" value={summary} onChange={(event) => setSummary(event.target.value)} />
+      <input aria-label={t('delivery.attach.urlAria')} placeholder={t('delivery.attach.urlPlaceholder')} value={url} onChange={(event) => setUrl(event.target.value)} />
+      <input aria-label={t('delivery.attach.summaryAria')} placeholder={t('delivery.attach.summaryPlaceholder')} value={summary} onChange={(event) => setSummary(event.target.value)} />
       <button type="button" className="ui-action ui-action--accent" disabled={!url.trim() || state?.loading || uploadState?.loading} onClick={() => void submit()}>
-        Attach
+        {t('delivery.attach.submit')}
       </button>
       <button type="button" className="ui-action" onClick={() => setOpen(false)}>
-        Cancel
+        {t('common.cancel')}
       </button>
       {error ? (
         <InlineError>

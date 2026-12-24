@@ -14,6 +14,7 @@ import { DialogShell } from '../components/DialogShell';
 import { Field, Select, TextInput } from '../components/controls';
 import { PageBody, PageHeader } from '../components/layout';
 import { Badge, EmptyState, InlineError } from '../components/status';
+import { useT } from '../i18n';
 
 interface ViewEntry {
   id: string;
@@ -24,6 +25,7 @@ interface ViewEntry {
 }
 
 export function ViewsPage() {
+  const t = useT();
   const navigate = useNavigate();
   const teamKey = readStoredTeamKey();
   const [boardViews, setBoardViews] = useState<SavedBoardView[]>(() => readSavedBoardViews(teamKey));
@@ -38,7 +40,7 @@ export function ViewsPage() {
     if (!teamKey) return;
     setError(null);
     const result = await runUpsert({ variables: { input: { id: entry.id, teamKey, name: entry.name, kind: entry.kind.toLowerCase(), visibility, stateJson: JSON.stringify(entry.view.state) } } }).catch((caught: unknown) => ({ data: { savedViewUpsert: { success: false, message: caught instanceof Error ? caught.message : 'Could not update the view.' } } }));
-    if (!result.data?.savedViewUpsert.success) { setError(result.data?.savedViewUpsert.message ?? 'Could not update the view.'); return; }
+    if (!result.data?.savedViewUpsert.success) { setError(result.data?.savedViewUpsert.message ?? t('admin.views.updateFailed')); return; }
     if (entry.kind === 'Board') {
       const next = boardViews.map((view) => (view.id === entry.id ? { ...view, visibility } : view));
       writeSavedBoardViews(teamKey, next); setBoardViews(next);
@@ -51,7 +53,7 @@ export function ViewsPage() {
     if (!teamKey) return;
     setError(null);
     const result = await runDelete({ variables: { id: entry.id } }).catch((caught: unknown) => ({ data: { savedViewDelete: { success: false, message: caught instanceof Error ? caught.message : 'Could not delete the view.' } } }));
-    if (!result.data?.savedViewDelete.success) { setError(result.data?.savedViewDelete.message ?? 'Could not delete the view.'); return; }
+    if (!result.data?.savedViewDelete.success) { setError(result.data?.savedViewDelete.message ?? t('admin.views.deleteFailed')); return; }
     if (entry.kind === 'Board') {
       const next = boardViews.filter((view) => view.id !== entry.id);
       writeSavedBoardViews(teamKey, next); setBoardViews(next);
@@ -107,14 +109,14 @@ export function ViewsPage() {
     <div className="observation-page">
       <PageHeader
         icon={<IcoViews />}
-        title="Views"
+        title={t('shell.nav.views')}
         count={views.length}
         actions={(
           <Btn variant="subtle" icon={<IcoPlus size={12} />} size="sm" onClick={() => {
             setNewViewName('');
             setNewViewKind('Board');
             setIsDialogOpen(true);
-          }}>New view</Btn>
+          }}>{t('admin.views.new')}</Btn>
         )}
       />
 
@@ -123,13 +125,13 @@ export function ViewsPage() {
         {views.length === 0 ? (
           <EmptyState
             icon={<IcoViews size={20} />}
-            title="No saved views"
-            body="Save a filter on the Board or Backlog page to create a reusable view. Saved views will appear here."
+            title={t('admin.views.none')}
+            body={t('admin.views.noneHint')}
           />
         ) : (
           <div className="views-grid">
             {views.map((v) => (
-              <div key={v.id} className="card saved-view-card" aria-label={`View ${v.name}`}>
+              <div key={v.id} className="card saved-view-card" aria-label={t('admin.views.viewLabel', { name: v.name })}>
                 <button
                   type="button"
                   className="views-card__open"
@@ -149,16 +151,16 @@ export function ViewsPage() {
                   </span>
                   <span className="views-card__meta">
                     <Badge tone={v.kind === 'Board' ? 'accent' : 'neutral'}>{v.kind}</Badge>
-                    {v.view.visibility === 'TEAM' ? <span className="observation-card__meta">shared with team</span> : null}
+                    {v.view.visibility === 'TEAM' ? <span className="observation-card__meta">{t('admin.views.sharedWithTeam')}</span> : null}
                   </span>
                 </button>
                 <div className="request-actions">
                   {v.view.visibility === 'TEAM' ? (
-                    <Btn variant="ghost" onClick={() => void setVisibility(v, 'PRIVATE')}>Make private</Btn>
+                    <Btn variant="ghost" onClick={() => void setVisibility(v, 'PRIVATE')}>{t('admin.views.makePrivate')}</Btn>
                   ) : (
-                    <Btn variant="ghost" onClick={() => void setVisibility(v, 'TEAM')}>Share with team</Btn>
+                    <Btn variant="ghost" onClick={() => void setVisibility(v, 'TEAM')}>{t('admin.views.shareWithTeam')}</Btn>
                   )}
-                  <Btn variant="ghost" onClick={() => void remove(v)}>Delete view</Btn>
+                  <Btn variant="ghost" onClick={() => void remove(v)}>{t('admin.views.delete')}</Btn>
                 </div>
               </div>
             ))}
@@ -169,7 +171,7 @@ export function ViewsPage() {
       {isDialogOpen ? (
         <DialogShell
           variant="modal"
-          title="New view"
+          title={t('admin.views.new')}
           onClose={() => setIsDialogOpen(false)}
           onSubmit={(e) => {
             e.preventDefault();
@@ -189,26 +191,26 @@ export function ViewsPage() {
           }}
           footer={(
             <>
-              <Btn variant="subtle" size="md" onClick={() => setIsDialogOpen(false)}>Cancel</Btn>
-              <Btn type="submit" variant="accent" size="md">Create</Btn>
+              <Btn variant="subtle" size="md" onClick={() => setIsDialogOpen(false)}>{t('common.cancel')}</Btn>
+              <Btn type="submit" variant="accent" size="md">{t('common.create')}</Btn>
             </>
           )}
         >
-          <Field label="Name">
+          <Field label={t('admin.views.name')}>
             <TextInput
               value={newViewName}
               onChange={(e) => setNewViewName(e.target.value)}
-              placeholder="View name"
+              placeholder={t('admin.views.namePlaceholder')}
               required
             />
           </Field>
-          <Field label="Type">
+          <Field label={t('admin.views.type')}>
             <Select
               value={newViewKind}
               onChange={(e) => setNewViewKind(e.target.value as 'Board' | 'Backlog')}
             >
-              <option value="Board">Board</option>
-              <option value="Backlog">Backlog</option>
+              <option value="Board">{t('shell.nav.board')}</option>
+              <option value="Backlog">{t('shell.nav.backlog')}</option>
             </Select>
           </Field>
         </DialogShell>

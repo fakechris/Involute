@@ -33,6 +33,12 @@ const UNTRANSLATED_ALLOWLIST = new Map<string, string>([
   ['common.appName', 'the product\'s name'],
   ['settings.agents.mcpPath', 'a path on the server'],
   ['settings.agents.form.emailPlaceholder', 'an example address'],
+  ['projects.dialog.providerGithub', 'the name of the service'],
+  ['projects.dialog.providerGitlab', 'the name of the service'],
+  ['projects.dialog.repositoryHostPlaceholderGithub', 'an example host'],
+  ['projects.dialog.repositoryHostPlaceholderGitlab', 'an example host'],
+  ['projects.dialog.webOriginsPlaceholder', 'example origins'],
+  ['projects.migration.targetUrlPlaceholder', 'an example URL'],
 ]);
 
 /** A message's text in one language, for comparing: the `other` form of a plural. */

@@ -5,42 +5,19 @@
  * message; a missing mitigation counts as the resolution time.
  */
 import { TextInput } from './controls';
+import { useT } from '../i18n';
+import type { PlainMessageKey } from '../i18n';
+import { formatImpactDuration, impactSummary, type IncidentTimeField, type IncidentTimes } from './incident-times-summary';
 
-export type IncidentTimeField = 'impactStartedAt' | 'detectedAt' | 'mitigatedAt' | 'resolvedAt';
+export { formatImpactDuration, impactSummary };
+export type { IncidentTimeField, IncidentTimes };
 
-export type IncidentTimes = Partial<Record<IncidentTimeField, string | null>>;
-
-const FIELDS: Array<{ field: IncidentTimeField; label: string; clearable: boolean }> = [
-  { field: 'impactStartedAt', label: 'Impact started', clearable: false },
-  { field: 'detectedAt', label: 'Detected', clearable: false },
-  { field: 'mitigatedAt', label: 'Mitigated', clearable: true },
-  { field: 'resolvedAt', label: 'Resolved', clearable: true },
+const FIELDS: Array<{ field: IncidentTimeField; label: PlainMessageKey; clearable: boolean }> = [
+  { field: 'impactStartedAt', label: 'bugs.incidentTimes.impactStarted', clearable: false },
+  { field: 'detectedAt', label: 'bugs.incidentTimes.detected', clearable: false },
+  { field: 'mitigatedAt', label: 'bugs.incidentTimes.mitigated', clearable: true },
+  { field: 'resolvedAt', label: 'bugs.incidentTimes.resolved', clearable: true },
 ];
-
-/** "3h 5m", "2d 4h", "45m". */
-export function formatImpactDuration(ms: number): string {
-  const minutes = Math.max(0, Math.round(ms / 60_000));
-  const days = Math.floor(minutes / 1440);
-  const hours = Math.floor((minutes % 1440) / 60);
-  const rest = minutes % 60;
-  if (days > 0) return `${days}d ${hours}h`;
-  if (hours > 0) return `${hours}h ${rest}m`;
-  return `${rest}m`;
-}
-
-/** How long the impact lasted (or has lasted so far), from impact start. */
-export function impactSummary(times: IncidentTimes & { createdAt?: string }, now: Date = new Date()): string | null {
-  const startText = times.impactStartedAt ?? times.detectedAt ?? times.createdAt;
-  if (!startText) return null;
-  const start = new Date(startText).getTime();
-  if (times.resolvedAt) {
-    const resolved = `Impact ${formatImpactDuration(new Date(times.resolvedAt).getTime() - start)}`;
-    if (!times.mitigatedAt) return resolved;
-    return `${resolved} · mitigated after ${formatImpactDuration(new Date(times.mitigatedAt).getTime() - start)}`;
-  }
-  if (times.mitigatedAt) return `Mitigated after ${formatImpactDuration(new Date(times.mitigatedAt).getTime() - start)} · not resolved yet`;
-  return `Impact ongoing for ${formatImpactDuration(now.getTime() - start)}`;
-}
 
 /** ISO → the value a datetime-local input shows, in the viewer's time zone. */
 function toLocalInput(iso: string | null | undefined): string {
@@ -62,17 +39,18 @@ export function IncidentTimesPanel({
   onUpdate: (update: IncidentTimes) => void;
   now?: Date;
 }) {
+  const t = useT();
   const summary = impactSummary(work, now);
   return (
-    <div className="incident-times" aria-label="Incident timestamps">
+    <div className="incident-times" aria-label={t('bugs.incidentTimes.label')}>
       {summary ? <div className="incident-times__summary">{summary}</div> : null}
       {FIELDS.map(({ field, label, clearable }) => (
         <label key={field} className="incident-times__row">
-          <span className="incident-times__label">{label}</span>
+          <span className="incident-times__label">{t(label)}</span>
           <TextInput
             type="datetime-local"
             size="sm"
-            aria-label={label}
+            aria-label={t(label)}
             className="control-grow"
             disabled={disabled}
             value={toLocalInput(work[field])}

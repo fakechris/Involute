@@ -1,26 +1,27 @@
 import { DELIVERY_VALIDATION_MESSAGES } from './delivery-error-messages.js';
+import { currentServerLocale, localizeRefusal, publicMessage, type ServerLocale } from './i18n/index.js';
 import { GraphQLError } from 'graphql';
 
-export const NOT_AUTHENTICATED_MESSAGE = 'Not authenticated';
-export const TEAM_NOT_FOUND_MESSAGE = 'Team not found.';
-export const ISSUE_NOT_FOUND_MESSAGE = 'Issue not found.';
+export const NOT_AUTHENTICATED_MESSAGE = publicMessage('error.notAuthenticated');
+export const TEAM_NOT_FOUND_MESSAGE = publicMessage('error.teamNotFound');
+export const ISSUE_NOT_FOUND_MESSAGE = publicMessage('error.issueNotFound');
 // INV-1116: starring refers to an entry of the projected issue timeline.
-export const TIMELINE_ENTRY_NOT_FOUND_MESSAGE = 'That timeline entry does not exist on this work item. Read the timeline and pass an entry key it lists.';
+export const TIMELINE_ENTRY_NOT_FOUND_MESSAGE = publicMessage('error.timelineEntryNotFound');
 export const TIMELINE_ENTRY_KEY_REQUIRED_MESSAGE = 'entryKey is required.';
-export const COMMENT_NOT_FOUND_MESSAGE = 'Comment not found.';
+export const COMMENT_NOT_FOUND_MESSAGE = publicMessage('error.commentNotFound');
 export const COMMENT_PARENT_ISSUE_MISMATCH_MESSAGE =
   'Parent comment belongs to a different work item.';
-export const MEMBERSHIP_NOT_FOUND_MESSAGE = 'Team membership not found.';
-export const WORKFLOW_STATE_NOT_FOUND_MESSAGE = 'Workflow state not found.';
+export const MEMBERSHIP_NOT_FOUND_MESSAGE = publicMessage('error.membershipNotFound');
+export const WORKFLOW_STATE_NOT_FOUND_MESSAGE = publicMessage('error.workflowStateNotFound');
 export const ISSUE_LABEL_NOT_FOUND_MESSAGE = 'One or more issue labels were not found.';
-export const ASSIGNEE_NOT_FOUND_MESSAGE = 'Assignee not found.';
+export const ASSIGNEE_NOT_FOUND_MESSAGE = publicMessage('error.assigneeNotFound');
 export const PROJECT_SCOPE_NOT_FOUND_MESSAGE = 'Project scope not found.';
 export const PROJECT_SCOPE_CONFLICT_MESSAGE = 'Project selectors conflict.';
 export const PROJECT_SCOPE_AMBIGUOUS_MESSAGE = 'Project scope is ambiguous.';
-export const PROJECT_NOT_FOUND_MESSAGE = 'Project not found in the issue team.';
-export const CYCLE_NOT_FOUND_MESSAGE = 'Cycle not found in the issue team.';
+export const PROJECT_NOT_FOUND_MESSAGE = publicMessage('error.projectNotFound');
+export const CYCLE_NOT_FOUND_MESSAGE = publicMessage('error.cycleNotFound');
 export const TEAM_OWNER_REQUIRED_MESSAGE = 'Each team must retain at least one owner.';
-export const PARENT_ISSUE_NOT_FOUND_MESSAGE = 'Parent issue not found.';
+export const PARENT_ISSUE_NOT_FOUND_MESSAGE = publicMessage('error.parentIssueNotFound');
 export const PARENT_ISSUE_TEAM_MISMATCH_MESSAGE =
   'Parent issue does not belong to the issue team.';
 export const PARENT_ISSUE_SELF_REFERENCE_MESSAGE = 'Issue cannot be its own parent.';
@@ -31,26 +32,26 @@ export const WORKFLOW_STATE_TEAM_UPDATE_MISMATCH_MESSAGE =
   'Workflow state does not belong to the issue team.';
 export const TEAM_HAS_NO_WORKFLOW_STATES_MESSAGE =
   'The selected team does not have any workflow states.';
-export const TEAM_WRITE_FORBIDDEN_MESSAGE = 'You do not have edit access to this team.';
-export const TEAM_MANAGE_FORBIDDEN_MESSAGE = 'You do not have access to manage this team.';
+export const TEAM_WRITE_FORBIDDEN_MESSAGE = publicMessage('error.teamWriteForbidden');
+export const TEAM_MANAGE_FORBIDDEN_MESSAGE = publicMessage('error.teamManageForbidden');
 export const TEAM_ROSTER_HUMANS_ONLY_MESSAGE =
-  'Team membership is a human roster. An agent or service is bound to a team by its credential, not by a membership role.';
+  publicMessage('error.teamRosterHumansOnly');
 export const ACTOR_MANAGE_FORBIDDEN_MESSAGE =
-  'You do not have access to manage this actor: only an admin or its owner may. Owning a team it is bound to lets you revoke that team\'s credential, nothing more.';
-export const WORK_LINK_NOT_FOUND_MESSAGE = 'Work link not found.';
-export const WORK_LINK_SELF_REFERENCE_MESSAGE = 'Work cannot link to itself.';
-export const WORK_LINK_CYCLE_MESSAGE = 'Work link cannot create a cycle.';
-export const WORK_LINK_TEAM_MISMATCH_MESSAGE = 'Work links must stay within the same team.';
-export const WORK_LINK_ENDPOINT_NOT_FOUND_MESSAGE = 'Work link endpoint not found.';
-export const WORK_COMMIT_FORBIDDEN_MESSAGE = 'Agents cannot commit work.';
-export const WORK_REJECT_FORBIDDEN_MESSAGE = 'Agents cannot reject work.';
-export const WORK_ACCEPT_FORBIDDEN_MESSAGE = 'Agents cannot accept or cancel work.';
+  publicMessage('error.actorManageForbidden');
+export const WORK_LINK_NOT_FOUND_MESSAGE = publicMessage('error.workLinkNotFound');
+export const WORK_LINK_SELF_REFERENCE_MESSAGE = publicMessage('error.workLinkSelfReference');
+export const WORK_LINK_CYCLE_MESSAGE = publicMessage('error.workLinkCycle');
+export const WORK_LINK_TEAM_MISMATCH_MESSAGE = publicMessage('error.workLinkTeamMismatch');
+export const WORK_LINK_ENDPOINT_NOT_FOUND_MESSAGE = publicMessage('error.workLinkEndpointNotFound');
+export const WORK_COMMIT_FORBIDDEN_MESSAGE = publicMessage('error.workCommitForbidden');
+export const WORK_REJECT_FORBIDDEN_MESSAGE = publicMessage('error.workRejectForbidden');
+export const WORK_ACCEPT_FORBIDDEN_MESSAGE = publicMessage('error.workAcceptForbidden');
 export const WORK_CONTRACT_UPDATE_FORBIDDEN_MESSAGE =
-  'Agents cannot rewrite committed contract fields. Propose the change with work_propose_amendment (fields plus a reason); a person accepts or rejects it in one click under Contract on the issue page (/issue/<id>#contract).';
+  publicMessage('error.workContractUpdateForbidden');
 export const WORK_UPDATE_STARTED_REQUIRES_CLAIM_MESSAGE =
-  'Moving committed work to In Progress requires work_claim so the active executor is recorded. Call work_claim instead of work_update.';
+  publicMessage('error.workUpdateStartedRequiresClaim');
 export const WORK_UPDATE_REVIEW_REQUIRES_RUN_REPORT_MESSAGE =
-  'Moving committed work to In Review requires run_report with status "completed" (and commit_sha or no_commit_reason for code repositories). Call run_report instead of work_update.';
+  publicMessage('error.workUpdateReviewRequiresRunReport');
 export const WORK_RUN_COMMIT_OR_REASON_REQUIRED_MESSAGE =
   'A completed run on a code repository requires commit_sha (the full 40-character SHA from git rev-parse HEAD) or no_commit_reason explaining why no code commit was produced.';
 export const WORK_RUN_COMMIT_AND_NO_COMMIT_CONFLICT_MESSAGE =
@@ -60,27 +61,27 @@ export const WORK_RUN_NO_COMMIT_REASON_BLANK_MESSAGE =
 export const WORK_RUN_NO_COMMIT_REASON_NOT_COMPLETED_MESSAGE =
   'no_commit_reason is given with status: completed, when the run finishes without a code commit.';
 export const CONTRACT_AMENDMENT_AGENTS_ONLY_MESSAGE =
-  'A person edits a committed contract directly under Contract on the issue page; an amendment is how an agent asks for that edit.';
+  publicMessage('error.contractAmendmentAgentsOnly');
 export const CONTRACT_AMENDMENT_REQUIRES_COMMITTED_MESSAGE =
-  "Only committed work takes a contract amendment; a candidate's contract is edited with work_update.";
+  publicMessage('error.contractAmendmentRequiresCommitted');
 export const CONTRACT_AMENDMENT_FIELDS_MESSAGE =
-  'An amendment changes one or more of acceptance, scope, verification, outcome and constraints, each to a string or null.';
-export const CONTRACT_AMENDMENT_REASON_REQUIRED_MESSAGE = 'An amendment needs a reason: what is wrong with the current contract.';
-export const CONTRACT_AMENDMENT_NO_CHANGE_MESSAGE = 'The proposed values are the same as the current contract.';
-export const CONTRACT_AMENDMENT_NOT_FOUND_MESSAGE = 'Contract amendment not found.';
-export const CONTRACT_AMENDMENT_HUMAN_ONLY_MESSAGE = 'Only a person may accept or reject a contract amendment.';
-export const CONTRACT_AMENDMENT_ALREADY_DECIDED_MESSAGE = 'This amendment was already decided or replaced by a newer one.';
+  publicMessage('error.contractAmendmentFields');
+export const CONTRACT_AMENDMENT_REASON_REQUIRED_MESSAGE = publicMessage('error.contractAmendmentReasonRequired');
+export const CONTRACT_AMENDMENT_NO_CHANGE_MESSAGE = publicMessage('error.contractAmendmentNoChange');
+export const CONTRACT_AMENDMENT_NOT_FOUND_MESSAGE = publicMessage('error.contractAmendmentNotFound');
+export const CONTRACT_AMENDMENT_HUMAN_ONLY_MESSAGE = publicMessage('error.contractAmendmentHumanOnly');
+export const CONTRACT_AMENDMENT_ALREADY_DECIDED_MESSAGE = publicMessage('error.contractAmendmentAlreadyDecided');
 export const CONTRACT_AMENDMENT_STALE_MESSAGE =
-  'The contract changed since this amendment was proposed. Compare it with the current contract, then edit the contract directly or reject the amendment.';
-export const CONTRACT_AMENDMENT_REJECT_NOTE_REQUIRED_MESSAGE = 'Rejecting an amendment needs a note, so the agent learns why.';
-export const WORK_NOT_CANDIDATE_MESSAGE = 'Only candidate work can be committed or rejected.';
-export const WORK_NOT_COMMITTED_MESSAGE = 'Only committed work can be claimed.';
+  publicMessage('error.contractAmendmentStale');
+export const CONTRACT_AMENDMENT_REJECT_NOTE_REQUIRED_MESSAGE = publicMessage('error.contractAmendmentRejectNoteRequired');
+export const WORK_NOT_CANDIDATE_MESSAGE = publicMessage('error.workNotCandidate');
+export const WORK_NOT_COMMITTED_MESSAGE = publicMessage('error.workNotCommitted');
 export const WORK_COMMIT_REQUIRES_ACCEPTANCE_MESSAGE =
-  'Committed work requires acceptance criteria.';
-export const WORK_COMMIT_REQUIRES_OWNER_MESSAGE = 'Committed work requires a human owner.';
+  publicMessage('error.workCommitRequiresAcceptance');
+export const WORK_COMMIT_REQUIRES_OWNER_MESSAGE = publicMessage('error.workCommitRequiresOwner');
 export const WORK_COMMIT_REQUIRES_PARENT_MESSAGE =
-  'Committed work requires a parent: place it under a PROJECT, MILESTONE, EPIC or parent ISSUE (CONTAINS) before committing, or pass parentId with the commit.';
-export const WORK_COMMIT_PARENT_REJECTED_MESSAGE = 'The parent of committed work cannot be rejected work.';
+  publicMessage('error.workCommitRequiresParent');
+export const WORK_COMMIT_PARENT_REJECTED_MESSAGE = publicMessage('error.workCommitParentRejected');
 // Hierarchy rules (graph-integrity.ts), exposed so mutations can say why.
 export const CONTAINS_KINDS_MESSAGE =
   'CONTAINS allows PROJECT → MILESTONE/DECISION/EPIC/ISSUE, MILESTONE → EPIC/ISSUE, EPIC → ISSUE, ISSUE → ISSUE.';
@@ -89,7 +90,7 @@ export const CONTAINS_REPOSITORY_WHITESPACE_MESSAGE = 'CONTAINS repository value
 export const CONTAINS_CROSS_REPOSITORY_MESSAGE = 'CONTAINS cannot cross repository boundaries.';
 export const CONTAINS_MULTIPLE_PARENTS_MESSAGE = 'CONTAINS cannot have multiple parents; use an explicit parent update.';
 export const HIERARCHY_PARENT_MISSING_MESSAGE = 'Hierarchy parent does not exist.';
-export const ISSUE_TYPE_EXCLUSIVE_MESSAGE = 'An item has at most one Type: Bug, Feature, Improvement, Research or Incident.';
+export const ISSUE_TYPE_EXCLUSIVE_MESSAGE = publicMessage('error.issueTypeExclusive');
 export const RESEARCH_CLOSE_NOT_ISSUE_MESSAGE = 'Only an ISSUE with Type: Research can be closed by an agent; a person accepts everything else.';
 export const RESEARCH_CLOSE_NOT_COMMITTED_MESSAGE = 'A research item an agent closes must be committed first: a person commits it, then the agent may move it to Done.';
 export const RESEARCH_CLOSE_CLAIMED_MESSAGE = 'Another actor holds the claim on this research item; it closes when that claim ends or by its holder.';
@@ -144,31 +145,31 @@ export const INCIDENT_MITIGATED_AFTER_RESOLVED_MESSAGE =
   'Incident timestamps out of order: mitigated cannot be after resolved.';
 export const BUG_REJECT_REASON_REQUIRED_MESSAGE = 'Declining a bug needs a reason (zero-bug: fix it or say why not).';
 export const WORK_REJECT_RESOLUTION_REQUIRED_MESSAGE =
-  'Rejecting a candidate needs a resolution: completed, wont_do, invalid, duplicate, cannot_reproduce or obsolete.';
+  publicMessage('error.workRejectResolutionRequired');
 export const WORK_CANCEL_RESOLUTION_REQUIRED_MESSAGE =
-  'Canceling work needs a resolution: completed, wont_do, invalid, duplicate, cannot_reproduce or obsolete.';
+  publicMessage('error.workCancelResolutionRequired');
 export const BUG_CANCEL_REASON_REQUIRED_MESSAGE = 'Canceling a bug needs a reason (zero-bug: fix it or say why not).';
 export const WORK_RESOLUTION_INVALID_MESSAGE =
-  'Unknown resolution. Use completed, wont_do, invalid, duplicate, cannot_reproduce or obsolete.';
+  publicMessage('error.workResolutionInvalid');
 export const WORK_RESOLUTION_NOT_CLOSING_MESSAGE =
-  'A resolution says why work was closed: set it when moving the work to a Canceled state (or when rejecting a candidate).';
+  publicMessage('error.workResolutionNotClosing');
 export const BUG_NO_BACKLOG_MESSAGE = 'Bugs do not go to the backlog (zero-bug): commit to fixing it, or decline it with a reason.';
 export const TRIAGE_ROTATION_INVALID_MESSAGE = 'A triage rotation lists human members of the team and a valid start date.';
-export const CLAIM_RELEASE_FORBIDDEN_MESSAGE = 'Only a person can release a claim.';
+export const CLAIM_RELEASE_FORBIDDEN_MESSAGE = publicMessage('error.claimReleaseForbidden');
 export const ACTOR_LIFECYCLE_HUMAN_ONLY_MESSAGE =
-  'Only a human may deactivate or reactivate an actor, transfer its ownership, or declare its successor.';
+  publicMessage('error.actorLifecycleHumanOnly');
 export const REQUEST_ANSWER_STATE_INVALID_MESSAGE = 'An answer state is completed, failed or input-required.';
 export const ACTOR_SUCCESSOR_INVALID_MESSAGE = 'A successor is another active actor, not the actor itself.';
-export const WORK_RESTORE_FORBIDDEN_MESSAGE = 'Only a person can restore a rejected candidate.';
-export const WORK_UNCOMMIT_FORBIDDEN_MESSAGE = 'Only a person can return committed work to the candidate queue.';
-export const WORK_UNCOMMIT_NOT_COMMITTED_MESSAGE = 'Only committed work can be returned to the candidate queue.';
-export const WORK_UNCOMMIT_CLAIMED_MESSAGE = 'This work is leased. Release the claim before returning it to candidates.';
-export const WORK_UNCOMMIT_RUN_MESSAGE = 'This work already has a run. It stays committed.';
+export const WORK_RESTORE_FORBIDDEN_MESSAGE = publicMessage('error.workRestoreForbidden');
+export const WORK_UNCOMMIT_FORBIDDEN_MESSAGE = publicMessage('error.workUncommitForbidden');
+export const WORK_UNCOMMIT_NOT_COMMITTED_MESSAGE = publicMessage('error.workUncommitNotCommitted');
+export const WORK_UNCOMMIT_CLAIMED_MESSAGE = publicMessage('error.workUncommitClaimed');
+export const WORK_UNCOMMIT_RUN_MESSAGE = publicMessage('error.workUncommitRun');
 export const WORK_UNCOMMIT_NO_SNAPSHOT_MESSAGE = 'This commit has no snapshot to reverse.';
-export const WORK_RESTORE_NOT_REJECTED_MESSAGE = 'Only rejected work can be restored to a candidate.';
-export const WORK_RESTORE_REASON_REQUIRED_MESSAGE = 'Restoring rejected work needs a reason.';
-export const CLAIM_RELEASE_REASON_REQUIRED_MESSAGE = 'Releasing a claim needs a reason; the agent and its owner are told.';
-export const CLAIM_RELEASE_NO_CLAIM_MESSAGE = 'This work has no claim to release.';
+export const WORK_RESTORE_NOT_REJECTED_MESSAGE = publicMessage('error.workRestoreNotRejected');
+export const WORK_RESTORE_REASON_REQUIRED_MESSAGE = publicMessage('error.workRestoreReasonRequired');
+export const CLAIM_RELEASE_REASON_REQUIRED_MESSAGE = publicMessage('error.claimReleaseReasonRequired');
+export const CLAIM_RELEASE_NO_CLAIM_MESSAGE = publicMessage('error.claimReleaseNoClaim');
 export const ISSUE_CREATE_REQUIRES_PARENT_MESSAGE =
   'New work requires a parent: choose its project (No milestone), a MILESTONE, EPIC or parent ISSUE. Only a PROJECT is created without one.';
 export const WORK_COMMIT_PARENT_CONFLICT_MESSAGE =
@@ -598,7 +599,18 @@ export function refusalNext(error: GraphQLError | null): RefusalNext | null {
   return next && typeof next.label === 'string' && typeof next.path === 'string' ? { label: next.label, path: next.path } : null;
 }
 
-export function getExposedError(error: unknown): GraphQLError | null {
+/**
+ * The refusal a caller may read, in the language of the request (INV-3478).
+ * The exposure registry still matches the English wording — a refusal is
+ * exposed because of what it says in English — and only the wording a person
+ * reads is translated. A request without a language header reads English.
+ */
+export function getExposedError(error: unknown, locale: ServerLocale = currentServerLocale()): GraphQLError | null {
+  const exposed = exposedErrorInEnglish(error);
+  return exposed ? localizeExposedError(exposed, locale) : null;
+}
+
+function exposedErrorInEnglish(error: unknown): GraphQLError | null {
   if (
     error instanceof GraphQLError &&
     typeof error.extensions?.code === 'string' &&
@@ -639,7 +651,7 @@ export function getExposedError(error: unknown): GraphQLError | null {
 
   if (error instanceof Error) {
     const cause = (error as Error & { cause?: unknown }).cause;
-    const exposedCause = cause ? getExposedError(cause) : null;
+    const exposedCause = cause ? exposedErrorInEnglish(cause) : null;
 
     if (exposedCause) {
       return exposedCause;
@@ -688,6 +700,22 @@ const PUBLIC_ERROR = Symbol.for('involute.publicError');
 
 function isPublicError(error: unknown): error is GraphQLError {
   return error instanceof GraphQLError && (error as unknown as Record<symbol, unknown>)[PUBLIC_ERROR] === true;
+}
+
+/** The same refusal, with its wording and its next step in the request's language. */
+function localizeExposedError(error: GraphQLError, locale: ServerLocale): GraphQLError {
+  const message = localizeRefusal(locale, error.message);
+  const next = refusalNext(error);
+  const label = next ? localizeRefusal(locale, next.label) : null;
+  if (message === error.message && (!next || label === next.label)) return error;
+  const localized = new GraphQLError(message, {
+    extensions: {
+      code: typeof error.extensions?.code === 'string' ? error.extensions.code : 'BAD_USER_INPUT',
+      ...(next && label ? { next: { label, path: next.path } } : {}),
+    },
+  });
+  Object.defineProperty(localized, PUBLIC_ERROR, { value: true, enumerable: false });
+  return localized;
 }
 
 function createExposedError(message: string, next?: RefusalNext): GraphQLError {

@@ -6,6 +6,7 @@ import { Btn } from '../components/Primitives';
 import { SettingsSectionHeader } from '../components/SettingsShell';
 import { Checkbox, Field, Select, TextArea, TextInput } from '../components/controls';
 import { Badge } from '../components/status';
+import { useT, type Translate } from '../i18n';
 import {
   FIELD_DEFINITION_DEACTIVATE_MUTATION,
   FIELD_DEFINITION_RENAME_MUTATION,
@@ -20,7 +21,7 @@ import {
   type Refusable,
   type WorkKindName,
 } from './settings-queries';
-import { NoticeLine, attempt, type Notice } from './WorkspaceSettingsTabs';
+import { NoticeLine, useAttempt, type Notice } from './WorkspaceSettingsTabs';
 
 // Fields settings (INV-1504, docs/field-definitions.md §7, decision INV-1501):
 // Administration → Fields for the workspace (Admin), Team settings → Fields for
@@ -28,20 +29,39 @@ import { NoticeLine, attempt, type Notice } from './WorkspaceSettingsTabs';
 // column; values stay on items when a field is retired, and a key is renamed
 // only with a reason.
 
-const TYPES: Array<{ type: FieldType; label: string }> = [
-  { type: 'TEXT', label: 'Text' },
-  { type: 'NUMBER', label: 'Number' },
-  { type: 'BOOLEAN', label: 'Yes / no' },
-  { type: 'DATE', label: 'Date' },
-  { type: 'ENUM', label: 'One of a list' },
-  { type: 'MULTI_ENUM', label: 'Several of a list' },
-  { type: 'WORK_REF', label: 'Work item' },
-  { type: 'USER_REF', label: 'Person' },
-  { type: 'URL', label: 'Link' },
+type TypeLabelKey = 'admin.fields.type.text' | 'admin.fields.type.number' | 'admin.fields.type.boolean' | 'admin.fields.type.date' | 'admin.fields.type.enum' | 'admin.fields.type.multiEnum' | 'admin.fields.type.workRef' | 'admin.fields.type.userRef' | 'admin.fields.type.url';
+type KindLabelKey = 'admin.fields.kind.issue' | 'admin.fields.kind.epic' | 'admin.fields.kind.milestone' | 'admin.fields.kind.decision' | 'admin.fields.kind.project';
+type ItemTypeLabelKey = 'admin.fields.itemType.bug' | 'admin.fields.itemType.feature' | 'admin.fields.itemType.improvement' | 'admin.fields.itemType.research' | 'admin.fields.itemType.incident';
+
+const TYPES: Array<{ type: FieldType; key: TypeLabelKey }> = [
+  { type: 'TEXT', key: 'admin.fields.type.text' },
+  { type: 'NUMBER', key: 'admin.fields.type.number' },
+  { type: 'BOOLEAN', key: 'admin.fields.type.boolean' },
+  { type: 'DATE', key: 'admin.fields.type.date' },
+  { type: 'ENUM', key: 'admin.fields.type.enum' },
+  { type: 'MULTI_ENUM', key: 'admin.fields.type.multiEnum' },
+  { type: 'WORK_REF', key: 'admin.fields.type.workRef' },
+  { type: 'USER_REF', key: 'admin.fields.type.userRef' },
+  { type: 'URL', key: 'admin.fields.type.url' },
 ];
-const KINDS: WorkKindName[] = ['ISSUE', 'EPIC', 'MILESTONE', 'DECISION', 'PROJECT'];
-const ITEM_TYPES = ['bug', 'feature', 'improvement', 'research', 'incident'];
-const typeLabel = (type: FieldType) => TYPES.find((entry) => entry.type === type)?.label ?? type;
+const KINDS: Array<{ kind: WorkKindName; key: KindLabelKey }> = [
+  { kind: 'ISSUE', key: 'admin.fields.kind.issue' },
+  { kind: 'EPIC', key: 'admin.fields.kind.epic' },
+  { kind: 'MILESTONE', key: 'admin.fields.kind.milestone' },
+  { kind: 'DECISION', key: 'admin.fields.kind.decision' },
+  { kind: 'PROJECT', key: 'admin.fields.kind.project' },
+];
+const ITEM_TYPES: Array<{ type: string; key: ItemTypeLabelKey }> = [
+  { type: 'bug', key: 'admin.fields.itemType.bug' },
+  { type: 'feature', key: 'admin.fields.itemType.feature' },
+  { type: 'improvement', key: 'admin.fields.itemType.improvement' },
+  { type: 'research', key: 'admin.fields.itemType.research' },
+  { type: 'incident', key: 'admin.fields.itemType.incident' },
+];
+const typeLabel = (type: FieldType, t: Translate) => {
+  const entry = TYPES.find((candidate) => candidate.type === type);
+  return entry ? t(entry.key) : type;
+};
 
 type Scope = { scope: AutonomyScope; scopeId: string };
 type SetInput = {
@@ -105,33 +125,35 @@ function parseDefault(type: FieldType, text: string): unknown {
   return value;
 }
 
-function indexStatus(row: FieldDefinitionRow): string {
-  if (row.indexJob === 'BACKFILL') return `Indexing… ${row.indexProcessed} items so far`;
-  if (row.indexJob === 'CLEANUP') return `Removing index… ${row.indexProcessed} items so far`;
-  return row.searchable ? 'Searchable' : '—';
+function indexStatus(row: FieldDefinitionRow, t: Translate): string {
+  if (row.indexJob === 'BACKFILL') return t('admin.fields.indexing', { count: row.indexProcessed });
+  if (row.indexJob === 'CLEANUP') return t('admin.fields.cleaningUp', { count: row.indexProcessed });
+  return row.searchable ? t('admin.fields.searchableIndex') : '—';
 }
 
 export function AdminFieldsTab() {
+  const t = useT();
   return (
     <FieldsManager
       scope="WORKSPACE"
       scopeId={WORKSPACE_SETTINGS_SCOPE_ID}
-      title="Fields"
-      intro="Fields every team's work can carry. Prefer a team field: a workspace field shows up everywhere it applies. Each scope holds at most the limit below; raising it is a decision, not a setting."
+      title={t('settings.tab.fields')}
+      intro={t('admin.fields.workspaceIntro')}
     />
   );
 }
 
 export function TeamFieldsSection({ teamId, teamKey }: { teamId: string; teamKey: string }) {
+  const t = useT();
   const projects = useQuery<{ issues: { nodes: Array<{ id: string; identifier: string; title: string; commitmentStatus: string }> } }, { teamKey: string }>(FIELD_PROJECTS_QUERY, { variables: { teamKey } });
   const [target, setTarget] = useState<string>('team');
   const committed = (projects.data?.issues.nodes ?? []).filter((project) => project.commitmentStatus === 'COMMITTED');
   const scope: Scope = target === 'team' ? { scope: 'TEAM', scopeId: teamId } : { scope: 'PROJECT', scopeId: target };
   return (
     <div>
-      <Field label="Fields of" hint="The team's own fields apply to all its work; a project's fields apply under that project and win on a key clash." layout="aside">
-        <Select aria-label="Fields of" value={target} onChange={(event) => setTarget(event.target.value)}>
-          <option value="team">This team</option>
+      <Field label={t('admin.fields.of')} hint={t('admin.fields.ofHint')} layout="aside">
+        <Select aria-label={t('admin.fields.of')} value={target} onChange={(event) => setTarget(event.target.value)}>
+          <option value="team">{t('admin.fields.thisTeam')}</option>
           {committed.map((project) => <option key={project.id} value={project.id}>{project.identifier} {project.title}</option>)}
         </Select>
       </Field>
@@ -139,14 +161,16 @@ export function TeamFieldsSection({ teamId, teamKey }: { teamId: string; teamKey
         key={`${scope.scope}:${scope.scopeId}`}
         scope={scope.scope}
         scopeId={scope.scopeId}
-        title="Fields"
-        intro="Fields this team's work carries, per Kind and Type. Agents read them with work_catalog(kind: fields) and write values; only owners define them."
+        title={t('settings.tab.fields')}
+        intro={t('admin.fields.teamIntro')}
       />
     </div>
   );
 }
 
 export function FieldsManager({ scope, scopeId, title, intro }: Scope & { title: string; intro: string }) {
+  const t = useT();
+  const attempt = useAttempt();
   const { data, loading, error, refetch } = useQuery<FieldSettingsData, Scope>(FIELD_SETTINGS_QUERY, { variables: { scope, scopeId }, pollInterval: 0 });
   const [runSet] = useMutation<{ fieldDefinitionSet: Refusable<object> }, { input: SetInput }>(FIELD_DEFINITION_SET_MUTATION);
   const [runDeactivate] = useMutation<{ fieldDefinitionDeactivate: Refusable<object> }, { input: Scope & { key: string; reason: string } }>(FIELD_DEFINITION_DEACTIVATE_MUTATION);
@@ -157,8 +181,8 @@ export function FieldsManager({ scope, scopeId, title, intro }: Scope & { title:
   const [editing, setEditing] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<{ from: string; to: string } | null>(null);
 
-  if (error) return <p role="alert">{loadErrorMessage(error, `Could not load fields: ${error.message}`)}</p>;
-  if (loading || !data) return <p role="status">Loading…</p>;
+  if (error) return <p role="alert">{loadErrorMessage(error, t('admin.fields.loadError', { message: error.message }))}</p>;
+  if (loading || !data) return <p role="status">{t('common.loading')}</p>;
 
   const limits = data.fieldLimits;
   const rows = data.fieldDefinitions;
@@ -184,16 +208,16 @@ export function FieldsManager({ scope, scopeId, title, intro }: Scope & { title:
       searchable: draft.searchable,
       reason,
     };
-    void attempt(() => runSet({ variables: { input } }), (d) => d.fieldDefinitionSet, `Field ${input.key} saved.`, setNotice).then(done);
+    void attempt(() => runSet({ variables: { input } }), (d) => d.fieldDefinitionSet, t('admin.fields.savedNotice', { key: input.key }), setNotice).then(done);
   }
 
   function deactivate(key: string) {
-    void attempt(() => runDeactivate({ variables: { input: { scope, scopeId, key, reason } } }), (d) => d.fieldDefinitionDeactivate, `Field ${key} retired; its values stay on the items.`, setNotice).then(done);
+    void attempt(() => runDeactivate({ variables: { input: { scope, scopeId, key, reason } } }), (d) => d.fieldDefinitionDeactivate, t('admin.fields.retiredNotice', { key }), setNotice).then(done);
   }
 
   function rename() {
     if (!renaming) return;
-    void attempt(() => runRename({ variables: { input: { scope, scopeId, from: renaming.from, to: renaming.to.trim(), reason } } }), (d) => d.fieldDefinitionRename, `Renamed ${renaming.from} to ${renaming.to.trim()}; values moved.`, setNotice).then(done);
+    void attempt(() => runRename({ variables: { input: { scope, scopeId, from: renaming.from, to: renaming.to.trim(), reason } } }), (d) => d.fieldDefinitionRename, t('admin.fields.renamedNotice', { from: renaming.from, to: renaming.to.trim() }), setNotice).then(done);
   }
 
   const atLimit = active.length >= limits.activePerScope;
@@ -202,59 +226,59 @@ export function FieldsManager({ scope, scopeId, title, intro }: Scope & { title:
     <section aria-label={title}>
       <SettingsSectionHeader title={title}>{intro}</SettingsSectionHeader>
       <NoticeLine notice={notice} />
-      <p className="field__hint" role="status" aria-label="Field quota">
-        {active.length} of {limits.activePerScope} active fields used; lists hold up to {limits.enumOptions} options.
+      <p className="field__hint" role="status" aria-label={t('admin.fields.quotaLabel')}>
+        {t('admin.fields.quota', { used: active.length, limit: limits.activePerScope, options: limits.enumOptions })}
       </p>
-      <Field label="Reason" hint="Required for every change; kept in the change history." layout="aside">
-        <TextInput aria-label="Reason for the field change" value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Why this change" />
+      <Field label={t('admin.fields.reason')} hint={t('admin.fields.reasonHint')} layout="aside">
+        <TextInput aria-label={t('admin.fields.reasonAria')} value={reason} onChange={(event) => setReason(event.target.value)} placeholder={t('admin.fields.whyPlaceholder')} />
       </Field>
 
       {rows.length ? (
-        <table className="fields-table" aria-label="Field definitions">
+        <table className="fields-table" aria-label={t('admin.fields.definitionsLabel')}>
           <thead>
-            <tr><th>Field</th><th>Type</th><th>Applies to</th><th>Items</th><th>Last written</th><th>Index</th><th aria-label="Actions" /></tr>
+            <tr><th>{t('admin.fields.field')}</th><th>{t('admin.fields.type')}</th><th>{t('admin.fields.appliesTo')}</th><th>{t('admin.fields.items')}</th><th>{t('admin.fields.lastWritten')}</th><th>{t('admin.fields.index')}</th><th aria-label={t('admin.fields.actions')} /></tr>
           </thead>
           <tbody>
             {[...active, ...retired].map((row) => (
               <tr key={row.key} className={row.active ? undefined : 'fields-table__retired'}>
                 <td>
-                  <strong>{row.label}</strong>{row.required ? <Badge tone="accent">Required</Badge> : null}{!row.active ? <Badge>Retired</Badge> : null}{row.stale ? <Badge tone="warn">Unused 90 days</Badge> : null}
-                  <div className="fields-table__key">{row.key}{row.previousKey ? ` (was ${row.previousKey})` : ''}</div>
+                  <strong>{row.label}</strong>{row.required ? <Badge tone="accent">{t('admin.fields.requiredBadge')}</Badge> : null}{!row.active ? <Badge>{t('admin.fields.retiredBadge')}</Badge> : null}{row.stale ? <Badge tone="warn">{t('admin.fields.staleBadge')}</Badge> : null}
+                  <div className="fields-table__key">{row.key}{row.previousKey ? t('admin.fields.wasKey', { key: row.previousKey }) : ''}</div>
                 </td>
-                <td>{typeLabel(row.type)}{row.options.length ? ` · ${row.options.length} options` : ''}</td>
-                <td>{row.appliesTo.kinds.join(', ')} · {row.appliesTo.types.includes('any') ? 'any Type' : row.appliesTo.types.join(', ')}</td>
+                <td>{typeLabel(row.type, t)}{row.options.length ? t('admin.fields.optionCount', { count: row.options.length }) : ''}</td>
+                <td>{row.appliesTo.kinds.join(', ')} · {row.appliesTo.types.includes('any') ? t('admin.fields.anyTypeCell') : row.appliesTo.types.join(', ')}</td>
                 <td>{row.usageCount}</td>
-                <td>{row.lastWrittenAt ? new Date(row.lastWrittenAt).toLocaleDateString() : 'never'}</td>
-                <td>{indexStatus(row)}</td>
+                <td>{row.lastWrittenAt ? new Date(row.lastWrittenAt).toLocaleDateString() : t('admin.fields.never')}</td>
+                <td>{indexStatus(row, t)}</td>
                 <td className="fields-table__actions">
                   {row.active ? (
                     <>
-                      <Btn size="sm" variant="ghost" aria-label={`Edit ${row.key}`} onClick={() => { setEditing(row.key); setDraft(draftFrom(row)); setRenaming(null); }}>Edit</Btn>
-                      <Btn size="sm" variant="ghost" aria-label={`Rename ${row.key}`} onClick={() => { setRenaming({ from: row.key, to: '' }); setDraft(null); }}>Rename</Btn>
-                      <Btn size="sm" variant="ghost" aria-label={`Deactivate ${row.key}`} disabled={!reason.trim()} onClick={() => deactivate(row.key)}>Deactivate</Btn>
+                      <Btn size="sm" variant="ghost" aria-label={t('admin.fields.editTitle', { key: row.key })} onClick={() => { setEditing(row.key); setDraft(draftFrom(row)); setRenaming(null); }}>{t('admin.fields.edit')}</Btn>
+                      <Btn size="sm" variant="ghost" aria-label={t('admin.fields.renameField', { key: row.key })} onClick={() => { setRenaming({ from: row.key, to: '' }); setDraft(null); }}>{t('admin.fields.rename')}</Btn>
+                      <Btn size="sm" variant="ghost" aria-label={t('admin.fields.deactivateField', { key: row.key })} disabled={!reason.trim()} onClick={() => deactivate(row.key)}>{t('admin.fields.deactivate')}</Btn>
                     </>
                   ) : (
-                    <Btn size="sm" variant="ghost" aria-label={`Reactivate ${row.key}`} disabled={atLimit} onClick={() => { setEditing(row.key); setDraft(draftFrom(row)); setRenaming(null); }}>Reactivate</Btn>
+                    <Btn size="sm" variant="ghost" aria-label={t('admin.fields.reactivateField', { key: row.key })} disabled={atLimit} onClick={() => { setEditing(row.key); setDraft(draftFrom(row)); setRenaming(null); }}>{t('admin.fields.reactivate')}</Btn>
                   )}
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
-      ) : <p className="field__hint">No fields yet.</p>}
+      ) : <p className="field__hint">{t('admin.fields.noneYet')}</p>}
 
       {stale.length ? (
-        <p className="field__hint" role="note" aria-label="Cleanup">
-          Not written for {limits.staleDays} days: {stale.map((row) => row.label).join(', ')}. Retire what nobody uses; the values stay on the items.
+        <p className="field__hint" role="note" aria-label={t('admin.fields.cleanupLabel')}>
+          {t('admin.fields.cleanup', { days: limits.staleDays, fields: stale.map((row) => row.label).join(', ') })}
         </p>
       ) : null}
 
       {renaming ? (
-        <div className="inline-form" aria-label="Rename field">
-          <span>Rename <code>{renaming.from}</code> to</span>
-          <TextInput aria-label="New key" value={renaming.to} onChange={(event) => setRenaming({ ...renaming, to: event.target.value })} placeholder="new_key" />
-          <Btn size="sm" variant="accent" disabled={!reason.trim() || !renaming.to.trim()} onClick={rename}>Rename key</Btn>
-          <Btn size="sm" variant="ghost" onClick={() => setRenaming(null)}>Cancel</Btn>
+        <div className="inline-form" aria-label={t('admin.fields.renameLabel')}>
+          <span>{t('admin.fields.renameTo', { key: renaming.from })}</span>
+          <TextInput aria-label={t('admin.fields.newKey')} value={renaming.to} onChange={(event) => setRenaming({ ...renaming, to: event.target.value })} placeholder={t('admin.fields.newKeyPlaceholder')} />
+          <Btn size="sm" variant="accent" disabled={!reason.trim() || !renaming.to.trim()} onClick={rename}>{t('admin.fields.renameKey')}</Btn>
+          <Btn size="sm" variant="ghost" onClick={() => setRenaming(null)}>{t('admin.fields.cancel')}</Btn>
         </div>
       ) : null}
 
@@ -271,7 +295,7 @@ export function FieldsManager({ scope, scopeId, title, intro }: Scope & { title:
         />
       ) : (
         <Btn size="md" disabled={atLimit} onClick={() => { setDraft(EMPTY_DRAFT); setEditing(null); setRenaming(null); }}>
-          {atLimit ? `Limit of ${limits.activePerScope} reached` : 'New field'}
+          {atLimit ? t('admin.fields.limitReached', { limit: limits.activePerScope }) : t('admin.fields.newField')}
         </Btn>
       )}
     </section>
@@ -281,61 +305,62 @@ export function FieldsManager({ scope, scopeId, title, intro }: Scope & { title:
 function FieldForm({
   draft, editing, usageCount, enumLimit, onChange, onCancel, onSave, canSave,
 }: { draft: Draft; editing: boolean; usageCount: number; enumLimit: number; onChange: (draft: Draft) => void; onCancel: () => void; onSave: () => void; canSave: boolean }) {
+  const t = useT();
   const hasOptions = draft.type === 'ENUM' || draft.type === 'MULTI_ENUM';
   const optionCount = parseOptions(draft.options).length;
   const set = (patch: Partial<Draft>) => onChange({ ...draft, ...patch });
   return (
-    <fieldset className="settings-fieldset" aria-label="Field form">
-      <legend className="field__label">{editing ? `Edit ${draft.key}` : 'New field'}</legend>
+    <fieldset className="settings-fieldset" aria-label={t('admin.fields.formLabel')}>
+      <legend className="field__label">{editing ? t('admin.fields.editTitle', { key: draft.key }) : t('admin.fields.newField')}</legend>
       <div className="form-stack">
-        <Field label="Key" hint="Lowercase letters, digits and underscores. Agents and filter queries use this name. You can rename it later with a reason." layout="aside">
-          <TextInput aria-label="Field key" value={draft.key} disabled={editing} onChange={(event) => set({ key: event.target.value })} placeholder="customer_tier" />
+        <Field label={t('admin.fields.key')} hint={t('admin.fields.keyHint')} layout="aside">
+          <TextInput aria-label={t('admin.fields.keyAria')} value={draft.key} disabled={editing} onChange={(event) => set({ key: event.target.value })} placeholder={t('admin.fields.keyPlaceholder')} />
         </Field>
-        <Field label="Label" layout="aside">
-          <TextInput aria-label="Field label" value={draft.label} onChange={(event) => set({ label: event.target.value })} />
+        <Field label={t('admin.fields.label')} layout="aside">
+          <TextInput aria-label={t('admin.fields.labelAria')} value={draft.label} onChange={(event) => set({ label: event.target.value })} />
         </Field>
-        <Field label="Description" layout="aside">
-          <TextInput aria-label="Field description" value={draft.description} onChange={(event) => set({ description: event.target.value })} />
+        <Field label={t('admin.fields.description')} layout="aside">
+          <TextInput aria-label={t('admin.fields.descriptionAria')} value={draft.description} onChange={(event) => set({ description: event.target.value })} />
         </Field>
-        <Field label="Type" hint={editing ? 'A type cannot change: stored values would no longer fit.' : undefined} layout="aside">
-          <Select aria-label="Field type" value={draft.type} disabled={editing} onChange={(event) => set({ type: event.target.value as FieldType })}>
-            {TYPES.map((entry) => <option key={entry.type} value={entry.type}>{entry.label}</option>)}
+        <Field label={t('admin.fields.type')} hint={editing ? t('admin.fields.typeHint') : undefined} layout="aside">
+          <Select aria-label={t('admin.fields.typeAria')} value={draft.type} disabled={editing} onChange={(event) => set({ type: event.target.value as FieldType })}>
+            {TYPES.map((entry) => <option key={entry.type} value={entry.type}>{t(entry.key)}</option>)}
           </Select>
         </Field>
         {hasOptions ? (
-          <Field label="Options" hint={`One per line, "value | Label"; end a line with "| archived" to retire an option without losing its values. ${optionCount} of ${enumLimit} used.`}>
-            <TextArea aria-label="Field options" rows={4} value={draft.options} onChange={(event) => set({ options: event.target.value })} />
+          <Field label={t('admin.fields.options')} hint={t('admin.fields.optionsHint', { used: optionCount, limit: enumLimit })}>
+            <TextArea aria-label={t('admin.fields.optionsAria')} rows={4} value={draft.options} onChange={(event) => set({ options: event.target.value })} />
           </Field>
         ) : null}
         <fieldset className="settings-fieldset">
-          <legend className="field__label">Applies to</legend>
+          <legend className="field__label">{t('admin.fields.appliesTo')}</legend>
           <div className="checkbox-group">
-            {KINDS.map((kind) => (
-              <Checkbox key={kind} label={kind} aria-label={`Kind ${kind}`} checked={draft.kinds.includes(kind)}
-                onChange={(event) => set({ kinds: event.target.checked ? [...draft.kinds, kind] : draft.kinds.filter((entry) => entry !== kind) })} />
+            {KINDS.map((entry) => (
+              <Checkbox key={entry.kind} label={t(entry.key)} aria-label={t('admin.fields.kindAria', { kind: entry.kind })} checked={draft.kinds.includes(entry.kind)}
+                onChange={(event) => set({ kinds: event.target.checked ? [...draft.kinds, entry.kind] : draft.kinds.filter((kind) => kind !== entry.kind) })} />
             ))}
           </div>
           <div className="checkbox-group">
-            <Checkbox label="Any Type" aria-label="Any Type" checked={draft.anyType} onChange={(event) => set({ anyType: event.target.checked })} />
-            {!draft.anyType ? ITEM_TYPES.map((type) => (
-              <Checkbox key={type} label={type} aria-label={`Type ${type}`} checked={draft.types.includes(type)}
-                onChange={(event) => set({ types: event.target.checked ? [...draft.types, type] : draft.types.filter((entry) => entry !== type) })} />
+            <Checkbox label={t('admin.fields.anyType')} aria-label={t('admin.fields.anyType')} checked={draft.anyType} onChange={(event) => set({ anyType: event.target.checked })} />
+            {!draft.anyType ? ITEM_TYPES.map((entry) => (
+              <Checkbox key={entry.type} label={t(entry.key)} aria-label={t('admin.fields.typeOptionAria', { type: entry.type })} checked={draft.types.includes(entry.type)}
+                onChange={(event) => set({ types: event.target.checked ? [...draft.types, entry.type] : draft.types.filter((type) => type !== entry.type) })} />
             )) : null}
           </div>
         </fieldset>
-        <Checkbox label="Required: committing refuses work without it" aria-label="Required" checked={draft.required} onChange={(event) => set({ required: event.target.checked })} />
-        <Field label="Default" hint="Fills a required field nobody set. Lists: option values, comma-separated." layout="aside">
-          <TextInput aria-label="Field default" value={draft.defaultValue} onChange={(event) => set({ defaultValue: event.target.value })} />
+        <Checkbox label={t('admin.fields.requiredCheckbox')} aria-label={t('admin.fields.requiredAria')} checked={draft.required} onChange={(event) => set({ required: event.target.checked })} />
+        <Field label={t('admin.fields.default')} hint={t('admin.fields.defaultHint')} layout="aside">
+          <TextInput aria-label={t('admin.fields.defaultAria')} value={draft.defaultValue} onChange={(event) => set({ defaultValue: event.target.value })} />
         </Field>
         <Checkbox
-          label={`Searchable: indexed for ranges, sorting and grouping${editing ? ` (${usageCount} items carry a value; existing values are indexed in the background)` : ''}`}
-          aria-label="Searchable"
+          label={editing ? t('admin.fields.searchableEditing', { count: usageCount }) : t('admin.fields.searchable')}
+          aria-label={t('admin.fields.searchableAria')}
           checked={draft.searchable}
           onChange={(event) => set({ searchable: event.target.checked })}
         />
         <div className="inline-form">
-          <Btn variant="accent" size="md" disabled={!canSave} onClick={onSave}>Save field</Btn>
-          <Btn variant="ghost" size="md" onClick={onCancel}>Cancel</Btn>
+          <Btn variant="accent" size="md" disabled={!canSave} onClick={onSave}>{t('admin.fields.save')}</Btn>
+          <Btn variant="ghost" size="md" onClick={onCancel}>{t('admin.fields.cancel')}</Btn>
         </div>
       </div>
     </fieldset>

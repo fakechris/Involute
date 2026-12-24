@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 
+import { useT } from '../i18n';
 import { getAuthToken } from '../lib/apollo';
 import { DialogShell } from './DialogShell';
 import { IcoClip, IcoExternal } from './Icons';
@@ -65,26 +66,49 @@ export function AttachmentChips({ files, label }: { files: AttachmentChipFile[];
   );
 }
 
-type ReadState = { status: 'loading' } | { status: 'ready'; text: string } | { status: 'failed'; message: string };
+/** Why a file could not be read: the server's answer, the app's own words, or the browser's error. */
+type ReadFailure =
+  | { kind: 'status'; status: number }
+  | { kind: 'unreadable' }
+  | { kind: 'raw'; message: string };
+
+type ReadState = { status: 'loading' } | { status: 'ready'; text: string } | { status: 'failed'; failure: ReadFailure };
 
 function AttachmentReader({ file, onClose }: { file: AttachmentChipFile; onClose: () => void }) {
+  const t = useT();
   const [state, setState] = useState<ReadState>({ status: 'loading' });
   useEffect(() => {
     let cancelled = false;
     const token = getAuthToken();
     fetch(file.url, { credentials: 'same-origin', headers: token ? { authorization: `Bearer ${token}` } : {} })
       .then(async (response) => {
-        if (!response.ok) throw new Error(`The server answered ${response.status}.`);
+        if (!response.ok) {
+          if (!cancelled) setState({ status: 'failed', failure: { kind: 'status', status: response.status } });
+          return;
+        }
         const text = await response.text();
         if (!cancelled) setState({ status: 'ready', text });
       })
       .catch((error: unknown) => {
-        if (!cancelled) setState({ status: 'failed', message: error instanceof Error ? error.message : 'The file could not be read.' });
+        if (cancelled) return;
+        setState({
+          status: 'failed',
+          failure: error instanceof Error ? { kind: 'raw', message: error.message } : { kind: 'unreadable' },
+        });
       });
     return () => {
       cancelled = true;
     };
   }, [file.url]);
+
+  const failureText =
+    state.status === 'failed'
+      ? state.failure.kind === 'status'
+        ? t('misc.attachments.serverError', { status: state.failure.status })
+        : state.failure.kind === 'unreadable'
+          ? t('misc.attachments.readFailed')
+          : state.failure.message
+      : '';
 
   return (
     <DialogShell
@@ -94,12 +118,14 @@ function AttachmentReader({ file, onClose }: { file: AttachmentChipFile; onClose
       onClose={onClose}
       footer={(
         <a className="ui-action" href={file.url} target="_blank" rel="noreferrer">
-          Open original file <IcoExternal />
+          {t('misc.attachments.openOriginal')} <IcoExternal />
         </a>
       )}
     >
-      {state.status === 'loading' ? <LoadingState>Loading the file…</LoadingState> : null}
-      {state.status === 'failed' ? <InlineError>{`Could not show ${file.filename}. ${state.message}`}</InlineError> : null}
+      {state.status === 'loading' ? <LoadingState>{t('misc.attachments.loading')}</LoadingState> : null}
+      {state.status === 'failed' ? (
+        <InlineError>{t('misc.attachments.showFailed', { name: file.filename, message: failureText })}</InlineError>
+      ) : null}
       {state.status === 'ready' ? (
         isMarkdown(file) ? <MarkdownRenderer content={state.text} /> : <pre className="attachment-reader__text">{state.text}</pre>
       ) : null}

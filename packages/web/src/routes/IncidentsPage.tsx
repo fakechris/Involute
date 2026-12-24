@@ -3,7 +3,7 @@ import { useMemo } from 'react';
 
 import { INCIDENTS_PAGE_QUERY } from '../board/queries';
 import { severityLabel } from '../board/severity';
-import type { IncidentsPageQueryData, IncidentsPageQueryVariables, IncidentSummaryData } from '../board/types';
+import type { IncidentsPageQueryData, IncidentsPageQueryVariables } from '../board/types';
 import { readStoredTeamKey } from '../board/utils';
 import { formatImpactDuration } from '../components/IncidentTimesPanel';
 import { IcoBell } from '../components/Icons';
@@ -15,6 +15,7 @@ import { ProjectBadge } from '../components/ProjectBadge';
 import { EmptyState, LoadingState, StatRow, StatTile } from '../components/status';
 import { useWorkFilters, WorkFilterBar } from '../components/WorkFilterBar';
 import { matchesProject, matchesWorkFilters, projectsFromCounts, useProjectParam, NO_REPOSITORY_OPTIONS } from './work-filter-match';
+import { useT } from '../i18n';
 
 const HOUR_MS = 3_600_000;
 
@@ -27,11 +28,6 @@ function formatRate(rate: number | null): string {
   return rate === null ? '—' : `${Math.round(rate * 100)}%`;
 }
 
-function postmortemText(item: IncidentSummaryData['incidents'][number]): string {
-  if (item.postmortemAttached) return 'File attached';
-  return item.postmortemRequired ? 'Missing' : 'Not required';
-}
-
 /**
  * Incident metrics (INV-1129): how many incidents, how long until mitigated
  * and resolved, and whether their follow-ups get done. Plain averages with
@@ -42,6 +38,7 @@ function postmortemText(item: IncidentSummaryData['incidents'][number]): string 
 const INCIDENT_HIDDEN_FILTERS = ['priority', 'owner'] as const;
 
 export function IncidentsPage() {
+  const t = useT();
   const teamKey = readStoredTeamKey();
   const { data, error, loading, refetch } = useQuery<IncidentsPageQueryData, IncidentsPageQueryVariables>(INCIDENTS_PAGE_QUERY, {
     variables: teamKey ? { teamFilter: { key: { eq: teamKey } } } : {},
@@ -68,9 +65,9 @@ export function IncidentsPage() {
 
   return (
     <div className="observation-page">
-      <PageHeader icon={<IcoBell size={14} />} title="Incidents" count={counted} />
+      <PageHeader icon={<IcoBell size={14} />} title={t('shell.nav.incidents')} count={counted} />
       <PageToolbar
-        aria-label="Incident filters"
+        aria-label={t('bugs.incidents.filters')}
         projects={
           <ProjectFilterCombobox
             projects={projects}
@@ -88,65 +85,67 @@ export function IncidentsPage() {
         {error ? (
           <div role="alert">
             <EmptyState
-              title="Could not load incident metrics"
-              body="Confirm the API server is running, then retry."
+              title={t('bugs.incidents.errorTitle')}
+              body={t('bugs.common.apiServerHint')}
               action={
                 <Btn variant="subtle" onClick={() => void refetch()}>
-                  Retry
+                  {t('common.retry')}
                 </Btn>
               }
             />
           </div>
         ) : loading && !summary ? (
-          <LoadingState>Loading incidents…</LoadingState>
+          <LoadingState>{t('bugs.incidents.loading')}</LoadingState>
         ) : summary && counted === 0 ? (
           <EmptyState
-            title="No incidents"
+            title={t('bugs.incidents.emptyTitle')}
             body={
               <>
-                Declared incidents (Type: Incident) appear here with their time to resolve, time to mitigate and follow-up progress. Declare one from the board with
-                Report incident.
-                {summary.excludedCount > 0 ? ` ${summary.excludedCount} declined or duplicate incidents are not counted.` : null}
+                {t('bugs.incidents.emptyBody')}
+                {summary.excludedCount > 0 ? ` ${t('bugs.incidents.excluded', { count: summary.excludedCount })}` : null}
               </>
             }
           />
         ) : summary ? (
           <div className="bugs-content">
-            <StatRow aria-label="Incident statistics">
-              <StatTile value={summary.openCount} label="Ongoing" />
-              <StatTile value={summary.resolvedCount} label="Resolved" />
+            <StatRow aria-label={t('bugs.incidents.statsLabel')}>
+              <StatTile value={summary.openCount} label={t('bugs.incidents.ongoing')} />
+              <StatTile value={summary.resolvedCount} label={t('bugs.incidents.resolved')} />
               <StatTile
-                title="Mean time from impact start to mitigation (resolution when mitigation was not recorded)"
+                title={t('bugs.incidents.mttmTitle')}
                 value={formatAverage(summary.mttmHours, summary.mttmSampleCount)}
-                label="Mean time to mitigate (MTTM)"
+                label={t('bugs.incidents.mttm')}
               />
               <StatTile
-                title="Mean time from impact start to resolution"
+                title={t('bugs.incidents.mttrTitle')}
                 value={formatAverage(summary.mttrHours, summary.mttrSampleCount)}
-                label="Mean time to resolve (MTTR)"
+                label={t('bugs.incidents.mttr')}
               />
             </StatRow>
 
-            <StatRow aria-label="Follow-ups">
+            <StatRow aria-label={t('bugs.incidents.followUpsLabel')}>
               <StatTile
-                title="Completed / (total − declined): a declined follow-up is no longer owed"
+                title={t('bugs.incidents.followUpsDoneTitle')}
                 value={formatRate(summary.followUps.completionRate)}
-                label={`Follow-ups done (${summary.followUps.completed} of ${summary.followUps.total - summary.followUps.declined})`}
+                label={t('bugs.incidents.followUpsDone', {
+                  done: summary.followUps.completed,
+                  total: summary.followUps.total - summary.followUps.declined,
+                })}
               />
-              <StatTile value={summary.followUps.overdueOpen} label="Overdue, still open" />
-              <StatTile value={summary.followUps.overdue} label="Overdue in total" />
-              <StatTile value={summary.followUps.declined} label="Declined" />
+              <StatTile value={summary.followUps.overdueOpen} label={t('bugs.incidents.overdueOpen')} />
+              <StatTile value={summary.followUps.overdue} label={t('bugs.incidents.overdueTotal')} />
+              <StatTile value={summary.followUps.declined} label={t('bugs.incidents.declined')} />
             </StatRow>
 
             <div className="bugs-grid">
-              <section className="bugs-panel" aria-label="Incidents by severity">
-                <h2 className="bugs-panel__title">By severity</h2>
+              <section className="bugs-panel" aria-label={t('bugs.incidents.bySeverityLabel')}>
+                <h2 className="bugs-panel__title">{t('bugs.incidents.bySeverityTitle')}</h2>
                 <table className="bugs-table">
                   <thead>
                     <tr>
-                      <th>Severity</th>
-                      <th>Ongoing</th>
-                      <th>Resolved</th>
+                      <th>{t('bugs.incidents.severity')}</th>
+                      <th>{t('bugs.incidents.ongoing')}</th>
+                      <th>{t('bugs.incidents.resolved')}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -161,20 +160,20 @@ export function IncidentsPage() {
                 </table>
               </section>
 
-              <section className="bugs-panel" aria-label="Incidents by project">
-                <h2 className="bugs-panel__title">By project</h2>
+              <section className="bugs-panel" aria-label={t('bugs.incidents.byProjectLabel')}>
+                <h2 className="bugs-panel__title">{t('bugs.incidents.byProjectTitle')}</h2>
                 <table className="bugs-table">
                   <thead>
                     <tr>
-                      <th>Project</th>
-                      <th>Ongoing</th>
-                      <th>Resolved</th>
+                      <th>{t('bugs.incidents.project')}</th>
+                      <th>{t('bugs.incidents.ongoing')}</th>
+                      <th>{t('bugs.incidents.resolved')}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {summary.byProject.map((row) => (
                       <tr key={row.project?.id ?? '__none__'}>
-                        <td><ProjectBadge repository={null} name={row.project?.title} emptyLabel="No project" /></td>
+                        <td><ProjectBadge repository={null} name={row.project?.title} emptyLabel={t('project.none')} /></td>
                         <td>{row.openCount}</td>
                         <td>{row.resolvedCount}</td>
                       </tr>
@@ -184,22 +183,22 @@ export function IncidentsPage() {
               </section>
             </div>
 
-            <section className="bugs-panel" aria-label="Incident list">
-              <h2 className="bugs-panel__title">Incidents</h2>
+            <section className="bugs-panel" aria-label={t('bugs.incidents.listLabel')}>
+              <h2 className="bugs-panel__title">{t('bugs.incidents.listTitle')}</h2>
               <table className="bugs-table">
                 <thead>
                   <tr>
-                    <th>Incident</th>
-                    <th>Severity</th>
-                    <th>Impact</th>
-                    <th title="Any file attached to the incident counts. A SEV1 or SEV2 incident needs one before it moves to Done.">Postmortem file</th>
-                    <th>Follow-ups</th>
+                    <th>{t('bugs.incidents.incident')}</th>
+                    <th>{t('bugs.incidents.severity')}</th>
+                    <th>{t('bugs.incidents.impact')}</th>
+                    <th title={t('bugs.incidents.postmortemTitle')}>{t('bugs.incidents.postmortem')}</th>
+                    <th>{t('bugs.incidents.followUps')}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {visibleIncidents.length === 0 ? (
                     <tr>
-                      <td colSpan={5}>No incident matches these filters.</td>
+                      <td colSpan={5}>{t('bugs.incidents.noMatch')}</td>
                     </tr>
                   ) : null}
                   {visibleIncidents.map((item) => (
@@ -208,19 +207,25 @@ export function IncidentsPage() {
                         <IssueRow as="div" variant="compact" issue={item} open="drawer" />
                       </td>
                       <td>{severityLabel(item.severity)}</td>
-                      <td>{item.ongoing ? `Ongoing · ${formatImpactDuration(item.impactHours * HOUR_MS)}` : formatImpactDuration(item.impactHours * HOUR_MS)}</td>
-                      <td>{postmortemText(item)}</td>
+                      <td>{item.ongoing ? t('bugs.incidents.impactOngoing', { duration: formatImpactDuration(item.impactHours * HOUR_MS) }) : formatImpactDuration(item.impactHours * HOUR_MS)}</td>
+                      <td>
+                        {item.postmortemAttached
+                          ? t('bugs.incidents.postmortemAttached')
+                          : item.postmortemRequired
+                            ? t('bugs.incidents.postmortemMissing')
+                            : t('bugs.incidents.postmortemNotRequired')}
+                      </td>
                       <td>
                         {item.followUpTotal === 0
-                          ? 'None'
-                          : `${item.followUpCompleted} of ${item.followUpTotal - item.followUpDeclined} done${item.followUpOverdueOpen > 0 ? ` · ${item.followUpOverdueOpen} overdue` : ''}`}
+                          ? t('bugs.incidents.noFollowUps')
+                          : `${t('bugs.incidents.followUpProgress', { done: item.followUpCompleted, total: item.followUpTotal - item.followUpDeclined })}${item.followUpOverdueOpen > 0 ? t('bugs.incidents.followUpOverdue', { count: item.followUpOverdueOpen }) : ''}`}
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
               {summary.excludedCount > 0 ? (
-                <p className="bugs-panel__empty">{summary.excludedCount} declined or duplicate incidents are not counted.</p>
+                <p className="bugs-panel__empty">{t('bugs.incidents.excluded', { count: summary.excludedCount })}</p>
               ) : null}
             </section>
           </div>

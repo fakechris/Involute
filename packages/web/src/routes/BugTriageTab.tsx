@@ -13,6 +13,7 @@ import { readStoredTeamKey } from '../board/utils';
 import { Field, Select, TextInput } from '../components/controls';
 import { Btn } from '../components/Primitives';
 import { SettingsSectionHeader } from '../components/SettingsShell';
+import { Message, useT } from '../i18n';
 
 const personName = (person: TriagePerson) => person.name ?? person.email ?? person.id;
 
@@ -22,6 +23,7 @@ const personName = (person: TriagePerson) => person.name ?? person.email ?? pers
  * the start date; triage reports and SLA reminders go to the person on duty.
  */
 export function BugTriageTab({ teamKey: fixedTeamKey }: { teamKey?: string } = {}) {
+  const t = useT();
   const teamKey = fixedTeamKey ?? readStoredTeamKey() ?? 'INV';
   const { data, loading, error, refetch } = useQuery<TeamTriageQueryData, { teamKey: string }>(TEAM_TRIAGE_QUERY, {
     variables: { teamKey },
@@ -40,9 +42,9 @@ export function BugTriageTab({ teamKey: fixedTeamKey }: { teamKey?: string } = {
     setStartsOn(team.triageRotation ? team.triageRotation.startsAt.slice(0, 10) : new Date().toISOString().slice(0, 10));
   }, [team]);
 
-  if (error) return <p role="alert">{loadErrorMessage(error, `Could not load the triage rotation: ${error.message}`)}</p>;
-  if (loading && !team) return <p role="status">Loading…</p>;
-  if (!team) return <p>No team selected.</p>;
+  if (error) return <p role="alert">{loadErrorMessage(error, t('admin.bugTriage.loadError', { message: error.message }))}</p>;
+  if (loading && !team) return <p role="status">{t('common.loading')}</p>;
+  if (!team) return <p>{t('admin.bugTriage.noTeamSelected')}</p>;
 
   const humans = team.memberships.nodes.map((membership) => membership.user).filter((user) => user.actorKind !== 'AGENT' && user.actorKind !== 'SERVICE');
   const byId = new Map(humans.map((user) => [user.id, user]));
@@ -62,40 +64,42 @@ export function BugTriageTab({ teamKey: fixedTeamKey }: { teamKey?: string } = {
     });
     const payload = result.data?.teamTriageRotationUpdate;
     if (!payload?.success) {
-      setMessage({ ok: false, text: payload?.message ?? 'Could not save the rotation.' });
+      setMessage({ ok: false, text: payload?.message ?? t('admin.bugTriage.saveFailed') });
       return;
     }
-    setMessage({ ok: true, text: order.length ? 'Rotation saved.' : 'Rotation cleared.' });
+    setMessage({ ok: true, text: order.length ? t('admin.bugTriage.saved') : t('admin.bugTriage.cleared') });
     await refetch();
   }
 
   return (
-    <section aria-label="Bug triage rotation">
-      <SettingsSectionHeader title={`Bug triage — ${team.name}`}>
-        One person a week looks at bug reports that were sent to triage and gets the SLA reminders with the bug&apos;s owner.
-        Bugs are fixed or declined with a reason; they never wait in the backlog.
+    <section aria-label={t('admin.bugTriage.section')}>
+      <SettingsSectionHeader title={t('admin.bugTriage.title', { team: team.name })}>
+        {t('admin.bugTriage.hint')}
       </SettingsSectionHeader>
       <p role="status">
-        On duty this week: <strong>{team.currentTriager ? personName(team.currentTriager) : 'nobody (no rotation)'}</strong>
+        <Message
+          id="admin.bugTriage.onDuty"
+          values={{ person: <strong>{team.currentTriager ? personName(team.currentTriager) : t('admin.bugTriage.nobody')}</strong> }}
+        />
       </p>
 
-      <ol className="triage-rotation" aria-label="Rotation order">
+      <ol className="triage-rotation" aria-label={t('admin.bugTriage.rotationOrder')}>
         {order.map((id, index) => {
           const person = byId.get(id);
           const label = person ? personName(person) : id;
           return (
             <li key={id}>
               <span>
-                Week {index + 1}: {label}
+                {t('admin.bugTriage.week', { week: index + 1, person: label })}
               </span>
-              <Btn variant="ghost" aria-label={`Move ${label} up`} disabled={index === 0} onClick={() => move(index, -1)}>
+              <Btn variant="ghost" aria-label={t('admin.bugTriage.moveUp', { person: label })} disabled={index === 0} onClick={() => move(index, -1)}>
                 ↑
               </Btn>
-              <Btn variant="ghost" aria-label={`Move ${label} down`} disabled={index === order.length - 1} onClick={() => move(index, 1)}>
+              <Btn variant="ghost" aria-label={t('admin.bugTriage.moveDown', { person: label })} disabled={index === order.length - 1} onClick={() => move(index, 1)}>
                 ↓
               </Btn>
-              <Btn variant="subtle" aria-label={`Remove ${label}`} onClick={() => setOrder((current) => current.filter((item) => item !== id))}>
-                Remove
+              <Btn variant="subtle" aria-label={t('admin.bugTriage.removePerson', { person: label })} onClick={() => setOrder((current) => current.filter((item) => item !== id))}>
+                {t('admin.bugTriage.remove')}
               </Btn>
             </li>
           );
@@ -103,13 +107,13 @@ export function BugTriageTab({ teamKey: fixedTeamKey }: { teamKey?: string } = {
       </ol>
 
       <div className="inline-form">
-        <Field label="Add a member">
+        <Field label={t('admin.bugTriage.addMember')}>
           <Select
-            aria-label="Add to rotation"
+            aria-label={t('admin.bugTriage.addToRotation')}
             value=""
             onChange={(event) => event.target.value && setOrder((current) => [...current, event.target.value])}
           >
-            <option value="">{available.length ? 'Choose…' : 'Everyone is in the rotation'}</option>
+            <option value="">{available.length ? t('admin.bugTriage.choose') : t('admin.bugTriage.everyoneIn')}</option>
             {available.map((user) => (
               <option key={user.id} value={user.id}>
                 {personName(user)}
@@ -117,11 +121,11 @@ export function BugTriageTab({ teamKey: fixedTeamKey }: { teamKey?: string } = {
             ))}
           </Select>
         </Field>
-        <Field label="First week starts">
-          <TextInput type="date" aria-label="Rotation start" value={startsOn} onChange={(event) => setStartsOn(event.target.value)} />
+        <Field label={t('admin.bugTriage.firstWeek')}>
+          <TextInput type="date" aria-label={t('admin.bugTriage.rotationStart')} value={startsOn} onChange={(event) => setStartsOn(event.target.value)} />
         </Field>
         <Btn variant="accent" size="md" disabled={updateState?.loading} onClick={() => void save()}>
-          Save rotation
+          {t('admin.bugTriage.save')}
         </Btn>
       </div>
       {message ? (
