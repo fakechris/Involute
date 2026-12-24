@@ -110,7 +110,7 @@ export function LabelsTab() {
         label={t('admin.workspace.labelList')}
         rows={labels}
         rowKey={(label) => label.id}
-        empty="No labels yet."
+        empty={t('common.empty.noLabelsYet')}
         columns={[
           {
             key: 'name',

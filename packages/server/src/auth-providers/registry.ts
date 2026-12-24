@@ -8,6 +8,7 @@
  */
 
 import type { GoogleOAuthConfiguration } from '../google-oauth.js';
+import { serverTranslate, type ServerLocale, type ServerMessageKey } from '../i18n/index.js';
 import { createDingTalkAuthProvider, isDingTalkConfigured, type DingTalkConfiguration } from './dingtalk.js';
 import { createFeishuAuthProvider, isFeishuConfigured, type FeishuConfiguration } from './feishu.js';
 import { createGoogleAuthProvider } from './google.js';
@@ -73,16 +74,33 @@ export function resolveAllAuthProviders(options: AuthProviderRegistryOptions): A
   ];
 }
 
+/** The label each sign-in button shows, by the provider it belongs to. */
+const PROVIDER_LABEL_KEYS: Readonly<Record<string, ServerMessageKey>> = {
+  google: 'auth.provider.google',
+  dingtalk: 'auth.provider.dingtalk',
+  feishu: 'auth.provider.feishu',
+};
+
+/**
+ * The label the sign-in button shows, in the language the request asks for
+ * (INV-3478). A provider the catalog does not know keeps its own label.
+ */
+export function providerLabel(provider: AuthProvider, locale: ServerLocale): string {
+  const key = PROVIDER_LABEL_KEYS[provider.id];
+  return key ? serverTranslate(locale, key) : provider.label;
+}
+
 /** The sign-in buttons the web app shows, in order. */
 export function describeAuthProviders(
   providers: readonly AuthProvider[],
+  locale: ServerLocale = 'en',
 ): AuthProviderDescriptor[] {
   return providers
     .filter((provider) => provider.isConfigured())
     .map((provider) => ({
       id: provider.id,
       name: provider.name,
-      label: provider.label,
+      label: providerLabel(provider, locale),
       startUrl: `/auth/${provider.id}/start`,
     }));
 }

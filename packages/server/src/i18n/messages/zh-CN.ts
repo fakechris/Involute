@@ -30,6 +30,10 @@ export const zhCN: Record<keyof typeof en, MessageTemplate> = {
   'reproducibility.sometimes': '有时',
   'reproducibility.once': '仅一次',
 
+  'auth.provider.google': '用 Google 登录',
+  'auth.provider.dingtalk': '用钉钉登录',
+  'auth.provider.feishu': '用飞书登录',
+
   'timeline.created': '创建',
   'timeline.createdAsCandidate': '作为候选创建',
   'timeline.createdInState': '在 {{state}} 创建',
@@ -184,6 +188,7 @@ export const zhCN: Record<keyof typeof en, MessageTemplate> = {
   'error.workRestoreNotRejected': '只有已拒绝的工作能恢复为候选。',
   'error.workRestoreReasonRequired': '恢复被拒绝的工作需要一个原因。',
   'error.issueTypeExclusive': '一个条目最多有一种类型：缺陷、功能、改进、调研或事故。',
+  'error.authProviderNotConfigured': '{{name}} 还没有配置。',
 
   'next.goToInReview': '前往评审中',
 };

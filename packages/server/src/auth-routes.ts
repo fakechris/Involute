@@ -9,9 +9,10 @@ import { LOCALE_HEADER } from '@lumenopen/involute-shared';
 import { resolveRequestAuthentication, type GraphQLContextOptions } from './auth.js';
 import { saveProviderCredential } from './auth-provider-credentials.js';
 import { originFromRequest } from './workspace-origin.js';
-import { describeAuthProviders } from './auth-providers/registry.js';
+import { describeAuthProviders, providerLabel } from './auth-providers/registry.js';
 import { upsertProviderUser } from './auth-providers/identity.js';
 import type { AuthProvider } from './auth-providers/types.js';
+import { LOCALE_HEADER_NAME, resolveServerLocale, serverTranslate, type ServerLocale } from './i18n/index.js';
 import {
   ONBOARDING_SETUP_COOKIE_NAME,
   readWorkspaceOnboarding,
@@ -158,6 +159,7 @@ async function handleOnboardingState(options: AuthRouteContext): Promise<void> {
   const workspace = await readWorkspaceOnboarding(prisma);
   const adminCount = await activeAdminCount(prisma);
   const setupVerified = isSetupVerified(options);
+  const locale = requestLocale(request);
 
   const state: OnboardingState = {
     initialized: adminCount > 0,
@@ -168,7 +170,7 @@ async function handleOnboardingState(options: AuthRouteContext): Promise<void> {
     providers: allAuthProviders.map((provider) => ({
       id: provider.id,
       name: provider.name,
-      label: provider.label,
+      label: providerLabel(provider, locale),
       configured: provider.isConfigured(),
       enabled: options.authProviders.some((offered) => offered.id === provider.id),
       startUrl: `/auth/${provider.id}/start`,
@@ -484,15 +486,23 @@ function getPathname(url: string | undefined): string {
   return questionMarkIndex === -1 ? url : url.slice(0, questionMarkIndex);
 }
 
+/** The language the browser asks for (INV-3478). */
+function requestLocale(request: IncomingMessage): ServerLocale {
+  const header = request.headers[LOCALE_HEADER_NAME];
+  return resolveServerLocale(Array.isArray(header) ? header[0] : header);
+}
+
 async function handleProviderStart(
   options: AuthRouteContext,
   provider: AuthProvider,
 ): Promise<void> {
-  const { appOrigin, response } = options;
+  const { appOrigin, request, response } = options;
 
   if (!provider.isConfigured()) {
     respondJson(response, 503, {
-      error: `${provider.label} is not configured.`,
+      error: serverTranslate(requestLocale(request), 'error.authProviderNotConfigured', {
+        name: providerLabel(provider, requestLocale(request)),
+      }),
     });
     return;
   }
@@ -593,7 +603,7 @@ async function handleSessionRequest({
   // The workspace signs in with one account system; once it has chosen one,
   // that is the button people get (INV-3348).
   const workspace = await readWorkspaceOnboarding(prisma);
-  const described = describeAuthProviders(authProviders);
+  const described = describeAuthProviders(authProviders, requestLocale(request));
   const offeredProviders = workspace.authProvider
     ? described.filter((provider) => provider.id === workspace.authProvider)
     : described;

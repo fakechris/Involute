@@ -140,7 +140,7 @@ export function RichTextEditor({
 
         const uploadResult = result.data?.fileUpload;
         if (!uploadResult?.success || !uploadResult.attachment?.url) {
-          throw new Error('Upload failed');
+          throw new Error(t('common.mutation.uploadFailed'));
         }
         const attachment = uploadResult.attachment;
         if (attachment.id) onUploaded?.({ id: attachment.id, url: attachment.url });

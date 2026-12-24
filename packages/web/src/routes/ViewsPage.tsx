@@ -39,7 +39,7 @@ export function ViewsPage() {
   async function setVisibility(entry: ViewEntry, visibility: 'PRIVATE' | 'TEAM') {
     if (!teamKey) return;
     setError(null);
-    const result = await runUpsert({ variables: { input: { id: entry.id, teamKey, name: entry.name, kind: entry.kind.toLowerCase(), visibility, stateJson: JSON.stringify(entry.view.state) } } }).catch((caught: unknown) => ({ data: { savedViewUpsert: { success: false, message: caught instanceof Error ? caught.message : 'Could not update the view.' } } }));
+    const result = await runUpsert({ variables: { input: { id: entry.id, teamKey, name: entry.name, kind: entry.kind.toLowerCase(), visibility, stateJson: JSON.stringify(entry.view.state) } } }).catch((caught: unknown) => ({ data: { savedViewUpsert: { success: false, message: caught instanceof Error ? caught.message : t('admin.views.updateFailed') } } }));
     if (!result.data?.savedViewUpsert.success) { setError(result.data?.savedViewUpsert.message ?? t('admin.views.updateFailed')); return; }
     if (entry.kind === 'Board') {
       const next = boardViews.map((view) => (view.id === entry.id ? { ...view, visibility } : view));
@@ -52,7 +52,7 @@ export function ViewsPage() {
   async function remove(entry: ViewEntry) {
     if (!teamKey) return;
     setError(null);
-    const result = await runDelete({ variables: { id: entry.id } }).catch((caught: unknown) => ({ data: { savedViewDelete: { success: false, message: caught instanceof Error ? caught.message : 'Could not delete the view.' } } }));
+    const result = await runDelete({ variables: { id: entry.id } }).catch((caught: unknown) => ({ data: { savedViewDelete: { success: false, message: caught instanceof Error ? caught.message : t('admin.views.deleteFailed') } } }));
     if (!result.data?.savedViewDelete.success) { setError(result.data?.savedViewDelete.message ?? t('admin.views.deleteFailed')); return; }
     if (entry.kind === 'Board') {
       const next = boardViews.filter((view) => view.id !== entry.id);

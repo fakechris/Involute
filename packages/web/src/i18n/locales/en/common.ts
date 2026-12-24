@@ -37,4 +37,37 @@ export const common = {
     one: 'This browser sent too many requests. The server refuses them for {{count}} more second. Changes you make now are not saved.',
     other: 'This browser sent too many requests. The server refuses them for {{count}} more seconds. Changes you make now are not saved.',
   },
+
+  // The failures a save ends in, and the fixed words a card carries. The
+  // ratchet only counts JSX text, so these live in a module, not in markup.
+  'common.mutation.contractNotSaved': 'Contract not saved',
+  'common.mutation.commentFailed': 'Comment mutation failed',
+  'common.mutation.commentDeleteFailed': 'Delete comment mutation failed',
+  'common.mutation.issueDeleteFailed': 'Delete issue mutation failed',
+  'common.mutation.failed': 'Mutation failed',
+  'common.mutation.uploadFailed': 'Upload failed',
+  'common.mutation.serverNoAnswer': 'The server did not answer.',
+  'common.mutation.serverCopyChanged': 'The server copy changed.',
+  'common.mutation.issueUpdateRefused': 'Issue update refused',
+  'common.mutation.noMilestoneResponse': 'No milestone response.',
+  'common.mutation.noBurndownResponse': 'No burndown response.',
+  'common.mutation.noDeliveryLatencyResponse': 'No delivery latency response.',
+
+  // An empty list that has nothing in it yet.
+  'common.empty.noLabelsYet': 'No labels yet.',
+  'common.empty.noRepository': 'No repository',
+
+  // What the review card says about the code and the run behind it.
+  'common.review.merged': 'Merged',
+  'common.review.commitNotMerged': 'Commit or pull request, not merged yet',
+  'common.review.noCommit': 'No commit or pull request',
+  'common.review.agentRunFinished': 'Agent run finished',
+  'common.review.noFinishedAgentRun': 'No finished agent run',
+
+  // The windows the timeline offers.
+  'common.timeline.allTime': 'All time',
+  'common.timeline.last7Days': 'Last 7 days',
+  'common.timeline.last30Days': 'Last 30 days',
+  'common.timeline.thisMonth': 'This month',
+  'common.timeline.custom': 'Custom',
 } as const satisfies Record<string, MessageTemplate>;

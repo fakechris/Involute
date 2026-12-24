@@ -9,6 +9,7 @@
  */
 
 import type { WorkflowStateType } from '../board/types';
+import type { PlainMessageKey } from '../i18n';
 import type { OutlineItem } from './graph-model';
 
 export type HistoryCompleteness = 'FULL' | 'PARTIAL' | 'NONE';
@@ -450,12 +451,12 @@ export function zoomForWindow(window: FactWindow): TimelineZoom {
 
 export type WindowPreset = 'all' | '7d' | '30d' | 'month' | 'custom';
 
-export const WINDOW_PRESETS: ReadonlyArray<{ id: WindowPreset; label: string }> = [
-  { id: 'all', label: 'All time' },
-  { id: '7d', label: 'Last 7 days' },
-  { id: '30d', label: 'Last 30 days' },
-  { id: 'month', label: 'This month' },
-  { id: 'custom', label: 'Custom' },
+export const WINDOW_PRESETS: ReadonlyArray<{ id: WindowPreset; label: PlainMessageKey }> = [
+  { id: 'all', label: 'common.timeline.allTime' },
+  { id: '7d', label: 'common.timeline.last7Days' },
+  { id: '30d', label: 'common.timeline.last30Days' },
+  { id: 'month', label: 'common.timeline.thisMonth' },
+  { id: 'custom', label: 'common.timeline.custom' },
 ];
 
 /** The window a preset stands for, or null for "all time". */

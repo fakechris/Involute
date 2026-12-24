@@ -260,7 +260,7 @@ export function ProjectTimeline({ outline, edges, byId, entries, cycles, zoom, o
             <Select aria-label={t('graph.timeline.windowAria')} value={preset} onChange={(event) => handlePreset(event.target.value as WindowPreset)}>
               {WINDOW_PRESETS.map((option) => (
                 <option key={option.id} value={option.id}>
-                  {option.label}
+                  {t(option.label)}
                 </option>
               ))}
             </Select>

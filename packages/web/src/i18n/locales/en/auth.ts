@@ -61,4 +61,11 @@ export const auth = {
 
   'auth.onboarding.signIn.title': '{{step}}. Sign in',
   'auth.onboarding.signIn.hint': 'Sign in with {{name}}. That account becomes the administrator.',
+
+  // The sign-in buttons, and the dev-only hint below them.
+  'auth.authRequired': 'Authentication required',
+  'auth.devHint':
+    'Sign in with Google to use the board, or set `{{env}}` / localStorage `{{storage}}` for trusted local development.',
+  'auth.devDefaultHint':
+    'The board used the default development token, but the API rejected it. Set `{{env}}` or store a valid token in localStorage under `{{storage}}`, then reload.',
 } as const satisfies Record<string, MessageTemplate>;

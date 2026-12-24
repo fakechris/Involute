@@ -29,6 +29,12 @@ export const en = {
   'reproducibility.sometimes': 'Sometimes',
   'reproducibility.once': 'Once',
 
+  // The sign-in buttons (auth-providers): the label the browser shows, in the
+  // language the request asks for.
+  'auth.provider.google': 'Sign in with Google',
+  'auth.provider.dingtalk': 'Sign in with DingTalk',
+  'auth.provider.feishu': 'Sign in with Feishu',
+
   // The issue timeline (work-activity-timeline.ts).
   'timeline.created': 'Created',
   'timeline.createdAsCandidate': 'Created as a candidate',
@@ -202,6 +208,7 @@ export const en = {
   'error.workRestoreNotRejected': 'Only rejected work can be restored to a candidate.',
   'error.workRestoreReasonRequired': 'Restoring rejected work needs a reason.',
   'error.issueTypeExclusive': 'An item has at most one Type: Bug, Feature, Improvement, Research or Incident.',
+  'error.authProviderNotConfigured': '{{name}} is not configured.',
 
   // The step a refusal points at (issue-service.ts).
   'next.goToInReview': 'Go to In Review',

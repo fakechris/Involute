@@ -258,7 +258,7 @@ export function DeliveryPage() {
             fetchPolicy: 'no-cache',
           });
           if (!active) return;
-          if (!response.data) throw new Error('No delivery latency response.');
+          if (!response.data) throw new Error(t('common.mutation.noDeliveryLatencyResponse'));
           const page: DeliveryResult = response.data.deliveryLatency;
           combined = { ...page, nodes: [...(combined?.nodes ?? []), ...page.nodes] };
           after = sample && page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null;

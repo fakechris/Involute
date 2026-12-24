@@ -62,7 +62,7 @@ export function OnboardingPage({ authError }: { authError?: string | null | unde
   const load = useCallback(async () => {
     try {
       const response = await fetch(`${getServerBaseUrl()}/auth/onboarding`, { credentials: 'include', headers: localeHeaders() });
-      if (!response.ok) throw new Error('The server did not answer.');
+      if (!response.ok) throw new Error(t('common.mutation.serverNoAnswer'));
       const next = (await response.json()) as OnboardingState;
       setState(next);
       setError(null);

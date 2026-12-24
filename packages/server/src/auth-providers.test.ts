@@ -73,8 +73,24 @@ describe('auth provider registry (INV-1288)', () => {
     });
 
     expect(describeAuthProviders(providers)).toEqual([
-      { id: 'dingtalk', name: '钉钉', label: '钉钉登录', startUrl: '/auth/dingtalk/start' },
+      { id: 'dingtalk', name: '钉钉', label: 'Sign in with DingTalk', startUrl: '/auth/dingtalk/start' },
     ]);
+  });
+
+  it('names the sign-in button in the language the request asks for (INV-3478)', () => {
+    const providers = resolveAuthProviders({
+      appOrigin: 'http://localhost:4201',
+      dingTalk: dingTalkConfiguration,
+      enabledProviderIds: ['dingtalk'],
+      feishu: feishuConfiguration,
+      googleOAuth: { ...googleConfiguration, clientId: null },
+    });
+
+    expect(describeAuthProviders(providers, 'zh-CN')).toEqual([
+      { id: 'dingtalk', name: '钉钉', label: '用钉钉登录', startUrl: '/auth/dingtalk/start' },
+    ]);
+    // Without a language the button keeps its English name.
+    expect(describeAuthProviders(providers).map((provider) => provider.label)).toEqual(['Sign in with DingTalk']);
   });
 });
 
@@ -89,7 +105,7 @@ describe('the Feishu line in the registry', () => {
     });
 
     expect(describeAuthProviders(providers)).toEqual([
-      { id: 'feishu', name: '飞书', label: '飞书登录', startUrl: '/auth/feishu/start' },
+      { id: 'feishu', name: '飞书', label: 'Sign in with Feishu', startUrl: '/auth/feishu/start' },
     ]);
   });
 

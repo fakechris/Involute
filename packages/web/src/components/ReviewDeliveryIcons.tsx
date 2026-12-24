@@ -1,4 +1,5 @@
 import type { IssueSummary } from '../board/types';
+import { useT, type Translate } from '../i18n';
 import { IcoCommit, IcoRun } from './Icons';
 
 type ReviewDelivery = NonNullable<IssueSummary['reviewDelivery']>;
@@ -8,10 +9,10 @@ export function reviewDeliveryMissing(delivery: IssueSummary['reviewDelivery']):
   return Boolean(delivery && (!delivery.completedRun || !delivery.commit));
 }
 
-function commitLabel(delivery: ReviewDelivery): { tone: 'ok' | 'pending' | 'missing'; text: string } {
-  if (delivery.merged) return { tone: 'ok', text: 'Merged' };
-  if (delivery.commit) return { tone: 'pending', text: 'Commit or pull request, not merged yet' };
-  return { tone: 'missing', text: 'No commit or pull request' };
+function commitLabel(delivery: ReviewDelivery, t: Translate): { tone: 'ok' | 'pending' | 'missing'; text: string } {
+  if (delivery.merged) return { tone: 'ok', text: t('common.review.merged') };
+  if (delivery.commit) return { tone: 'pending', text: t('common.review.commitNotMerged') };
+  return { tone: 'missing', text: t('common.review.noCommit') };
 }
 
 /**
@@ -21,11 +22,12 @@ function commitLabel(delivery: ReviewDelivery): { tone: 'ok' | 'pending' | 'miss
  * A reviewer used to open each item to see what it lacked (INV-2813).
  */
 export function ReviewDeliveryIcons({ delivery }: { delivery: IssueSummary['reviewDelivery'] }) {
+  const t = useT();
   if (!delivery) return null;
-  const code = commitLabel(delivery);
+  const code = commitLabel(delivery, t);
   const run = delivery.completedRun
-    ? { tone: 'ok' as const, text: 'Agent run finished' }
-    : { tone: 'missing' as const, text: 'No finished agent run' };
+    ? { tone: 'ok' as const, text: t('common.review.agentRunFinished') }
+    : { tone: 'missing' as const, text: t('common.review.noFinishedAgentRun') };
   return (
     <span className="review-delivery">
       <span className={`review-delivery__icon review-delivery__icon--${code.tone}`} role="img" aria-label={code.text} title={code.text}>

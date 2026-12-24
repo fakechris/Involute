@@ -17,7 +17,7 @@ import { EmailNotificationsField, LabelsTab, ServerFeaturesTab, ServiceActorForm
 import { fetchSessionState, type SessionViewer } from '../lib/session';
 import { useMutation, useQuery } from '@apollo/client/react';
 import { BOARD_PAGE_QUERY, USER_UPDATE_MUTATION } from '../board/queries';
-import type { BoardPageQueryData, BoardPageQueryVariables, UserSummary, UserUpdateMutationData, UserUpdateMutationVariables } from '../board/types';
+import type { BoardPageQueryData, BoardPageQueryVariables, UserUpdateMutationData, UserUpdateMutationVariables } from '../board/types';
 import { readStoredTeamKey } from '../board/utils';
 import { ExtensionsTab } from './ExtensionsTab';
 import { GitHubSettingsTab } from './GitHubSettingsTab';
@@ -289,18 +289,6 @@ function roleRank(role: string | undefined): number {
     case 'EDITOR': return 2;
     case 'VIEWER': return 1;
     default: return 0;
-  }
-}
-
-function resolveDisplayRole(user: UserSummary, teamRole?: string): string {
-  if (user.globalRole === 'ADMIN') {
-    return teamRole === 'OWNER' ? 'Admin · Owner' : 'Admin';
-  }
-  switch (teamRole) {
-    case 'OWNER': return 'Owner';
-    case 'EDITOR': return 'Editor';
-    case 'VIEWER': return 'Viewer';
-    default: return 'Member';
   }
 }
 
