@@ -5,6 +5,8 @@ import { mergeRequestUrl, resolveCodeHostIdentity } from '@lumenopen/involute-sh
 import { EVIDENCE_RETRACT_MUTATION } from '../work/queries';
 import type { WorkEvidenceSummary, WorkRunSummary } from '../work/types';
 import { InlineError } from './status';
+import { useT } from '../i18n';
+import type { Translate } from '../i18n';
 
 /**
  * What a reviewer needs before accepting (INV-790): what each run was bound to
@@ -23,6 +25,7 @@ export function RunBinding({
   repositoryProvider?: string | null | undefined;
   repositoryHost?: string | null | undefined;
 }) {
+  const t = useT();
   const identity = run.repository
     ? resolveCodeHostIdentity({ repository: run.repository, repositoryProvider, repositoryHost })
     : null;
@@ -31,18 +34,18 @@ export function RunBinding({
   const stale = Boolean(run.contractRevision && contractDigest && run.contractRevision !== contractDigest);
   return (
     <span className="review-binding">
-      {run.executionId ? <span className="mono">execution {run.executionId}</span> : null}
-      {run.executionRevokedAt ? <span>execution ended or superseded</span> : null}
+      {run.executionId ? <span className="mono">{t('delivery.evidence.execution', { id: run.executionId })}</span> : null}
+      {run.executionRevokedAt ? <span>{t('delivery.evidence.executionEnded')}</span> : null}
       {run.commitSha ? (
         <span className="mono" title={run.commitSha}>
-          commit {run.commitSha.slice(0, 7)}
+          {t('delivery.evidence.commit', { sha: run.commitSha.slice(0, 7) })}
         </span>
       ) : run.noCommitReason ? (
         <span className="observation-card__meta" title={run.noCommitReason}>
-          No commit: {run.noCommitReason}
+          {t('delivery.evidence.noCommit', { reason: run.noCommitReason })}
         </span>
       ) : (
-        <span className="observation-card__meta">no commit bound</span>
+        <span className="observation-card__meta">{t('delivery.evidence.noCommitBound')}</span>
       )}
       {prUrl ? (
         <a href={prUrl} target="_blank" rel="noreferrer">
@@ -51,11 +54,11 @@ export function RunBinding({
       ) : null}
       {run.contractRevision ? (
         stale ? (
-          <span className="review-binding__stale" title="The scope, constraints, repository or acceptance changed after this run started.">
-            contract changed since this run
+          <span className="review-binding__stale" title={t('delivery.evidence.contractChangedTitle')}>
+            {t('delivery.evidence.contractChanged')}
           </span>
         ) : (
-          <span className="observation-card__meta">current contract</span>
+          <span className="observation-card__meta">{t('delivery.evidence.currentContract')}</span>
         )
       ) : null}
     </span>
@@ -68,23 +71,34 @@ const STATUS_CLASS: Record<string, string> = {
   STALE: 'review-verification--warn',
 };
 
+/** The verification states the server records, by the name it stores. */
+function statusText(status: string, t: Translate): string {
+  if (status === 'VERIFIED') return t('delivery.evidence.status.verified');
+  if (status === 'FAILED') return t('delivery.evidence.status.failed');
+  if (status === 'STALE') return t('delivery.evidence.status.stale');
+  return status.toLowerCase();
+}
+
 export function EvidenceVerificationStatus({ evidence }: { evidence: WorkEvidenceSummary }) {
+  const t = useT();
   // The server lists verifications newest first.
   const latest = (evidence.verifications ?? [])[0];
-  if (!latest) return <span className="observation-card__meta">not verified</span>;
+  if (!latest) return <span className="observation-card__meta">{t('delivery.evidence.notVerified')}</span>;
+  const observedAt = new Date(latest.observedAt).toLocaleString();
   return (
     <span
       className={`review-verification ${STATUS_CLASS[latest.status] ?? ''}`}
-      title={`Checked ${new Date(latest.observedAt).toLocaleString()}${latest.failureCode ? ` — ${latest.failureCode}` : ''}`}
+      title={`${t('delivery.evidence.checked', { date: observedAt })}${latest.failureCode ? t('delivery.evidence.failureCodeTitle', { code: latest.failureCode }) : ''}`}
     >
-      {latest.status.toLowerCase()}
-      {latest.failureCode ? ` · ${latest.failureCode}` : ''} · checked {new Date(latest.observedAt).toLocaleString()}
+      {statusText(latest.status, t)}
+      {latest.failureCode ? t('delivery.evidence.failureCode', { code: latest.failureCode }) : ''} · {t('delivery.evidence.checkedAt', { date: observedAt })}
     </span>
   );
 }
 
 /** A person marks evidence as wrongly attached, with a reason (evidenceRetract, INV-598). */
 export function RetractEvidence({ evidence, onRetracted }: { evidence: WorkEvidenceSummary; onRetracted: () => void }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -96,8 +110,8 @@ export function RetractEvidence({ evidence, onRetracted }: { evidence: WorkEvide
   if (evidence.retractedAt) return null;
   if (!open) {
     return (
-      <button type="button" className="ui-action" aria-label={`Retract evidence ${evidence.url}`} onClick={() => setOpen(true)}>
-        Retract
+      <button type="button" className="ui-action" aria-label={t('delivery.evidence.retractAria', { url: evidence.url })} onClick={() => setOpen(true)}>
+        {t('delivery.evidence.retract')}
       </button>
     );
   }
@@ -107,11 +121,11 @@ export function RetractEvidence({ evidence, onRetracted }: { evidence: WorkEvide
     try {
       const result = await runRetract({ variables: { input: { evidenceId: evidence.id, reason: reason.trim() } } });
       if (!result.data?.evidenceRetract.success) {
-        setError(result.data?.evidenceRetract.message ?? 'Could not retract this evidence.');
+        setError(result.data?.evidenceRetract.message ?? t('delivery.evidence.retractFailed'));
         return;
       }
     } catch {
-      setError('Could not retract this evidence.');
+      setError(t('delivery.evidence.retractFailed'));
       return;
     }
     setOpen(false);
@@ -121,16 +135,16 @@ export function RetractEvidence({ evidence, onRetracted }: { evidence: WorkEvide
   return (
     <span className="review-retract">
       <input
-        aria-label={`Why retract ${evidence.url}`}
-        placeholder="Why is this evidence wrong?"
+        aria-label={t('delivery.evidence.whyAria', { url: evidence.url })}
+        placeholder={t('delivery.evidence.whyPlaceholder')}
         value={reason}
         onChange={(event) => setReason(event.target.value)}
       />
       <button type="button" className="ui-action ui-action--accent" disabled={!reason.trim() || state?.loading} onClick={() => void submit()}>
-        Confirm retract
+        {t('delivery.evidence.confirmRetract')}
       </button>
       <button type="button" className="ui-action" onClick={() => setOpen(false)}>
-        Cancel
+        {t('common.cancel')}
       </button>
       {error ? (
         <InlineError>

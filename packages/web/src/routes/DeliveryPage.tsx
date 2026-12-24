@@ -17,6 +17,8 @@ import { Badge, EmptyState, LoadingState, SegmentedControl, StatRow, StatTile } 
 import { formatDay, parseFactWindow, windowForPreset, windowRange } from '../work/timeline-model';
 import { MilestoneBurndown } from './MilestoneBurndown';
 import { NO_REPOSITORY_OPTIONS, useProjectParam } from './work-filter-match';
+import { useT } from '../i18n';
+import type { PlainMessageKey } from '../i18n';
 
 export const DELIVERY_QUERY = gql`
   query DeliveryLatency(
@@ -172,30 +174,29 @@ export interface DeliveryResult {
 }
 
 const METRICS = [
-  { key: 'leadTime', sample: 'LEAD_TIME', label: 'Lead time' },
-  { key: 'cycleTime', sample: 'CYCLE_TIME', label: 'Cycle time' },
-  { key: 'reviewWait', sample: 'REVIEW_WAIT', label: 'Review wait' },
-] as const;
+  { key: 'leadTime', sample: 'LEAD_TIME', labelKey: 'delivery.metric.leadTime' },
+  { key: 'cycleTime', sample: 'CYCLE_TIME', labelKey: 'delivery.metric.cycleTime' },
+  { key: 'reviewWait', sample: 'REVIEW_WAIT', labelKey: 'delivery.metric.reviewWait' },
+] as const satisfies ReadonlyArray<{ key: 'leadTime' | 'cycleTime' | 'reviewWait'; sample: string; labelKey: PlainMessageKey }>;
 
-function duration(ms: number | null): string {
-  if (ms === null) return 'Unknown';
-  if (ms < 60_000) return '<1m';
-  if (ms < 3_600_000) return `${Math.round(ms / 60_000)}m`;
-  if (ms < 86_400_000) return `${(ms / 3_600_000).toFixed(1)}h`;
-  return `${(ms / 86_400_000).toFixed(1)}d`;
-}
 function age(work: Work): number | null {
   const known = work.episodes
     .filter((episode) => episode.outcome === 'OPEN' && episode.ageMs !== null)
     .map((episode) => episode.ageMs!);
   return known.length ? Math.max(...known) : null;
 }
-function emptyReason(metric: Metric) {
-  return metric.emptyReason === 'INSUFFICIENT_HISTORY' ? 'Insufficient history for this metric.' : 'No item was accepted in this period.';
-}
-
 export function DeliveryPage() {
+  const t = useT();
   const client = useApolloClient();
+  const duration = (ms: number | null): string => {
+    if (ms === null) return t('delivery.duration.unknown');
+    if (ms < 60_000) return t('delivery.duration.lessMinute');
+    if (ms < 3_600_000) return t('delivery.duration.minutes', { count: Math.round(ms / 60_000) });
+    if (ms < 86_400_000) return t('delivery.duration.hours', { count: (ms / 3_600_000).toFixed(1) });
+    return t('delivery.duration.days', { count: (ms / 86_400_000).toFixed(1) });
+  };
+  const emptyReason = (metric: Metric) =>
+    metric.emptyReason === 'INSUFFICIENT_HISTORY' ? t('delivery.empty.insufficientHistory') : t('delivery.empty.noAccepted');
   const [params, setParams] = useSearchParams();
   const { data: teamData, error: teamError, refetch: refetchTeams } = useQuery<{ teams: { nodes: TeamSummary[] } }>(SHELL_TEAMS_QUERY, {
     fetchPolicy: 'cache-and-network',
@@ -265,7 +266,7 @@ export function DeliveryPage() {
         if (active && combined) setResult({ key: requestKey, data: combined });
       } catch (error) {
         if (active) {
-          setResult({ key: requestKey, error: loadErrorMessage(error) ?? 'Could not load delivery latency.' });
+          setResult({ key: requestKey, error: loadErrorMessage(error) ?? t('delivery.error.loadFailed') });
         }
       }
     }
@@ -307,8 +308,8 @@ export function DeliveryPage() {
   }
 
   const days = (new Date(end).getTime() - new Date(start).getTime()) / 86_400_000;
-  const presets = [7, 30, 90].map((day) => ({ value: String(day), label: `${day}d` }));
-  const rows = data ? METRICS.map((metric) => ({ ...metric, metric: data[metric.key] })) : [];
+  const presets = [7, 30, 90].map((day) => ({ value: String(day), label: t('delivery.window.presetDays', { count: day }) }));
+  const rows = data ? METRICS.map((metric) => ({ ...metric, label: t(metric.labelKey), metric: data[metric.key] })) : [];
   const max = Math.max(1, ...rows.map((row) => row.metric.p90Ms ?? 0));
   const works = [...(data?.nodes ?? [])].sort((a, b) =>
     sample === 'OPEN' ? (age(b) ?? -1) - (age(a) ?? -1) : a.identifier.localeCompare(b.identifier),
@@ -326,14 +327,14 @@ export function DeliveryPage() {
 
   return (
     <div className="observation-page">
-      <PageHeader title="Delivery latency" hint={teams.length === 1 ? team?.name : undefined} />
+      <PageHeader title={t('shell.nav.delivery')} hint={teams.length === 1 ? team?.name : undefined} />
       {teams.length > 1 || teamKey ? (
         <PageToolbar
           projects={
             <>
               {teams.length > 1 ? (
-                <Select size="sm" aria-label="Delivery team" value={teamKey} onChange={(event) => changeTeam(event.target.value)}>
-                  <option value="" disabled>Choose a team</option>
+                <Select size="sm" aria-label={t('delivery.team.aria')} value={teamKey} onChange={(event) => changeTeam(event.target.value)}>
+                  <option value="" disabled>{t('delivery.team.choose')}</option>
                   {teams.map(({ id, key, name }) => <option key={id} value={key}>{name} ({key})</option>)}
                 </Select>
               ) : null}
@@ -353,7 +354,7 @@ export function DeliveryPage() {
           view={
             teamKey ? (
               <SegmentedControl
-                aria-label="Delivery window"
+                aria-label={t('delivery.window.aria')}
                 options={presets}
                 value={String(days)}
                 onChange={changeWindow}
@@ -366,27 +367,27 @@ export function DeliveryPage() {
         {!teamData && teamError ? (
           <div role="alert">
             <EmptyState
-              title="Could not load teams"
+              title={t('delivery.error.teamsTitle')}
               body={loadErrorMessage(teamError)}
-              action={<Btn variant="subtle" onClick={() => { refetchTeams().catch(() => undefined); }}>Retry</Btn>}
+              action={<Btn variant="subtle" onClick={() => { refetchTeams().catch(() => undefined); }}>{t('common.retry')}</Btn>}
             />
           </div>
         ) : !teamData ? (
-          <LoadingState>Loading teams…</LoadingState>
+          <LoadingState>{t('delivery.loading.teams')}</LoadingState>
         ) : teams.length === 0 ? (
-          <EmptyState title="No teams available" body="You need access to a team to view its delivery latency." />
+          <EmptyState title={t('delivery.empty.noTeams')} body={t('delivery.empty.noTeamsBody')} />
         ) : !teamKey ? (
-          <EmptyState title="Select a team" body="Choose a team above to see its delivery latency." />
+          <EmptyState title={t('delivery.empty.selectTeam')} body={t('delivery.empty.selectTeamBody')} />
         ) : !current ? (
-          <LoadingState>Loading delivery latency…</LoadingState>
+          <LoadingState>{t('delivery.loading.latency')}</LoadingState>
         ) : current.error ? (
           <div role="alert">
             <EmptyState
-              title="Could not load delivery latency"
+              title={t('delivery.error.latencyTitle')}
               body={current.error}
               action={
                 <Btn variant="subtle" onClick={retry}>
-                  Retry
+                  {t('common.retry')}
                 </Btn>
               }
             />
@@ -394,19 +395,19 @@ export function DeliveryPage() {
         ) : data ? (
           <div className="bugs-content">
             <p>
-              Definition {data.definitionVersion} · {from} – {to}, UTC, inclusive
+              {t('delivery.definition', { version: data.definitionVersion, from, to })}
             </p>
-            {hasTimelineProject ? <Link className="ui-action ui-action--subtle" to={`/graph?${timelineParams}`}>Open in timeline</Link> : null}
-            <StatRow aria-label="Completed sample latency">
+            {hasTimelineProject ? <Link className="ui-action ui-action--subtle" to={`/graph?${timelineParams}`}>{t('delivery.action.openTimeline')}</Link> : null}
+            <StatRow aria-label={t('delivery.samples.aria')}>
               {rows.map(({ key, label, sample: next, metric }) => (
                 <StatTile
                   key={key}
                   label={label}
                   to={href(next)}
-                  value={metric.sampleCount === 0 ? 'No samples' : `P50 ${duration(metric.p50Ms)} · P90 ${duration(metric.p90Ms)}`}
+                  value={metric.sampleCount === 0 ? t('delivery.samples.none') : t('delivery.samples.percentiles', { p50: duration(metric.p50Ms), p90: duration(metric.p90Ms) })}
                   detail={
                     <>
-                      {`n=${metric.sampleCount}`} {metric.sampleCount === 0 ? emptyReason(metric) : null}
+                      {t('delivery.samples.count', { count: metric.sampleCount })} {metric.sampleCount === 0 ? emptyReason(metric) : null}
                     </>
                   }
                 />
@@ -414,26 +415,31 @@ export function DeliveryPage() {
             </StatRow>
             {lowCoverage ? (
               <p>
-                <Badge tone="warn">Low coverage</Badge> Use with care: fewer than 5 samples, or some history is missing. {rows.map((row) => `${row.label}: ${row.metric.coverage.missingCount} missing`).join(' · ')}
+                <Badge tone="warn">{t('delivery.coverage.low')}</Badge> {t('delivery.coverage.lowHint')} {rows.map((row) => t('delivery.coverage.missing', { label: row.label, count: row.metric.coverage.missingCount })).join(' · ')}
               </p>
             ) : null}
             <p>
-              Items: {data.coverage.workCount} · No history: {data.coverage.noHistoryCount} · Open: {data.coverage.openEpisodeCount}
-              {' · '}Closed without acceptance: {data.coverage.closedWithoutAcceptanceCount} · Unknown: {data.coverage.unknownEpisodeCount}
+              {t('delivery.coverage.items', { count: data.coverage.workCount })} · {t('delivery.coverage.noHistory', { count: data.coverage.noHistoryCount })} · {t('delivery.coverage.open', { count: data.coverage.openEpisodeCount })}
+              {' · '}{t('delivery.coverage.closedWithoutAcceptance', { count: data.coverage.closedWithoutAcceptanceCount })} · {t('delivery.coverage.unknown', { count: data.coverage.unknownEpisodeCount })}
             </p>
-            <section aria-label="Latency percentile chart">
-              <h2>Accepted items: P50 / P90</h2>
+            <section aria-label={t('delivery.chart.aria')}>
+              <h2>{t('delivery.chart.title')}</h2>
               {rows.flatMap(({ key, label, sample: next, metric }) =>
                 (['p50Ms', 'p90Ms'] as const).map((percentile) => (
                   <button
                     key={`${key}-${percentile}`}
                     className="delivery-percentile"
                     type="button"
-                    aria-label={`${label} ${percentile === 'p50Ms' ? 'P50' : 'P90'}: ${metric.sampleCount ? duration(metric[percentile]) : 'No samples'}, n=${metric.sampleCount}. Show samples`}
+                    aria-label={t('delivery.chart.sampleAria', {
+                      label,
+                      percentile: percentile === 'p50Ms' ? 'P50' : 'P90',
+                      value: metric.sampleCount ? duration(metric[percentile]) : t('delivery.samples.none'),
+                      count: metric.sampleCount,
+                    })}
                     onClick={() => select(next)}
                   >
                     <span>
-                      {label} {percentile === 'p50Ms' ? 'P50' : 'P90'} · {metric.sampleCount ? duration(metric[percentile]) : 'No samples'}
+                      {label} {percentile === 'p50Ms' ? 'P50' : 'P90'} · {metric.sampleCount ? duration(metric[percentile]) : t('delivery.samples.none')}
                     </span>
                     <svg viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true">
                       <rect width={(metric[percentile] ?? 0) / max * 100} height="6" />
@@ -442,28 +448,28 @@ export function DeliveryPage() {
                 )),
               )}
               <DataTable
-                label="Latency percentiles text equivalent"
+                label={t('delivery.table.label')}
                 rows={rows}
                 rowKey={(row) => row.key}
                 columns={[
-                  { key: 'metric', header: 'Metric', render: (row) => row.label },
-                  { key: 'p50', header: 'P50', render: (row) => row.metric.sampleCount ? duration(row.metric.p50Ms) : 'No samples' },
-                  { key: 'p90', header: 'P90', render: (row) => row.metric.sampleCount ? duration(row.metric.p90Ms) : 'No samples' },
-                  { key: 'count', header: 'Samples', render: (row) => row.metric.sampleCount },
+                  { key: 'metric', header: t('delivery.table.metric'), render: (row) => row.label },
+                  { key: 'p50', header: 'P50', render: (row) => row.metric.sampleCount ? duration(row.metric.p50Ms) : t('delivery.samples.none') },
+                  { key: 'p90', header: 'P90', render: (row) => row.metric.sampleCount ? duration(row.metric.p90Ms) : t('delivery.samples.none') },
+                  { key: 'count', header: t('delivery.table.samples'), render: (row) => row.metric.sampleCount },
                 ]}
               />
             </section>
             <Btn variant="subtle" onClick={() => select('OPEN')}>
-              Show open items
+              {t('delivery.action.showOpenItems')}
             </Btn>
             {sample ? (
-              <section aria-label="Delivery drill-down">
-                <h2>{sample === 'OPEN' ? 'Open items — oldest first' : `${rows.find((row) => row.sample === sample)?.label} samples`}</h2>
+              <section aria-label={t('delivery.drilldown.aria')}>
+                <h2>{sample === 'OPEN' ? t('delivery.drilldown.openTitle') : t('delivery.drilldown.samplesTitle', { label: rows.find((row) => row.sample === sample)?.label ?? '' })}</h2>
                 <p>
-                  {works.length} items · {works.reduce((sum, work) => sum + work.sampleEpisodeCount, 0)} samples of {totalSamples}
+                  {t('delivery.drilldown.summary', { items: works.length, samples: works.reduce((sum, work) => sum + work.sampleEpisodeCount, 0), total: totalSamples })}
                 </p>
                 {works.length === 0 ? (
-                  <EmptyState size="inline" title="No matching items" />
+                  <EmptyState size="inline" title={t('delivery.empty.noMatching')} />
                 ) : (
                   <ul>
                     {works.map((work) => (
@@ -472,11 +478,10 @@ export function DeliveryPage() {
                         issue={work}
                         open="drawer"
                         showState
-                        age={sample === 'OPEN' ? `Age ${duration(age(work))}` : undefined}
+                        age={sample === 'OPEN' ? t('delivery.row.age', { duration: duration(age(work)) }) : undefined}
                         detail={
                           <>
-                            Run wall-clock (not work time): sum {duration(work.runs.wallClockSumMs)} · union{' '}
-                            {duration(work.runs.wallClockUnionMs)}
+                            {t('delivery.row.runWallClock', { sum: duration(work.runs.wallClockSumMs), union: duration(work.runs.wallClockUnionMs) })}
                           </>
                         }
                       />
