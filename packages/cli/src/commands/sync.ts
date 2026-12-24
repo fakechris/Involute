@@ -7,6 +7,7 @@
  *
  * ```bash
  * involute sync organization --provider dingtalk --mapping departments.json
+ * involute sync organization --provider feishu --mapping departments.json
  * ```
  *
  * The mapping file says which group becomes which team, and who joins it:
@@ -25,8 +26,19 @@
  * }
  * ```
  *
+ * A Feishu mapping names the department by its `open_department_id`
+ * (`0` is the whole organisation) instead of a numeric `deptId`:
+ *
+ * ```json
+ * {
+ *   "departments": [
+ *     { "departmentId": "od-xxxx", "teamKey": "CORE", "includeSubDepartments": true }
+ *   ]
+ * }
+ * ```
+ *
  * The credentials come from the environment (`DINGTALK_APP_KEY`,
- * `DINGTALK_APP_SECRET`) or, when it says nothing, from the details the
+ * `DINGTALK_APP_SECRET`, or `FEISHU_APP_ID`, `FEISHU_APP_SECRET`) or, when it says nothing, from the details the
  * operator typed into the first-run guide; the database comes from
  * `DATABASE_URL` — the same
  * environment the server reads, so the same Secret in the cluster serves
@@ -60,6 +72,16 @@ export interface DingTalkSyncMapping {
   }>;
 }
 
+export interface FeishuSyncMapping {
+  departments: Array<{
+    departmentId: string;
+    teamKey: string;
+    teamName?: string;
+    role?: 'VIEWER' | 'EDITOR' | 'OWNER';
+    includeSubDepartments?: boolean;
+  }>;
+}
+
 export interface OrganizationSyncSummary {
   provider: string;
   groups: number;
@@ -76,7 +98,7 @@ export interface OrganizationSyncSummary {
 }
 
 /** The sources an import can read. Each one is an adapter over the same contract. */
-export const ORGANIZATION_PROVIDERS = ['dingtalk'] as const;
+export const ORGANIZATION_PROVIDERS = ['dingtalk', 'feishu'] as const;
 
 export type OrganizationProviderId = (typeof ORGANIZATION_PROVIDERS)[number];
 
@@ -127,6 +149,62 @@ export function parseDingTalkMapping(value: unknown, fileLabel: string): DingTal
         teamName?: string;
       } = {
         deptId: department.deptId,
+        includeSubDepartments: department.includeSubDepartments === true,
+        teamKey: department.teamKey,
+      };
+
+      if (role !== undefined) {
+        mapped.role = role;
+      }
+
+      if (typeof department.teamName === 'string') {
+        mapped.teamName = department.teamName;
+      }
+
+      return mapped;
+    }),
+  };
+}
+
+export function parseFeishuMapping(value: unknown, fileLabel: string): FeishuSyncMapping {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error(`${fileLabel} must be a JSON object.`);
+  }
+
+  const departments = (value as { departments?: unknown }).departments;
+
+  if (!Array.isArray(departments) || departments.length === 0) {
+    throw new Error(`${fileLabel} must list at least one department.`);
+  }
+
+  return {
+    departments: departments.map((entry, index) => {
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+        throw new Error(`${fileLabel}.departments[${index}] must be an object.`);
+      }
+
+      const department = entry as Record<string, unknown>;
+
+      if (typeof department.departmentId !== 'string' || !department.departmentId.trim()) {
+        throw new Error(
+          `${fileLabel}.departments[${index}].departmentId must be a string (an open_department_id, or "0" for the whole organisation).`,
+        );
+      }
+
+      if (typeof department.teamKey !== 'string' || !department.teamKey.trim()) {
+        throw new Error(`${fileLabel}.departments[${index}].teamKey must be a string.`);
+      }
+
+      const role = department.role;
+
+      if (role !== undefined && role !== 'VIEWER' && role !== 'EDITOR' && role !== 'OWNER') {
+        throw new Error(
+          `${fileLabel}.departments[${index}].role must be VIEWER, EDITOR or OWNER.`,
+        );
+      }
+
+      const mapped: FeishuSyncMapping['departments'][number] = {
+        departmentId: department.departmentId.trim(),
         includeSubDepartments: department.includeSubDepartments === true,
         teamKey: department.teamKey,
       };
@@ -272,6 +350,47 @@ async function collect(
 
     return collectDingTalkOrganization(
       new DingTalkClient({ appKey, appSecret }),
+      mapping.departments,
+    );
+  }
+
+  if (provider === 'feishu') {
+    let appId = process.env.FEISHU_APP_ID?.trim() || null;
+    let appSecret = process.env.FEISHU_APP_SECRET?.trim() || null;
+
+    // Same rule as DingTalk: the environment wins, the first-run guide's
+    // stored details are the fallback.
+    if (!appId || !appSecret) {
+      const { resolveStoredProviderCredential } = await import(
+        '@lumenopen/involute-server/auth-provider-credentials'
+      );
+      const stored = await resolveStoredProviderCredential(prisma, 'feishu');
+      appId = appId ?? stored?.clientId ?? null;
+      appSecret = appSecret ?? stored?.clientSecret ?? null;
+    }
+
+    if (!appId || !appSecret) {
+      throw new Error(
+        'No Feishu application details: type them into the first-run guide, or set FEISHU_APP_ID and FEISHU_APP_SECRET.',
+      );
+    }
+
+    const { FeishuClient, parseFeishuTrustContactEmail } = await import('@lumenopen/involute-server/feishu/client');
+    const { collectFeishuOrganization } = await import('@lumenopen/involute-server/feishu/adapter');
+
+    const mapping = parseFeishuMapping(
+      JSON.parse(await readFile(mappingPath, 'utf8')) as unknown,
+      mappingPath,
+    );
+    const domain = process.env.FEISHU_DOMAIN?.trim();
+
+    return collectFeishuOrganization(
+      new FeishuClient({
+        appId,
+        appSecret,
+        trustContactEmail: parseFeishuTrustContactEmail(process.env.FEISHU_TRUST_CONTACT_EMAIL),
+        ...(domain ? { domain } : {}),
+      }),
       mapping.departments,
     );
   }

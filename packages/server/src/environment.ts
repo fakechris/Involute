@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_PORT } from './constants.js';
 import { parseAuthProviderIds } from './auth-providers/registry.js';
 import { normalizeDatabaseUrl } from './database-url.js';
+import { parseFeishuTrustContactEmail } from './feishu/client.js';
 import { resolveOnboardingSetup, type OnboardingSetup } from './onboarding.js';
 
 const currentDirectory = dirname(fileURLToPath(import.meta.url));
@@ -21,6 +22,12 @@ export interface ServerEnvironment {
   dingTalkAppSecret: string | null;
   dingTalkRedirectUri: string | null;
   dingTalkScopes: string[];
+  feishuAppId: string | null;
+  feishuAppSecret: string | null;
+  feishuRedirectUri: string | null;
+  feishuScopes: string[];
+  feishuDomain: string | null;
+  feishuTrustContactEmail: boolean;
   googleOAuthClientId: string | null;
   googleOAuthClientSecret: string | null;
   googleOAuthRedirectUri: string | null;
@@ -78,6 +85,15 @@ export function getServerEnvironment(env: NodeJS.ProcessEnv = process.env): Serv
     .split(/[\s,]+/)
     .map((scope) => scope.trim())
     .filter(Boolean);
+  const feishuAppId = env.FEISHU_APP_ID?.trim() || null;
+  const feishuAppSecret = env.FEISHU_APP_SECRET?.trim() || null;
+  const feishuRedirectUri = env.FEISHU_REDIRECT_URI?.trim() || null;
+  const feishuScopes = (env.FEISHU_SCOPES ?? '')
+    .split(/[\s,]+/)
+    .map((scope) => scope.trim())
+    .filter(Boolean);
+  const feishuDomain = env.FEISHU_DOMAIN?.trim() || null;
+  const feishuTrustContactEmail = parseFeishuTrustContactEmail(env.FEISHU_TRUST_CONTACT_EMAIL);
   const webhookSecret = env.INVOLUTE_WEBHOOK_SECRET?.trim() || null;
   const webhookUrls = env.INVOLUTE_WEBHOOK_URL?.trim() || null;
   const notificationEmail: NotificationEmailEnvironment = {
@@ -113,7 +129,7 @@ export function getServerEnvironment(env: NodeJS.ProcessEnv = process.env): Serv
   // its log at start-up, and the guide shows the provider as "needs
   // credentials" instead of hiding it.
   if (authProviderIds.length === 0) {
-    throw new Error('AUTH_PROVIDERS must name at least one sign-in line (google, dingtalk).');
+    throw new Error('AUTH_PROVIDERS must name at least one sign-in line (google, dingtalk, feishu).');
   }
 
   if (Boolean(webhookSecret) !== Boolean(webhookUrls)) {
@@ -133,6 +149,12 @@ export function getServerEnvironment(env: NodeJS.ProcessEnv = process.env): Serv
     dingTalkAppSecret,
     dingTalkRedirectUri,
     dingTalkScopes,
+    feishuAppId,
+    feishuAppSecret,
+    feishuDomain,
+    feishuRedirectUri,
+    feishuScopes,
+    feishuTrustContactEmail,
     googleOAuthClientId,
     googleOAuthClientSecret,
     googleOAuthRedirectUri,

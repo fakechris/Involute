@@ -15,7 +15,7 @@ export interface SessionViewer {
 /** A sign-in line this server offers (INV-1288). */
 export interface AuthProviderDescriptor {
   id: string;
-  /** The short name of the account system: "Google", "钉钉". */
+  /** The short name of the account system: "Google", "钉钉", "飞书". */
   name: string;
   label: string;
   startUrl: string;

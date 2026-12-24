@@ -9,6 +9,8 @@ export const auth: Record<keyof typeof english, MessageTemplate> = {
   'auth.error.notInvited.body': '请使用受邀的账号登录，或向工作区管理员申请邀请。',
   'auth.error.emailRequired.title': '此账号没有邮箱地址',
   'auth.error.emailRequired.body': '请先在登录系统中为此账号添加邮箱地址，然后重试。',
+  'auth.error.emailUnverified.title': '此账号的邮箱地址未经验证',
+  'auth.error.emailUnverified.body': '登录系统没有确认这个地址属于你。请让管理这台服务器的人在登录系统中启用企业邮箱，或在服务器配置中允许使用联系邮箱。',
   'auth.error.failed.title': '无法登录',
   'auth.error.failed.body': '请重新登录，以返回你刚才要打开的页面。',
 

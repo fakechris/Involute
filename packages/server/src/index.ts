@@ -27,6 +27,7 @@ import { createYoga } from 'graphql-yoga';
 import { createAuthenticationPlugin, createGraphQLContext } from './auth.js';
 import { getAllowedBrowserOrigins, handleAuthRoutes, type AuthProviderRuntime } from './auth-routes.js';
 import type { DingTalkConfiguration } from './auth-providers/dingtalk.js';
+import type { FeishuConfiguration } from './auth-providers/feishu.js';
 import { resolveAllAuthProviders, resolveAuthProviders } from './auth-providers/registry.js';
 import { ProviderCredentialCache } from './auth-provider-credentials.js';
 import { ensureDeploymentSecrets, sealingEnvironment } from './deployment-secrets.js';
@@ -105,6 +106,8 @@ export interface StartServerOptions {
   googleOAuth?: Partial<GoogleOAuthConfiguration>;
   /** The DingTalk line's credentials (INV-1288). */
   dingTalk?: Partial<DingTalkConfiguration>;
+  /** The Feishu line's credentials. */
+  feishu?: Partial<FeishuConfiguration>;
   /** Which sign-in lines this deployment offers (INV-1288). */
   authProviderIds?: string[];
   /** The first-run guide (INV-3348): setup code, mode and cookie key. */
@@ -294,10 +297,20 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
       scopes: environment.dingTalkScopes,
       ...options.dingTalk,
     };
+    const feishu = {
+      appId: environment.feishuAppId ?? credentials.get('feishu')?.clientId ?? null,
+      appSecret: environment.feishuAppSecret ?? credentials.get('feishu')?.clientSecret ?? null,
+      domain: environment.feishuDomain,
+      redirectUri: environment.feishuRedirectUri ?? credentials.get('feishu')?.redirectUri ?? null,
+      scopes: environment.feishuScopes,
+      trustContactEmail: environment.feishuTrustContactEmail,
+      ...options.feishu,
+    };
     const providerOptions = {
       appOrigin: configuredOrigin || workspaceOrigin || FALLBACK_ORIGIN,
       dingTalk,
       enabledProviderIds,
+      feishu,
       googleOAuth: {
         appOrigin: configuredOrigin || workspaceOrigin || FALLBACK_ORIGIN,
         clientId: options.googleOAuth?.clientId ?? environment.googleOAuthClientId ?? credentials.get('google')?.clientId ?? null,

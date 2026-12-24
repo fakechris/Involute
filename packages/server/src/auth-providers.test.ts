@@ -29,6 +29,13 @@ const dingTalkConfiguration = {
   scopes: ['corpid'],
 };
 
+const feishuConfiguration = {
+  appId: 'cli_feishu_app',
+  appSecret: 'feishu-app-secret',
+  redirectUri: 'http://localhost:4201/auth/feishu/callback',
+  scopes: [],
+};
+
 describe('auth provider registry (INV-1288)', () => {
   it('defaults to Google alone, so an unchanged deployment behaves as before', () => {
     expect(parseAuthProviderIds(undefined)).toEqual(['google']);
@@ -38,6 +45,7 @@ describe('auth provider registry (INV-1288)', () => {
   it('reads an explicit provider list and refuses an unknown one', () => {
     expect(parseAuthProviderIds('dingtalk')).toEqual(['dingtalk']);
     expect(parseAuthProviderIds('dingtalk, google')).toEqual(['dingtalk', 'google']);
+    expect(parseAuthProviderIds('feishu')).toEqual(['feishu']);
     expect(() => parseAuthProviderIds('wechat')).toThrow(/Unknown auth provider/);
   });
 
@@ -46,6 +54,7 @@ describe('auth provider registry (INV-1288)', () => {
       appOrigin: 'http://localhost:4201',
       dingTalk: { ...dingTalkConfiguration, appKey: null },
       enabledProviderIds: ['google', 'dingtalk'],
+      feishu: feishuConfiguration,
       googleOAuth: googleConfiguration,
     });
 
@@ -59,12 +68,41 @@ describe('auth provider registry (INV-1288)', () => {
       appOrigin: 'http://localhost:4201',
       dingTalk: dingTalkConfiguration,
       enabledProviderIds: ['dingtalk'],
+      feishu: feishuConfiguration,
       googleOAuth: { ...googleConfiguration, clientId: null },
     });
 
     expect(describeAuthProviders(providers)).toEqual([
       { id: 'dingtalk', name: '钉钉', label: '钉钉登录', startUrl: '/auth/dingtalk/start' },
     ]);
+  });
+});
+
+describe('the Feishu line in the registry', () => {
+  it('offers Feishu when it has credentials', () => {
+    const providers = resolveAuthProviders({
+      appOrigin: 'http://localhost:4201',
+      dingTalk: { ...dingTalkConfiguration, appKey: null },
+      enabledProviderIds: ['feishu'],
+      feishu: feishuConfiguration,
+      googleOAuth: { ...googleConfiguration, clientId: null },
+    });
+
+    expect(describeAuthProviders(providers)).toEqual([
+      { id: 'feishu', name: '飞书', label: '飞书登录', startUrl: '/auth/feishu/start' },
+    ]);
+  });
+
+  it('hides Feishu until it has credentials', () => {
+    const providers = resolveAuthProviders({
+      appOrigin: 'http://localhost:4201',
+      dingTalk: dingTalkConfiguration,
+      enabledProviderIds: ['dingtalk', 'feishu'],
+      feishu: { ...feishuConfiguration, appId: null },
+      googleOAuth: googleConfiguration,
+    });
+
+    expect(describeAuthProviders(providers).map((provider) => provider.id)).toEqual(['dingtalk']);
   });
 });
 

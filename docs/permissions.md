@@ -6,7 +6,7 @@ follow it. Decisions recorded here were made on 2026-09-28.
 
 ## 1. Who can sign in
 
-A workspace signs in with **one account system**: Google, DingTalk, or (later)
+A workspace signs in with **one account system**: Google, DingTalk, Feishu, or (later)
 another one the deployment supports. The workspace picks it during the
 first-run guide; until then, every configured line is offered.
 
@@ -21,6 +21,31 @@ single address — it needs the app permission `qyapi_get_member`), falling back
 to the person's personal email from `contact/users/me`. An account with
 neither is refused at the callback with `authError=email_required`, which the
 guide and the sign-in page say plainly (INV-3411).
+
+The email a Feishu sign-in uses is the organisation's mailbox
+(`enterprise_email`), from `authen/v1/user_info` or, when the profile does not
+carry it, from the directory record read with the app's tenant token
+(`contact/v3/users/:union_id`). Both need the app permission
+`contact:user.employee:readonly`. The identity is the `union_id`, not the
+per-app `open_id`. An account with no address is refused with
+`authError=email_required`, as for DingTalk.
+
+Feishu also has a contact address (`email`, permission
+`contact:user.email:readonly`). Feishu's documentation says that the person
+has not verified it and that it should not be used to sign in as it is. An
+address opens the account that carries it, administrators included, so a
+person who has only a contact address is refused with
+`authError=email_unverified`. An organisation that does not use Feishu Mail
+can set `FEISHU_TRUST_CONTACT_EMAIL=true`: whoever can edit contact addresses
+in the Feishu admin console (or members, where the console lets them edit their
+own) can then decide which not yet linked account a person opens. Turn it on
+only when that is acceptable. The setting covers sign-in and the organisation
+sync, so give it to both.
+
+Set `AUTH_PROVIDERS=feishu`,
+`FEISHU_APP_ID`, `FEISHU_APP_SECRET` and `FEISHU_REDIRECT_URI` (ending in
+`/auth/feishu/callback`); `FEISHU_DOMAIN=larksuite.com` switches to Lark, and
+`FEISHU_SCOPES` adds OAuth scopes.
 
 An account gets in when **one** of these is true, checked in this order:
 
@@ -219,3 +244,40 @@ Tests that pin these rules: `workspace-access.test.ts`,
 `team-lifecycle.test.ts`, `project-sharing.test.ts`,
 `viewer-without-access.test.ts` (server) and `App.team-pages.test.tsx`,
 `AdministrationTabs.test.tsx`, `App.viewer-without-access.test.tsx` (web).
+
+## Feishu organisation sync
+
+`involute sync organization --provider feishu --mapping departments.json`
+turns Feishu departments into teams, exactly as the DingTalk source does (the
+engine is shared). The mapping names departments by `open_department_id`
+(`od-...`; `0` is the whole organisation, always with every sub-department):
+
+```json
+{
+  "departments": [
+    { "departmentId": "od-xxxx", "teamKey": "CORE", "role": "EDITOR", "includeSubDepartments": true }
+  ]
+}
+```
+
+The app needs `contact:department.base:readonly`, `contact:user.base:readonly`
+and `contact:user.employee:readonly` (the organisation mailbox, and whether
+somebody has resigned), plus `contact:user.email:readonly` when
+`FEISHU_TRUST_CONTACT_EMAIL=true`, and its contact permission range must cover
+the mapped departments (`0` needs the whole organisation). People who have
+resigned are skipped; people with no `union_id` or no email are reported, not
+invented.
+
+`--prune` removes the members a complete list no longer names. A reply that is
+cut short stops the sync before anything is written, and somebody who is listed
+but cannot be admitted (no email, or an id and an email that belong to two
+accounts) keeps the access they have.
+
+One workspace follows one Feishu organisation. The root is `0` in every
+organisation, so a mapping of `0` stays bound to its team even if the
+application is replaced by one from another organisation. Before you point a
+workspace at another organisation, delete the `feishu` rows of
+`ExternalOrganizationRef`, and look at `--dry-run` first.
+
+Credentials come from `FEISHU_APP_ID` / `FEISHU_APP_SECRET` or the
+first-run guide.

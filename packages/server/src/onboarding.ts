@@ -60,7 +60,7 @@ export interface WorkspaceOnboarding {
 /** A sign-in line, as the onboarding page needs to show it. */
 export interface OnboardingProviderView {
   id: string;
-  /** The short name of the account system: "Google", "钉钉". */
+  /** The short name of the account system: "Google", "钉钉", "飞书". */
   name: string;
   label: string;
   /** Whether the deployment has the credentials this line needs. */

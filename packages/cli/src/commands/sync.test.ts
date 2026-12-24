@@ -1,10 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
-import { isOrganizationProviderId, parseDingTalkMapping, runOrganizationSync } from './sync.js';
+import {
+  isOrganizationProviderId,
+  parseDingTalkMapping,
+  parseFeishuMapping,
+  runOrganizationSync,
+} from './sync.js';
 
 describe('the organisation import (INV-1288)', () => {
   it('knows which sources it can read', () => {
     expect(isOrganizationProviderId('dingtalk')).toBe(true);
+    expect(isOrganizationProviderId('feishu')).toBe(true);
     expect(isOrganizationProviderId('google')).toBe(false);
     expect(isOrganizationProviderId('roster')).toBe(false);
   });
@@ -77,6 +83,57 @@ describe('the organisation import (INV-1288)', () => {
     );
     expect(() =>
       parseDingTalkMapping({ departments: [{ deptId: 1, role: 'ADMIN', teamKey: 'CORE' }] }, 'map'),
+    ).toThrow(/role must be VIEWER, EDITOR or OWNER/);
+  });
+});
+
+describe('the Feishu mapping file', () => {
+  it('reads the departments out of the file', () => {
+    const mapping = parseFeishuMapping(
+      {
+        departments: [
+          {
+            departmentId: ' od-abc ',
+            includeSubDepartments: true,
+            role: 'OWNER',
+            teamKey: 'CORE',
+            teamName: '核心研发',
+          },
+          { departmentId: '0', teamKey: 'ALL' },
+        ],
+      },
+      'map',
+    );
+
+    expect(mapping.departments).toEqual([
+      {
+        departmentId: 'od-abc',
+        includeSubDepartments: true,
+        role: 'OWNER',
+        teamKey: 'CORE',
+        teamName: '核心研发',
+      },
+      { departmentId: '0', includeSubDepartments: false, teamKey: 'ALL' },
+    ]);
+  });
+
+  it('refuses a file that is not a mapping', () => {
+    expect(() => parseFeishuMapping(null, 'map')).toThrow(/must be a JSON object/);
+    expect(() => parseFeishuMapping({}, 'map')).toThrow(/at least one department/);
+  });
+
+  it('refuses a department it cannot read', () => {
+    expect(() => parseFeishuMapping({ departments: ['x'] }, 'map')).toThrow(
+      /departments\[0\] must be an object/,
+    );
+    expect(() => parseFeishuMapping({ departments: [{ deptId: 1, teamKey: 'CORE' }] }, 'map')).toThrow(
+      /departmentId must be a string/,
+    );
+    expect(() => parseFeishuMapping({ departments: [{ departmentId: '0' }] }, 'map')).toThrow(
+      /teamKey must be a string/,
+    );
+    expect(() =>
+      parseFeishuMapping({ departments: [{ departmentId: '0', role: 'ADMIN', teamKey: 'CORE' }] }, 'map'),
     ).toThrow(/role must be VIEWER, EDITOR or OWNER/);
   });
 });
