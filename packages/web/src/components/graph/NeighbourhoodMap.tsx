@@ -2,6 +2,7 @@ import { useId, useMemo, useState, type ReactNode } from 'react';
 
 import type { GraphEdge, GraphNode } from '../../work/graph-model';
 import { buildNeighbourhood } from '../../work/neighbourhood-model';
+import { useT } from '../../i18n';
 import { useWorkHoverCard } from '../WorkReference';
 import { layoutNeighbourhood, type MapEdgeKind, type NeighbourhoodMapCaps, type NeighbourhoodRole, type PlacedNode } from '../../work/neighbourhood-layout';
 
@@ -50,11 +51,11 @@ interface NeighbourhoodMapProps {
  * not a colour to decode.
  */
 const ROLE_LABEL = {
-  ancestor: { one: 'parent chain', many: 'parent chain' },
-  blocker: { one: 'blocks this', many: 'block this' },
-  dependent: { one: 'blocked by this', many: 'blocked by this' },
-  child: { one: 'sub-issue', many: 'sub-issues' },
-  sibling: { one: 'same parent', many: 'same parent' },
+  ancestor: 'graph.map.roleAncestor',
+  blocker: 'graph.map.roleBlocker',
+  dependent: 'graph.map.roleDependent',
+  child: 'graph.map.roleChild',
+  sibling: 'graph.map.roleSibling',
 } as const;
 
 /**
@@ -117,6 +118,7 @@ export function NeighbourhoodMap({
   variant = 'inline',
 }: NeighbourhoodMapProps) {
   const [hovered, setHovered] = useState<string | null>(null);
+  const t = useT();
   // Arrowhead markers are ids in the document; two maps on a page must not share them.
   const markerPrefix = useId().replace(/:/g, '');
   // The same work card as a reference in text (INV-1544), not a native tooltip.
@@ -160,7 +162,7 @@ export function NeighbourhoodMap({
         className="issue-neighbourhood__map"
         viewBox={`0 0 ${layout.width} ${layout.height}`}
         role="group"
-        aria-label="Neighbourhood map"
+        aria-label={t('graph.map.aria')}
         onMouseLeave={() => setHovered(null)}
       >
         <defs>
@@ -269,21 +271,21 @@ export function NeighbourhoodMap({
 
       {showLegend ? (
         <div className="issue-neighbourhood__map-legend-wrap">
-          <ul className="issue-neighbourhood__map-legend" aria-label="Neighbourhood key">
+          <ul className="issue-neighbourhood__map-legend" aria-label={t('graph.map.keyAria')}>
             {(['ancestor', 'blocker', 'dependent', 'child', 'sibling'] as const).map((role) => {
               const hidden = layout.hidden[role];
               if (counts[role] === 0 && hidden === 0) return null;
               return (
                 <li key={role} className="issue-neighbourhood__map-key" data-role={role}>
                   <LegendShape role={role} />
-                  {counts[role]} {counts[role] === 1 ? ROLE_LABEL[role].one : ROLE_LABEL[role].many}
-                  {hidden > 0 ? ` (+${hidden} more)` : ''}
+                  {t.plural(ROLE_LABEL[role], counts[role]!)}
+                  {hidden > 0 ? t('graph.map.moreHidden', { count: hidden }) : ''}
                 </li>
               );
             })}
           </ul>
           {layout.edges.length > 0 ? (
-            <p className="issue-neighbourhood__map-note">A → B: A contains B, or A blocks B.</p>
+            <p className="issue-neighbourhood__map-note">{t('graph.map.note')}</p>
           ) : null}
         </div>
       ) : null}

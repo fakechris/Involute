@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 
 import { buildBlockerIndex, NO_OPEN_BLOCKERS, type GraphEdge, type GraphNode, type Outline, type OutlineItem } from '../../work/graph-model';
+import { kindBadgeLabel, stateLabel, useT } from '../../i18n';
 import { StatusIcon } from '../StatusIcon';
 import { STATE_TYPE_COLOR, STATE_TYPE_LABEL, STATE_TYPE_ORDER } from './graph-colors';
 
@@ -19,6 +20,7 @@ const FINISHED = new Set(['COMPLETED', 'CANCELED']);
 /** The project's CONTAINS tree with per-container progress and blocked markers. */
 export function GraphOutline({ outline, edges, byId, onOpen, onCreateIn }: GraphOutlineProps) {
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
+  const t = useT();
   const toggle = (id: string) =>
     setCollapsed((current) => {
       const next = new Set(current);
@@ -46,13 +48,13 @@ export function GraphOutline({ outline, edges, byId, onOpen, onCreateIn }: Graph
     ));
 
   return (
-    <div className="graph-outline" role="tree" aria-label="Project outline">
+    <div className="graph-outline" role="tree" aria-label={t('graph.outline.aria')}>
       {renderItems(outline.roots, 0)}
       {outline.unplaced.length > 0 ? (
-        <section className="graph-outline__unplaced" aria-label="Not in the hierarchy">
-          <h2>Not in the hierarchy · {outline.unplaced.length}</h2>
+        <section className="graph-outline__unplaced" aria-label={t('graph.outline.unplacedAria')}>
+          <h2>{t('graph.outline.unplacedTitle', { count: outline.unplaced.length })}</h2>
           <p className="observation-hint">
-            In this project by repository, but no CONTAINS link places it under the project root.
+            {t('graph.outline.unplacedBody')}
           </p>
           {renderItems(outline.unplaced, 0)}
         </section>
@@ -77,6 +79,7 @@ function OutlineRow({ item, depth, collapsed, onToggle, onOpen, onCreateIn, bloc
   const hasChildren = children.length > 0;
   const isCollapsed = collapsed.has(node.id);
   const done = item.rollup.COMPLETED ?? 0;
+  const t = useT();
 
   return (
     <div role="treeitem" aria-expanded={hasChildren ? !isCollapsed : undefined} aria-label={`${node.identifier} ${node.title}`}>
@@ -85,7 +88,9 @@ function OutlineRow({ item, depth, collapsed, onToggle, onOpen, onCreateIn, bloc
           <button
             type="button"
             className="graph-outline__caret"
-            aria-label={`${isCollapsed ? 'Expand' : 'Collapse'} ${node.identifier}`}
+            aria-label={isCollapsed
+              ? t('graph.outline.expand', { identifier: node.identifier })
+              : t('graph.outline.collapse', { identifier: node.identifier })}
             onClick={() => onToggle(node.id)}
           >
             {isCollapsed ? '▸' : '▾'}
@@ -93,29 +98,29 @@ function OutlineRow({ item, depth, collapsed, onToggle, onOpen, onCreateIn, bloc
         ) : (
           <span className="graph-outline__caret" aria-hidden="true" />
         )}
-        <button type="button" className="graph-outline__open" onClick={() => onOpen(node.id)} aria-label={`Open ${node.identifier}`}>
+        <button type="button" className="graph-outline__open" onClick={() => onOpen(node.id)} aria-label={t('graph.outline.openLabel', { identifier: node.identifier })}>
           <StatusIcon stateName={node.stateName} size={12} />
           <span className="graph-outline__id">{node.identifier}</span>
-          {node.kind !== 'ISSUE' ? <span className="graph-outline__kind">{node.kind}</span> : null}
+          {node.kind !== 'ISSUE' ? <span className="graph-outline__kind">{kindBadgeLabel(node.kind)}</span> : null}
           <span className="graph-outline__title">{node.title}</span>
         </button>
         {blockers.length > 0 ? (
           <span
             className="graph-blocked-badge"
-            title={`Blocked by ${blockers.map((blocker) => `${blocker.identifier} ${blocker.title}`).join(', ')}`}
+            title={t('graph.outline.blockedByTitle', { blockers: blockers.map((blocker) => `${blocker.identifier} ${blocker.title}`).join(', ') })}
           >
-            Blocked{blockers.length > 1 ? ` · ${blockers.length}` : ''}
+            {t('graph.outline.blocked')}{blockers.length > 1 ? ` · ${blockers.length}` : ''}
           </span>
         ) : null}
         {hasChildren ? (
-          <span className="graph-outline__progress" aria-label={`${done} of ${item.leafCount} done`}>
+          <span className="graph-outline__progress" aria-label={t('graph.outline.progressLabel', { done, total: item.leafCount })}>
             <span className="graph-progress" aria-hidden="true">
               {STATE_TYPE_ORDER.map((type) => {
                 const count = item.rollup[type] ?? 0;
                 return count > 0 ? (
                   <span
                     key={type}
-                    title={`${STATE_TYPE_LABEL[type]}: ${count}`}
+                    title={`${stateLabel({ name: STATE_TYPE_LABEL[type], type })}: ${count}`}
                     style={{ flexGrow: count, background: STATE_TYPE_COLOR[type] }}
                   />
                 ) : null;
@@ -132,8 +137,12 @@ function OutlineRow({ item, depth, collapsed, onToggle, onOpen, onCreateIn, bloc
           <button
             type="button"
             className="graph-outline__add"
-            aria-label={node.kind === 'PROJECT' ? `New issue in ${node.identifier} (No milestone)` : `New issue in ${node.identifier}`}
-            title={node.kind === 'PROJECT' ? 'New issue, No milestone' : `New issue in ${node.identifier}`}
+            aria-label={node.kind === 'PROJECT'
+              ? t('graph.outline.newIssueNoMilestone', { identifier: node.identifier })
+              : t('graph.outline.newIssue', { identifier: node.identifier })}
+            title={node.kind === 'PROJECT'
+              ? t('graph.outline.newIssueNoMilestoneTitle')
+              : t('graph.outline.newIssue', { identifier: node.identifier })}
             onClick={() => onCreateIn(node)}
           >
             +
@@ -166,14 +175,15 @@ function ProjectChildren({
 }) {
   const direct = items.filter((item) => item.node.kind === 'ISSUE');
   const containers = items.filter((item) => item.node.kind !== 'ISSUE');
+  const t = useT();
   return (
     <div role="group">
       {renderChildren(containers, depth)}
       {direct.length > 0 ? (
-        <div role="group" aria-label="No milestone">
+        <div role="group" aria-label={t('graph.outline.noMilestone')}>
           <div className="graph-outline__row graph-outline__nomilestone" style={{ paddingLeft: 8 + depth * 18 }}>
             <span className="graph-outline__caret" aria-hidden="true" />
-            <span>No milestone · {direct.length}</span>
+            <span>{t('graph.outline.noMilestoneCount', { count: direct.length })}</span>
           </div>
           {renderChildren(direct, depth + 1)}
         </div>

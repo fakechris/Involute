@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@apollo/client/react';
 
 import { readStoredTeamKey } from '../board/utils';
+import { kindLabel, priorityLabel, useT } from '../i18n';
 import { GRAPH_PROJECTS_QUERY } from '../work/queries';
 import type { GraphProjectsQueryData, WorkKind } from '../work/types';
 import { placementProjects, type CreatePlacement } from '../work/placement';
@@ -33,22 +34,12 @@ interface StructuredWork {
   parent?: { id: string; identifier: string; title: string; kind?: WorkKind | null } | null;
 }
 
-const PRIORITIES = [
-  { value: 0, label: 'No priority' },
-  { value: 1, label: 'Urgent' },
-  { value: 2, label: 'High' },
-  { value: 3, label: 'Medium' },
-  { value: 4, label: 'Low' },
-];
+/** The priorities a work item can have, in the order the app shows them. */
+const PRIORITIES = [0, 1, 2, 3, 4];
 
 const FOUND_IN_SHA = /^(sha-)?[0-9a-f]{7,40}$/i;
 
-const KINDS: Array<{ value: WorkKind; label: string }> = [
-  { value: 'ISSUE', label: 'Issue' },
-  { value: 'EPIC', label: 'Epic' },
-  { value: 'MILESTONE', label: 'Milestone' },
-  { value: 'DECISION', label: 'Decision' },
-];
+const KINDS: WorkKind[] = ['ISSUE', 'EPIC', 'MILESTONE', 'DECISION'];
 
 /** Where the work sits now, in the picker's terms: its project for "No milestone". */
 export function currentPlacement(work: StructuredWork): CreatePlacement | null {
@@ -56,9 +47,8 @@ export function currentPlacement(work: StructuredWork): CreatePlacement | null {
   // Work in a project without a repository (INV-1918) can only sit directly under it.
   if (!work.repository) return work.parent.kind === 'PROJECT' ? { repository: '', parentId: work.parent.identifier } : null;
   if (work.parent.kind === 'PROJECT') return { repository: work.repository, parentId: work.parent.identifier };
-  const prefix = !work.parent.kind || work.parent.kind === 'ISSUE' ? 'Sub-issue of' : 'In';
-  // Labelled, so a finished milestone or a parent issue is still shown as the current place.
-  return { repository: work.repository, parentId: work.parent.id, parentLabel: `${prefix} ${work.parent.identifier} — ${work.parent.title}` };
+  // The label of the parent is built in the component, so it can be read in the app's language.
+  return { repository: work.repository, parentId: work.parent.id };
 }
 
 /**
@@ -79,11 +69,21 @@ export function WorkStructureEditor({
   onUpdate: (update: StructureUpdate) => void;
 }) {
   const teamKey = readStoredTeamKey();
+  const t = useT();
   const { data } = useQuery<GraphProjectsQueryData>(GRAPH_PROJECTS_QUERY, {
     variables: teamKey ? { teamFilter: { key: { eq: teamKey } } } : {},
   });
   const projects = useMemo(() => placementProjects(data?.projectSummary), [data?.projectSummary]);
-  const value = useMemo(() => currentPlacement(work), [work]);
+  const placement = useMemo(() => currentPlacement(work), [work]);
+  // Labelled, so a finished milestone or a parent issue is still shown as the current place.
+  const parent = work.parent;
+  let value = placement;
+  if (placement && parent && parent.kind !== 'PROJECT') {
+    const label = !parent.kind || parent.kind === 'ISSUE'
+      ? t('misc.structure.subIssueOf', { identifier: parent.identifier, title: parent.title })
+      : t('misc.structure.inParent', { identifier: parent.identifier, title: parent.title });
+    value = { ...placement, parentLabel: label };
+  }
   const kind = work.kind ?? 'ISSUE';
   // A bug, or anything already marked: how often it reproduces (INV-1122).
   const isBug = (work.labels?.nodes ?? []).some((label) => label.name.trim().toLowerCase() === 'bug');
@@ -117,31 +117,31 @@ export function WorkStructureEditor({
         />
       ) : null}
       <label className="field-stack">
-        <span>Priority</span>
+        <span>{t('misc.structure.priority')}</span>
         <Select
-          aria-label="Issue priority"
+          aria-label={t('misc.structure.priorityAria')}
           value={work.priority}
           disabled={disabled}
           onChange={(event) => onUpdate({ priority: Number(event.target.value) })}
         >
           {PRIORITIES.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
+            <option key={option} value={option}>
+              {priorityLabel(option)}
             </option>
           ))}
         </Select>
       </label>
       {kind !== 'PROJECT' ? (
         <label className="field-stack">
-          <span>Severity</span>
+          <span>{t('misc.structure.severity')}</span>
           <Select
-            aria-label="Issue severity"
-            title="Impact, apart from priority. Unsure? Pick the higher one."
+            aria-label={t('misc.structure.severityAria')}
+            title={t('misc.structure.severityTitle')}
             value={work.severity ?? ''}
             disabled={disabled}
             onChange={(event) => onUpdate({ severity: (event.target.value || null) as IssueSeverity | null })}
           >
-            <option value="">No severity</option>
+            <option value="">{t('severity.none')}</option>
             {severityOptions().map((option) => (
               <option key={option.value} value={option.value} title={option.description}>
                 {option.label}
@@ -152,15 +152,15 @@ export function WorkStructureEditor({
       ) : null}
       {kind !== 'PROJECT' && showReproducibility ? (
         <label className="field-stack">
-          <span>Reproduces</span>
+          <span>{t('misc.structure.reproduces')}</span>
           <Select
-            aria-label="Bug reproducibility"
-            title="How often it shows up. Sometimes / Once: a person accepts the fix; it is never auto-accepted."
+            aria-label={t('misc.structure.reproducibilityAria')}
+            title={t('misc.structure.reproducibilityTitle')}
             value={work.reproducibility ?? ''}
             disabled={disabled}
             onChange={(event) => onUpdate({ reproducibility: (event.target.value || null) as BugReproducibility | null })}
           >
-            <option value="">Not known</option>
+            <option value="">{t('misc.structure.reproducibilityUnknown')}</option>
             {reproducibilityOptions().map((option) => (
               <option key={option.value} value={option.value} title={option.description}>
                 {option.label}
@@ -171,12 +171,12 @@ export function WorkStructureEditor({
       ) : null}
       {kind !== 'PROJECT' && showFoundIn ? (
         <label className="field-stack">
-          <span>Found in</span>
+          <span>{t('misc.structure.foundIn')}</span>
           <input
-            aria-label="Found in deploy SHA"
-            title="The deploy (commit SHA) the bug was seen on. Saved when you leave the field; empty clears it."
+            aria-label={t('misc.structure.foundInAria')}
+            title={t('misc.structure.foundInTitle')}
             value={foundIn}
-            placeholder="Deploy SHA"
+            placeholder={t('misc.structure.foundInPlaceholder')}
             spellCheck={false}
             disabled={disabled}
             aria-invalid={!foundInValid}
@@ -184,21 +184,21 @@ export function WorkStructureEditor({
             onBlur={saveFoundIn}
             onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); saveFoundIn(); } }}
           />
-          {!foundInValid ? <span className="field__error" role="alert">A commit SHA: 7 to 40 hex characters.</span> : null}
+          {!foundInValid ? <span className="field__error" role="alert">{t('misc.structure.foundInError')}</span> : null}
         </label>
       ) : null}
       {kind !== 'PROJECT' ? (
         <label className="field-stack">
-          <span>Kind</span>
+          <span>{t('misc.structure.kind')}</span>
           <Select
-            aria-label="Issue kind"
+            aria-label={t('misc.structure.kindAria')}
             value={kind}
             disabled={disabled}
             onChange={(event) => onUpdate({ kind: event.target.value as WorkKind })}
           >
             {KINDS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
+              <option key={option} value={option}>
+                {kindLabel(option)}
               </option>
             ))}
           </Select>

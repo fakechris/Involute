@@ -17,7 +17,8 @@ import { join, resolve } from 'node:path';
  *   page still calls chrome.permissions.request, which then resolves at once.
  * - Playwright cannot open or drive the side panel, so the panel page is
  *   opened in its own window with the same ?tab=<id> the background gives it.
- *   The toolbar button and shortcut (sidePanel.open) are not exercised.
+ *   The toolbar press is dispatched to the background (action.onClicked); the
+ *   native button and sidePanel.open are not exercised.
  */
 const EXTENSION_ID = 'gggpgjhcjmonhaipcmeeaejlncgihbge';
 const serverPort = process.env.E2E_SERVER_PORT ?? '4300';
@@ -86,6 +87,8 @@ test.describe('Involute Capture extension', () => {
     test.setTimeout(120_000);
     // The fixed key gives the unpacked build the ID the connect page trusts.
     expect(new URL(worker.url()).host).toBe(EXTENSION_ID);
+    // Chrome drops a suggested key it reserves for itself, silently.
+    await expect.poll(() => worker.evaluate(async () => (await chrome.commands.getAll()).find((command) => command.name === 'capture-bug')?.shortcut)).toBeTruthy();
 
     // A project that says the web app is served from this origin.
     const repository = `e2e/capture-${Date.now().toString(36)}`;
@@ -106,6 +109,12 @@ test.describe('Involute Capture extension', () => {
       { id: project.id, input: { webOrigins: [webOrigin] } },
     );
     expect(updated.issueUpdate).toMatchObject({ success: true });
+
+    const milestone = (await gql<{ issueCreate: { issue: { identifier: string } } }>(
+      request,
+      'mutation($input: IssueCreateInput!) { issueCreate(input: $input) { issue { id identifier } } }',
+      { input: { teamId: team.id, title: 'Capture e2e milestone', kind: 'MILESTONE', repository, parentId: project.id } },
+    )).issueCreate.issue;
 
     // A person may hold 10 live connections; earlier runs used some.
     const tokens = await gql<{ extensionTokens: Array<{ id: string; revokedAt: string | null }> }>(request, '{ extensionTokens { id revokedAt } }');
@@ -209,9 +218,58 @@ test.describe('Involute Capture extension', () => {
     await expect(panel.getByRole('button', { name: 'Redo' })).toBeEnabled();
     await panel.getByRole('button', { name: 'Redo' }).click();
 
+    // Circle something in green, type a note on the image, and cover the page heading.
+    const at = (x: number, y: number) => [canvas.x + (x / 1280) * canvas.width, canvas.y + (y / 800) * canvas.height] as const;
+    const stroke = async (points: Array<readonly [number, number]>) => {
+      await panel.mouse.move(...at(...points[0]!));
+      await panel.mouse.down();
+      for (const point of points.slice(1)) await panel.mouse.move(...at(...point), { steps: 4 });
+      await panel.mouse.up();
+    };
+    await panel.getByRole('button', { name: 'Pen', exact: true }).click();
+    await panel.getByRole('button', { name: 'Green' }).click();
+    await stroke(Array.from({ length: 13 }, (_, step) => [900 + 80 * Math.cos((step * Math.PI) / 6), 600 + 80 * Math.sin((step * Math.PI) / 6)] as const));
+    await panel.getByRole('button', { name: 'Text', exact: true }).click();
+    await panel.mouse.click(...at(500, 500));
+    await panel.getByLabel('Note text').fill('dropped');
+    await panel.getByLabel('Note text').press('Escape');
+    await panel.mouse.click(...at(500, 500));
+    await panel.getByLabel('Note text').fill('Too close');
+    await panel.getByLabel('Note text').press('Enter');
+    await expect(panel.getByLabel('Note text')).toHaveCount(0);
+    const middle = [box.x + 10, box.y + box.height / 2] as const;
+    await panel.getByRole('button', { name: 'Cover' }).click();
+    await stroke([middle, [middle[0] + 60, middle[1]]]);
+    // A blur over the cover must not bring back what is under it.
+    await panel.getByRole('button', { name: 'Blur' }).click();
+    await stroke([[middle[0] + 20, middle[1] - 6], [middle[0] + 50, middle[1] + 6]]);
+    const kinds = () => panel.evaluate(async () => {
+      const [draft] = Object.values(await chrome.storage.session.get(null)) as Array<{ annotations: { history: Array<Array<{ kind: string; text?: string; color?: string }>>; index: number } }>;
+      return draft!.annotations.history[draft!.annotations.index]!.map((shape) => [shape.kind, shape.text, shape.color].filter(Boolean).join(' '));
+    });
+    await expect.poll(kinds).toEqual(['element', 'rect #e5484d', 'pen #30a46c', 'text Too close #30a46c', 'cover', 'blur']);
+
     // "Open larger" opens the same draft in a tab: the screenshot, the annotations, the steps.
     await panel.getByLabel('Description').fill('The heading sits too close to the toolbar.');
     await panel.getByLabel('Description').blur();
+    await panel.getByLabel('Priority').selectOption('2');
+    await panel.getByLabel('Severity').selectOption('SEV2');
+    await panel.getByLabel('Location').selectOption(milestone.identifier);
+
+    // The toolbar button while the panel is open: a new screenshot, the same draft.
+    const pressToolbar = () => worker.evaluate(async (id) => {
+      const tab = await chrome.tabs.get(id!);
+      (chrome.action.onClicked as unknown as { dispatch: (tab: chrome.tabs.Tab) => void }).dispatch(tab);
+    }, tabId);
+    const canvasData = () => panel.locator('#canvas').evaluate((element) => (element as HTMLCanvasElement).toDataURL());
+    const beforePress = await canvasData();
+    await target.evaluate(() => { document.body.style.filter = 'invert(1)'; });
+    await pressToolbar();
+    await expect.poll(canvasData).not.toBe(beforePress);
+    await target.evaluate(() => { document.body.style.filter = ''; });
+    await expect(panel.getByLabel('Description')).toHaveValue('The heading sits too close to the toolbar.');
+    await expect(panel.getByRole('button', { name: 'Undo' })).toBeEnabled();
+
     const largerOpened = context.waitForEvent('page');
     await panel.getByRole('button', { name: 'Open larger' }).click();
     const larger = await largerOpened;
@@ -221,11 +279,15 @@ test.describe('Involute Capture extension', () => {
     await expect(larger.getByRole('button', { name: 'Undo' })).toBeEnabled();
     await expect(larger.getByLabel('Description')).toHaveValue('The heading sits too close to the toolbar.');
     await expect(larger.locator('#picked')).toContainText('All issues');
+    await expect(larger.getByLabel('Location')).toHaveValue(milestone.identifier);
+    await expect(larger.getByLabel('Priority')).toHaveValue('2');
+    await expect(larger.getByLabel('Severity')).toHaveValue('SEV2');
     await larger.close();
 
     // Fill in and submit.
     const title = `Heading misaligned ${Date.now().toString(36)}`;
     await panel.getByLabel('Title').fill(title);
+    await panel.getByLabel('Priority').selectOption('');
     await panel.getByRole('button', { name: 'Report bug' }).click();
     await expect(panel.locator('#form-error')).toHaveText('Choose a priority (1 Urgent – 4 Low).');
     await panel.getByLabel('Priority').selectOption('2');
@@ -234,6 +296,74 @@ test.describe('Involute Capture extension', () => {
     const link = panel.locator('#result a');
     const identifier = (await link.textContent())!;
     await expect(link).toHaveAttribute('href', `${webOrigin}/issue/${identifier}`);
+
+    // The button after a report starts a new, empty one, placed by the page again.
+    await pressToolbar();
+    await expect(panel.locator('#form')).toBeVisible();
+    await expect(panel.locator('#result')).toBeHidden();
+    await expect(panel.locator('#picked')).toBeHidden();
+    await expect(panel.getByLabel('Title')).toHaveValue('');
+    await expect(panel.getByLabel('Priority')).toHaveValue('');
+    await expect(panel.getByRole('button', { name: 'Undo' })).toBeDisabled();
+    await expect(panel.getByLabel('Steps to reproduce')).toHaveValue(new RegExp(`^1\\. Open ${webOrigin}/\\?capture-e2e=1\\n2\\. $`));
+    await expect(panel.locator('#location')).toHaveValue(project.identifier);
+
+    // The button on another page keeps what was typed, but not the element picked on the page before.
+    await panel.getByLabel('Title').fill('Filed from the larger view');
+    await panel.getByRole('button', { name: 'Pick element' }).click();
+    await expect(panel.locator('#notice')).toContainText('Click the element on the page');
+    await target.mouse.move(box.x + 5, box.y + box.height / 2);
+    await target.mouse.move(box.x + 10, box.y + box.height / 2);
+    await target.mouse.click(box.x + 10, box.y + box.height / 2);
+    await expect(panel.locator('#picked')).toContainText('All issues');
+    await expect(panel.getByRole('button', { name: 'Undo' })).toBeEnabled();
+    await target.goto(`${webOrigin}/?capture-e2e=1&page=2`);
+    await pressToolbar();
+    await expect(panel.getByLabel('Steps to reproduce')).toHaveValue(/page=2\n2\. $/);
+    await expect(panel.locator('#picked')).toBeHidden();
+    await expect(panel.getByLabel('Title')).toHaveValue('Filed from the larger view');
+
+    // Filed from "Open larger", the panel is done with it too, and the button starts a new report.
+    const secondOpened = context.waitForEvent('page');
+    await panel.getByRole('button', { name: 'Open larger' }).click();
+    const second = await secondOpened;
+    await expect(second.locator('#canvas')).toBeVisible();
+    await expect(second.locator('#location')).toHaveValue(project.identifier);
+    await second.getByLabel('Priority').selectOption('3');
+    await second.getByRole('button', { name: 'Report bug' }).click();
+    await expect(second.locator('#result')).toContainText('Reported ', { timeout: 20_000 });
+    await expect(panel.locator('#result')).toContainText('Filed from the larger view');
+    await expect(panel.locator('#form')).toBeHidden();
+    await second.close();
+    await target.bringToFront();
+    await pressToolbar();
+    await expect(panel.locator('#form')).toBeVisible();
+    await expect(panel.getByLabel('Title')).toHaveValue('');
+
+    // The last project chosen on a site wins over the site's own project when the panel is opened again.
+    const other = (await gql<{ issueCreate: { issue: { identifier: string } } }>(
+      request,
+      'mutation($input: IssueCreateInput!) { issueCreate(input: $input) { issue { id identifier } } }',
+      { input: { teamId: team.id, title: 'Capture e2e other app', kind: 'PROJECT', repository: `${repository}-other` } },
+    )).issueCreate.issue;
+    const panelUrl = panel.url();
+    const reopen = async () => {
+      await panel.goto('about:blank');
+      await pressToolbar(); // a fresh capture, so no draft is restored
+      await panel.goto(panelUrl);
+      await expect(panel.locator('#canvas')).toBeVisible({ timeout: 15_000 });
+    };
+    await reopen();
+    await expect(panel.locator('#project')).toHaveValue(project.identifier);
+    await panel.locator('#project').selectOption(other.identifier);
+    await reopen();
+    await expect(panel.locator('#team')).toHaveValue(team.id);
+    await expect(panel.locator('#project')).toHaveValue(other.identifier);
+    // A local address with no choice of its own takes the last local one: dev ports change.
+    await target.goto(`http://localhost:${webPort}/`);
+    await reopen();
+    await expect(panel.locator('#steps')).toHaveValue(/Open http:\/\/localhost:/);
+    await expect(panel.locator('#project')).toHaveValue(other.identifier);
 
     // Read it back as the operator.
     const { issue } = await gql<{
@@ -245,7 +375,7 @@ test.describe('Involute Capture extension', () => {
     }>(request, 'query($id: String!) { issue(id: $id) { title description priority capture parent { identifier } attachments { id mimeType size url } labels { nodes { name } } } }', { id: identifier });
     expect(issue.title).toBe(title);
     expect(issue.priority).toBe(2);
-    expect(issue.parent?.identifier).toBe(project.identifier);
+    expect(issue.parent?.identifier).toBe(milestone.identifier);
     expect(issue.labels.nodes.map((label) => label.name)).toContain('Bug');
     expect(issue.attachments).toHaveLength(1);
     expect(issue.attachments[0]).toMatchObject({ mimeType: 'image/png' });
@@ -258,6 +388,22 @@ test.describe('Involute Capture extension', () => {
     expect(png.ok()).toBe(true);
     const bytes = await png.body();
     expect(bytes.readUInt32BE(16)).toBe(issue.capture.viewport.width * issue.capture.viewport.dpr);
+    // Under the cover stroke (and the blur over it) every pixel is the brush's solid color; the circle is green.
+    const pixels = await panel.evaluate(async ({ png: data, x, y }) => {
+      const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+      const context = canvas.getContext('2d')!;
+      context.drawImage(bitmap, 0, 0);
+      const distinct = (sx: number, sy: number, width: number, height: number) => {
+        const { data: rgba } = context.getImageData(sx, sy, width, height);
+        const colors = new Set<string>();
+        for (let index = 0; index < rgba.length; index += 4) colors.add(rgba.slice(index, index + 4).join(','));
+        return [...colors];
+      };
+      return { covered: distinct(Math.round(x), Math.round(y) - 10, 60, 20), circle: distinct(975, 595, 10, 10) };
+    }, { png: bytes.toString('base64'), x: middle[0], y: middle[1] });
+    expect(pixels.covered).toEqual(['17,24,39,255']);
+    expect(pixels.circle).toContain('48,164,108,255');
     expect(issue.capture.element.selector).toBe(selector);
     expect(issue.capture.element.text).toContain('All issues');
     expect(issue.capture.element.box.width).toBeGreaterThan(0);

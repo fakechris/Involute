@@ -3,6 +3,7 @@ import { useCallback, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 
 import { loadErrorMessage } from '../lib/load-errors';
+import { useT } from '../i18n';
 import { DependencyGraph, type FocusHops } from '../components/graph/DependencyGraph';
 import { NeighbourhoodOmissionNote, RollupCard } from '../components/graph/IssueNeighbourhood';
 import { NeighbourhoodMap } from '../components/graph/NeighbourhoodMap';
@@ -64,6 +65,7 @@ function parseHops(value: string | null): FocusHops {
 export function IssueGraphViewPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  const t = useT();
   const focus = searchParams.get('focus') ?? '';
   const viewParam = searchParams.get('view');
   const view: IssueGraphView = viewParam === 'dependencies' ? 'dependencies' : 'placement';
@@ -110,11 +112,11 @@ export function IssueGraphViewPage() {
   if (!focus) {
     return (
       <div className="observation-page">
-        <PageHeader icon={<IcoGraph />} title="Graph" />
+        <PageHeader icon={<IcoGraph />} title={t('graph.page.title')} />
         <PageBody width="full">
           <EmptyState
-            title="No item named"
-            body="Open an item's neighbourhood by following its “Open full graph” link."
+            title={t('graph.neighbourhoodPage.noItemTitle')}
+            body={t('graph.neighbourhoodPage.noItemBody')}
           />
         </PageBody>
       </div>
@@ -123,18 +125,18 @@ export function IssueGraphViewPage() {
 
   return (
     <div className="observation-page">
-      <PageHeader icon={<IcoGraph />} title={graph ? `${graph.focus.identifier} · Neighbourhood` : 'Graph'} />
+      <PageHeader icon={<IcoGraph />} title={graph ? t('graph.neighbourhoodPage.title', { identifier: graph.focus.identifier }) : t('graph.page.title')} />
       <PageToolbar
-        aria-label="Neighbourhood controls"
+        aria-label={t('graph.neighbourhoodPage.controls')}
         view={
           <SegmentedControl
             semantics="tabs"
-            aria-label="Neighbourhood view"
+            aria-label={t('graph.neighbourhoodPage.view')}
             value={view}
             onChange={(next) => update({ view: next === 'placement' ? null : next })}
             options={[
-              { value: 'placement', label: 'Placement' },
-              { value: 'dependencies', label: 'Dependencies' },
+              { value: 'placement', label: t('graph.neighbourhoodPage.viewPlacement') },
+              { value: 'dependencies', label: t('graph.page.viewDependencies') },
             ]}
           />
         }
@@ -144,17 +146,17 @@ export function IssueGraphViewPage() {
         {error && !graph ? (
           <div role="alert">
             <EmptyState
-              title="Could not load this item's neighbourhood"
+              title={t('graph.neighbourhoodPage.loadFailed')}
               body={loadErrorMessage(error)}
               action={
                 <Btn variant="subtle" onClick={() => void refetch()}>
-                  Retry
+                  {t('common.retry')}
                 </Btn>
               }
             />
           </div>
         ) : loading && !graph ? (
-          <LoadingState>Loading the neighbourhood…</LoadingState>
+          <LoadingState>{t('graph.neighbourhoodPage.loading')}</LoadingState>
         ) : graph && neighbourhood ? (
           <>
             {rollups.length > 0 ? (

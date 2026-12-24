@@ -17,8 +17,7 @@ import { Checkbox, Field, Select, TextArea, TextInput } from './controls';
 import { DialogShell } from './DialogShell';
 import { PlacementPicker } from './PlacementPicker';
 import { Btn } from './Primitives';
-
-const DECLARE_ERROR_MESSAGE = 'Could not report the incident. Please try again.';
+import { Message, useT } from '../i18n';
 
 interface ReportIncidentDialogProps {
   isOpen: boolean;
@@ -38,6 +37,7 @@ interface ReportIncidentDialogProps {
  * a severity and the impact are required; there is no triage.
  */
 export function ReportIncidentDialog({ isOpen, teamId, teamKey, projects, labels, boardRepository, onClose }: ReportIncidentDialogProps) {
+  const t = useT();
   const [title, setTitle] = useState('');
   const [impact, setImpact] = useState('');
   const [severity, setSeverity] = useState<IssueSeverity | ''>('');
@@ -110,61 +110,61 @@ export function ReportIncidentDialog({ isOpen, teamId, teamKey, projects, labels
       });
       const payload = result.data?.workPropose;
       if (!payload?.success || !payload.issue) {
-        setErrorMessage(payload?.message ?? DECLARE_ERROR_MESSAGE);
+        setErrorMessage(payload?.message ?? t('bugs.incident.failed'));
         return;
       }
       rememberPlacement(teamKey, placement);
       setDeclared({ identifier: payload.issue.identifier });
     } catch {
-      setErrorMessage(DECLARE_ERROR_MESSAGE);
+      setErrorMessage(t('bugs.incident.failed'));
     }
   }
 
   return (
     <DialogShell
       variant="side"
-      title="Report incident"
-      eyebrow="Involute"
-      ariaLabel="Report incident drawer"
-      backdropLabel="Close report incident drawer"
+      title={t('bugs.incident.submit')}
+      eyebrow={t('common.appName')}
+      ariaLabel={t('bugs.incident.drawerLabel')}
+      backdropLabel={t('bugs.incident.backdropLabel')}
       onClose={onClose}
       onSubmit={declared ? undefined : (event) => void handleSubmit(event)}
       footer={declared ? (
         <Link className="ui-action ui-action--accent ui-action--md" to={`/?issue=${encodeURIComponent(declared.identifier)}`} onClick={onClose}>
-          Open on board
+          {t('bugs.common.openOnBoard')}
         </Link>
       ) : (
         <>
           {errorMessage ? (
             <p className="dialog-shell__error dialog-shell__footer-start" role="alert">{errorMessage}</p>
           ) : null}
-          <Btn variant="ghost" size="md" onClick={onClose}>Cancel</Btn>
+          <Btn variant="ghost" size="md" onClick={onClose}>{t('common.cancel')}</Btn>
           <Btn type="submit" variant="accent" size="md" disabled={!canSubmit} loading={isSaving}>
-            {isSaving ? 'Reporting…' : 'Report incident'}
+            {isSaving ? t('bugs.incident.submitting') : t('bugs.incident.submit')}
           </Btn>
         </>
       )}
     >
       {declared ? (
         <p role="status">
-          Incident <span className="mono">{declared.identifier}</span> declared and in progress. You are the Incident Lead; the team was notified.
+          <Message id="bugs.incident.status" values={{ identifier: <span className="mono">{declared.identifier}</span> }} />
         </p>
       ) : (
         <>
-          <Field label="Title" htmlFor="report-incident-title">
+          <Field label={t('bugs.common.title')} htmlFor="report-incident-title">
             <TextInput
               ref={titleInputRef}
-              aria-label="Incident title"
+              aria-label={t('bugs.incident.titleAria')}
               value={title}
               disabled={isSaving}
               onChange={(event) => setTitle(event.target.value)}
             />
           </Field>
 
-          <Field label="Impact" htmlFor="report-incident-impact">
+          <Field label={t('bugs.incident.impact')} htmlFor="report-incident-impact">
             <TextArea
-              aria-label="Incident impact"
-              placeholder="Who or what is affected, how, since when…"
+              aria-label={t('bugs.incident.impactAria')}
+              placeholder={t('bugs.incident.impactPlaceholder')}
               value={impact}
               disabled={isSaving}
               onChange={(event) => setImpact(event.target.value)}
@@ -172,16 +172,16 @@ export function ReportIncidentDialog({ isOpen, teamId, teamKey, projects, labels
           </Field>
 
           <div className="field-grid">
-            <Field label="Severity">
+            <Field label={t('bugs.incident.severity')}>
               <Select
-                aria-label="Incident severity"
-                title="How bad the effect is. Unsure? Pick the higher one."
+                aria-label={t('bugs.incident.severityAria')}
+                title={t('bugs.incident.severityHint')}
                 value={severity}
                 disabled={isSaving}
                 onChange={(event) => setSeverity(event.target.value as IssueSeverity | '')}
               >
                 <option value="" disabled>
-                  Choose a severity
+                  {t('bugs.incident.severityPlaceholder')}
                 </option>
                 {severityOptions().map((option) => (
                   <option key={option.value} value={option.value} title={option.description}>
@@ -205,7 +205,7 @@ export function ReportIncidentDialog({ isOpen, teamId, teamKey, projects, labels
 
           {extraLabels.length > 0 ? (
             <div className="field">
-              <span className="field__label">Labels</span>
+              <span className="field__label">{t('issue.field.labels')}</span>
               <div className="checkbox-group">
                 {extraLabels.map((label) => (
                   <Checkbox

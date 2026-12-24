@@ -57,6 +57,25 @@ export function formatDuration(ms: number, locale: Locale = getLocale()): string
   return hours ? `${unit(days, 'd', '天')} ${unit(hours, 'h', '小时')}` : unit(days, 'd', '天');
 }
 
+/**
+ * "just now", "45m", "3h", "2d", "1mo" — the units a row badge has always
+ * used. In Chinese the same units are spelled out: "45 分钟", "3 小时",
+ * "2 天", "1 个月".
+ */
+export function formatRowAge(ms: number, justNow: string, locale: Locale = getLocale()): string {
+  const zh = locale.toLowerCase().startsWith('zh');
+  const unit = (count: number, latin: string, chinese: string) => (zh ? `${count} ${chinese}` : `${count}${latin}`);
+  const seconds = Math.floor(ms / 1000);
+  if (seconds < 60) return justNow;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return unit(minutes, 'm', '分钟');
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return unit(hours, 'h', '小时');
+  const days = Math.floor(hours / 24);
+  if (days < 30) return unit(days, 'd', '天');
+  return unit(Math.floor(days / 30), 'mo', '个月');
+}
+
 /** "3 days ago", "yesterday", "in 2 hours" / "3 天前", "昨天", "2 小时后". */
 export function formatRelativeTime(value: DateInput, now: number = Date.now(), locale: Locale = getLocale()): string {
   const date = toDate(value);

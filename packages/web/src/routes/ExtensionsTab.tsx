@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 
 import { Btn } from '../components/Primitives';
 import { EXTENSION_TOKEN_REVOKE_MUTATION, EXTENSION_TOKENS_QUERY, type ExtensionTokenRow } from '../extension/queries';
+import { Message, useT } from '../i18n';
 import { EmptyState, InlineError } from '../components/status';
 
 function when(value: string | null): string {
@@ -15,6 +16,7 @@ export function ExtensionsTab() {
   const { data, loading, refetch } = useQuery<{ extensionTokens: ExtensionTokenRow[] }>(EXTENSION_TOKENS_QUERY, { fetchPolicy: 'network-only' });
   const [runRevoke] = useMutation<{ extensionTokenRevoke: { success: boolean; message?: string | null } }>(EXTENSION_TOKEN_REVOKE_MUTATION);
   const [error, setError] = useState<string | null>(null);
+  const t = useT();
   const now = Date.now();
   const rows = data?.extensionTokens ?? [];
 
@@ -22,24 +24,24 @@ export function ExtensionsTab() {
     setError(null);
     const result = await runRevoke({ variables: { id } }).catch(() => null);
     if (!result?.data?.extensionTokenRevoke.success) {
-      setError(result?.data?.extensionTokenRevoke.message ?? 'Could not disconnect. Try again.');
+      setError(result?.data?.extensionTokenRevoke.message ?? t('admin.extensions.disconnectFailed'));
       return;
     }
     await refetch();
   }
 
   return (
-    <section aria-label="Extensions">
-      <h2>Involute Capture</h2>
+    <section aria-label={t('settings.tab.extensions')}>
+      <h2>{t('admin.extensions.heading')}</h2>
       <p className="observation-card__meta">
-        Browser extensions you connected to file bugs from any page. <Link to="/extension/connect">Connect another</Link>.
+        <Message id="admin.extensions.intro" values={{ link: <Link to="/extension/connect">{t('admin.extensions.connectAnother')}</Link> }} />
       </p>
-      {loading && rows.length === 0 ? <EmptyState size="inline" title="Loading…" /> : null}
-      {!loading && rows.length === 0 ? <EmptyState size="inline" title="No extension is connected." /> : null}
+      {loading && rows.length === 0 ? <EmptyState size="inline" title={t('common.loading')} /> : null}
+      {!loading && rows.length === 0 ? <EmptyState size="inline" title={t('admin.extensions.none')} /> : null}
       {rows.length > 0 ? (
         <table className="bugs-table">
           <thead>
-            <tr><th>Name</th><th>Connected</th><th>Last used</th><th>Expires</th><th /></tr>
+            <tr><th>{t('admin.extensions.name')}</th><th>{t('admin.extensions.connected')}</th><th>{t('admin.extensions.lastUsed')}</th><th>{t('admin.extensions.expires')}</th><th /></tr>
           </thead>
           <tbody>
             {rows.map((row) => {
@@ -49,12 +51,12 @@ export function ExtensionsTab() {
                   <td>{row.name}</td>
                   <td>{when(row.createdAt)}</td>
                   <td>{when(row.lastUsedAt)}</td>
-                  <td>{row.revokedAt ? 'Disconnected' : when(row.expiresAt)}</td>
+                  <td>{row.revokedAt ? t('admin.extensions.disconnected') : when(row.expiresAt)}</td>
                   <td>
                     {live ? (
-                      <Btn variant="danger" onClick={() => void disconnect(row.id)}>Disconnect</Btn>
+                      <Btn variant="danger" onClick={() => void disconnect(row.id)}>{t('admin.extensions.disconnect')}</Btn>
                     ) : (
-                      <span className="observation-card__meta">{row.revokedAt ? 'Disconnected' : 'Expired'}</span>
+                      <span className="observation-card__meta">{row.revokedAt ? t('admin.extensions.disconnected') : t('admin.extensions.expired')}</span>
                     )}
                   </td>
                 </tr>

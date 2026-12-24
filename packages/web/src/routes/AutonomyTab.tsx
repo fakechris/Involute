@@ -6,6 +6,7 @@ import { Btn } from '../components/Primitives';
 import { SettingsSectionHeader } from '../components/SettingsShell';
 import { Checkbox, Field, Select, TextArea, TextInput } from '../components/controls';
 import { Badge } from '../components/status';
+import { Message, useT, type Translate } from '../i18n';
 import {
   AUTONOMY_SETTINGS_QUERY,
   WORKFLOW_POLICY_CLEAR_MUTATION,
@@ -19,7 +20,7 @@ import {
   type IssueAutonomy,
   type Refusable,
 } from './settings-queries';
-import { NoticeLine, attempt, type Notice } from './WorkspaceSettingsTabs';
+import { NoticeLine, useAttempt, type Notice } from './WorkspaceSettingsTabs';
 
 // Autonomy policy pages (INV-1489, docs/autonomy-policy.md §2, decision
 // INV-1486): one concept, four levels L0–L3 described in both languages, set
@@ -28,27 +29,46 @@ import { NoticeLine, attempt, type Notice } from './WorkspaceSettingsTabs';
 // is offered, never forced. Nothing on these pages opens a gate by itself:
 // the deciders act from INV-1491 on.
 
-const GATE_LABEL: Record<string, string> = {
-  candidate_commit: 'Candidate → Ready',
-  contract_amendment: 'Contract amendment',
-  review_accept: 'Review → Done',
-  agent_delegation: 'Agent → agent hand-off',
-  merge_signal: 'Merge signal',
-  spend_budget: 'Spend budget',
+type GateLabelKey = 'admin.autonomy.gate.candidateCommit' | 'admin.autonomy.gate.contractAmendment' | 'admin.autonomy.gate.reviewAccept' | 'admin.autonomy.gate.agentDelegation' | 'admin.autonomy.gate.mergeSignal' | 'admin.autonomy.gate.spendBudget';
+type SourceLabelKey = 'admin.autonomy.source.default' | 'admin.autonomy.source.workspace' | 'admin.autonomy.source.team' | 'admin.autonomy.source.project' | 'admin.autonomy.source.ceiling' | 'admin.autonomy.source.agentTrust' | 'admin.autonomy.source.paused';
+
+const GATE_KEYS: Record<string, GateLabelKey> = {
+  candidate_commit: 'admin.autonomy.gate.candidateCommit',
+  contract_amendment: 'admin.autonomy.gate.contractAmendment',
+  review_accept: 'admin.autonomy.gate.reviewAccept',
+  agent_delegation: 'admin.autonomy.gate.agentDelegation',
+  merge_signal: 'admin.autonomy.gate.mergeSignal',
+  spend_budget: 'admin.autonomy.gate.spendBudget',
 };
 
-const SOURCE_LABEL: Record<string, string> = {
-  default: 'workspace default',
-  workspace: 'workspace',
-  team: 'inherited from team',
-  project: 'project override',
-  ceiling: 'clamped by the workspace ceiling',
-  agent_trust: 'clamped by agent trust',
-  paused: 'paused by the workspace',
+const SOURCE_KEYS: Record<string, SourceLabelKey> = {
+  default: 'admin.autonomy.source.default',
+  workspace: 'admin.autonomy.source.workspace',
+  team: 'admin.autonomy.source.team',
+  project: 'admin.autonomy.source.project',
+  ceiling: 'admin.autonomy.source.ceiling',
+  agent_trust: 'admin.autonomy.source.agentTrust',
+  paused: 'admin.autonomy.source.paused',
 };
+
+function gateLabel(gate: string, t: Translate): string {
+  const key = GATE_KEYS[gate];
+  return key ? t(key) : gate;
+}
+
+function sourceLabel(source: string, t: Translate): string {
+  const key = SOURCE_KEYS[source];
+  return key ? t(key) : source;
+}
 
 /** Level names when the settings query has not answered; descriptions come from the server. */
-const LEVEL_NAMES_FALLBACK: AutonomyLevelInfo[] = ['L0 Review everything', 'L1 Low-risk pass-through', 'L2 Green-light accept', 'L3 Hands-off'].map((name, level) => ({ level, name, descriptionEn: '', descriptionZh: '', gates: [] }));
+const LEVEL_FALLBACK_KEYS: Array<'admin.autonomy.level.l0' | 'admin.autonomy.level.l1' | 'admin.autonomy.level.l2' | 'admin.autonomy.level.l3'> = [
+  'admin.autonomy.level.l0', 'admin.autonomy.level.l1', 'admin.autonomy.level.l2', 'admin.autonomy.level.l3',
+];
+
+function levelNamesFallback(t: Translate): AutonomyLevelInfo[] {
+  return LEVEL_FALLBACK_KEYS.map((key, level) => ({ level, name: t(key), descriptionEn: '', descriptionZh: '', gates: [] }));
+}
 
 type SetVariables = { input: { scope: AutonomyScope; scopeId: string; level: number; reason: string; gates?: unknown; intake?: unknown; locked?: string[]; observeDays?: number; paused?: boolean; defaultLevel?: number; templates?: unknown; completionReply?: string } };
 type ClearVariables = { input: { scope: AutonomyScope; scopeId: string; reason: string } };
@@ -73,11 +93,12 @@ export function LevelOption({ info, checked, disabled, lockedWhy, onSelect, name
 }
 
 export function AutonomyBadge({ autonomy }: { autonomy: IssueAutonomy | null | undefined }) {
+  const t = useT();
   if (!autonomy) return null;
-  const source = SOURCE_LABEL[autonomy.source] ?? autonomy.source;
+  const source = sourceLabel(autonomy.source, t);
   return (
-    <Badge title={`${autonomy.name} · ${source}`} tone={autonomy.level === 0 ? 'neutral' : 'accent'}>
-      L{autonomy.level}{autonomy.observing ? ' · observing' : ''}
+    <Badge title={t('admin.autonomy.badgeTitle', { name: autonomy.name, source })} tone={autonomy.level === 0 ? 'neutral' : 'accent'}>
+      L{autonomy.level}{autonomy.observing ? t('admin.autonomy.badgeObserving') : ''}
     </Badge>
   );
 }
@@ -85,13 +106,16 @@ export function AutonomyBadge({ autonomy }: { autonomy: IssueAutonomy | null | u
 // --- Workspace (Admin) -----------------------------------------------------
 
 export function AdminAutonomyTab() {
+  const t = useT();
   const { data, loading, error, refetch } = useAutonomySettings('WORKSPACE', WORKSPACE_SETTINGS_SCOPE_ID);
-  if (error) return <p role="alert">{loadErrorMessage(error, `Could not load autonomy settings: ${error.message}`)}</p>;
-  if (loading || !data) return <p role="status">Loading…</p>;
+  if (error) return <p role="alert">{loadErrorMessage(error, t('admin.autonomy.loadError', { message: error.message }))}</p>;
+  if (loading || !data) return <p role="status">{t('common.loading')}</p>;
   return <WorkspaceAutonomyForm key={data.autonomySettings.active?.id ?? 'none'} data={data} onSaved={() => void refetch()} />;
 }
 
 function WorkspaceAutonomyForm({ data, onSaved }: { data: AutonomySettingsData; onSaved: () => void }) {
+  const t = useT();
+  const attempt = useAttempt();
   const settings = data.autonomySettings;
   const [runSet] = useMutation<{ workflowPolicySet: Refusable<object> }, SetVariables>(WORKFLOW_POLICY_SET_MUTATION);
   const [notice, setNotice] = useState<Notice>(null);
@@ -108,83 +132,85 @@ function WorkspaceAutonomyForm({ data, onSaved }: { data: AutonomySettingsData; 
     void attempt(
       () => runSet({ variables: { input: { scope: 'WORKSPACE', scopeId: WORKSPACE_SETTINGS_SCOPE_ID, level: ceiling, defaultLevel, locked, templates: templates.map((template) => ({ name: template.name, level: template.level, ...(template.gates ? { gates: template.gates } : {}) })), completionReply, reason, ...extra } } }),
       (d) => d.workflowPolicySet,
-      extra.paused === true ? 'All autonomy paused: every team and project reads as L0.' : extra.paused === false ? 'Autonomy resumed.' : 'Autonomy settings saved.',
+      extra.paused === true ? t('admin.autonomy.pausedAllNotice') : extra.paused === false ? t('admin.autonomy.resumedNotice') : t('admin.autonomy.savedNotice'),
       setNotice,
     ).then((ok) => { if (ok) { setReason(''); onSaved(); } });
   }
 
   return (
-    <section aria-label="Autonomy">
-      <SettingsSectionHeader title="Autonomy">
-        How far agents may go on their own. Each team picks a level up to the workspace ceiling, and a project may set its own. A change here does not affect decisions already waiting for you.
+    <section aria-label={t('admin.autonomy.section')}>
+      <SettingsSectionHeader title={t('admin.autonomy.section')}>
+        {t('admin.autonomy.intro')}
       </SettingsSectionHeader>
       <NoticeLine notice={notice} />
       {settings.paused ? (
         <p role="status" className="autonomy-paused">
-          <Badge tone="warn">Paused</Badge> Every scope reads as L0 until you resume. <Btn size="sm" onClick={() => save({ paused: false })} disabled={!reason.trim()}>Resume autonomy</Btn>
+          <Badge tone="warn">{t('admin.autonomy.pausedBadge')}</Badge> {t('admin.autonomy.pausedNote')} <Btn size="sm" onClick={() => save({ paused: false })} disabled={!reason.trim()}>{t('admin.autonomy.resume')}</Btn>
         </p>
       ) : null}
       <div className="form-stack">
         <fieldset className="settings-fieldset">
-          <legend className="field__label">Workspace ceiling</legend>
-          <span className="field__hint">Teams and projects can go up to this level, never above. Current: L{settings.ceiling}{settings.paused ? ' (paused)' : ''}.</span>
+          <legend className="field__label">{t('admin.autonomy.ceiling')}</legend>
+          <span className="field__hint">
+            <Message id="admin.autonomy.ceilingHint" values={{ level: settings.ceiling, paused: settings.paused ? <span>{t('admin.autonomy.pausedSuffix')}</span> : null }} />
+          </span>
           <div className="autonomy-levels">
             {settings.levels.map((info) => (
               <LevelOption key={info.level} name="ceiling" info={info} checked={ceiling === info.level} onSelect={() => setCeiling(info.level)} />
             ))}
           </div>
         </fieldset>
-        <Field label="Default for new teams" hint="A team that has not chosen starts here (within the ceiling)." layout="aside">
-          <Select aria-label="Default for new teams" value={defaultLevel} onChange={(e) => setDefaultLevel(Number(e.target.value))}>
+        <Field label={t('admin.autonomy.defaultForTeams')} hint={t('admin.autonomy.defaultForTeamsHint')} layout="aside">
+          <Select aria-label={t('admin.autonomy.defaultForTeams')} value={defaultLevel} onChange={(e) => setDefaultLevel(Number(e.target.value))}>
             {settings.levels.map((info) => <option key={info.level} value={info.level}>{info.name}</option>)}
           </Select>
         </Field>
         <fieldset className="settings-fieldset">
-          <legend className="field__label">Always needs a person</legend>
-          <span className="field__hint">Locked at every level. The first three are built in and cannot be unlocked.</span>
+          <legend className="field__label">{t('admin.autonomy.alwaysNeedsPerson')}</legend>
+          <span className="field__hint">{t('admin.autonomy.alwaysNeedsPersonHint')}</span>
           <div className="checkbox-group">
             {settings.builtInLocks.map((lock) => (
-              <Checkbox key={lock.id} checked disabled label={<>{lock.reason}</>} aria-label={`Lock ${lock.id}`} />
+              <Checkbox key={lock.id} checked disabled label={<>{lock.reason}</>} aria-label={t('admin.autonomy.lockLabel', { id: lock.id })} />
             ))}
             {extraGates.map((gate) => (
               <Checkbox
                 key={gate}
-                aria-label={`Lock ${gate}`}
+                aria-label={t('admin.autonomy.lockLabel', { id: gate })}
                 checked={locked.includes(gate)}
                 onChange={(e) => setLocked((current) => (e.target.checked ? [...current, gate] : current.filter((id) => id !== gate)))}
-                label={<>{GATE_LABEL[gate] ?? gate} always waits for a person</>}
+                label={<Message id="admin.autonomy.gateWaitsForPerson" values={{ gate: gateLabel(gate, t) }} />}
               />
             ))}
           </div>
         </fieldset>
         <fieldset className="settings-fieldset">
-          <legend className="field__label">Templates</legend>
-          <span className="field__hint">Named presets a team can adopt in one click.</span>
-          <ul className="autonomy-templates" aria-label="Templates">
+          <legend className="field__label">{t('admin.autonomy.templates')}</legend>
+          <span className="field__hint">{t('admin.autonomy.templatesHint')}</span>
+          <ul className="autonomy-templates" aria-label={t('admin.autonomy.templates')}>
             {templates.map((template, index) => (
               <li key={`${template.name}-${index}`}>
                 <span>{template.name}</span> <Badge mono>L{template.level}</Badge>{' '}
-                <Btn size="sm" variant="ghost" aria-label={`Remove template ${template.name}`} onClick={() => setTemplates((current) => current.filter((_, i) => i !== index))}>Remove</Btn>
+                <Btn size="sm" variant="ghost" aria-label={t('admin.autonomy.removeTemplate', { name: template.name })} onClick={() => setTemplates((current) => current.filter((_, i) => i !== index))}>{t('admin.autonomy.remove')}</Btn>
               </li>
             ))}
           </ul>
           <div className="inline-form">
-            <TextInput aria-label="New template name" placeholder="Template name" value={newTemplate.name} onChange={(e) => setNewTemplate({ ...newTemplate, name: e.target.value })} />
-            <Select aria-label="New template level" value={newTemplate.level} onChange={(e) => setNewTemplate({ ...newTemplate, level: Number(e.target.value) })}>
+            <TextInput aria-label={t('admin.autonomy.newTemplateName')} placeholder={t('admin.autonomy.templateNamePlaceholder')} value={newTemplate.name} onChange={(e) => setNewTemplate({ ...newTemplate, name: e.target.value })} />
+            <Select aria-label={t('admin.autonomy.newTemplateLevel')} value={newTemplate.level} onChange={(e) => setNewTemplate({ ...newTemplate, level: Number(e.target.value) })}>
               {settings.levels.map((info) => <option key={info.level} value={info.level}>{info.name}</option>)}
             </Select>
-            <Btn size="sm" onClick={() => { if (newTemplate.name.trim()) { setTemplates((current) => [...current, { name: newTemplate.name.trim(), level: newTemplate.level }]); setNewTemplate({ name: '', level: 1 }); } }}>Add template</Btn>
+            <Btn size="sm" onClick={() => { if (newTemplate.name.trim()) { setTemplates((current) => [...current, { name: newTemplate.name.trim(), level: newTemplate.level }]); setNewTemplate({ name: '', level: 1 }); } }}>{t('admin.autonomy.addTemplate')}</Btn>
           </div>
         </fieldset>
-        <Field label="Completion reply (L3)" hint="The one comment an item's filer gets when a hands-off item reaches Done. Placeholders: {identifier} {title} {summary} {evidence} {verification} {followups}. Empty restores the default.">
-          <TextArea aria-label="Completion reply template" rows={4} value={completionReply} onChange={(e) => setCompletionReply(e.target.value)} placeholder="Default template" />
+        <Field label={t('admin.autonomy.completionReply')} hint={t('admin.autonomy.completionReplyHint')}>
+          <TextArea aria-label={t('admin.autonomy.completionReplyTemplate')} rows={4} value={completionReply} onChange={(e) => setCompletionReply(e.target.value)} placeholder={t('admin.autonomy.defaultTemplatePlaceholder')} />
         </Field>
-        <Field label="Reason" hint="Required; kept in the change history." layout="aside">
-          <TextInput aria-label="Reason for the autonomy change" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Why this change" />
+        <Field label={t('admin.autonomy.reason')} hint={t('admin.autonomy.reasonHint')} layout="aside">
+          <TextInput aria-label={t('admin.autonomy.reasonAria')} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={t('admin.autonomy.whyPlaceholder')} />
         </Field>
         <div className="inline-form">
-          <Btn variant="accent" size="md" onClick={() => save()} disabled={!reason.trim()}>Save autonomy</Btn>
-          {!settings.paused ? <Btn size="md" variant="danger" onClick={() => save({ paused: true })} disabled={!reason.trim()}>Pause all autonomy</Btn> : null}
+          <Btn variant="accent" size="md" onClick={() => save()} disabled={!reason.trim()}>{t('admin.autonomy.save')}</Btn>
+          {!settings.paused ? <Btn size="md" variant="danger" onClick={() => save({ paused: true })} disabled={!reason.trim()}>{t('admin.autonomy.pauseAll')}</Btn> : null}
         </div>
         <ChangeHistory history={settings.history} />
       </div>
@@ -193,14 +219,15 @@ function WorkspaceAutonomyForm({ data, onSaved }: { data: AutonomySettingsData; 
 }
 
 function ChangeHistory({ history }: { history: AutonomySettingsData['autonomySettings']['history'] }) {
+  const t = useT();
   if (!history.length) return null;
   return (
     <details className="autonomy-history">
-      <summary>Change history ({history.length})</summary>
-      <ul aria-label="Change history">
+      <summary>{t('admin.autonomy.changeHistory', { count: history.length })}</summary>
+      <ul aria-label={t('admin.autonomy.changeHistoryLabel')}>
         {history.map((row) => (
           <li key={row.id}>
-            <span className="mono">v{row.version}</span> · L{row.level}{row.paused ? ' · paused' : ''}{row.observeUntil ? ` · observing until ${new Date(row.observeUntil).toLocaleDateString()}` : ''} · {new Date(row.createdAt).toLocaleString()}{row.reason ? ` · ${row.reason}` : ''}
+            <span className="mono">{t('admin.autonomy.version', { version: row.version })}</span> · L{row.level}{row.paused ? t('admin.autonomy.historyPaused') : ''}{row.observeUntil ? t('admin.autonomy.historyObserving', { date: new Date(row.observeUntil).toLocaleDateString() }) : ''} · {new Date(row.createdAt).toLocaleString()}{row.reason ? ` · ${row.reason}` : ''}
           </li>
         ))}
       </ul>
@@ -224,13 +251,16 @@ function rowsToPredicate(rows: ConditionRow[]): unknown | null {
 }
 
 export function TeamAutonomySection({ teamId }: { teamId: string }) {
+  const t = useT();
   const { data, loading, error, refetch } = useAutonomySettings('TEAM', teamId);
-  if (error) return <p role="alert">{loadErrorMessage(error, `Could not load autonomy settings: ${error.message}`)}</p>;
-  if (loading || !data) return <p role="status">Loading…</p>;
+  if (error) return <p role="alert">{loadErrorMessage(error, t('admin.autonomy.loadError', { message: error.message }))}</p>;
+  if (loading || !data) return <p role="status">{t('common.loading')}</p>;
   return <TeamAutonomyForm key={data.autonomySettings.active?.id ?? 'none'} teamId={teamId} data={data} onSaved={() => void refetch()} />;
 }
 
 function TeamAutonomyForm({ teamId, data, onSaved }: { teamId: string; data: AutonomySettingsData; onSaved: () => void }) {
+  const t = useT();
+  const attempt = useAttempt();
   const settings = data.autonomySettings;
   const [runSet] = useMutation<{ workflowPolicySet: Refusable<object> }, SetVariables>(WORKFLOW_POLICY_SET_MUTATION);
   const [notice, setNotice] = useState<Notice>(null);
@@ -249,30 +279,38 @@ function TeamAutonomyForm({ teamId, data, onSaved }: { teamId: string; data: Aut
     void attempt(
       () => runSet({ variables: { input: { scope: 'TEAM', scopeId: teamId, level, reason, gates: overrides, ...(intake ? { intake } : {}), observeDays: days } } }),
       (d) => d.workflowPolicySet,
-      days > 0 ? `Observing L${level} for ${days} days: Needs you shows what would have been automatic; nothing changes yet.` : `Autonomy set to L${level}.`,
+      days > 0 ? t('admin.autonomy.observingNotice', { level, days }) : t('admin.autonomy.setNotice', { level }),
       setNotice,
     ).then((ok) => { if (ok) { setReason(''); onSaved(); } });
   }
 
   return (
-    <section aria-label="Autonomy">
-      <SettingsSectionHeader title="Autonomy">
-        What happens after an item is proposed, amended or delivered in this team. The workspace ceiling is L{settings.ceiling}{settings.paused ? ' (paused: everything reads as L0 until an admin resumes)' : ''}.
+    <section aria-label={t('admin.autonomy.section')}>
+      <SettingsSectionHeader title={t('admin.autonomy.section')}>
+        <Message id="admin.autonomy.teamIntro" values={{ level: settings.ceiling, paused: settings.paused ? <span>{t('admin.autonomy.pausedSuffixTeam')}</span> : null }} />
       </SettingsSectionHeader>
       <NoticeLine notice={notice} />
       {settings.active ? (
         <p className="field__hint">
-          Current: L{settings.active.level} (v{settings.active.version}){observing ? ` · observing until ${new Date(settings.active.observeUntil!).toLocaleDateString()}` : ''}{settings.active.reason ? ` · ${settings.active.reason}` : ''}
+          <Message
+            id="admin.autonomy.teamCurrent"
+            values={{
+              level: settings.active.level,
+              version: settings.active.version,
+              observing: observing ? <span>{t('admin.autonomy.historyObserving', { date: new Date(settings.active.observeUntil!).toLocaleDateString() })}</span> : null,
+              reason: settings.active.reason ? <span>{` · ${settings.active.reason}`}</span> : null,
+            }}
+          />
         </p>
       ) : (
-        <p className="field__hint">No team choice yet: the workspace default L{settings.defaultLevel} applies.</p>
+        <p className="field__hint">{t('admin.autonomy.noTeamChoice', { level: settings.defaultLevel })}</p>
       )}
       {settings.templates.length ? (
-        <div className="inline-form" aria-label="Templates">
-          <span className="field__hint">Start from a template:</span>
+        <div className="inline-form" aria-label={t('admin.autonomy.templates')}>
+          <span className="field__hint">{t('admin.autonomy.startFromTemplate')}</span>
           {settings.templates.map((template) => (
             <Btn key={template.name} size="sm" variant="ghost" disabled={template.level > settings.ceiling} onClick={() => { setLevel(template.level); setGates(Object.fromEntries(Object.entries((template.gates as Record<string, { decider: AutonomyDecider }> | null) ?? {}).map(([gate, rule]) => [gate, rule.decider]))); }}>
-              {template.name} · L{template.level}
+              {t('admin.autonomy.templateLevel', { name: template.name, level: template.level })}
             </Btn>
           ))}
         </div>
@@ -285,25 +323,25 @@ function TeamAutonomyForm({ teamId, data, onSaved }: { teamId: string; data: Aut
             info={info}
             checked={level === info.level}
             disabled={info.level > settings.ceiling}
-            lockedWhy={info.level > settings.ceiling ? `Above the workspace ceiling (L${settings.ceiling}); ask a workspace admin.` : null}
+            lockedWhy={info.level > settings.ceiling ? t('admin.autonomy.aboveCeilingWhy', { level: settings.ceiling }) : null}
             onSelect={() => setLevel(info.level)}
           />
         ))}
       </div>
       <details className="autonomy-advanced" open={showAdvanced} onToggle={(e) => setShowAdvanced((e.target as HTMLDetailsElement).open)}>
-        <summary>Advanced: per step</summary>
-        <table className="data-table" aria-label="Per step">
-          <thead><tr><th>Step</th><th>Who decides at L{level}</th></tr></thead>
+        <summary>{t('admin.autonomy.advanced')}</summary>
+        <table className="data-table" aria-label={t('admin.autonomy.perStep')}>
+          <thead><tr><th>{t('admin.autonomy.step')}</th><th>{t('admin.autonomy.whoDecides', { level })}</th></tr></thead>
           <tbody>
             {preset.gates.map((entry) => {
               const current = gates[entry.gate] ?? entry.decider;
               const options: AutonomyDecider[] = entry.decider === 'auto' ? ['auto', 'human'] : entry.decider === 'none' ? ['none'] : ['human'];
               return (
                 <tr key={entry.gate}>
-                  <td>{GATE_LABEL[entry.gate] ?? entry.gate}</td>
+                  <td>{gateLabel(entry.gate, t)}</td>
                   <td>
-                    <Select aria-label={`Decider for ${entry.gate}`} size="sm" value={current} disabled={options.length === 1} onChange={(e) => setGates((state) => ({ ...state, [entry.gate]: e.target.value as AutonomyDecider }))}>
-                      {options.map((option) => <option key={option} value={option}>{option === 'auto' ? 'Automatic when the condition holds' : option === 'human' ? 'A person' : 'Not available'}</option>)}
+                    <Select aria-label={t('admin.autonomy.deciderFor', { gate: entry.gate })} size="sm" value={current} disabled={options.length === 1} onChange={(e) => setGates((state) => ({ ...state, [entry.gate]: e.target.value as AutonomyDecider }))}>
+                      {options.map((option) => <option key={option} value={option}>{option === 'auto' ? t('admin.autonomy.deciderAuto') : option === 'human' ? t('admin.autonomy.deciderHuman') : t('admin.autonomy.deciderNone')}</option>)}
                     </Select>
                   </td>
                 </tr>
@@ -311,38 +349,38 @@ function TeamAutonomyForm({ teamId, data, onSaved }: { teamId: string; data: Aut
             })}
           </tbody>
         </table>
-        <p className="field__hint">A step can be tightened here. Loosening one the level keeps with a person is not possible; raise the level instead.</p>
+        <p className="field__hint">{t('admin.autonomy.advancedHint')}</p>
       </details>
       {level === 3 ? (
-        <fieldset className="settings-fieldset" aria-label="Intake rule">
-          <legend className="field__label">Intake rule (L3)</legend>
-          <span className="field__hint">Candidates matching every condition are committed and dispatched without a person. Conditions name stored fields only.</span>
+        <fieldset className="settings-fieldset" aria-label={t('admin.autonomy.intakeRule')}>
+          <legend className="field__label">{t('admin.autonomy.intakeRuleL3')}</legend>
+          <span className="field__hint">{t('admin.autonomy.intakeHint')}</span>
           {intakeRows.map((row, index) => (
             <div className="inline-form" key={index}>
-              <Select aria-label={`Intake field ${index + 1}`} size="sm" value={row.field} onChange={(e) => setIntakeRows((rows) => rows.map((r, i) => (i === index ? { ...r, field: e.target.value } : r)))}>
-                <option value="">field…</option>
+              <Select aria-label={t('admin.autonomy.intakeField', { index: index + 1 })} size="sm" value={row.field} onChange={(e) => setIntakeRows((rows) => rows.map((r, i) => (i === index ? { ...r, field: e.target.value } : r)))}>
+                <option value="">{t('admin.autonomy.intakeFieldPlaceholder')}</option>
                 {settings.conditionFields.map((field) => <option key={field} value={field}>{field}</option>)}
               </Select>
-              <Select aria-label={`Intake operator ${index + 1}`} size="sm" value={row.op} onChange={(e) => setIntakeRows((rows) => rows.map((r, i) => (i === index ? { ...r, op: e.target.value as ConditionRow['op'] } : r)))}>
+              <Select aria-label={t('admin.autonomy.intakeOperator', { index: index + 1 })} size="sm" value={row.op} onChange={(e) => setIntakeRows((rows) => rows.map((r, i) => (i === index ? { ...r, op: e.target.value as ConditionRow['op'] } : r)))}>
                 {(['eq', 'in', 'not_in', 'gte', 'lte'] as const).map((op) => <option key={op} value={op}>{op}</option>)}
               </Select>
-              <TextInput aria-label={`Intake value ${index + 1}`} size="sm" value={row.value} placeholder="value, or a,b for lists" onChange={(e) => setIntakeRows((rows) => rows.map((r, i) => (i === index ? { ...r, value: e.target.value } : r)))} />
-              <Btn size="sm" variant="ghost" onClick={() => setIntakeRows((rows) => rows.filter((_, i) => i !== index))}>Remove</Btn>
+              <TextInput aria-label={t('admin.autonomy.intakeValue', { index: index + 1 })} size="sm" value={row.value} placeholder={t('admin.autonomy.intakeValuePlaceholder')} onChange={(e) => setIntakeRows((rows) => rows.map((r, i) => (i === index ? { ...r, value: e.target.value } : r)))} />
+              <Btn size="sm" variant="ghost" onClick={() => setIntakeRows((rows) => rows.filter((_, i) => i !== index))}>{t('admin.autonomy.remove')}</Btn>
             </div>
           ))}
-          <Btn size="sm" onClick={() => setIntakeRows((rows) => [...rows, { field: '', op: 'eq', value: '' }])}>Add condition</Btn>
+          <Btn size="sm" onClick={() => setIntakeRows((rows) => [...rows, { field: '', op: 'eq', value: '' }])}>{t('admin.autonomy.addCondition')}</Btn>
         </fieldset>
       ) : null}
-      <Field label="Reason" hint="Required; kept in the change history." layout="aside">
-        <TextInput aria-label="Reason for the autonomy change" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Why this change" />
+      <Field label={t('admin.autonomy.reason')} hint={t('admin.autonomy.reasonHint')} layout="aside">
+        <TextInput aria-label={t('admin.autonomy.reasonAria')} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={t('admin.autonomy.whyPlaceholder')} />
       </Field>
       <div className="inline-form">
-        <Btn variant="accent" size="md" onClick={() => save(0)} disabled={!reason.trim()}>Turn on now</Btn>
-        <span className="field__hint">or try first:</span>
-        <TextInput aria-label="Observe for days" type="number" size="sm" min={1} max={90} value={observeDays} onChange={(e) => setObserveDays(Math.max(1, Number(e.target.value) || 1))} />
-        <Btn size="md" onClick={() => save(observeDays)} disabled={!reason.trim()}>Observe for {observeDays} days</Btn>
+        <Btn variant="accent" size="md" onClick={() => save(0)} disabled={!reason.trim()}>{t('admin.autonomy.turnOnNow')}</Btn>
+        <span className="field__hint">{t('admin.autonomy.orTryFirst')}</span>
+        <TextInput aria-label={t('admin.autonomy.observeForDays')} type="number" size="sm" min={1} max={90} value={observeDays} onChange={(e) => setObserveDays(Math.max(1, Number(e.target.value) || 1))} />
+        <Btn size="md" onClick={() => save(observeDays)} disabled={!reason.trim()}>{t('admin.autonomy.observeFor', { days: observeDays })}</Btn>
       </div>
-      <p className="field__hint">Observe keeps today&apos;s behaviour and marks, on each item in Needs you, what L{level} would have done. It is advice, not a gate: turning on directly is always available.</p>
+      <p className="field__hint">{t('admin.autonomy.observeHint', { level })}</p>
       <ChangeHistory history={settings.history} />
     </section>
   );
@@ -351,10 +389,12 @@ function TeamAutonomyForm({ teamId, data, onSaved }: { teamId: string; data: Aut
 // --- Project (inherit or override) -----------------------------------------
 
 export function ProjectAutonomyField({ projectId, autonomy, onChanged }: { projectId: string; autonomy: IssueAutonomy | null | undefined; onChanged: () => void }) {
+  const t = useT();
+  const attempt = useAttempt();
   const { data } = useAutonomySettings('PROJECT', projectId);
   // Rendered inside the project dialog, whose own query may answer first: tolerate a different shape.
   const ceiling = data?.autonomySettings?.ceiling ?? 3;
-  const levels = data?.autonomySettings?.levels?.length ? data.autonomySettings.levels : LEVEL_NAMES_FALLBACK;
+  const levels = data?.autonomySettings?.levels?.length ? data.autonomySettings.levels : levelNamesFallback(t);
   const [runSet] = useMutation<{ workflowPolicySet: Refusable<object> }, SetVariables>(WORKFLOW_POLICY_SET_MUTATION);
   const [runClear] = useMutation<{ workflowPolicyClear: Refusable<object> }, ClearVariables>(WORKFLOW_POLICY_CLEAR_MUTATION);
   const overridden = autonomy?.requestedBy === 'project';
@@ -366,33 +406,38 @@ export function ProjectAutonomyField({ projectId, autonomy, onChanged }: { proje
 
   function apply() {
     const run = mode === 'inherit'
-      ? attempt(() => runClear({ variables: { input: { scope: 'PROJECT', scopeId: projectId, reason } } }), (d) => d.workflowPolicyClear, 'The project inherits its team again.', setNotice)
-      : attempt(() => runSet({ variables: { input: { scope: 'PROJECT', scopeId: projectId, level, reason } } }), (d) => d.workflowPolicySet, `Project autonomy set to L${level}.`, setNotice);
+      ? attempt(() => runClear({ variables: { input: { scope: 'PROJECT', scopeId: projectId, reason } } }), (d) => d.workflowPolicyClear, t('admin.autonomy.projectInheritedNotice'), setNotice)
+      : attempt(() => runSet({ variables: { input: { scope: 'PROJECT', scopeId: projectId, level, reason } } }), (d) => d.workflowPolicySet, t('admin.autonomy.projectSetNotice', { level }), setNotice);
     void run.then((ok) => { if (ok) { setReason(''); onChanged(); } });
   }
 
   return (
-    <fieldset className="settings-fieldset" aria-label="Autonomy">
-      <legend className="field__label">Autonomy <AutonomyBadge autonomy={autonomy} /></legend>
-      <span className="field__hint">Who decides at each gate for this project&apos;s work. Effective now: {autonomy ? `${autonomy.name} (${SOURCE_LABEL[autonomy.source] ?? autonomy.source})` : 'unknown'}.</span>
+    <fieldset className="settings-fieldset" aria-label={t('admin.autonomy.section')}>
+      <legend className="field__label">{t('admin.autonomy.section')} <AutonomyBadge autonomy={autonomy} /></legend>
+      <span className="field__hint">
+        <Message
+          id="admin.autonomy.projectHint"
+          values={{ state: autonomy ? t('admin.autonomy.state', { name: autonomy.name, source: sourceLabel(autonomy.source, t) }) : t('admin.autonomy.unknown') }}
+        />
+      </span>
       <NoticeLine notice={notice} />
       <label className="autonomy-level">
-        <input type="radio" name="project-autonomy" aria-label="Inherit from team" checked={mode === 'inherit'} onChange={() => setMode('inherit')} />
-        <span>Inherit from team</span>
+        <input type="radio" name="project-autonomy" aria-label={t('admin.autonomy.inheritFromTeam')} checked={mode === 'inherit'} onChange={() => setMode('inherit')} />
+        <span>{t('admin.autonomy.inheritFromTeam')}</span>
       </label>
       <label className="autonomy-level">
-        <input type="radio" name="project-autonomy" aria-label="Override for this project" checked={mode === 'override'} onChange={() => setMode('override')} />
-        <span>Override for this project</span>
+        <input type="radio" name="project-autonomy" aria-label={t('admin.autonomy.overrideForProject')} checked={mode === 'override'} onChange={() => setMode('override')} />
+        <span>{t('admin.autonomy.overrideForProject')}</span>
       </label>
       {mode === 'override' ? (
-        <Select aria-label="Project autonomy level" size="sm" value={level} onChange={(e) => setLevel(Number(e.target.value))}>
-          {levels.map((info) => <option key={info.level} value={info.level} disabled={info.level > ceiling}>{info.name}{info.level > ceiling ? ' (above ceiling)' : ''}</option>)}
+        <Select aria-label={t('admin.autonomy.projectLevel')} size="sm" value={level} onChange={(e) => setLevel(Number(e.target.value))}>
+          {levels.map((info) => <option key={info.level} value={info.level} disabled={info.level > ceiling}>{info.name}{info.level > ceiling ? t('admin.autonomy.aboveCeiling') : ''}</option>)}
         </Select>
       ) : null}
       {dirty ? (
         <div className="inline-form">
-          <TextInput aria-label="Reason for the project autonomy change" size="sm" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Why" />
-          <Btn size="sm" variant="accent" onClick={apply} disabled={!reason.trim()}>Apply autonomy</Btn>
+          <TextInput aria-label={t('admin.autonomy.projectReasonAria')} size="sm" value={reason} onChange={(e) => setReason(e.target.value)} placeholder={t('admin.autonomy.whyPlaceholderShort')} />
+          <Btn size="sm" variant="accent" onClick={apply} disabled={!reason.trim()}>{t('admin.autonomy.apply')}</Btn>
         </div>
       ) : null}
     </fieldset>
