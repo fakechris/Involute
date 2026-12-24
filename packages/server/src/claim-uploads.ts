@@ -36,9 +36,10 @@ export async function claimReferencedUploads(
   if (!actor.actorId) return 0;
   const urls = referencedUploadUrls(text);
   if (urls.length === 0) return 0;
+  const targetIssue = await prisma.issue.findUnique({ where: { id: issueId }, select: { teamId: true } });
   const result = await prisma.attachment.updateMany({
     where: { url: { in: urls }, uploaderId: actor.actorId, issueId: null, commentId: null },
-    data: { issueId, ...(commentId ? { commentId } : {}) },
+    data: { issueId, ...(commentId ? { commentId } : {}), ...(targetIssue?.teamId ? { teamId: targetIssue.teamId } : {}) },
   });
   return result.count;
 }
@@ -74,9 +75,10 @@ export async function claimOwnUnattached(
     toClaim.push(id);
   }
   if (toClaim.length === 0) return 0;
+  const targetIssue = await prisma.issue.findUnique({ where: { id: issueId }, select: { teamId: true } });
   const result = await prisma.attachment.updateMany({
     where: { id: { in: toClaim }, uploaderId: actor.actorId, issueId: null, commentId: null },
-    data: { issueId },
+    data: { issueId, ...(targetIssue?.teamId ? { teamId: targetIssue.teamId } : {}) },
   });
   if (result.count !== toClaim.length) throw createValidationError(CAPTURE_MESSAGES.screenshot);
   return result.count;

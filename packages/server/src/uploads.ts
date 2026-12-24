@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -162,6 +162,76 @@ function readExistingAttachmentBytes(existing: Attachment, uploadsDir: string): 
  * that governs who may read them (uploader, admins, readers of the linked
  * work). Text files also keep their text for search (INV-1117).
  */
+function computeBufferSha256(buffer: Buffer): string {
+  return createHash('sha256').update(buffer).digest('hex');
+}
+
+async function resolveUploadTeamId(
+  prisma: PrismaClient | Prisma.TransactionClient,
+  input: { issueId?: string | null; commentId?: string | null; teamId?: string | null },
+): Promise<string | null> {
+  if (input.teamId) return input.teamId;
+  if (input.issueId) {
+    const issue = await prisma.issue.findUnique({
+      where: { id: input.issueId },
+      select: { teamId: true },
+    });
+    if (issue?.teamId) return issue.teamId;
+  }
+  if (input.commentId) {
+    const comment = await prisma.comment.findUnique({
+      where: { id: input.commentId },
+      select: { issue: { select: { teamId: true } } },
+    });
+    if (comment?.issue?.teamId) return comment.issue.teamId;
+  }
+  return null;
+}
+
+async function findReusableTeamAttachment(
+  prisma: PrismaClient | Prisma.TransactionClient,
+  teamId: string,
+  sha256: string,
+  uploadsDir: string,
+  excludeAttachmentId?: string,
+): Promise<Attachment | null> {
+  const candidates = await prisma.attachment.findMany({
+    where: {
+      sha256,
+      ...(excludeAttachmentId ? { id: { not: excludeAttachmentId } } : {}),
+      OR: [
+        { teamId },
+        { issue: { teamId } },
+        { comment: { issue: { teamId } } },
+      ],
+    },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    take: 5,
+  });
+  for (const candidate of candidates) {
+    const diskName = basename(candidate.url);
+    if (diskName && existsSync(join(uploadsDir, diskName))) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
+async function unlinkIfUnreferenced(
+  prisma: PrismaClient | Prisma.TransactionClient,
+  url: string,
+  uploadsDir: string,
+): Promise<void> {
+  const diskName = basename(url);
+  if (!diskName) return;
+  const remaining = await prisma.attachment.count({ where: { url } });
+  if (remaining > 0) return;
+  try {
+    unlinkSync(join(uploadsDir, diskName));
+  } catch {
+    // Ignore missing disk file so DB state can still be cleaned up.
+  }
+}
 export async function storeUpload(
   prisma: PrismaClient | Prisma.TransactionClient,
   input: {
@@ -174,6 +244,7 @@ export async function storeUpload(
     uploaderId: string;
     issueId?: string | null;
     commentId?: string | null;
+    teamId?: string | null;
   },
 ): Promise<Attachment> {
   const mode = normalizeUploadMode(input.mode);
@@ -191,14 +262,7 @@ export async function storeUpload(
       throw createValidationError('Attachment not found.');
     }
     const deleted = await prisma.attachment.delete({ where: { id: existing.id } });
-    const diskName = basename(existing.url);
-    if (diskName) {
-      try {
-        unlinkSync(join(uploadsDir, diskName));
-      } catch {
-        // Ignore missing disk file so DB state can still be cleaned up.
-      }
-    }
+    await unlinkIfUnreferenced(prisma, existing.url, uploadsDir);
     return deleted;
   }
 
@@ -224,27 +288,93 @@ export async function storeUpload(
   const chunkBuffer = decodeUploadContent(input.content, input.encoding, filename, mimeType);
   if (chunkBuffer.length > MAX_UPLOAD_BYTES) throw createValidationError(UPLOAD_TOO_LARGE_MESSAGE);
 
+  const teamId = await resolveUploadTeamId(prisma, {
+    issueId: input.issueId ?? existing?.issueId ?? null,
+    commentId: input.commentId ?? existing?.commentId ?? null,
+    teamId: input.teamId ?? existing?.teamId ?? null,
+  });
+
   if (existing && (mode === 'overwrite' || mode === 'append')) {
     const finalBuffer =
       mode === 'append'
         ? Buffer.concat([readExistingAttachmentBytes(existing, uploadsDir), chunkBuffer])
         : chunkBuffer;
     if (finalBuffer.length > MAX_UPLOAD_BYTES) throw createValidationError(UPLOAD_TOO_LARGE_MESSAGE);
+    const finalSha256 = computeBufferSha256(finalBuffer);
     const requestedExt = extname(filename).toLowerCase();
     const ext = /^\.[a-z0-9]{1,10}$/.test(requestedExt) ? requestedExt : '';
-    const diskName = basename(existing.url) || `${randomUUID()}${ext}`;
+    const reusable = teamId
+      ? await findReusableTeamAttachment(prisma, teamId, finalSha256, uploadsDir, existing.id)
+      : null;
+
+    if (reusable) {
+      const updated = await prisma.attachment.update({
+        where: { id: existing.id },
+        data: {
+          filename,
+          mimeType,
+          size: finalBuffer.length,
+          url: reusable.url,
+          sha256: finalSha256,
+          teamId,
+          textContent: extractSearchableText(filename, mimeType, finalBuffer),
+        },
+      });
+      if (existing.url !== reusable.url) {
+        await unlinkIfUnreferenced(prisma, existing.url, uploadsDir);
+      }
+      return updated;
+    }
+
+    const otherRefs = await prisma.attachment.count({
+      where: { url: existing.url, id: { not: existing.id } },
+    });
+    // Copy-on-write when another attachment in the same team shares the backing file.
+    const diskName = otherRefs > 0
+      ? `${randomUUID()}${ext}`
+      : (basename(existing.url) || `${randomUUID()}${ext}`);
     const filePath = join(uploadsDir, diskName);
     writeFileSync(filePath, finalBuffer);
-    return prisma.attachment.update({
-      where: { id: existing.id },
-      data: {
-        filename,
-        mimeType,
-        size: finalBuffer.length,
-        url: `/uploads/${diskName}`,
-        textContent: extractSearchableText(filename, mimeType, finalBuffer),
-      },
-    });
+    try {
+      return await prisma.attachment.update({
+        where: { id: existing.id },
+        data: {
+          filename,
+          mimeType,
+          size: finalBuffer.length,
+          url: `/uploads/${diskName}`,
+          sha256: finalSha256,
+          teamId,
+          textContent: extractSearchableText(filename, mimeType, finalBuffer),
+        },
+      });
+    } catch (error) {
+      if (otherRefs > 0) {
+        try { unlinkSync(filePath); } catch { /* do not mask DB error */ }
+      }
+      throw error;
+    }
+  }
+
+  const sha256 = computeBufferSha256(chunkBuffer);
+  if (teamId) {
+    const reusable = await findReusableTeamAttachment(prisma, teamId, sha256, uploadsDir);
+    if (reusable) {
+      return prisma.attachment.create({
+        data: {
+          filename,
+          mimeType,
+          size: chunkBuffer.length,
+          url: reusable.url,
+          sha256,
+          teamId,
+          uploaderId: input.uploaderId,
+          issueId: input.issueId ?? null,
+          commentId: input.commentId ?? null,
+          textContent: extractSearchableText(filename, mimeType, chunkBuffer),
+        },
+      });
+    }
   }
 
   const requestedExt = extname(filename).toLowerCase();
@@ -259,6 +389,8 @@ export async function storeUpload(
         mimeType,
         size: chunkBuffer.length,
         url: `/uploads/${storedName}`,
+        sha256,
+        teamId,
         uploaderId: input.uploaderId,
         issueId: input.issueId ?? null,
         commentId: input.commentId ?? null,
