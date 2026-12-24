@@ -74,12 +74,7 @@ import { Select } from '../components/controls';
 import { PageBody, PageHeader } from '../components/layout';
 import { EmptyState, LoadingState } from '../components/status';
 import { IssueUpdateRefused, RefusalNotice, nextFor, type ShownRefusal } from '../components/RefusalNotice';
-
-const ERROR_MESSAGE = 'We could not save the issue changes. Please try again.';
-
-const CONFLICT_MESSAGE = 'The issue changed while you were editing. The latest version was reloaded; review it and retry.';
-const ISSUE_DELETE_ERROR_MESSAGE = 'We could not delete the issue. Please try again.';
-const COMMENT_DELETE_ERROR_MESSAGE = 'We could not delete the comment. Please try again.';
+import { Message, useT } from '../i18n';
 
 /** Group requests into hand-off chains (root first, then by hop). The server returns whole chains for the newest requests, so a missing root is a defect, flagged below. */
 function groupChains(requests: AgentRequestSummary[]): AgentRequestSummary[][] {
@@ -92,6 +87,7 @@ function groupChains(requests: AgentRequestSummary[]): AgentRequestSummary[][] {
 }
 
 export function IssuePage() {
+  const t = useT();
   const navigate = useNavigate();
   const location = useLocation();
   const { id } = useParams();
@@ -317,16 +313,16 @@ export function IssuePage() {
       // Refused for too many requests: say so, and do not spend another request refetching (INV-2406).
       if (isRateLimitError(mutationIssue)) {
         setLocalIssue(previousIssue);
-        setMutationError(saveFailureMessage(mutationIssue, ERROR_MESSAGE));
+        setMutationError(saveFailureMessage(mutationIssue, t('issue.page.saveFailed')));
         return false;
       }
       try {
         const refreshed = await refetch();
         setLocalIssue(refreshed.data?.issue ?? previousIssue);
-        setMutationError(reason ?? CONFLICT_MESSAGE);
+        setMutationError(reason ?? t('issue.page.conflict'));
       } catch {
         setLocalIssue(previousIssue);
-        setMutationError(reason ?? ERROR_MESSAGE);
+        setMutationError(reason ?? t('issue.page.saveFailed'));
       }
       return false;
     } finally {
@@ -343,7 +339,7 @@ export function IssuePage() {
     // Canceling asks why first (INV-1118): a resolution, and a reason for a bug.
     let close: { resolution?: WorkResolution; reason?: string } = {};
     if (state.type === 'CANCELED' && issue.state.type !== 'CANCELED') {
-      const answer = await askCloseReason({ title: `Cancel ${issue.identifier}`, needsReason: isBugIssue(issue), prefill: supersededPrefill(issue) });
+      const answer = await askCloseReason({ title: t('issue.confirm.cancelTitle', { identifier: issue.identifier }), needsReason: isBugIssue(issue), prefill: supersededPrefill(issue) });
       if (!answer) {
         setSelectedStateId(issue.state.id);
         return;
@@ -452,7 +448,7 @@ export function IssuePage() {
           : currentIssue,
       );
     } catch (mutationIssue) {
-      setMutationError(saveFailureMessage(mutationIssue, ERROR_MESSAGE));
+      setMutationError(saveFailureMessage(mutationIssue, t('issue.page.saveFailed')));
       throw mutationIssue;
     } finally {
       setIsSavingState(false);
@@ -478,8 +474,8 @@ export function IssuePage() {
       recordDeleteGesture([{ issueId: issue.id, identifier: issue.identifier, phase: 'deleted' }]);
       navigate('/');
     } catch {
-      setMutationError(ISSUE_DELETE_ERROR_MESSAGE);
-      throw new Error(ISSUE_DELETE_ERROR_MESSAGE);
+      setMutationError(t('issue.page.deleteFailed'));
+      throw new Error(t('issue.page.deleteFailed'));
     } finally {
       setIsSavingState(false);
     }
@@ -515,8 +511,8 @@ export function IssuePage() {
         recordCommentGesture([{ commentId, issueId: issue.id, issueIdentifier: issue.identifier, body: deleted.body, parentCommentId: null, phase: 'deleted' }]);
       }
     } catch {
-      setMutationError(COMMENT_DELETE_ERROR_MESSAGE);
-      throw new Error(COMMENT_DELETE_ERROR_MESSAGE);
+      setMutationError(t('issue.page.commentDeleteFailed'));
+      throw new Error(t('issue.page.commentDeleteFailed'));
     } finally {
       setIsSavingState(false);
     }
@@ -550,7 +546,7 @@ export function IssuePage() {
   }
 
   function renderCommentAuthor(comment: CommentSummary) {
-    return comment.user?.name ?? comment.user?.email ?? 'Unknown author';
+    return comment.user?.name ?? comment.user?.email ?? t('actor.unknown');
   }
 
   function handleCopyLink() {
@@ -558,11 +554,11 @@ export function IssuePage() {
   }
 
   function confirmIssueDelete(): boolean {
-    return window.confirm(`Delete ${issueSnapshot?.identifier}? You can undo this with ⌘Z until you reload the page.`);
+    return window.confirm(t('issue.confirm.deleteIssue', { identifier: issueSnapshot?.identifier ?? '' }));
   }
 
   function confirmCommentDelete(): boolean {
-    return window.confirm('Delete this comment? You can undo this with ⌘Z until you reload the page; it comes back as a new comment.');
+    return window.confirm(t('issue.confirm.deleteComment'));
   }
 
   // --- Error / loading / not found ---
@@ -572,7 +568,7 @@ export function IssuePage() {
 
     return (
       <main className="board-page board-page--state">
-        <PageHeader title="Issue detail" />
+        <PageHeader title={t('issue.detail.title')} />
         <PageBody>
           <BootstrapErrorNotice state={errorState} />
         </PageBody>
@@ -583,9 +579,9 @@ export function IssuePage() {
   if (loading && !data) {
     return (
       <main className="board-page board-page--state">
-        <PageHeader title="Issue detail" />
+        <PageHeader title={t('issue.detail.title')} />
         <PageBody>
-          <LoadingState>Loading issue…</LoadingState>
+          <LoadingState>{t('issue.detail.loading')}</LoadingState>
         </PageBody>
       </main>
     );
@@ -594,9 +590,9 @@ export function IssuePage() {
   if (!issueSnapshot || !selectedTeam) {
     return (
       <main className="board-page board-page--state">
-        <PageHeader title="Issue detail" />
+        <PageHeader title={t('issue.detail.title')} />
         <PageBody>
-          <EmptyState title="Issue not found." />
+          <EmptyState title={t('issue.detail.notFound')} />
         </PageBody>
       </main>
     );
@@ -617,7 +613,7 @@ export function IssuePage() {
   // --- Render ---
 
   return (
-    <main className="issue-panel issue-panel--page" aria-label="Issue detail page">
+    <main className="issue-panel issue-panel--page" aria-label={t('issue.detail.pageLabel')}>
       {closeReasonDialog}
       {/* ── Header ── */}
       <PageHeader
@@ -649,40 +645,43 @@ export function IssuePage() {
         title={(
           <>
             <span className="mono issue-panel__crumb-id" aria-hidden="true">{activeIssue.identifier}</span>
-            <span className="sr-only">Issue detail</span>
+            <span className="sr-only">{t('issue.detail.title')}</span>
           </>
         )}
         hint={activeIssue.provenance ? (
           activeIssue.provenance.actor ? (
-            <>
-              proposed by{' '}
-              <ActorBadge
-                actor={activeIssue.provenance.actor}
-                onSelect={(picked) => navigate(`/agents/${picked}`)}
-              />
-            </>
+            <Message
+              id="issue.detail.proposedBy"
+              values={{
+                actor: (
+                  <ActorBadge
+                    actor={activeIssue.provenance.actor}
+                    onSelect={(picked) => navigate(`/agents/${picked}`)}
+                  />
+                ),
+              }}
+            />
           ) : (
-            <>
-              proposed via{' '}
-              {[
+            t('issue.detail.proposedVia', {
+              path: [
                 activeIssue.provenance.source,
                 activeIssue.provenance.surface,
                 activeIssue.provenance.actorKind?.toLowerCase(),
               ]
                 .filter(Boolean)
-                .join(' · ') || 'an unidentified path'}
-            </>
+                .join(' · ') || t('issue.detail.unidentifiedPath'),
+            })
           )
         ) : undefined}
         actions={(
           <>
             <Btn variant="subtle" onClick={() => navigate(`/work/${activeIssue.id}`)}>
-              Work context
+              {t('issue.action.workContext')}
             </Btn>
-            <Btn variant="ghost" icon={<IcoChevL />} title="Back" aria-label="Back" onClick={() => navigate(-1)} />
-            <Btn variant="ghost" icon={<IcoChevR />} title="Forward" aria-label="Forward" onClick={() => navigate(1)} />
+            <Btn variant="ghost" icon={<IcoChevL />} title={t('issue.action.back')} aria-label={t('issue.action.back')} onClick={() => navigate(-1)} />
+            <Btn variant="ghost" icon={<IcoChevR />} title={t('issue.action.forward')} aria-label={t('issue.action.forward')} onClick={() => navigate(1)} />
             <div className="issue-panel__menu">
-              <Btn variant="ghost" icon={<IcoMore />} title="More" onClick={() => setMoreMenuOpen(!moreMenuOpen)} />
+              <Btn variant="ghost" icon={<IcoMore />} title={t('issue.action.more')} onClick={() => setMoreMenuOpen(!moreMenuOpen)} />
               {moreMenuOpen && (
                 <div className="issue-panel__menu-popover">
                   <button
@@ -690,7 +689,7 @@ export function IssuePage() {
                     className="issue-panel__menu-item"
                     onClick={() => { setMoreMenuOpen(false); handleCopyLink(); }}
                   >
-                    <IcoCopy size={12} /> Copy link
+                    <IcoCopy size={12} /> {t('issue.action.copyLink')}
                   </button>
                   <button
                     type="button"
@@ -702,7 +701,7 @@ export function IssuePage() {
                       }
                     }}
                   >
-                    <IcoClose size={12} /> Delete issue
+                    <IcoClose size={12} /> {t('issue.action.deleteIssue')}
                   </button>
                 </div>
               )}
@@ -718,11 +717,11 @@ export function IssuePage() {
           <div className="issue-panel__content-wrap">
             {activeIssue.autoAccept?.accepted && activeIssue.state.type === 'COMPLETED' ? (
               // The Auto-Accept Gate closed this bug; a person can take it back (INV-1075).
-              <div className="issue-panel__auto-accept" role="note" aria-label="Accepted automatically">
-                <span>{activeIssue.autoAccept.reasons[0] ?? 'Accepted automatically after GitHub verified the fix.'}</span>
+              <div className="issue-panel__auto-accept" role="note" aria-label={t('issue.section.acceptedAutomatically')}>
+                <span>{activeIssue.autoAccept.reasons[0] ?? t('issue.section.autoAcceptReason')}</span>
                 {reviewStateId ? (
                   <Btn variant="subtle" size="sm" disabled={isSavingState} onClick={() => void persistStateChange(activeIssue, reviewStateId).catch(() => undefined)}>
-                    Move back to In Review
+                    {t('issue.section.moveBackToInReview')}
                   </Btn>
                 ) : null}
               </div>
@@ -730,7 +729,7 @@ export function IssuePage() {
             {/* Title */}
             <textarea
               ref={titleTextareaRef}
-              aria-label="Issue title"
+              aria-label={t('issue.field.title')}
               className="issue-panel__title-input"
               value={title}
               rows={1}
@@ -756,10 +755,10 @@ export function IssuePage() {
                 <RichTextEditor
                   value={description}
                   onChange={setDescription}
-                  placeholder="Add a description…"
-                  submitLabel="Save"
+                  placeholder={t('issue.field.descriptionPlaceholder')}
+                  submitLabel={t('issue.action.save')}
                   disabled={isSavingState}
-                  ariaLabel="Issue description"
+                  ariaLabel={t('issue.field.descriptionAria')}
                   onSubmit={() => {
                     setIsEditingDescription(false);
                     void commitDescription().catch(() => undefined);
@@ -777,7 +776,7 @@ export function IssuePage() {
                       setDescription(issueSnapshot?.description ?? '');
                       setIsEditingDescription(false);
                     }}
-                  >Cancel</button>
+                  >{t('common.cancel')}</button>
                 </div>
               </div>
             ) : (
@@ -786,21 +785,35 @@ export function IssuePage() {
                 onClick={() => setIsEditingDescription(true)}
                 role="button"
                 tabIndex={0}
-                aria-label="Edit description"
+                aria-label={t('issue.field.editDescription')}
                 onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') setIsEditingDescription(true); }}
               >
                 {activeIssue.supersededBy ? (
                   <p className="issue-panel__superseded" role="note">
-                    {activeIssue.kind === 'DECISION' ? 'Overturned by' : 'Superseded by'}{' '}
-                    <a href={`/issue/${encodeURIComponent(activeIssue.supersededBy.identifier)}`}>{activeIssue.supersededBy.identifier}</a>{' '}
-                    {activeIssue.supersededBy.title}
-                    {activeIssue.state.type !== 'CANCELED' ? ' — cancel it when you agree; the reason is prefilled.' : ''}
+                    {activeIssue.kind === 'DECISION' ? (
+                      <Message
+                        id="issue.page.overturnedBy"
+                        values={{
+                          reference: <a href={`/issue/${encodeURIComponent(activeIssue.supersededBy.identifier)}`}>{activeIssue.supersededBy.identifier}</a>,
+                          title: activeIssue.supersededBy.title,
+                        }}
+                      />
+                    ) : (
+                      <Message
+                        id="issue.page.supersededBy"
+                        values={{
+                          reference: <a href={`/issue/${encodeURIComponent(activeIssue.supersededBy.identifier)}`}>{activeIssue.supersededBy.identifier}</a>,
+                          title: activeIssue.supersededBy.title,
+                        }}
+                      />
+                    )}
+                    {activeIssue.state.type !== 'CANCELED' ? t('issue.page.cancelPrefill') : ''}
                   </p>
                 ) : null}
                 {description ? (
                   <MarkdownRenderer content={description} />
                 ) : (
-                  <span style={{ color: 'var(--fg-dim)', fontSize: 15 }}>Add a description…</span>
+                  <span style={{ color: 'var(--fg-dim)', fontSize: 15 }}>{t('issue.field.descriptionPlaceholder')}</span>
                 )}
                 <button
                   type="button"
@@ -812,7 +825,7 @@ export function IssuePage() {
                     opacity: 0.7,
                   }}
                   onClick={(e) => { e.stopPropagation(); setIsEditingDescription(true); }}
-                >Edit</button>
+                >{t('issue.action.edit')}</button>
               </div>
             )}
 
@@ -828,20 +841,20 @@ export function IssuePage() {
               onRejectAmendment={amendmentDecisions.reject}
             />
             <div className="issue-panel__section">
-              <h2>Claim</h2>
+              <h2>{t('issue.section.claim')}</h2>
               <ClaimControl workId={activeIssue.id} claim={activeIssue.claim} />
             </div>
 
             {activeIssue.bugSla ? (
               <div className="issue-panel__section">
-                <h2>Bug SLA</h2>
+                <h2>{t('issue.section.bugSla')}</h2>
                 <BugSlaBadge sla={activeIssue.bugSla} showMet />
               </div>
             ) : null}
 
             {activeIssue.followUpDeadline ? (
               <div className="issue-panel__section">
-                <h2>Follow-up deadline</h2>
+                <h2>{t('issue.section.followUpDeadline')}</h2>
                 <FollowUpDeadlineBadge deadline={activeIssue.followUpDeadline} showMet />
               </div>
             ) : null}
@@ -859,7 +872,7 @@ export function IssuePage() {
             {/* Parent issue */}
             {activeIssue.parent ? (
               <div className="issue-panel__section">
-                <h2>Parent issue</h2>
+                <h2>{t('issue.field.parentIssue')}</h2>
                 <button
                   type="button"
                   className="issue-children__row"
@@ -873,7 +886,7 @@ export function IssuePage() {
 
             {/* Sub-issues; new ones are created already placed (INV-744) */}
             <div className="issue-panel__section">
-              <h2>Sub-issues · {activeIssue.children.nodes.length}</h2>
+              <h2>{t('issue.section.subIssuesCount', { count: activeIssue.children.nodes.length })}</h2>
               {activeIssue.children.nodes.length > 0 ? (
                 <div className="issue-children" role="list">
                   {activeIssue.children.nodes.map((child) => (
@@ -914,34 +927,37 @@ export function IssuePage() {
             {/* Requests to agents, grouped by hand-off chain (INV-589/593/597) */}
             {(activeIssue.agentRequests ?? []).length > 0 ? (
               <div className="issue-panel__section">
-                <h2>Requests · {activeIssue.agentRequests!.length}</h2>
+                <h2>{t('issue.section.requestsCount', { count: activeIssue.agentRequests!.length })}</h2>
                 {groupChains(activeIssue.agentRequests!).map((chain) => (
                   <div key={chain[0]!.id} className="issue-children" role="list" style={{ marginBottom: 10 }}>
                     {chain.map((request, index) => (
                       <div key={request.id} id={`request-${request.id}`} role="listitem" className="issue-children__row" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                        <span className="mono" style={{ fontSize: 11, color: 'var(--fg-faint)', minWidth: 44 }}>{request.needInfo ? 'question' : request.hopCount === 0 ? 'asked' : `handed on ${request.hopCount}×`}</span>
+                        <span className="mono" style={{ fontSize: 11, color: 'var(--fg-faint)', minWidth: 44 }}>{request.needInfo ? t('issue.requests.question') : request.hopCount === 0 ? t('issue.requests.asked') : t('issue.requests.handedOn', { count: request.hopCount })}</span>
                         {index === 0 && request.hopCount > 0 ? (
-                          <span style={{ fontSize: 12, color: 'var(--warn)' }} title="Earlier requests in this chain are not shown here">earlier requests not shown</span>
+                          <span style={{ fontSize: 12, color: 'var(--warn)' }} title={t('issue.requests.earlierTitle')}>{t('issue.requests.earlierNotShown')}</span>
                         ) : null}
                         <ActorBadge actor={request.targetActor} onSelect={(picked) => navigate(`/agents/${picked}`)} />
                         <span className="mono" style={{ fontSize: 12, color: 'var(--fg-dim)' }}>{request.state}</span>
                         <span style={{ fontSize: 12, color: 'var(--fg-dim)' }} title={request.presenceDetail}>{request.presence}</span>
-                        <span style={{ fontSize: 12, color: 'var(--fg-faint)' }} title="deadline">due {new Date(request.deadlineAt).toLocaleString()}</span>
+                        <span style={{ fontSize: 12, color: 'var(--fg-faint)' }} title={t('issue.requests.deadlineTitle')}>{t('issue.requests.due', { date: new Date(request.deadlineAt).toLocaleString() })}</span>
                         {request.handedOffFromId ? (
-                          <a href={`#request-${request.handedOffFromId}`} style={{ fontSize: 12 }}>← from previous</a>
+                          <a href={`#request-${request.handedOffFromId}`} style={{ fontSize: 12 }}>{t('issue.requests.fromPrevious')}</a>
                         ) : null}
                         {chain[index + 1] ? (
-                          <a href={`#request-${chain[index + 1]!.id}`} style={{ fontSize: 12 }}>handed off →</a>
+                          <a href={`#request-${chain[index + 1]!.id}`} style={{ fontSize: 12 }}>{t('issue.requests.handedOff')}</a>
                         ) : null}
                         {request.answeredCommentId ? (
-                          <a href={`#comment-${request.answeredCommentId}`} style={{ fontSize: 12 }}>answer</a>
+                          <a href={`#comment-${request.answeredCommentId}`} style={{ fontSize: 12 }}>{t('issue.requests.answerLink')}</a>
                         ) : null}
                         {request.failureReason ? (
                           <span style={{ fontSize: 12, color: 'var(--fg-faint)' }}>{request.failureReason}</span>
                         ) : null}
                         {request.needInfo && request.body ? (
                           <span style={{ fontSize: 12, color: 'var(--fg-dim)', flexBasis: '100%' }}>
-                            {request.requestedByActor?.name ?? 'Someone'} asked: {request.body}
+                            <Message
+                              id="issue.requests.askedBy"
+                              values={{ actor: request.requestedByActor?.name ?? t('issue.requests.someone'), body: request.body }}
+                            />
                           </span>
                         ) : null}
                         {/* The hand-off card a delegation carries (INV-1583). */}
@@ -952,7 +968,7 @@ export function IssuePage() {
                           && (request.targetActor.id === sessionViewer.id || sessionViewer.globalRole === 'ADMIN')
                           && answeringRequestId !== request.id ? (
                           <Btn variant="subtle" onClick={() => { setAnsweringRequestId(request.id); setAnswerBody(''); setAnswerOverride(''); setAnswerError(null); }}>
-                            {request.targetActor.id === sessionViewer.id ? 'Answer' : 'Answer on their behalf'}
+                            {request.targetActor.id === sessionViewer.id ? t('issue.action.answer') : t('issue.action.answerOnBehalf')}
                           </Btn>
                         ) : null}
                         {answeringRequestId === request.id ? (
@@ -968,18 +984,21 @@ export function IssuePage() {
                                   overrideReason: needsOverride ? answerOverride : null,
                                   requestId: request.id,
                                 } } });
-                                if (!result.data?.agentRequestAnswer.success) throw new Error('not completed');
+                                if (!result.data?.agentRequestAnswer.success) {
+                                  setAnswerError(t('issue.requests.answerFailed'));
+                                  return;
+                                }
                                 setAnsweringRequestId(null);
                                 await refetch();
                               } catch (e) {
-                                setAnswerError(e instanceof Error ? e.message : 'Could not submit the answer.');
+                                setAnswerError(e instanceof Error ? e.message : t('issue.requests.answerFailed'));
                               }
                             }}
                           >
                             <textarea
                               value={answerBody}
                               onChange={(e) => setAnswerBody(e.target.value)}
-                              placeholder="Your answer. It is posted in the request's thread and completes the request."
+                              placeholder={t('issue.requests.answerPlaceholder')}
                               rows={3}
                               style={{ width: '100%', font: 'inherit', padding: 6 }}
                             />
@@ -987,14 +1006,14 @@ export function IssuePage() {
                               <input
                                 value={answerOverride}
                                 onChange={(e) => setAnswerOverride(e.target.value)}
-                                placeholder="Why do you answer for them? This is recorded."
+                                placeholder={t('issue.requests.overridePlaceholder')}
                                 style={{ font: 'inherit', padding: 6 }}
                               />
                             ) : null}
                             {answerError ? <span style={{ color: 'var(--danger)', fontSize: 12 }}>{answerError}</span> : null}
                             <div style={{ display: 'flex', gap: 6 }}>
-                              <Btn variant="subtle" onClick={() => setAnsweringRequestId(null)}>Cancel</Btn>
-                              <button type="submit" className="ui-action" disabled={answerBody.trim().length === 0}>Post answer and complete</button>
+                              <Btn variant="subtle" onClick={() => setAnsweringRequestId(null)}>{t('common.cancel')}</Btn>
+                              <button type="submit" className="ui-action" disabled={answerBody.trim().length === 0}>{t('issue.action.postAnswer')}</button>
                             </div>
                           </form>
                         ) : null}
@@ -1025,14 +1044,14 @@ export function IssuePage() {
                       <button
                         type="button"
                         className="discussion-entry__delete"
-                        aria-label="Delete comment"
+                        aria-label={t('issue.action.deleteComment')}
                         disabled={isSavingState}
                         onClick={() => {
                           if (!confirmCommentDelete()) return;
                           void persistCommentDelete(activeIssue, comment.id).catch(() => undefined);
                         }}
                       >
-                        Delete
+                        {t('issue.action.delete')}
                       </button>
                       {star}
                     </div>
@@ -1046,8 +1065,8 @@ export function IssuePage() {
             <RichTextEditor
               value={commentBody}
               onChange={setCommentBody}
-              placeholder="Leave a comment…"
-              submitLabel="Comment"
+              placeholder={t('issue.action.leaveComment')}
+              submitLabel={t('issue.action.comment')}
               disabled={isSavingState}
               onSubmit={() => {
                 if (!commentBody.trim() || !issueSnapshot) return;
@@ -1058,15 +1077,15 @@ export function IssuePage() {
         </div>
 
         {/* Right column — properties rail */}
-        <aside className="issue-panel__rail" aria-label="Issue properties">
-          <div className="issue-panel__section-title">Properties</div>
+        <aside className="issue-panel__rail" aria-label={t('issue.field.propertiesAria')}>
+          <div className="issue-panel__section-title">{t('issue.field.properties')}</div>
 
           {/* Status */}
           <div className="issue-panel__prop-row">
-            <div className="issue-panel__prop-label">Status</div>
+            <div className="issue-panel__prop-label">{t('issue.field.status')}</div>
             <div className="issue-panel__prop-value">
               <Select
-                aria-label="Issue state"
+                aria-label={t('issue.field.stateAria')}
                 variant="ghost"
                 value={selectedStateId}
                 disabled={isSavingState}
@@ -1084,15 +1103,15 @@ export function IssuePage() {
           </div>
           {activeIssue.resolution ? (
             <div className="issue-panel__prop-row">
-              <div className="issue-panel__prop-label">Resolution</div>
-              <div className="issue-panel__prop-value" aria-label="Resolution">{resolutionLabel(activeIssue.resolution)}</div>
+              <div className="issue-panel__prop-label">{t('close.resolution')}</div>
+              <div className="issue-panel__prop-value" aria-label={t('close.resolution')}>{resolutionLabel(activeIssue.resolution)}</div>
             </div>
           ) : null}
 
           {/* Pull requests (INV-1703): what was delivered, one click from GitHub. */}
           {activeIssue.kind === 'ISSUE' || (activeIssue.pullRequests ?? []).length > 0 ? (
             <div className="issue-panel__prop-row issue-panel__prop-row--top">
-              <div className="issue-panel__prop-label">Pull requests</div>
+              <div className="issue-panel__prop-label">{t('issue.section.pullRequests')}</div>
               <div className="issue-panel__prop-value">
                 <PullRequestList pullRequests={activeIssue.pullRequests} repository={activeIssue.repository} />
               </div>
@@ -1101,14 +1120,14 @@ export function IssuePage() {
 
           {/* Assignee */}
           <div className="issue-panel__prop-row">
-            <div className="issue-panel__prop-label">Assignee</div>
+            <div className="issue-panel__prop-label">{t('assignee.label')}</div>
             <div className="issue-panel__prop-value" style={{ gap: 6 }}>
               <Avatar
                 user={activeIssue.assignee ? { name: activeIssue.assignee.name || undefined } : null}
                 size={18}
               />
               <Select
-                aria-label="Issue assignee"
+                aria-label={t('issue.field.assigneeAria')}
                 variant="ghost"
                 value={selectedAssigneeId}
                 disabled={isSavingState}
@@ -1118,7 +1137,7 @@ export function IssuePage() {
                   void persistAssigneeChange(activeIssue, next || null).catch(() => undefined);
                 }}
               >
-                <option value="">Unassigned</option>
+                <option value="">{t('assignee.unassigned')}</option>
                 {allUsers.map((u) => (
                   <option key={u.id} value={u.id}>
                     {u.name ?? u.email ?? u.id}
@@ -1130,7 +1149,7 @@ export function IssuePage() {
 
           {/* Labels */}
           <div className="issue-panel__prop-row" style={{ alignItems: 'flex-start' }}>
-            <div className="issue-panel__prop-label">Labels</div>
+            <div className="issue-panel__prop-label">{t('issue.field.labels')}</div>
             <div className="issue-panel__prop-value" style={{ flexWrap: 'wrap' }}>
               {allLabels.length === 0 ? (
                 <span style={{ color: 'var(--fg-dim)' }}>—</span>
@@ -1160,7 +1179,7 @@ export function IssuePage() {
 
           {/* Where it sits, priority and kind (INV-791) */}
           <div className="issue-panel__prop-row issue-panel__prop-row--top">
-            <div className="issue-panel__prop-label">Structure</div>
+            <div className="issue-panel__prop-label">{t('issue.field.structure')}</div>
             <div className="issue-panel__prop-value">
               <WorkStructureEditor
                 work={activeIssue}
@@ -1182,7 +1201,7 @@ export function IssuePage() {
           {/* Incident impact timestamps (INV-1125) */}
           {activeIssue.labels.nodes.some((label) => label.name.trim().toLowerCase() === 'incident') ? (
             <div className="issue-panel__prop-row" style={{ alignItems: 'flex-start' }}>
-              <div className="issue-panel__prop-label">Impact</div>
+              <div className="issue-panel__prop-label">{t('issue.field.impact')}</div>
               <div className="issue-panel__prop-value">
                 <IncidentTimesPanel
                   work={activeIssue}
@@ -1198,7 +1217,7 @@ export function IssuePage() {
           {/* Rounds of work on a clock (INV-1582); only committed work can carry one. */}
           {activeIssue.commitmentStatus === 'COMMITTED' ? (
             <div className="issue-panel__prop-row issue-panel__prop-row--top">
-              <div className="issue-panel__prop-label">Schedule</div>
+              <div className="issue-panel__prop-label">{t('issue.field.schedule')}</div>
               <div className="issue-panel__prop-value">
                 <WorkSchedulePanel
                   workId={activeIssue.id}
@@ -1213,7 +1232,7 @@ export function IssuePage() {
           {/* Field definitions for this Kind × Type (INV-1503) */}
           {activeIssue.fieldDefinitions?.length ? (
             <div className="issue-panel__prop-row issue-panel__prop-row--top">
-              <div className="issue-panel__prop-label">Fields</div>
+              <div className="issue-panel__prop-label">{t('issue.field.fields')}</div>
               <div className="issue-panel__prop-value">
                 <IssueFieldsPanel
                   definitions={activeIssue.fieldDefinitions}
@@ -1237,10 +1256,10 @@ export function IssuePage() {
 
           {/* Cycle */}
           <div className="issue-panel__prop-row">
-            <div className="issue-panel__prop-label">Cycle</div>
+            <div className="issue-panel__prop-label">{t('issue.field.cycle')}</div>
             <div className="issue-panel__prop-value">
               <Select
-                aria-label="Issue cycle"
+                aria-label={t('issue.field.cycleAria')}
                 variant="ghost"
                 value={activeIssue.cycleId ?? ''}
                 disabled={isSavingState}
@@ -1252,7 +1271,7 @@ export function IssuePage() {
                   })).catch(() => undefined);
                 }}
               >
-                <option value="">No cycle</option>
+                <option value="">{t('issue.field.noCycle')}</option>
                 {(cyclesData?.cycles?.nodes ?? []).map((c) => (
                   <option key={c.id} value={c.id}>{c.name}</option>
                 ))}
@@ -1262,7 +1281,7 @@ export function IssuePage() {
 
           {/* Team */}
           <div className="issue-panel__prop-row">
-            <div className="issue-panel__prop-label">Team</div>
+            <div className="issue-panel__prop-label">{t('issue.field.team')}</div>
             <div className="issue-panel__prop-value">
               <span className="mono page-header__crumb-key">
                 {selectedTeam.key}
@@ -1272,7 +1291,7 @@ export function IssuePage() {
 
           <div className="issue-panel__divider" />
 
-          <div className="issue-panel__section-title">Actions</div>
+          <div className="issue-panel__section-title">{t('issue.field.actions')}</div>
 
           <button
             type="button"
@@ -1280,7 +1299,7 @@ export function IssuePage() {
             onClick={handleCopyLink}
           >
             <span className="issue-panel__action-icon"><IcoCopy size={13} /></span>
-            <span>Copy link</span>
+            <span>{t('issue.action.copyLink')}</span>
           </button>
 
           <button
@@ -1292,7 +1311,7 @@ export function IssuePage() {
             }}
           >
             <span className="issue-panel__action-icon"><IcoLink size={13} /></span>
-            <span>Copy markdown link</span>
+            <span>{t('issue.action.copyMarkdownLink')}</span>
           </button>
 
           <button
@@ -1305,7 +1324,7 @@ export function IssuePage() {
             }}
           >
             <span className="issue-panel__action-icon issue-panel__action-icon--inherit"><IcoClose size={13} /></span>
-            <span>Delete</span>
+            <span>{t('issue.action.delete')}</span>
           </button>
 
           {/* In view wherever the person acted on this long page (INV-1534 / INV-1535). */}

@@ -23,6 +23,7 @@ import type {
   TeamSummary,
 } from '../board/types';
 import { mergeIssueWithPreservedComments } from '../board/utils';
+import { useT } from '../i18n';
 import { fieldChange } from '../undo/field-gesture';
 import { recordCommentGesture, recordDeleteGesture, recordFieldGesture } from '../undo/status-undo';
 import { isBugIssue, supersededPrefill, useCloseReason, type WorkResolution } from './CloseReasonDialog';
@@ -30,11 +31,6 @@ import type { ContractValues } from './ContractSection';
 import { IssueDetailDrawer } from './IssueDetailDrawer';
 import { IssueUpdateRefused, nextFor, type ShownRefusal } from './RefusalNotice';
 import { isRateLimitError, saveFailureMessage } from '../lib/rate-limit';
-
-const SAVE_ERROR = 'We could not save the issue changes. Please try again.';
-const CONFLICT_ERROR = 'The issue changed while you were editing. The latest version was reloaded; review it and retry.';
-const DELETE_ERROR = 'We could not delete the issue. Please try again.';
-const COMMENT_DELETE_ERROR = 'We could not delete the comment. Please try again.';
 
 
 /**
@@ -55,6 +51,7 @@ export function RouteIssueDrawer({ issueRef, onClose, returnFocusFallback }: {
   const [runCommentDelete] = useMutation<CommentDeleteMutationData, CommentDeleteMutationVariables>(COMMENT_DELETE_MUTATION);
   const [runIssueDelete] = useMutation<IssueDeleteMutationData, IssueDeleteMutationVariables>(ISSUE_DELETE_MUTATION);
   const { askCloseReason, closeReasonDialog } = useCloseReason();
+  const t = useT();
 
   const [localIssue, setLocalIssue] = useState<IssueSummary | null>(null);
   const [saving, setSaving] = useState(false);
@@ -107,16 +104,16 @@ export function RouteIssueDrawer({ issueRef, onClose, returnFocusFallback }: {
       // Refused for too many requests: say so, and do not spend another request refetching (INV-2406).
       if (isRateLimitError(failure)) {
         setLocalIssue(previous);
-        setError(saveFailureMessage(failure, SAVE_ERROR));
+        setError(saveFailureMessage(failure, t('issue.page.saveFailed')));
         return false;
       }
       try {
         const refreshed = await refetch();
         setLocalIssue(refreshed.data?.issue ?? previous);
-        setError(reason ?? CONFLICT_ERROR);
+        setError(reason ?? t('issue.page.conflict'));
       } catch {
         setLocalIssue(previous);
-        setError(reason ?? SAVE_ERROR);
+        setError(reason ?? t('issue.page.saveFailed'));
       }
       return false;
     } finally {
@@ -131,7 +128,7 @@ export function RouteIssueDrawer({ issueRef, onClose, returnFocusFallback }: {
     let close: { resolution?: WorkResolution; reason?: string } = {};
     if (state.type === 'CANCELED' && current.state.type !== 'CANCELED') {
       const prefill = supersededPrefill(current);
-      const answer = await askCloseReason({ title: `Cancel ${current.identifier}`, needsReason: isBugIssue(current), ...(prefill ? { prefill } : {}) });
+      const answer = await askCloseReason({ title: t('issue.confirm.cancelTitle', { identifier: current.identifier }), needsReason: isBugIssue(current), ...(prefill ? { prefill } : {}) });
       if (!answer) return;
       close = { resolution: answer.resolution, ...(answer.reason ? { reason: answer.reason } : {}) };
     }
@@ -177,7 +174,7 @@ export function RouteIssueDrawer({ issueRef, onClose, returnFocusFallback }: {
           : value,
       );
     } catch (failure) {
-      setError(saveFailureMessage(failure, SAVE_ERROR));
+      setError(saveFailureMessage(failure, t('issue.page.saveFailed')));
       throw failure;
     } finally {
       setSaving(false);
@@ -196,8 +193,8 @@ export function RouteIssueDrawer({ issueRef, onClose, returnFocusFallback }: {
         recordCommentGesture([{ commentId, issueId: current.id, issueIdentifier: current.identifier, body: deleted.body, parentCommentId: null, phase: 'deleted' }]);
       }
     } catch {
-      setError(COMMENT_DELETE_ERROR);
-      throw new Error(COMMENT_DELETE_ERROR);
+      setError(t('issue.page.commentDeleteFailed'));
+      throw new Error(t('issue.page.commentDeleteFailed'));
     } finally {
       setSaving(false);
     }
@@ -212,8 +209,8 @@ export function RouteIssueDrawer({ issueRef, onClose, returnFocusFallback }: {
       recordDeleteGesture([{ issueId: current.id, identifier: current.identifier, phase: 'deleted' }]);
       onClose();
     } catch {
-      setError(DELETE_ERROR);
-      throw new Error(DELETE_ERROR);
+      setError(t('issue.page.deleteFailed'));
+      throw new Error(t('issue.page.deleteFailed'));
     } finally {
       setSaving(false);
     }

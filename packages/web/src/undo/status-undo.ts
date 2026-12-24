@@ -1,4 +1,5 @@
 /** Session undo for status changes. One gesture is one entry. Refresh clears it. */
+import { t } from '../i18n';
 import { formatFieldChanges, type FieldUndoChange } from './field-gesture';
 
 export const STATUS_UNDO_LIMIT = 50;
@@ -301,46 +302,47 @@ export function isTextEditingTarget(target: EventTarget | null) {
   );
 }
 
-export function formatStatusMove(entry: StatusUndoEntry): string {
-  const ids = entry.changes.map((change) => change.identifier);
+function whoText(ids: string[]): string {
   const shown = ids.slice(0, 3);
   const extra = ids.length - shown.length;
-  const who = extra > 0 ? `${shown.join(', ')} and ${extra} more` : shown.join(', ');
+  return extra > 0 ? t('issue.undo.andMore', { list: shown.join(', '), count: extra }) : shown.join(', ');
+}
+
+export function formatStatusMove(entry: StatusUndoEntry): string {
+  const who = whoText(entry.changes.map((change) => change.identifier));
   const names = [...new Set(entry.changes.map((change) => change.stateName))];
-  const stateLabel = names.length === 1 ? names[0] : 'updated states';
-  return `${who} moved to ${stateLabel}`;
+  const states = names.length === 1 ? names[0]! : t('issue.undo.updatedStates');
+  return t('issue.undo.movedToStates', { who, states });
 }
 
 export function formatCommitGesture(entry: CommitUndoEntry): string {
-  const ids = entry.items.map((item) => item.identifier);
-  const shown = ids.slice(0, 3);
-  const extra = ids.length - shown.length;
-  const who = extra > 0 ? `${shown.join(', ')} and ${extra} more` : shown.join(', ');
-  return entry.items[0]?.phase === 'candidate' ? `${who} returned to candidates` : `${who} committed`;
+  const who = whoText(entry.items.map((item) => item.identifier));
+  return entry.items[0]?.phase === 'candidate'
+    ? t('issue.undo.returnedToCandidates', { who })
+    : t('issue.undo.committed', { who });
 }
 
 export function formatDeleteGesture(entry: DeleteUndoEntry): string {
-  const ids = entry.deletions.map((item) => item.identifier);
-  const shown = ids.slice(0, 3);
-  const extra = ids.length - shown.length;
-  const who = extra > 0 ? `${shown.join(', ')} and ${extra} more` : shown.join(', ');
+  const who = whoText(entry.deletions.map((item) => item.identifier));
   const first = entry.deletions[0];
-  if (first?.phase !== 'restored') return `${who} deleted`;
-  return first.origin === 'created' ? `${who} created` : `${who} restored`;
+  if (first?.phase !== 'restored') return t('issue.undo.deleted', { who });
+  return first.origin === 'created' ? t('issue.undo.created', { who }) : t('issue.undo.restored', { who });
 }
 
 export function formatCommentGesture(entry: CommentUndoEntry): string {
   const ids = [...new Set(entry.comments.map((item) => item.issueIdentifier))];
-  const where = ids.length === 1 ? `on ${ids[0]}` : `on ${ids.length} items`;
-  const count = entry.comments.length === 1 ? 'Comment' : `${entry.comments.length} comments`;
-  return entry.comments[0]?.phase === 'restored' ? `${count} ${where} posted again as new` : `${count} ${where} deleted`;
+  const where = ids.length === 1 ? t('issue.undo.onItem', { identifier: ids[0]! }) : t('issue.undo.onItems', { count: ids.length });
+  const count = t.plural('issue.undo.commentCount', entry.comments.length);
+  return entry.comments[0]?.phase === 'restored'
+    ? t('issue.undo.commentPostedAgain', { count, where })
+    : t('issue.undo.commentDeleted', { count, where });
 }
 
 export function formatLinkGesture(entry: LinkUndoEntry): string {
-  const shown = entry.links.slice(0, 3).map((item) => item.summary);
-  const extra = entry.links.length - shown.length;
-  const what = extra > 0 ? `${shown.join(', ')} and ${extra} more` : shown.join(', ');
-  return entry.links[0]?.phase === 'unlinked' ? `${what} removed` : `${what} added`;
+  const what = whoText(entry.links.map((item) => item.summary));
+  return entry.links[0]?.phase === 'unlinked'
+    ? t('issue.undo.linkRemoved', { what })
+    : t('issue.undo.linkAdded', { what });
 }
 
 function entrySize(entry: SessionUndoEntry): number {
@@ -367,7 +369,7 @@ export function formatStatusToast(toast: StatusUndoToast): string {
     return toast.message;
   }
   const move = described ? formatUndoEntry(toast.entry) : '';
-  const conflict = toast.conflicts.length > 0 ? `Could not change ${toast.conflicts.join(', ')}.` : '';
+  const conflict = toast.conflicts.length > 0 ? t('issue.undo.conflict', { conflicts: toast.conflicts.join(', ') }) : '';
   return [toast.message, move, conflict].filter(Boolean).join(' ');
 }
 
@@ -527,7 +529,7 @@ async function perform(direction: 'undo' | 'redo') {
         entry: { id: 'empty', changes: [] },
         action: 'none',
         conflicts: [],
-        message: direction === 'undo' ? 'Nothing to undo' : 'Nothing to redo',
+        message: direction === 'undo' ? t('issue.undo.nothingToUndo') : t('issue.undo.nothingToRedo'),
       },
       { undo: snapshot.undo, redo: snapshot.redo },
     );
@@ -568,7 +570,7 @@ async function perform(direction: 'undo' | 'redo') {
         entry: { id: 'unavailable', changes: [] },
         action: 'none',
         conflicts: [],
-        message: 'Open the board to undo',
+        message: t('issue.undo.openBoardToUndo'),
       },
     });
     scheduleToastDismiss();
@@ -614,7 +616,7 @@ async function performFields(
     emit({
       undo: direction === 'undo' ? [...snapshot.undo, entry].slice(-STATUS_UNDO_LIMIT) : snapshot.undo,
       redo: direction === 'redo' ? [...snapshot.redo, entry].slice(-STATUS_UNDO_LIMIT) : snapshot.redo,
-      toast: { entry: { id: 'unavailable', changes: [] }, action: 'none', conflicts: [], message: 'Undo is not ready' },
+      toast: { entry: { id: 'unavailable', changes: [] }, action: 'none', conflicts: [], message: t('issue.undo.notReady') },
     });
     scheduleToastDismiss();
     return;
@@ -658,7 +660,7 @@ async function performComments(
     emit({
       undo: direction === 'undo' ? [...snapshot.undo, entry].slice(-STATUS_UNDO_LIMIT) : snapshot.undo,
       redo: direction === 'redo' ? [...snapshot.redo, entry].slice(-STATUS_UNDO_LIMIT) : snapshot.redo,
-      toast: { entry: { id: 'unavailable', changes: [] }, action: 'none', conflicts: [], message: 'Undo is not ready' },
+      toast: { entry: { id: 'unavailable', changes: [] }, action: 'none', conflicts: [], message: t('issue.undo.notReady') },
     });
     scheduleToastDismiss();
     return;
@@ -690,7 +692,7 @@ async function performComments(
       entry: reversed.comments.length > 0 ? reversed : { id: entry.id, comments: [] },
       action: reversed.comments.length > 0 ? (direction === 'undo' ? 'redo' : 'undo') : 'none',
       conflicts: result.conflicts,
-      ...(retry.comments.length > 0 ? { message: 'Could not reach the server; try again.' } : {}),
+      ...(retry.comments.length > 0 ? { message: t('issue.undo.unreachable') } : {}),
     },
     { undo, redo },
   );
@@ -707,7 +709,7 @@ async function performLinks(
     emit({
       undo: direction === 'undo' ? [...snapshot.undo, entry].slice(-STATUS_UNDO_LIMIT) : snapshot.undo,
       redo: direction === 'redo' ? [...snapshot.redo, entry].slice(-STATUS_UNDO_LIMIT) : snapshot.redo,
-      toast: { entry: { id: 'unavailable', changes: [] }, action: 'none', conflicts: [], message: 'Undo is not ready' },
+      toast: { entry: { id: 'unavailable', changes: [] }, action: 'none', conflicts: [], message: t('issue.undo.notReady') },
     });
     scheduleToastDismiss();
     return;
@@ -739,7 +741,7 @@ async function performLinks(
       entry: reversed.links.length > 0 ? reversed : { id: entry.id, links: [] },
       action: reversed.links.length > 0 ? (direction === 'undo' ? 'redo' : 'undo') : 'none',
       conflicts: result.conflicts,
-      ...(retry.links.length > 0 ? { message: 'Could not reach the server; try again.' } : {}),
+      ...(retry.links.length > 0 ? { message: t('issue.undo.unreachable') } : {}),
     },
     { undo, redo },
   );
@@ -756,7 +758,7 @@ async function performDeletions(
     emit({
       undo: direction === 'undo' ? [...snapshot.undo, entry].slice(-STATUS_UNDO_LIMIT) : snapshot.undo,
       redo: direction === 'redo' ? [...snapshot.redo, entry].slice(-STATUS_UNDO_LIMIT) : snapshot.redo,
-      toast: { entry: { id: 'unavailable', changes: [] }, action: 'none', conflicts: [], message: 'Undo is not ready' },
+      toast: { entry: { id: 'unavailable', changes: [] }, action: 'none', conflicts: [], message: t('issue.undo.notReady') },
     });
     scheduleToastDismiss();
     return;
@@ -794,7 +796,7 @@ async function performDeletions(
       entry: reversed.deletions.length > 0 ? reversed : { id: entry.id, deletions: [] },
       action: reversed.deletions.length > 0 ? (direction === 'undo' ? 'redo' : 'undo') : 'none',
       conflicts: result.conflicts,
-      ...(retry.deletions.length > 0 ? { message: 'Could not reach the server; try again.' } : {}),
+      ...(retry.deletions.length > 0 ? { message: t('issue.undo.unreachable') } : {}),
     },
     { undo, redo },
   );
@@ -815,7 +817,7 @@ async function performCommit(
         entry: { id: 'unavailable', changes: [] },
         action: 'none',
         conflicts: [],
-        message: 'Undo commit is not ready',
+        message: t('issue.undo.commitNotReady'),
       },
     });
     scheduleToastDismiss();
