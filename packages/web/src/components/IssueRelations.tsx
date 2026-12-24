@@ -15,7 +15,7 @@ import type {
   WorkLinkMutationVariables,
 } from '../board/types';
 import { loadErrorMessage } from '../lib/apollo';
-import { stateLabel, useT, type PlainMessageKey, type Translate } from '../i18n';
+import { stateLabel, useT, type PlainMessageKey } from '../i18n';
 import { ADDABLE_RELATIONS, groupRelations, isOpenBlocker, relationLabel, relationSummary, type RelationGroup } from '../work/relations';
 import { Btn } from './Primitives';
 import { StatusIcon } from './StatusIcon';
@@ -24,12 +24,14 @@ import { recordLinkGesture } from '../undo/status-undo';
 import { Select } from './controls';
 import { InlineError } from './status';
 
-function refusalMessage(t: Translate, message: string | null | undefined): string {
-  return message?.trim() || t('issue.relations.refused');
-}
-
 /** Why a change did not go through: the server's own words, or a message the app names by key. */
 type Failure = { key: PlainMessageKey } | { text: string };
+
+/** The server's words for a refusal; when it said nothing, the message the app names by key. */
+function refusal(message: string | null | undefined): Failure {
+  const text = message?.trim();
+  return text ? { text } : { key: 'issue.relations.refused' };
+}
 
 interface IssueRelationsProps {
   issueId: string;
@@ -106,7 +108,7 @@ export function IssueRelations({ issueId, disabled = false, onOpen }: IssueRelat
         },
       });
       const payload = result?.data?.workLink;
-      if (!payload?.success) return { text: refusalMessage(t, payload?.message) };
+      if (!payload?.success) return refusal(payload?.message);
       if (payload.link) {
         recordLinkGesture([{
           linkId: payload.link.id,
@@ -180,7 +182,7 @@ export function IssueRelations({ issueId, disabled = false, onOpen }: IssueRelat
                       void run(async () => {
                         const result = await deleteLink({ variables: { id: row.linkId } });
                         const payload = result?.data?.workLinkDelete;
-                        if (!payload?.success) return { text: refusalMessage(t, payload?.message) };
+                        if (!payload?.success) return refusal(payload?.message);
                         const link = links.find((candidate) => candidate.id === row.linkId);
                         if (link) {
                           recordLinkGesture([{

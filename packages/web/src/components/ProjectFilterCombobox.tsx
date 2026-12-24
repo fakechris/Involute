@@ -53,7 +53,7 @@ export function ProjectFilterCombobox({
   totalCount = 0,
   onSelectProject,
   className = '',
-  placeholder = 'Filter projects...',
+  placeholder,
   showQuickPills = false,
   extraOptions = NO_EXTRA_OPTIONS,
   teamKey,
@@ -345,7 +345,7 @@ export function ProjectFilterCombobox({
               type="text"
               className="project-combobox__search-input"
               value={searchQuery}
-              placeholder={placeholder}
+              placeholder={placeholder ?? t('board.projectFilter.placeholder')}
               onChange={(e) => {
                 setSearchQuery(e.target.value);
                 setHighlightedIndex(0);

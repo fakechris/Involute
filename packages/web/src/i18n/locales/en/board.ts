@@ -69,6 +69,7 @@ export const board = {
   'board.projectFilter.menu': 'Project filter menu',
   'board.projectFilter.clearSearch': 'Clear search',
   'board.projectFilter.noMatch': 'No matching projects',
+  'board.projectFilter.placeholder': 'Filter projects...',
 
   // The in-place picker behind S / P / A / L (QuickPicker.tsx, INV-1087).
   'board.quickPicker.filterLabel': '{{title}} filter',
@@ -144,6 +145,9 @@ export const board = {
   'backlog.emptyTitle': 'No issues match the current backlog view.',
   'backlog.sortBy': 'Sort backlog by',
   'backlog.sortDirection': 'Sort backlog direction',
+  'backlog.saveViewPrompt': 'Save backlog view as',
+  'backlog.saveViewDefault': '{{team}} view',
+  'backlog.saveViewDefaultPlain': 'Saved view',
 
   // Bulk actions on the selected issues.
   'board.bulk.moveLabel': 'Bulk move selected issues to state',
@@ -158,6 +162,13 @@ export const board = {
   'board.bulk.removeLabelLabel': 'Bulk remove label from selected issues',
   'board.bulk.removeLabelOption': 'Remove label…',
   'board.bulk.removeLabel': 'Remove label',
+  // Why a batch left an item alone, and the line that lists what stayed open.
+  'board.bulk.skipped': '{{identifier}}: {{reason}}',
+  'board.bulk.reasonActiveClaim': 'active claim',
+  'board.bulk.reasonNeedsReason': 'resolution and reason required',
+  'board.bulk.reasonUpdateRefused': 'update refused',
+  'board.bulk.reasonCouldNotSave': 'could not save',
+  'board.bulk.keptOpen': 'Kept open — {{items}}',
 
   // The page itself (routes/BoardPage.tsx).
   'board.page.sessionEnded': 'Your session ended.',
@@ -201,4 +212,25 @@ export const board = {
   'board.page.kanbanLabel': 'Kanban board',
   'board.page.listLabel': 'Issue list',
   'board.page.completedCount': '{{done}}/{{total}} completed',
+
+  // Said outside the markup (INV-3479): what a refused or failed action tells the person, and the browser's own prompts.
+  'board.page.saveChangesFailed': 'We could not save the issue changes. Please try again.',
+  'board.page.deleteFailed': 'We could not delete the issue. Please try again.',
+  'board.page.deleteCommentFailed': 'We could not delete the comment. Please try again.',
+  'board.page.loadMoreFailed': 'We could not load more issues. Please try again.',
+  'board.page.createFailed': 'We could not create the issue. Please try again.',
+  'board.page.assigneesUpdateFailed': 'We could not update some assignees. Please try again.',
+  'board.page.labelAddFailed': 'We could not add the label to some selected issues. Please try again.',
+  'board.page.labelRemoveFailed': 'We could not remove the label from some selected issues. Please try again.',
+  'board.page.couldNotSave': 'Could not save.',
+  'board.page.cannotEdit': 'You cannot edit this issue.',
+  'board.page.stateNotOnBoard': 'That status is not on this board.',
+  'board.page.cancelFromBoard': 'Cancel from the board, where a reason is required.',
+  'board.page.statusSaveFailed': 'Could not save the status.',
+  'board.page.assigneeSaveFailed': 'Could not save the assignee.',
+  'board.page.notOnBoard': '{{identifier}} is not on this board.',
+  'board.page.saveViewPrompt': 'Save board view as',
+  'board.page.saveViewDefault': '{{team}} board view',
+  'board.page.saveViewDefaultPlain': 'Board view',
+  'board.page.viewNamePrompt': 'View name',
 } as const satisfies Record<string, MessageTemplate>;

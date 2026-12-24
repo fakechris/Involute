@@ -196,16 +196,19 @@ export function SegmentedControl<T extends string>({ options, value, onChange, '
 export interface BulkActionBarProps {
   /** Number of selected items; the bar is hidden at 0. */
   count: number;
-  /** "selected" by default; e.g. "candidates selected". */
+  /** After the count; without it the count reads "3 selected". */
   noun?: string | undefined;
   onSelectAll?: (() => void) | undefined;
+  /** "Select all" unless the page says otherwise. */
   selectAllLabel?: string | undefined;
   /** Disables Select all (everything already selected, or loading). */
   selectAllDisabled?: boolean | undefined;
   onClear: () => void;
+  /** "Clear" unless the page says otherwise. */
   clearLabel?: string | undefined;
   /** Status line under the actions (result of the last batch, an error). */
   status?: ReactNode | undefined;
+  /** "Bulk actions" unless the page says otherwise. */
   'aria-label'?: string | undefined;
   /** The batch actions, right of the count. */
   children?: ReactNode;
@@ -214,28 +217,32 @@ export interface BulkActionBarProps {
 /**
  * The one bulk bar: sticky at the bottom of PageBody, raised surface, hairline
  * border, --shadow-md, no blur. Count, Select all / Clear, then the actions.
+ * Its own words come from the language the app shows (INV-3479).
  */
 export function BulkActionBar({
   count,
-  noun = 'selected',
+  noun,
   onSelectAll,
-  selectAllLabel = 'Select all',
+  selectAllLabel,
   selectAllDisabled,
   onClear,
-  clearLabel = 'Clear',
+  clearLabel,
   status,
-  'aria-label': ariaLabel = 'Bulk actions',
+  'aria-label': ariaLabel,
   children,
 }: BulkActionBarProps) {
+  const t = useT();
   if (count <= 0) return null;
   return (
-    <section className="bulk-action-bar" aria-label={ariaLabel}>
+    <section className="bulk-action-bar" aria-label={ariaLabel ?? t('common.bulkActions')}>
       <div className="bulk-action-bar__row">
-        <strong className="bulk-action-bar__count">{count} {noun}</strong>
+        <strong className="bulk-action-bar__count">
+          {noun ? t('common.selectedCountNamed', { count, noun }) : t.plural('common.selectedCount', count)}
+        </strong>
         {onSelectAll ? (
-          <Btn variant="subtle" onClick={onSelectAll} disabled={selectAllDisabled}>{selectAllLabel}</Btn>
+          <Btn variant="subtle" onClick={onSelectAll} disabled={selectAllDisabled}>{selectAllLabel ?? t('common.selectAll')}</Btn>
         ) : null}
-        <Btn variant="ghost" onClick={onClear}>{clearLabel}</Btn>
+        <Btn variant="ghost" onClick={onClear}>{clearLabel ?? t('common.clear')}</Btn>
         {children ? <div className="bulk-action-bar__actions">{children}</div> : null}
       </div>
       {status ? <div className="bulk-action-bar__status">{status}</div> : null}

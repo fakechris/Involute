@@ -156,7 +156,7 @@ export function IcoPrio({ level, size = 14 }: { level: number; size?: number }) 
   }
   const bars = level === 2 ? 3 : level === 3 ? 2 : 1;
   return (
-    <svg width={size} height={size} viewBox="0 0 14 14" fill="none" aria-label={['', '', 'High', 'Medium', 'Low'][level]}>
+    <svg width={size} height={size} viewBox="0 0 14 14" fill="none" aria-label={priorityLabel(level)}>
       <rect x="2" y="8" width="2.2" height="4" rx="0.4" fill="currentColor" opacity={bars >= 1 ? 1 : 0.3} />
       <rect x="5.9" y="5" width="2.2" height="7" rx="0.4" fill="currentColor" opacity={bars >= 2 ? 1 : 0.3} />
       <rect x="9.8" y="2" width="2.2" height="10" rx="0.4" fill="currentColor" opacity={bars >= 3 ? 1 : 0.3} />

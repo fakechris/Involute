@@ -162,6 +162,21 @@ describe('i18n guard', () => {
     expect(words(source)).toEqual(['Finished']);
   });
 
+  it('counts what a browser dialog says, which the markup never shows', () => {
+    const source = [
+      'export function Example({ team }: Props) {',
+      '  const t = useT();',
+      '  const name = window.prompt(t("board.page.saveViewPrompt"), team ? `${team.name} view` : "Saved view");',
+      '  const sure = window.confirm("Delete this view?");',
+      '  window.alert("Saved");',
+      '  return <p>{name && sure ? "Done" : null}</p>;',
+      '}',
+    ].join('\n');
+    const words = visibleTexts('Example.tsx', source, { literalBranches: true }).filter((text) => text.trim());
+    // A template reads as its words with a space for each value, so `` `${team.name} view` `` is "  view".
+    expect(words).toEqual(['  view', 'Saved view', 'Delete this view?', 'Saved', 'Done']);
+  });
+
   it('reads a source as code when looking for a message key, so a comment is not a use', () => {
     const source = [
       "// t('common.onlyInAComment')",

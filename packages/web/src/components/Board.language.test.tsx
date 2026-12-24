@@ -26,8 +26,10 @@ import { ActorBadge } from './ActorBadge';
 import { BoardLoadMoreNotice } from './BoardLoadMoreNotice';
 import { BugSlaBadge } from './BugSlaBadge';
 import { ResolutionSelect } from './CloseReasonDialog';
+import { IcoPrio } from './Icons';
 import { IssueCard } from './IssueCard';
-import { QueryErrorState } from './status';
+import { ProjectFilterCombobox } from './ProjectFilterCombobox';
+import { BulkActionBar, QueryErrorState } from './status';
 import { WorkFilterBar } from './WorkFilterBar';
 
 // INV-3479: the board reads in English or 简体中文. Every other test runs in
@@ -135,6 +137,47 @@ describe('the board in Chinese', () => {
     cleanup();
     render(<ActorBadge actor={null} />);
     expect(screen.getByText('未知作者')).toBeInTheDocument();
+  });
+
+  it('counts what is selected and names the bulk buttons, unless the page names them', () => {
+    setLocale('zh-CN');
+    render(
+      <BulkActionBar count={3} onSelectAll={vi.fn()} onClear={vi.fn()}>
+        <span>移到…</span>
+      </BulkActionBar>,
+    );
+    const bar = screen.getByRole('region', { name: '批量操作' });
+    expect(within(bar).getByText('已选 3 项')).toBeInTheDocument();
+    expect(within(bar).getByRole('button', { name: '全选' })).toBeInTheDocument();
+    expect(within(bar).getByRole('button', { name: '清除' })).toBeInTheDocument();
+
+    cleanup();
+    render(<BulkActionBar count={1} onClear={vi.fn()} clearLabel="Clear selection (2)" />);
+    expect(screen.getByText('已选 1 项')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Clear selection (2)' })).toBeInTheDocument();
+  });
+
+  it('keeps the bulk bar\'s English as it was, and reads again after a switch', () => {
+    render(<BulkActionBar count={3} onSelectAll={vi.fn()} onClear={vi.fn()} />);
+    const bar = screen.getByRole('region', { name: 'Bulk actions' });
+    expect(within(bar).getByText('3 selected')).toBeInTheDocument();
+    expect(within(bar).getByRole('button', { name: 'Select all' })).toBeInTheDocument();
+    expect(within(bar).getByRole('button', { name: 'Clear' })).toBeInTheDocument();
+
+    act(() => setLocale('zh-CN'));
+    expect(screen.getByRole('region', { name: '批量操作' })).toBeInTheDocument();
+    expect(screen.getByText('已选 3 项')).toBeInTheDocument();
+  });
+
+  it('names a priority icon and the project filter\'s search box', () => {
+    setLocale('zh-CN');
+    const { container } = render(<IcoPrio level={3} />);
+    expect(container.querySelector('svg')).toHaveAttribute('aria-label', '中');
+
+    cleanup();
+    render(<ProjectFilterCombobox projects={[]} selectedProjectKey={null} onSelectProject={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: '按项目筛选' }));
+    expect(screen.getByPlaceholderText('筛选项目…')).toBeInTheDocument();
   });
 
   it('reads again in the other language when the person switches', () => {

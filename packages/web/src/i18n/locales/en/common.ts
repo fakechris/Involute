@@ -18,4 +18,8 @@ export const common = {
   'common.no': 'No',
   'common.openIdentifier': 'Open {{identifier}}',
   'common.requestFailedRetry': 'The request failed. Try again to reload this list.',
+  'common.selectAll': 'Select all',
+  'common.bulkActions': 'Bulk actions',
+  'common.selectedCount': { one: '{{count}} selected', other: '{{count}} selected' },
+  'common.selectedCountNamed': '{{count}} {{noun}}',
 } as const satisfies Record<string, MessageTemplate>;

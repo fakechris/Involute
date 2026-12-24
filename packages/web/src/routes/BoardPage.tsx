@@ -171,10 +171,6 @@ import { boardRefreshKey, nextColumnLoad, readColumnLoads, useColumnIssues, useU
 
 const ISSUE_PAGE_SIZE = 200;
 export const BOARD_SEARCH_DEBOUNCE_MS = 250;
-const ERROR_MESSAGE = 'We could not save the issue changes. Please try again.';
-const ISSUE_DELETE_ERROR_MESSAGE = 'We could not delete the issue. Please try again.';
-const COMMENT_DELETE_ERROR_MESSAGE = 'We could not delete the comment. Please try again.';
-const LOAD_MORE_ISSUES_ERROR_MESSAGE = 'We could not load more issues. Please try again.';
 const DND_ACTIVATION_DISTANCE = 1;
 const EMPTY_LABELS: BoardPageQueryData['issueLabels']['nodes'] = [];
 const EMPTY_ISSUES: IssueSummary[] = [];
@@ -1505,7 +1501,7 @@ export function BoardPage() {
           mergeBoardPageQueryResults(previousResult, fetchMoreResult),
       });
     } catch {
-      setLoadMoreIssuesError(LOAD_MORE_ISSUES_ERROR_MESSAGE);
+      setLoadMoreIssuesError(t('board.page.loadMoreFailed'));
     } finally {
       setIsLoadingMoreIssues(false);
     }
@@ -1644,11 +1640,11 @@ export function BoardPage() {
     const issuesToUpdate = requested.filter((issue) => {
       if (targetState.type !== 'CANCELED') return true;
       if (issue.claim && new Date(issue.claim.leaseUntil).getTime() > Date.now()) {
-        skipped.push(`${issue.identifier}: active claim`);
+        skipped.push(t('board.bulk.skipped', { identifier: issue.identifier, reason: t('board.bulk.reasonActiveClaim') }));
         return false;
       }
       if (issue.state.type !== 'CANCELED' && !close[issue.id]) {
-        skipped.push(`${issue.identifier}: resolution and reason required`);
+        skipped.push(t('board.bulk.skipped', { identifier: issue.identifier, reason: t('board.bulk.reasonNeedsReason') }));
         return false;
       }
       return true;
@@ -1713,7 +1709,7 @@ export function BoardPage() {
         });
         return;
       }
-      skipped.push(`${issue.identifier}: ${result.status === 'fulfilled' ? result.value.data?.issueUpdate.message ?? 'update refused' : 'could not save'}`);
+      skipped.push(t('board.bulk.skipped', { identifier: issue.identifier, reason: result.status === 'fulfilled' ? (result.value.data?.issueUpdate.message ?? t('board.bulk.reasonUpdateRefused')) : t('board.bulk.reasonCouldNotSave') }));
     });
 
     setIssueOverrides((currentOverrides) => {
@@ -1758,7 +1754,7 @@ export function BoardPage() {
     setBulkTargetStateId('');
 
     if (skipped.length > 0) {
-      setMutationError(`Kept open — ${skipped.join('; ')}`);
+      setMutationError(t('board.bulk.keptOpen', { items: skipped.join('; ') }));
     }
     return requested.filter((issue) => !returnedById.has(issue.id)).map((issue) => issue.id);
   }
@@ -1852,7 +1848,7 @@ export function BoardPage() {
     recordFieldGesture(bulkFieldChanges(issuesToUpdate, results, previousIssuesById, { assigneeId: nextAssigneeId }));
 
     if (hadFailure) {
-      setMutationError('We could not update some assignees. Please try again.');
+      setMutationError(t('board.page.assigneesUpdateFailed'));
     }
   }
 
@@ -1962,7 +1958,7 @@ export function BoardPage() {
     recordFieldGesture(bulkFieldChanges(issuesToUpdate, results, previousIssuesById));
 
     if (hadFailure) {
-      setMutationError('We could not add the label to some selected issues. Please try again.');
+      setMutationError(t('board.page.labelAddFailed'));
     }
   }
 
@@ -2069,7 +2065,7 @@ export function BoardPage() {
     recordFieldGesture(bulkFieldChanges(issuesToUpdate, results, previousIssuesById));
 
     if (hadFailure) {
-      setMutationError('We could not remove the label from some selected issues. Please try again.');
+      setMutationError(t('board.page.labelRemoveFailed'));
     }
   }
 
@@ -2171,7 +2167,7 @@ export function BoardPage() {
       return;
     }
 
-    const viewName = window.prompt('Save board view as', selectedTeam ? `${selectedTeam.name} board view` : 'Board view');
+    const viewName = window.prompt(t('board.page.saveViewPrompt'), selectedTeam ? t('board.page.saveViewDefault', { team: selectedTeam.name }) : t('board.page.saveViewDefaultPlain'));
     const trimmedName = viewName?.trim();
 
     if (!trimmedName) {
@@ -2279,7 +2275,7 @@ export function BoardPage() {
       setIssueOverrides((currentOverrides) =>
         replaceIssueOverride(currentOverrides, issue.id, previousOverride ?? null),
       );
-      setMutationError(refusal ?? saveFailureMessage(mutationIssue, ERROR_MESSAGE));
+      setMutationError(refusal ?? saveFailureMessage(mutationIssue, t('board.page.saveChangesFailed')));
       void refetch();
       throw mutationIssue;
     } finally {
@@ -2319,7 +2315,7 @@ export function BoardPage() {
   async function askToCancel(closing: IssueSummary[]): Promise<Record<string, CloseReason> | null> {
     if (closing.length > 1) return askBatchCloseReason(closing);
     const answer = await askCloseReason({
-      title: closing.length === 1 ? `Cancel ${closing[0]!.identifier}` : `Cancel ${closing.length} items`,
+      title: closing.length === 1 ? t('close.title.one', { identifier: closing[0]!.identifier }) : t('close.batch.title', { count: closing.length }),
       needsReason: closing.some(isBugIssue),
       // An item replaced by other work arrives with its resolution and reason filled in (INV-1498).
       ...(closing.length === 1 && supersededPrefill(closing[0]!) ? { prefill: supersededPrefill(closing[0]!)! } : {}),
@@ -2447,7 +2443,7 @@ export function BoardPage() {
       setIssueOverrides((currentOverrides) =>
         replaceIssueOverride(currentOverrides, issue.id, previousOverride ?? null),
       );
-      setMutationError(saveFailureMessage(mutationIssue, ERROR_MESSAGE));
+      setMutationError(saveFailureMessage(mutationIssue, t('board.page.saveChangesFailed')));
       throw mutationIssue;
     } finally {
       setIsSavingState(false);
@@ -2480,8 +2476,8 @@ export function BoardPage() {
       setDragOriginStateId(null);
       recordDeleteGesture([{ issueId: issue.id, identifier: issue.identifier, phase: 'deleted' }]);
     } catch {
-      setMutationError(ISSUE_DELETE_ERROR_MESSAGE);
-      throw new Error(ISSUE_DELETE_ERROR_MESSAGE);
+      setMutationError(t('board.page.deleteFailed'));
+      throw new Error(t('board.page.deleteFailed'));
     } finally {
       setIsSavingState(false);
     }
@@ -2517,8 +2513,8 @@ export function BoardPage() {
         recordCommentGesture([{ commentId, issueId: issue.id, issueIdentifier: issue.identifier, body: deleted.body, parentCommentId: null, phase: 'deleted' }]);
       }
     } catch {
-      setMutationError(COMMENT_DELETE_ERROR_MESSAGE);
-      throw new Error(COMMENT_DELETE_ERROR_MESSAGE);
+      setMutationError(t('board.page.deleteCommentFailed'));
+      throw new Error(t('board.page.deleteCommentFailed'));
     } finally {
       setIsSavingState(false);
     }
@@ -2553,7 +2549,7 @@ export function BoardPage() {
       });
 
       if (!result.data?.issueCreate.success || !result.data.issueCreate.issue) {
-        setCreateError(result.data?.issueCreate.message ?? 'We could not create the issue. Please try again.');
+        setCreateError(result.data?.issueCreate.message ?? t('board.page.createFailed'));
         return;
       }
       rememberPlacement(selectedTeam.key, createPlacement);
@@ -2578,7 +2574,7 @@ export function BoardPage() {
         setIsCreateOpen(false);
       }
     } catch {
-      setCreateError('We could not create the issue. Please try again.');
+      setCreateError(t('board.page.createFailed'));
     } finally {
       setIsSavingState(false);
     }
@@ -2620,7 +2616,7 @@ export function BoardPage() {
       });
 
       if (!result.data?.issueCreate.success || !result.data.issueCreate.issue) {
-        setMutationError(result.data?.issueCreate.message ?? 'We could not create the issue. Please try again.');
+        setMutationError(result.data?.issueCreate.message ?? t('board.page.createFailed'));
         return;
       }
 
@@ -2636,7 +2632,7 @@ export function BoardPage() {
       setFocusedIssueId(newIssue.id);
       recordDeleteGesture([{ issueId: newIssue.id, identifier: newIssue.identifier, phase: 'restored', origin: 'created' }]);
     } catch {
-      setMutationError('We could not create the issue. Please try again.');
+      setMutationError(t('board.page.createFailed'));
     } finally {
       setIsSavingState(false);
     }
@@ -3085,7 +3081,7 @@ export function BoardPage() {
   ) : null;
 
   const userName = (userId: string) => {
-    if (userId === 'unassigned') return 'Unassigned';
+    if (userId === 'unassigned') return t('assignee.unassigned');
     const user = users.find((candidate) => candidate.id === userId);
     return user?.name ?? user?.email ?? userId;
   };
@@ -3252,7 +3248,7 @@ export function BoardPage() {
               if (view) { dispatchApplyBoardView({ state: view.state, viewId: view.id }); }
             }}
             onSave={() => {
-              const name = window.prompt('View name');
+              const name = window.prompt(t('board.page.viewNamePrompt'));
               if (!name) return;
               const nextView: SavedBoardView = { id: crypto.randomUUID(), name, state: { ...boardViewState } };
               const nextViews = [...savedBoardViews, nextView];
@@ -3386,7 +3382,7 @@ export function BoardPage() {
       });
       const payload = result.data?.issueUpdate;
       if (!payload?.success || !payload.issue) {
-        const message = payload?.message ?? 'Could not save.';
+        const message = payload?.message ?? t('board.page.couldNotSave');
         const conflict = isRevisionConflict(message);
         return { ok: false, conflict, message, server: conflict ? await loadPeekServerCopy(request.issueId) : null };
       }
@@ -3410,7 +3406,7 @@ export function BoardPage() {
       }
       return { ok: true, revision: returned.revision, description: returned.description ?? request.text };
     } catch (caught) {
-      const message = caught instanceof Error ? caught.message : 'Could not save.';
+      const message = caught instanceof Error ? caught.message : t('board.page.couldNotSave');
       const conflict = isRevisionConflict(message);
       return { ok: false, conflict, message, server: conflict ? await loadPeekServerCopy(request.issueId) : null };
     }
@@ -3418,14 +3414,14 @@ export function BoardPage() {
 
   async function savePeekField(patch: { stateId?: string; assigneeId?: string | null }): Promise<{ revision: number; description: string } | { message: string }> {
     const issue = peekIssue;
-    if (!issue || !canWriteTeam) return { message: 'You cannot edit this issue.' };
+    if (!issue || !canWriteTeam) return { message: t('board.page.cannotEdit') };
     try {
       if (patch.stateId && patch.stateId !== issue.state.id) {
         const state = selectedTeam?.states.nodes.find((item) => item.id === patch.stateId) ?? null;
-        if (!state) return { message: 'That status is not on this board.' };
-        if (state.type === 'CANCELED') return { message: 'Cancel from the board, where a reason is required.' };
+        if (!state) return { message: t('board.page.stateNotOnBoard') };
+        if (state.type === 'CANCELED') return { message: t('board.page.cancelFromBoard') };
         const updated = await persistIssueUpdate(issue, { stateId: patch.stateId }, (current) => ({ ...current, state }));
-        if (!updated) return { message: 'Could not save the status.' };
+        if (!updated) return { message: t('board.page.statusSaveFailed') };
         return { revision: updated.revision, description: updated.description ?? peekSessionRef.current.drafts[issue.id]?.savedText ?? '' };
       }
       if (patch.assigneeId !== undefined && patch.assigneeId !== (issue.assignee?.id ?? null)) {
@@ -3434,12 +3430,12 @@ export function BoardPage() {
           ...current,
           assignee: assigneeId ? users.find((user) => user.id === assigneeId) ?? null : null,
         }));
-        if (!updated) return { message: 'Could not save the assignee.' };
+        if (!updated) return { message: t('board.page.assigneeSaveFailed') };
         return { revision: updated.revision, description: updated.description ?? peekSessionRef.current.drafts[issue.id]?.savedText ?? '' };
       }
       return { revision: issue.revision, description: issue.description ?? peekSessionRef.current.drafts[issue.id]?.savedText ?? '' };
     } catch (caught) {
-      const message = caught instanceof Error ? caught.message : 'Could not save.';
+      const message = caught instanceof Error ? caught.message : t('board.page.couldNotSave');
       if (isRevisionConflict(message)) {
         const server = await loadPeekServerCopy(issue.id);
         if (server) return server;
@@ -3452,7 +3448,7 @@ export function BoardPage() {
     if (!peekParent) return;
     const onBoard = boardVisibleIssues.find((item) => item.id === peekParent.id);
     if (!onBoard) {
-      setPeekAsideNote(`${peekParent.identifier} is not on this board.`);
+      setPeekAsideNote(t('board.page.notOnBoard', { identifier: peekParent.identifier }));
       setSearchParams((prev) => {
         const next = new URLSearchParams(prev);
         next.set('issue', peekParent.identifier);
@@ -3593,7 +3589,7 @@ export function BoardPage() {
             <section className="board-grid" aria-label={t('board.page.kanbanLabel')}>
               {columns.map((column) => (
                 <Column
-                  key={column.name}
+                  key={column.stateId}
                   title={column.name}
                   stateId={column.stateId}
                   focusedIssueId={focusedIssueId}

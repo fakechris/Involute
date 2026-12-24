@@ -71,6 +71,7 @@ export const board: Record<keyof typeof english, MessageTemplate> = {
   'board.projectFilter.menu': '项目筛选菜单',
   'board.projectFilter.clearSearch': '清除搜索',
   'board.projectFilter.noMatch': '没有匹配的项目',
+  'board.projectFilter.placeholder': '筛选项目…',
 
   // The in-place picker behind S / P / A / L (QuickPicker.tsx, INV-1087).
   'board.quickPicker.filterLabel': '{{title}}筛选',
@@ -146,6 +147,9 @@ export const board: Record<keyof typeof english, MessageTemplate> = {
   'backlog.emptyTitle': '没有工单符合当前的待办视图。',
   'backlog.sortBy': '待办排序依据',
   'backlog.sortDirection': '待办排序方向',
+  'backlog.saveViewPrompt': '待办视图另存为',
+  'backlog.saveViewDefault': '{{team}} 视图',
+  'backlog.saveViewDefaultPlain': '保存的视图',
 
   // Bulk actions on the selected issues.
   'board.bulk.moveLabel': '批量把所选工单移到状态',
@@ -160,6 +164,12 @@ export const board: Record<keyof typeof english, MessageTemplate> = {
   'board.bulk.removeLabelLabel': '批量移除所选工单的标签',
   'board.bulk.removeLabelOption': '移除标签…',
   'board.bulk.removeLabel': '移除标签',
+  'board.bulk.skipped': '{{identifier}}：{{reason}}',
+  'board.bulk.reasonActiveClaim': '有生效的认领',
+  'board.bulk.reasonNeedsReason': '需要填写解决原因和说明',
+  'board.bulk.reasonUpdateRefused': '更新被拒绝',
+  'board.bulk.reasonCouldNotSave': '无法保存',
+  'board.bulk.keptOpen': '这些条目保持打开 — {{items}}',
 
   // The page itself (routes/BoardPage.tsx).
   'board.page.sessionEnded': '会话已结束。',
@@ -203,4 +213,23 @@ export const board: Record<keyof typeof english, MessageTemplate> = {
   'board.page.kanbanLabel': '看板',
   'board.page.listLabel': '工单列表',
   'board.page.completedCount': '{{done}}/{{total}} 已完成',
+  'board.page.saveChangesFailed': '没能保存工单的修改。请重试。',
+  'board.page.deleteFailed': '没能删除工单。请重试。',
+  'board.page.deleteCommentFailed': '没能删除评论。请重试。',
+  'board.page.loadMoreFailed': '没能加载更多工单。请重试。',
+  'board.page.createFailed': '没能新建工单。请重试。',
+  'board.page.assigneesUpdateFailed': '没能更新部分经办人。请重试。',
+  'board.page.labelAddFailed': '没能给部分所选工单加上标签。请重试。',
+  'board.page.labelRemoveFailed': '没能从部分所选工单移除标签。请重试。',
+  'board.page.couldNotSave': '无法保存。',
+  'board.page.cannotEdit': '你不能修改这张工单。',
+  'board.page.stateNotOnBoard': '这个状态不在看板上。',
+  'board.page.cancelFromBoard': '请在看板上取消，那里需要填写原因。',
+  'board.page.statusSaveFailed': '没能保存状态。',
+  'board.page.assigneeSaveFailed': '没能保存经办人。',
+  'board.page.notOnBoard': '{{identifier}} 不在这个看板上。',
+  'board.page.saveViewPrompt': '看板视图另存为',
+  'board.page.saveViewDefault': '{{team}} 看板视图',
+  'board.page.saveViewDefaultPlain': '看板视图',
+  'board.page.viewNamePrompt': '视图名称',
 };

@@ -3,6 +3,7 @@ import type { MessageTemplate } from '@turnkeyai/involute-shared/messages';
 /** Closing work without doing it: the reason dialog for one item and for a batch (INV-1118, INV-1930). */
 export const close = {
   'close.batch.title': 'Cancel {{count}} items',
+  'close.title.one': 'Cancel {{identifier}}',
   'close.eyebrow': 'Close without doing it',
   'close.reason.ariaLabel': 'Close reason',
   'close.keepOpen': 'Keep open',

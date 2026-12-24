@@ -7,6 +7,7 @@ import { formatNotificationType } from '../work/notification-labels';
 import { resolutionLabel, resolutionOptions } from '../work/resolution';
 import { groupRelations, relationSummary, ADDABLE_RELATIONS } from '../work/relations';
 import { LOCALE_STORAGE_KEY, resetLocaleForTests, setLocale } from './locale';
+import { t } from './messages';
 import { stateLabel } from './state-label';
 import { kindBadgeLabel, kindLabel, priorityLabel, workTypeLabel } from './work-labels';
 
@@ -31,6 +32,8 @@ describe('labels in English', () => {
     expect(stateLabel({ name: 'In Progress', type: 'STARTED' })).toBe('In Progress');
     expect(formatNotificationType('work.committed')).toBe('Candidate committed');
     expect(formatNotificationType('some.new_kind')).toBe('Some New_kind');
+    // Types that used to be named by their parts ("Comment Mentioned").
+    expect(formatNotificationType('comment.mentioned')).toBe('Mentioned in a comment');
   });
 
   it('keep a name the team chose and one the app does not know', () => {
@@ -77,6 +80,16 @@ describe('labels in Chinese', () => {
     expect(formatNotificationType('work.committed')).toBe('候选已承诺');
     expect(formatNotificationType('work.rejected')).toBe('候选已拒绝');
     expect(formatNotificationType('bug.sla_breached')).toBe('缺陷时限已超期');
+    expect(formatNotificationType('comment.mentioned')).toBe('评论中提到了你');
+    expect(formatNotificationType('incident.declared')).toBe('已申报事故');
+    expect(formatNotificationType('some.new_kind')).toBe('Some New_kind');
+  });
+
+  it('say what a batch left alone, why it stayed open, and how one item is cancelled', () => {
+    expect(t('board.bulk.skipped', { identifier: 'INV-1', reason: t('board.bulk.reasonActiveClaim') })).toBe('INV-1：有生效的认领');
+    expect(t('board.bulk.keptOpen', { items: 'INV-1：有生效的认领' })).toBe('这些条目保持打开 — INV-1：有生效的认领');
+    expect(t('close.title.one', { identifier: 'INV-12' })).toBe('取消 INV-12');
+    expect(t('board.page.notOnBoard', { identifier: 'INV-7' })).toBe('INV-7 不在这个看板上。');
   });
 
   it('name relation groups, and keep the undo bar in English as before', () => {

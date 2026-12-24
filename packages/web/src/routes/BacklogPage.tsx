@@ -194,7 +194,7 @@ export function BacklogPage({
       return;
     }
 
-    const viewName = window.prompt('Save backlog view as', selectedTeam ? `${selectedTeam.name} view` : 'Saved view');
+    const viewName = window.prompt(t('backlog.saveViewPrompt'), selectedTeam ? t('backlog.saveViewDefault', { team: selectedTeam.name }) : t('backlog.saveViewDefaultPlain'));
     const trimmedName = viewName?.trim();
 
     if (!trimmedName) {
@@ -240,7 +240,7 @@ export function BacklogPage({
 
   const teamStates = selectedTeam?.states.nodes ?? [];
   const userName = (userId: string) => {
-    if (userId === 'unassigned') return 'Unassigned';
+    if (userId === 'unassigned') return t('assignee.unassigned');
     const user = users.find((candidate) => candidate.id === userId);
     return user?.name ?? user?.email ?? userId;
   };

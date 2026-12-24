@@ -34,6 +34,14 @@ const TYPE_MESSAGE: Record<string, PlainMessageKey> = {
   'executor.exhausted': 'notification.type.executorExhausted',
   'contract.amendment_accepted': 'notification.type.contractAmendmentAccepted',
   'contract.amendment_rejected': 'notification.type.contractAmendmentRejected',
+  'agent.request_input_required': 'notification.type.agentRequestInputRequired',
+  'comment.mentioned': 'notification.type.commentMentioned',
+  'incident.declared': 'notification.type.incidentDeclared',
+  'needinfo.answered': 'notification.type.needinfoAnswered',
+  'needinfo.requested': 'notification.type.needinfoRequested',
+  'policy.completed': 'notification.type.policyCompleted',
+  'work.claim_released': 'notification.type.workClaimReleased',
+  'work.scheduled_run': 'notification.type.workScheduledRun',
 };
 
 /** A notification type in words, for Activity and the notification bell (INV-2135). */

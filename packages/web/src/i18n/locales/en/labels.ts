@@ -120,4 +120,13 @@ export const labels = {
   'notification.type.executorExhausted': 'Agent gave up after all attempts',
   'notification.type.contractAmendmentAccepted': 'Contract change accepted',
   'notification.type.contractAmendmentRejected': 'Contract change declined',
+  // Types the generic name used to spell out of the type's own parts (INV-3479).
+  'notification.type.agentRequestInputRequired': 'Agent asked for information',
+  'notification.type.commentMentioned': 'Mentioned in a comment',
+  'notification.type.incidentDeclared': 'Incident declared',
+  'notification.type.needinfoAnswered': 'Information request answered',
+  'notification.type.needinfoRequested': 'Information requested',
+  'notification.type.policyCompleted': 'Finished by the autonomy policy',
+  'notification.type.workClaimReleased': 'Agent claim released',
+  'notification.type.workScheduledRun': 'Scheduled round ran',
 } as const satisfies Record<string, MessageTemplate>;

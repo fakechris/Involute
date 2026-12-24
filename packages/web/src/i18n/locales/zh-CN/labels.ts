@@ -121,4 +121,12 @@ export const labels: Record<keyof typeof english, MessageTemplate> = {
   'notification.type.executorExhausted': '智能体尝试全部失败后已放弃',
   'notification.type.contractAmendmentAccepted': '合同修改已批准',
   'notification.type.contractAmendmentRejected': '合同修改已拒绝',
+  'notification.type.agentRequestInputRequired': '智能体请求你补充信息',
+  'notification.type.commentMentioned': '评论中提到了你',
+  'notification.type.incidentDeclared': '已申报事故',
+  'notification.type.needinfoAnswered': '请求的信息已答复',
+  'notification.type.needinfoRequested': '请求信息',
+  'notification.type.policyCompleted': '自主策略已办结',
+  'notification.type.workClaimReleased': '认领已释放',
+  'notification.type.workScheduledRun': '定时任务跑完一轮',
 };

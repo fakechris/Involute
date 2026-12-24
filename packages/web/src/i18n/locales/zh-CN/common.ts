@@ -18,5 +18,9 @@ export const common: Record<keyof typeof english, MessageTemplate> = {
   'common.no': '否',
   'common.openIdentifier': '打开 {{identifier}}',
   'common.requestFailedRetry': '请求失败。请重试以重新加载这个列表。',
+  'common.selectAll': '全选',
+  'common.bulkActions': '批量操作',
+  'common.selectedCount': { other: '已选 {{count}} 项' },
+  'common.selectedCountNamed': '已选 {{count}} {{noun}}',
   'common.cancel': '取消',
 };
