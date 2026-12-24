@@ -287,7 +287,7 @@ describe('admitting a person from any provider (INV-1288)', () => {
     await prisma.workspaceSettings.upsert({
       where: { id: 'workspace' },
       create: { id: 'workspace', approvedDomains: ['example.com'], defaultTeamIds: [], membersCanCreateTeams: false, membersCanInvite: false },
-      update: { approvedDomains: ['example.com'] },
+      update: { approvedDomains: ['example.com'], authProvider: null, onboardedAt: null },
     });
   });
 
@@ -450,7 +450,7 @@ describe('one policy, every sign-in line (INV-1288)', () => {
     await prisma.workspaceSettings.upsert({
       where: { id: 'workspace' },
       create: { id: 'workspace', approvedDomains: ['example.com'], defaultTeamIds: [], membersCanCreateTeams: false, membersCanInvite: false },
-      update: { approvedDomains: ['example.com'] },
+      update: { approvedDomains: ['example.com'], authProvider: null, onboardedAt: null },
     });
   });
 
