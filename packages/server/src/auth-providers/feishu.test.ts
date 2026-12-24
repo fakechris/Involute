@@ -132,6 +132,45 @@ describe('the Feishu sign-in line', () => {
     expect((rejection as SignInRefusedError).reason).toBe('email_required');
   });
 
+  describe('an address Feishu does not verify', () => {
+    const contactOnly = { code: 0, data: { email: 'Boss@Example.com', name: '某人', union_id: 'on-1' } };
+
+    it('does not sign anybody in by itself', async () => {
+      stubFeishu({
+        userInfo: contactOnly,
+        directory: { code: 0, data: { user: { union_id: 'on-1', email: 'boss@example.com' } } },
+      });
+
+      const rejection = await createFeishuAuthProvider(configuration)
+        .completeSignIn('the-code')
+        .catch((error: unknown) => error);
+
+      expect(rejection).toBeInstanceOf(SignInRefusedError);
+      expect((rejection as SignInRefusedError).reason).toBe('email_unverified');
+    });
+
+    it('gives way to the organisation mailbox on the directory record', async () => {
+      stubFeishu({
+        userInfo: contactOnly,
+        directory: { code: 0, data: { user: { union_id: 'on-1', enterprise_email: 'dir@example.com' } } },
+      });
+
+      const profile = await createFeishuAuthProvider(configuration).completeSignIn('the-code');
+
+      expect(profile.email).toBe('dir@example.com');
+    });
+
+    it('counts when the deployment says its organisation controls it', async () => {
+      stubFeishu({ userInfo: contactOnly });
+
+      const profile = await createFeishuAuthProvider({ ...configuration, trustContactEmail: true }).completeSignIn(
+        'the-code',
+      );
+
+      expect(profile.email).toBe('boss@example.com');
+    });
+  });
+
   it('exchanges the code at the Lark accounts domain when asked', async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
@@ -140,7 +179,7 @@ describe('the Feishu sign-in line', () => {
         return Response.json({ code: 0, access_token: 'user-token' });
       }
       if (url === 'https://open.larksuite.com/open-apis/authen/v1/user_info') {
-        return Response.json({ code: 0, data: { email: 'a@example.com', name: 'A', union_id: 'on-1' } });
+        return Response.json({ code: 0, data: { enterprise_email: 'a@example.com', name: 'A', union_id: 'on-1' } });
       }
 
       throw new Error(`unexpected fetch: ${url}`);

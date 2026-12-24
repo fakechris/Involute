@@ -14,12 +14,13 @@
  * developer, so one Feishu person is one Involute person. `open_id` is per-app
  * and is deliberately not used as the subject.
  *
- * The workspace keys people by email (docs/permissions.md §1). `user_info`
- * carries `enterprise_email` and `email` only when the app holds the email
- * permissions; the directory record is read as a fallback (it needs the
- * directory permission and a contact range that covers the person), the same
- * shape as the DingTalk line. A person with no address at all is refused with
- * `email_required`, which the guide says plainly.
+ * The workspace keys people by email (docs/permissions.md §1), so the address
+ * decides which account a person opens. The organisation mailbox
+ * (`enterprise_email`) comes first, from `user_info` or else from the
+ * directory record. The contact address (`email`) is not verified by Feishu,
+ * so it counts only with `FEISHU_TRUST_CONTACT_EMAIL=true`; a person who has
+ * nothing else is refused with `email_unverified`. A person with no address at
+ * all is refused with `email_required`. The guide says both plainly.
  */
 
 import {
@@ -28,6 +29,7 @@ import {
   feishuAccountsBase,
   feishuApiBase,
   pickFeishuEmail,
+  type FeishuDirectoryUser,
 } from '../feishu/client.js';
 import { SignInRefusedError } from '../workspace-access.js';
 import type { AuthProvider, AuthProviderProfile } from './types.js';
@@ -40,6 +42,8 @@ export interface FeishuConfiguration {
   scopes: string[];
   /** `feishu.cn` (default) or `larksuite.com` for the international edition. */
   domain?: string | null;
+  /** Whether the contact address, which Feishu does not verify, may sign a person in. */
+  trustContactEmail?: boolean;
 }
 
 const FEISHU_FETCH_TIMEOUT_MS = 10_000;
@@ -157,13 +161,19 @@ export async function exchangeFeishuCodeForUserProfile(
     throw new Error('Feishu user info response is missing union_id.');
   }
 
-  const profileEmail = pickFeishuEmail(user);
-  // `user_info` only carries an address when the app holds the email
-  // permissions; the directory record is the fallback.
-  const email = profileEmail ?? (await fetchFeishuDirectoryEmail(configuration, unionId));
+  // The organisation mailbox first, wherever it can be read; the contact
+  // address of the profile last, and only when the deployment trusts it.
+  let email = pickFeishuEmail(user);
+  let unverified = Boolean(user.email?.trim());
 
   if (!email) {
-    throw new SignInRefusedError('email_required');
+    const directoryUser = await fetchFeishuDirectoryUser(configuration, unionId);
+    email = directoryUser?.email ?? pickFeishuEmail(user, configuration.trustContactEmail);
+    unverified ||= directoryUser?.emailUnverified ?? false;
+  }
+
+  if (!email) {
+    throw new SignInRefusedError(unverified ? 'email_unverified' : 'email_required');
   }
 
   return {
@@ -175,25 +185,25 @@ export async function exchangeFeishuCodeForUserProfile(
 }
 
 /**
- * Read the directory email for a person by `union_id`.
+ * Read the directory record of a person by `union_id`.
  *
  * Any failure here (permission not granted, person outside the contact range,
- * network, unexpected payload) returns null so the caller can refuse with
- * `email_required` instead of surfacing a provider error.
+ * network, unexpected payload) returns null so the caller can refuse with a
+ * reason the guide explains instead of surfacing a provider error.
  */
-async function fetchFeishuDirectoryEmail(
+async function fetchFeishuDirectoryUser(
   configuration: FeishuConfiguration,
   unionId: string,
-): Promise<string | null> {
+): Promise<FeishuDirectoryUser | null> {
   try {
     const client = new FeishuClient({
       appId: configuration.appId!,
       appSecret: configuration.appSecret!,
+      trustContactEmail: configuration.trustContactEmail ?? false,
       ...(configuration.domain ? { domain: configuration.domain } : {}),
     });
-    const user = await client.getUserByUnionId(unionId);
 
-    return user?.email ?? null;
+    return await client.getUserByUnionId(unionId);
   } catch {
     return null;
   }

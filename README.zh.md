@@ -53,6 +53,8 @@
 2. **选择账户体系。** Google、钉钉或飞书——这个工作区所有人以后都用你选的那一种登录。
 3. **登录。** 这个账号就是管理员。
 
+`.env` 不另外说明时，向导只提供 Google。要用飞书，在 `.env` 里设置 `AUTH_PROVIDERS=feishu`（或 `dingtalk`，多个用逗号分隔），再运行一次 `./setup.sh --local`，应用凭证随后可以直接填进向导。没有启用飞书邮箱的组织还需要 `FEISHU_TRUST_CONTACT_EMAIL=true`，请先读[它意味着什么](docs/permissions.md#1-who-can-sign-in)。
+
 安装码由 `ONBOARDING_SETUP_SECRET`（缺省用 `VIEWER_ASSERTION_SECRET`）派生，因此重启不变、也不会写进数据库；想自己指定就用 `ONBOARDING_SETUP_CODE`。两者都没有时部署是「开放」的：第一个登录的人直接成为管理员，服务器也会在日志里说明这一点。详见[第一个管理员](#第一个管理员)。
 
 ### 3. 接入 Agent
@@ -171,6 +173,8 @@ PORT=4200
 
 - `AUTH_TOKEN` —— CLI 与本地/开发引导流程使用的可信 Bearer token
 - `VIEWER_ASSERTION_SECRET` —— HMAC 密钥，用于校验可信身份模拟的签名 viewer assertion
+- `AUTH_PROVIDERS` —— 提供哪些账户体系，逗号分隔：`google`（默认）、`dingtalk`、`feishu`
+- `FEISHU_APP_ID`、`FEISHU_APP_SECRET`、`FEISHU_REDIRECT_URI`、`FEISHU_DOMAIN`、`FEISHU_SCOPES`、`FEISHU_TRUST_CONTACT_EMAIL` —— 飞书（Lark）登录，见 [docs/permissions.md](docs/permissions.md#1-who-can-sign-in)
 - `GOOGLE_OAUTH_CLIENT_ID` —— 浏览器 Google 登录的 OAuth client id
 - `GOOGLE_OAUTH_CLIENT_SECRET` —— Google OAuth client secret
 - `GOOGLE_OAUTH_REDIRECT_URI` —— API 服务处理的 Google 回调地址

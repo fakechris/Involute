@@ -21,10 +21,12 @@
  *
  * The app needs the contact permissions for departments and people
  * (`contact:department.base:readonly`, `contact:user.base:readonly`), the
- * email permissions (`contact:user.email:readonly`,
- * `contact:user.enterprise_email:readonly`) for the address to come back at
- * all, and a **contact permission range** that covers the departments being
- * synchronised — a department outside the range answers with an error.
+ * employment permission (`contact:user.employee:readonly`) for the
+ * organisation mailbox and for whether somebody has resigned, and a **contact
+ * permission range** that covers the departments being synchronised — a
+ * department outside the range answers with an error. The contact address
+ * needs `contact:user.email:readonly`, and is only used when the deployment
+ * trusts it (see `pickFeishuEmail`).
  *
  * ## Lark
  *
@@ -37,6 +39,11 @@ export interface FeishuClientOptions {
   appSecret: string;
   /** `feishu.cn` (default) or `larksuite.com`. */
   domain?: string;
+  /**
+   * Whether the contact address identifies a person too. Off by default:
+   * Feishu does not verify it (see `pickFeishuEmail`).
+   */
+  trustContactEmail?: boolean;
   /** Overridable for a test. */
   fetchImpl?: typeof fetch;
   /** How long a token is reused, in seconds. Feishu's own limit is 7200. */
@@ -57,6 +64,8 @@ export interface FeishuDirectoryUser {
   unionId: string | null;
   name: string;
   email: string | null;
+  /** The record has only a contact address, and this deployment does not trust it. */
+  emailUnverified: boolean;
   avatarUrl: string | null;
   title: string | null;
   /** False once the person has resigned or left the organisation. */
@@ -166,6 +175,7 @@ export class FeishuClient {
   private readonly apiBase: string;
   private readonly fetchImpl: typeof fetch;
   private readonly tokenTtlSeconds: number;
+  private readonly trustContactEmail: boolean;
   private accessToken: string | null = null;
   private tokenExpiresAt = 0;
 
@@ -175,6 +185,7 @@ export class FeishuClient {
     this.apiBase = feishuApiBase(options.domain);
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.tokenTtlSeconds = options.tokenTtlSeconds ?? 600;
+    this.trustContactEmail = options.trustContactEmail ?? false;
   }
 
   /** The app's tenant access token, reused until it is close to expiring. */
@@ -193,7 +204,7 @@ export class FeishuClient {
       },
     );
 
-    const payload = (await readJson(response)) as FeishuTenantTokenResponse;
+    const payload = (await readJson(response, 'access token request')) as FeishuTenantTokenResponse;
 
     if (!response.ok || (payload.code !== undefined && payload.code !== 0) || !payload.tenant_access_token) {
       throw new FeishuError(
@@ -258,10 +269,8 @@ export class FeishuClient {
         query.page_token = pageToken;
       }
 
-      const result = await this.call<FeishuDepartmentListResult>(
-        `/contact/v3/departments/${encodeURIComponent(departmentId)}/children`,
-        query,
-      );
+      const path = `/contact/v3/departments/${encodeURIComponent(departmentId)}/children`;
+      const result = await this.call<FeishuDepartmentListResult>(path, query);
 
       for (const raw of result?.items ?? []) {
         const department = toDepartment(raw);
@@ -270,11 +279,10 @@ export class FeishuClient {
         }
       }
 
-      if (!result?.has_more || !result.page_token) {
+      pageToken = nextPageToken(path, result);
+      if (!pageToken) {
         return departments;
       }
-
-      pageToken = result.page_token;
     }
   }
 
@@ -300,20 +308,17 @@ export class FeishuClient {
         query.page_token = pageToken;
       }
 
-      const result = await this.call<FeishuUserListResult>(
-        '/contact/v3/users/find_by_department',
-        query,
-      );
+      const path = '/contact/v3/users/find_by_department';
+      const result = await this.call<FeishuUserListResult>(path, query);
 
       for (const raw of result?.items ?? []) {
-        users.push(toDirectoryUser(raw));
+        users.push(toDirectoryUser(raw, this.trustContactEmail));
       }
 
-      if (!result?.has_more || !result.page_token) {
+      pageToken = nextPageToken(path, result);
+      if (!pageToken) {
         return users;
       }
-
-      pageToken = result.page_token;
     }
   }
 
@@ -345,7 +350,7 @@ export class FeishuClient {
       { department_id_type: FEISHU_DEPARTMENT_ID_TYPE, user_id_type: FEISHU_USER_ID_TYPE },
     );
 
-    return result?.user ? toDirectoryUser(result.user) : null;
+    return result?.user ? toDirectoryUser(result.user, this.trustContactEmail) : null;
   }
 
   private async call<T>(path: string, query: Record<string, string>): Promise<T | undefined> {
@@ -361,10 +366,11 @@ export class FeishuClient {
       signal: AbortSignal.timeout(FEISHU_FETCH_TIMEOUT_MS),
     });
 
-    const payload = (await readJson(response)) as FeishuEnvelope<T>;
+    const payload = (await readJson(response, path)) as FeishuEnvelope<T>;
     const code = payload.code;
 
-    if (!response.ok || (code !== undefined && code !== 0)) {
+    // Every Feishu reply carries a code; one without it is not an answer.
+    if (!response.ok || code !== 0) {
       throw new FeishuError(
         `Feishu ${path} failed${payload.msg ? `: ${payload.msg}` : ''}${
           code !== undefined ? ` (code ${String(code)})` : ` (status ${response.status})`
@@ -407,9 +413,28 @@ function toDepartment(raw: FeishuRawDepartment): FeishuDepartment | null {
   };
 }
 
-export function toDirectoryUser(raw: FeishuRawUser): FeishuDirectoryUser {
+/**
+ * Where the next page of a list starts; undefined when this was the last one.
+ *
+ * A reply that is not a list, or that says there is more without saying
+ * where, is refused: a list cut short looks like people who left, and `prune`
+ * would take their access away.
+ */
+function nextPageToken(
+  path: string,
+  result: { has_more?: boolean; page_token?: string } | undefined,
+): string | undefined {
+  if (!result || (result.has_more && !result.page_token)) {
+    throw new FeishuError(`Feishu ${path} returned an incomplete list.`);
+  }
+
+  return result.has_more ? result.page_token : undefined;
+}
+
+export function toDirectoryUser(raw: FeishuRawUser, trustContactEmail = false): FeishuDirectoryUser {
   const unionId = raw.union_id?.trim() || null;
   const openId = raw.open_id?.trim() || null;
+  const email = pickFeishuEmail(raw, trustContactEmail);
 
   // A row with no `union_id` is kept: the person can still be a member, and
   // the engine counts them under "no identity" instead of losing them.
@@ -417,7 +442,8 @@ export function toDirectoryUser(raw: FeishuRawUser): FeishuDirectoryUser {
     active: raw.status?.is_resigned !== true && raw.status?.is_exited !== true,
     avatarUrl: raw.avatar?.avatar_240 ?? raw.avatar?.avatar_72 ?? raw.avatar?.avatar_origin ?? null,
     departmentIds: raw.department_ids ?? [],
-    email: pickFeishuEmail(raw),
+    email,
+    emailUnverified: !email && Boolean(raw.email?.trim()),
     name: raw.name?.trim() || unionId || openId || 'Unnamed',
     openId,
     title: raw.job_title?.trim() || null,
@@ -426,22 +452,47 @@ export function toDirectoryUser(raw: FeishuRawUser): FeishuDirectoryUser {
 }
 
 /**
- * The address the organisation gave the person.
+ * The address that identifies the person.
  *
- * `enterprise_email` is the mailbox the organisation provisioned; `email` is
- * the address the person filled in themselves. The organisation's own comes
- * first — it is the one that is always theirs — and the personal one is the
- * fallback. Sign-in and the directory sync use this one rule, so the same
- * person is the same row in both.
+ * `enterprise_email` is the mailbox the organisation provisioned, so it is
+ * theirs. `email` is a contact address: Feishu's documentation says it is not
+ * verified by the person and must not be used as a sign-in credential as it
+ * is. An address opens the workspace account that carries it, so the contact
+ * address counts only when the operator says the organisation controls it
+ * (`FEISHU_TRUST_CONTACT_EMAIL=true`). Sign-in and the directory sync use
+ * this one rule, so the same person is the same row in both.
  */
-export function pickFeishuEmail(raw: { email?: string | undefined; enterprise_email?: string | undefined }): string | null {
-  return raw.enterprise_email?.trim().toLowerCase() || raw.email?.trim().toLowerCase() || null;
+export function pickFeishuEmail(
+  raw: { email?: string | undefined; enterprise_email?: string | undefined },
+  trustContactEmail = false,
+): string | null {
+  const enterpriseEmail = raw.enterprise_email?.trim().toLowerCase() || null;
+  const contactEmail = raw.email?.trim().toLowerCase() || null;
+
+  return enterpriseEmail ?? (trustContactEmail ? contactEmail : null);
 }
 
-async function readJson(response: Response): Promise<unknown> {
+/** `FEISHU_TRUST_CONTACT_EMAIL`, read the same way by the server and the CLI. */
+export function parseFeishuTrustContactEmail(value: string | null | undefined): boolean {
+  return value?.trim().toLowerCase() === 'true';
+}
+
+/**
+ * A reply that cannot be read is a failure, never an empty answer: an empty
+ * list would read as "everybody left".
+ */
+async function readJson(response: Response, what: string): Promise<unknown> {
+  let payload: unknown;
+
   try {
-    return (await response.json()) as unknown;
+    payload = (await response.json()) as unknown;
   } catch {
-    return {};
+    payload = null;
   }
+
+  if (!payload || typeof payload !== 'object') {
+    throw new FeishuError(`Feishu ${what} returned an unreadable reply (status ${response.status}).`);
+  }
+
+  return payload;
 }

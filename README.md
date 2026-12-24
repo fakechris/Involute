@@ -55,6 +55,13 @@ Open the app and follow the setup guide at `/onboarding`:
    workspace signs in with the one you pick.
 3. **Sign in.** That account becomes the administrator.
 
+The guide offers Google unless `.env` says otherwise. For Feishu, set
+`AUTH_PROVIDERS=feishu` (or `dingtalk`, or a comma-separated list) in `.env`
+and run `./setup.sh --local` again; the application details can then be typed
+into the guide. A Feishu organisation without Feishu Mail also needs
+`FEISHU_TRUST_CONTACT_EMAIL=true` — read
+[what that means](docs/permissions.md#1-who-can-sign-in) first.
+
 The code is derived from `ONBOARDING_SETUP_SECRET` (or `VIEWER_ASSERTION_SECRET`),
 so it is stable across restarts and is never stored in the database. Set
 `ONBOARDING_SETUP_CODE` to choose the code yourself. Without either, the
@@ -177,6 +184,8 @@ Optional but recommended server variables:
 
 - `AUTH_TOKEN` — trusted bearer token used by the CLI and local/dev bootstrap flows
 - `VIEWER_ASSERTION_SECRET` — HMAC secret used to verify signed viewer assertions for trusted impersonation
+- `AUTH_PROVIDERS` — the account systems to offer, comma-separated: `google` (the default), `dingtalk`, `feishu`
+- `FEISHU_APP_ID`, `FEISHU_APP_SECRET`, `FEISHU_REDIRECT_URI`, `FEISHU_DOMAIN`, `FEISHU_SCOPES`, `FEISHU_TRUST_CONTACT_EMAIL` — Feishu (Lark) sign-in, see [docs/permissions.md](docs/permissions.md#1-who-can-sign-in)
 - `GOOGLE_OAUTH_CLIENT_ID` — Google OAuth client id for browser sign-in
 - `GOOGLE_OAUTH_CLIENT_SECRET` — Google OAuth client secret
 - `GOOGLE_OAUTH_REDIRECT_URI` — Google callback URL handled by the API server

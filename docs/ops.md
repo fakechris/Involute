@@ -326,6 +326,17 @@ the deployment's database with the secret half sealed. The environment still
 wins: a deployment that carries `DINGTALK_APP_KEY` and `DINGTALK_APP_SECRET`
 uses exactly those (`FEISHU_APP_ID` and `FEISHU_APP_SECRET` for Feishu).
 
+The choice is stored in the database (`WorkspaceSettings.authProvider`), not in
+the environment. A server older than the account system does not know it, so
+rolling back past the release that added Feishu leaves nobody able to start a
+new session. Before such a rollback, configure another account system whose
+addresses match your people, then move the workspace to it and check that an
+administrator can sign in:
+
+```sql
+UPDATE "WorkspaceSettings" SET "authProvider" = 'google' WHERE id = 'workspace';
+```
+
 To name administrators without the guide, use `ADMIN_EMAIL_ALLOWLIST`, or
 re-assert one explicitly:
 

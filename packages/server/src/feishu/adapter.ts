@@ -13,7 +13,7 @@
 import type { TeamMembershipRole } from '@prisma/client';
 
 import type { OrganizationGroup, OrganizationPerson, OrganizationSyncInput } from '../org-sync/types.js';
-import type { FeishuClient, FeishuDirectoryUser } from './client.js';
+import { FEISHU_ROOT_DEPARTMENT_ID, type FeishuClient, type FeishuDirectoryUser } from './client.js';
 
 /** Which Feishu department becomes which Involute team. */
 export interface FeishuDepartmentMapping {
@@ -25,7 +25,10 @@ export interface FeishuDepartmentMapping {
   teamName?: string;
   /** The membership role people get. Defaults to EDITOR. */
   role?: TeamMembershipRole;
-  /** Whether people in sub-departments join too. Defaults to false. */
+  /**
+   * Whether people in sub-departments join too. Defaults to false; `0` always
+   * includes them, because it is the whole organisation.
+   */
   includeSubDepartments?: boolean;
 }
 
@@ -56,7 +59,7 @@ export async function collectFeishuOrganization(
       continue;
     }
 
-    const people = await collectPeople(client, mapping, department.departmentId);
+    const people = await collectPeople(client, mapping, department.departmentId, warnings);
 
     const group: OrganizationGroup = {
       externalId: mapping.departmentId,
@@ -80,10 +83,11 @@ async function collectPeople(
   client: FeishuClient,
   mapping: FeishuDepartmentMapping,
   departmentId: string,
+  warnings: string[],
 ): Promise<OrganizationPerson[]> {
   const people = new Map<string, FeishuDirectoryUser>();
 
-  const departments = mapping.includeSubDepartments
+  const departments = mapping.includeSubDepartments || departmentId === FEISHU_ROOT_DEPARTMENT_ID
     ? await client.collectDepartmentTree(departmentId)
     : [{ departmentId, name: '', parentId: null }];
 
@@ -99,6 +103,14 @@ async function collectPeople(
       // apart by its `open_id`, and only then by what it says about itself.
       people.set(person.unionId ?? person.openId ?? `${person.name}\u0000${person.email ?? ''}`, person);
     }
+  }
+
+  const unverified = [...people.values()].filter((person) => person.emailUnverified).length;
+
+  if (unverified > 0) {
+    warnings.push(
+      `${String(unverified)} person/people in department ${departmentId} have only a contact email, which Feishu does not verify, so they count as having no email. If your organisation controls that address, set FEISHU_TRUST_CONTACT_EMAIL=true.`,
+    );
   }
 
   return [...people.values()].map((person) => ({

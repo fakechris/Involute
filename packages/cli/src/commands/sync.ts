@@ -375,7 +375,7 @@ async function collect(
       );
     }
 
-    const { FeishuClient } = await import('@lumenopen/involute-server/feishu/client');
+    const { FeishuClient, parseFeishuTrustContactEmail } = await import('@lumenopen/involute-server/feishu/client');
     const { collectFeishuOrganization } = await import('@lumenopen/involute-server/feishu/adapter');
 
     const mapping = parseFeishuMapping(
@@ -385,7 +385,12 @@ async function collect(
     const domain = process.env.FEISHU_DOMAIN?.trim();
 
     return collectFeishuOrganization(
-      new FeishuClient({ appId, appSecret, ...(domain ? { domain } : {}) }),
+      new FeishuClient({
+        appId,
+        appSecret,
+        trustContactEmail: parseFeishuTrustContactEmail(process.env.FEISHU_TRUST_CONTACT_EMAIL),
+        ...(domain ? { domain } : {}),
+      }),
       mapping.departments,
     );
   }

@@ -303,6 +303,7 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
       domain: environment.feishuDomain,
       redirectUri: environment.feishuRedirectUri ?? credentials.get('feishu')?.redirectUri ?? null,
       scopes: environment.feishuScopes,
+      trustContactEmail: environment.feishuTrustContactEmail,
       ...options.feishu,
     };
     const providerOptions = {

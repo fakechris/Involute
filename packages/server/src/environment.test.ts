@@ -39,6 +39,7 @@ describe('server environment', () => {
       FEISHU_DOMAIN: 'larksuite.com',
       FEISHU_REDIRECT_URI: 'https://example.com/auth/feishu/callback',
       FEISHU_SCOPES: 'contact:user.email:readonly, offline_access',
+      FEISHU_TRUST_CONTACT_EMAIL: 'true',
     });
 
     expect(environment.authProviderIds).toEqual(['feishu']);
@@ -47,6 +48,8 @@ describe('server environment', () => {
     expect(environment.feishuDomain).toBe('larksuite.com');
     expect(environment.feishuRedirectUri).toBe('https://example.com/auth/feishu/callback');
     expect(environment.feishuScopes).toEqual(['contact:user.email:readonly', 'offline_access']);
+    expect(environment.feishuTrustContactEmail).toBe(true);
+    expect(getServerEnvironment({}).feishuTrustContactEmail).toBe(false);
   });
 
   it('fails fast when required Google OAuth credentials are incomplete', () => {

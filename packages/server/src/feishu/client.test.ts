@@ -5,7 +5,9 @@ import {
   FeishuError,
   feishuAccountsBase,
   feishuApiBase,
+  parseFeishuTrustContactEmail,
   pickFeishuEmail,
+  toDirectoryUser,
 } from './client.ts';
 
 interface FakeCall {
@@ -206,6 +208,7 @@ describe('the Feishu client', () => {
       avatarUrl: 'https://img/240',
       departmentIds: ['od-1'],
       email: 'ann@example.com',
+      emailUnverified: false,
       name: 'Ann Li',
       openId: 'ou-1',
       title: 'Engineer',
@@ -264,9 +267,52 @@ describe('the Feishu client', () => {
     await expect(client.getDepartment('od-1')).rejects.toThrow(/no permission/);
   });
 
-  it('prefers the organisation mailbox over the personal address', () => {
+  // A list cut short would read as people who left, and prune would act on it.
+  it.each([
+    ['a body cut short', () => new Response('{"code":0,"data":{"items":[', { status: 200 })],
+    ['a body that is not an object', () => Response.json(null)],
+    ['a reply with no code', () => Response.json({ data: { items: [] } })],
+    ['a reply with no list', () => Response.json({ code: 0, msg: 'success' })],
+    ['more pages without saying where', () => Response.json({ code: 0, data: { has_more: true, items: [] } })],
+  ])('refuses %s instead of returning a short list', async (_label, answer) => {
+    const client = new FeishuClient({
+      appId: 'app-id',
+      appSecret: 'secret',
+      fetchImpl: async (input) =>
+        String(input).endsWith('/tenant_access_token/internal')
+          ? Response.json({ code: 0, tenant_access_token: 'token-1' })
+          : answer(),
+    });
+
+    await expect(client.listDepartmentUsers('od-1')).rejects.toThrow(FeishuError);
+    await expect(client.listSubDepartments('od-1')).rejects.toThrow(FeishuError);
+  });
+
+  it('reads an empty department as empty', async () => {
+    const fetcher = fakeFetch({
+      token: { token: 'token-1' },
+      api: () => ({ payload: { code: 0, data: { has_more: false } } }),
+    });
+
+    expect(await clientFor(fetcher).listDepartmentUsers('od-1')).toEqual([]);
+  });
+
+  it('uses the organisation mailbox, and the contact address only when it is trusted', () => {
     expect(pickFeishuEmail({ email: 'P@x.com', enterprise_email: 'E@x.com' })).toBe('e@x.com');
-    expect(pickFeishuEmail({ email: 'P@x.com', enterprise_email: '' })).toBe('p@x.com');
-    expect(pickFeishuEmail({})).toBeNull();
+    expect(pickFeishuEmail({ email: 'P@x.com', enterprise_email: 'E@x.com' }, true)).toBe('e@x.com');
+    expect(pickFeishuEmail({ email: 'P@x.com', enterprise_email: '' })).toBeNull();
+    expect(pickFeishuEmail({ email: 'P@x.com', enterprise_email: '' }, true)).toBe('p@x.com');
+    expect(pickFeishuEmail({}, true)).toBeNull();
+
+    expect(toDirectoryUser({ email: 'P@x.com' })).toMatchObject({ email: null, emailUnverified: true });
+    expect(toDirectoryUser({ email: 'P@x.com' }, true)).toMatchObject({ email: 'p@x.com', emailUnverified: false });
+    expect(toDirectoryUser({})).toMatchObject({ email: null, emailUnverified: false });
+  });
+
+  it('trusts the contact address only when told so in as many words', () => {
+    expect(parseFeishuTrustContactEmail(undefined)).toBe(false);
+    expect(parseFeishuTrustContactEmail('')).toBe(false);
+    expect(parseFeishuTrustContactEmail('1')).toBe(false);
+    expect(parseFeishuTrustContactEmail(' True ')).toBe(true);
   });
 });

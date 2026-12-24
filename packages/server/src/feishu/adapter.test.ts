@@ -18,6 +18,7 @@ function person(
     avatarUrl: null,
     departmentIds: [],
     email,
+    emailUnverified: false,
     name,
     openId: `ou-${name}`,
     title: null,
@@ -91,6 +92,41 @@ describe('the Feishu organisation adapter', () => {
     ]);
 
     expect(input.groups[0]?.people.map((entry) => entry.name)).toEqual(['Ann', 'Bo', 'Cat']);
+  });
+
+  it('reads the whole organisation for the root, whatever the flag says', async () => {
+    const client = fakeClient({
+      departments: new Map([
+        ['0', department('0', 'Root')],
+        ['od-1', department('od-1', 'Core', '0')],
+        ['od-2', department('od-2', 'Platform', 'od-1')],
+      ]),
+      users: new Map([
+        ['0', [person('Ann', 'ann@example.com')]],
+        ['od-1', [person('Bo', 'bo@example.com')]],
+        ['od-2', [person('Cat', 'cat@example.com')]],
+      ]),
+    });
+
+    const { input } = await collectFeishuOrganization(client, [
+      { departmentId: '0', includeSubDepartments: false, teamKey: 'ALL' },
+    ]);
+
+    expect(input.groups[0]?.people.map((entry) => entry.name)).toEqual(['Ann', 'Bo', 'Cat']);
+  });
+
+  it('says how many people have only an address Feishu does not verify', async () => {
+    const client = fakeClient({
+      departments: new Map([['od-1', department('od-1', 'Core')]]),
+      users: new Map([['od-1', [{ ...person('Ann', null), emailUnverified: true }, person('Bo', null)]]]),
+    });
+
+    const { input, warnings } = await collectFeishuOrganization(client, [{ departmentId: 'od-1', teamKey: 'CORE' }]);
+
+    expect(input.groups[0]?.people).toHaveLength(2);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatch(/^1 person/);
+    expect(warnings[0]).toMatch(/FEISHU_TRUST_CONTACT_EMAIL=true/);
   });
 
   it('passes the role and prefers the team name', async () => {

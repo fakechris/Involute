@@ -127,7 +127,7 @@ export async function updateWorkspaceSettings(
 
 // --- Sign-in ---------------------------------------------------------------
 
-export type SignInRefusal = 'not_invited' | 'suspended' | 'setup_required' | 'provider_mismatch' | 'email_required';
+export type SignInRefusal = 'not_invited' | 'suspended' | 'setup_required' | 'provider_mismatch' | 'email_required' | 'email_unverified';
 
 export class SignInRefusedError extends Error {
   constructor(readonly reason: SignInRefusal) {
@@ -139,7 +139,9 @@ export class SignInRefusedError extends Error {
           ? 'This workspace signs in with a different account system.'
           : reason === 'email_required'
             ? 'This account has no email address. Add one to the account, then sign in again.'
-            : 'This workspace is invite-only. Ask an admin to invite you.');
+            : reason === 'email_unverified'
+              ? 'The email address of this account is not verified by the account system. Ask an admin to give the account an organisation mailbox, or to trust contact addresses.'
+              : 'This workspace is invite-only. Ask an admin to invite you.');
   }
 }
 
