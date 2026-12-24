@@ -1,5 +1,6 @@
 import { resolutionLabel } from '../components/CloseReasonDialog';
 import type { IssueSummary, IssueUpdateMutationVariables } from '../board/types';
+import { t, type PlainMessageKey } from '../i18n';
 
 /**
  * One gesture's field edits, recorded for the session undo stack (INV-839).
@@ -30,7 +31,13 @@ export interface FieldNames {
   labelNames?: (ids: string[]) => string[];
 }
 
-const PRIORITY_NAMES: Record<number, string> = { 0: 'No priority', 1: 'Urgent', 2: 'High', 3: 'Medium', 4: 'Low' };
+const PRIORITY_NAMES: Record<number, PlainMessageKey> = {
+  0: 'priority.none',
+  1: 'priority.urgent',
+  2: 'priority.high',
+  3: 'priority.medium',
+  4: 'priority.low',
+};
 
 /** The patch's keys, read from the issue as it was before the gesture. */
 export function beforePatch(issue: IssueSummary, after: IssueFieldPatch): IssueFieldPatch {
@@ -69,33 +76,37 @@ function describe(patch: IssueFieldPatch, names: FieldNames): string {
   const parts: string[] = [];
   for (const [key, value] of Object.entries(patch) as Array<[keyof IssueFieldPatch, unknown]>) {
     switch (key) {
-      case 'stateId': parts.push(`moved to ${names.stateName?.(String(value)) ?? 'another state'}`); break;
-      case 'priority': parts.push(`priority set to ${PRIORITY_NAMES[Number(value)] ?? String(value)}`); break;
-      case 'severity': parts.push(value ? `severity set to ${String(value)}` : 'severity cleared'); break;
-      case 'impactStartedAt': parts.push('impact start time changed'); break;
-      case 'detectedAt': parts.push('detection time changed'); break;
-      case 'mitigatedAt': parts.push(value ? 'mitigation time set' : 'mitigation time cleared'); break;
-      case 'resolvedAt': parts.push(value ? 'resolution time set' : 'resolution time cleared'); break;
-      case 'reproducibility': parts.push(value ? `reproducibility set to ${String(value).toLowerCase()}` : 'reproducibility cleared'); break;
-      case 'foundInSha': parts.push(value ? `found in ${String(value).slice(0, 12)}` : 'found-in cleared'); break;
-      case 'assigneeId': parts.push(value ? `assigned to ${names.userName?.(String(value)) ?? 'someone'}` : 'unassigned'); break;
-      case 'labelIds': {
-        const labels = names.labelNames?.(value as string[]) ?? [];
-        parts.push(labels.length ? `labels set to ${labels.join(', ')}` : 'labels cleared');
+      case 'stateId': parts.push(t('issue.undo.movedTo', { state: names.stateName?.(String(value)) ?? t('issue.undo.anotherState') })); break;
+      case 'priority': {
+        const name = PRIORITY_NAMES[Number(value)];
+        parts.push(t('issue.undo.prioritySet', { priority: name ? t(name) : String(value) }));
         break;
       }
-      case 'title': parts.push('title updated'); break;
-      case 'description': parts.push('description updated'); break;
-      case 'parentId': parts.push(value ? 'moved under another parent' : 'parent removed'); break;
-      case 'kind': parts.push(`kind set to ${String(value)}`); break;
-      case 'snoozedUntil': parts.push(value ? 'snoozed' : 'unsnoozed'); break;
-      case 'resolution': parts.push(`closed as ${resolutionLabel(String(value)) ?? String(value)}`); break;
+      case 'severity': parts.push(value ? t('issue.undo.severitySet', { severity: String(value) }) : t('issue.undo.severityCleared')); break;
+      case 'impactStartedAt': parts.push(t('issue.undo.impactStartChanged')); break;
+      case 'detectedAt': parts.push(t('issue.undo.detectedChanged')); break;
+      case 'mitigatedAt': parts.push(value ? t('issue.undo.mitigationSet') : t('issue.undo.mitigationCleared')); break;
+      case 'resolvedAt': parts.push(value ? t('issue.undo.resolutionTimeSet') : t('issue.undo.resolutionTimeCleared')); break;
+      case 'reproducibility': parts.push(value ? t('issue.undo.reproducibilitySet', { value: String(value).toLowerCase() }) : t('issue.undo.reproducibilityCleared')); break;
+      case 'foundInSha': parts.push(value ? t('issue.undo.foundIn', { sha: String(value).slice(0, 12) }) : t('issue.undo.foundInCleared')); break;
+      case 'assigneeId': parts.push(value ? t('issue.undo.assignedTo', { user: names.userName?.(String(value)) ?? t('issue.undo.someone') }) : t('issue.undo.unassigned')); break;
+      case 'labelIds': {
+        const labels = names.labelNames?.(value as string[]) ?? [];
+        parts.push(labels.length ? t('issue.undo.labelsSet', { labels: labels.join(', ') }) : t('issue.undo.labelsCleared'));
+        break;
+      }
+      case 'title': parts.push(t('issue.undo.titleUpdated')); break;
+      case 'description': parts.push(t('issue.undo.descriptionUpdated')); break;
+      case 'parentId': parts.push(value ? t('issue.undo.movedUnderParent') : t('issue.undo.parentRemoved')); break;
+      case 'kind': parts.push(t('issue.undo.kindSet', { kind: String(value) })); break;
+      case 'snoozedUntil': parts.push(value ? t('issue.undo.snoozed') : t('issue.undo.unsnoozed')); break;
+      case 'resolution': parts.push(t('issue.undo.closedAs', { resolution: resolutionLabel(String(value)) ?? String(value) })); break;
       case 'reason': break;
-      case 'attributes': parts.push(`${Object.keys(value as Record<string, unknown>).join(', ')} updated`); break;
-      default: parts.push(`${key} updated`); break;
+      case 'attributes': parts.push(t('issue.undo.fieldUpdated', { field: Object.keys(value as Record<string, unknown>).join(', ') })); break;
+      default: parts.push(t('issue.undo.fieldUpdated', { field: String(key) })); break;
     }
   }
-  return parts.join(', ') || 'updated';
+  return parts.join(t('issue.undo.separator')) || t('issue.undo.updated');
 }
 
 /** One change entry for a gesture that just saved `after` on `issue`, now at `revision`. */
@@ -119,7 +130,7 @@ export function formatFieldChanges(changes: FieldUndoChange[]): string {
   const ids = changes.map((change) => change.identifier);
   const shown = ids.slice(0, 3);
   const extra = ids.length - shown.length;
-  const who = extra > 0 ? `${shown.join(', ')} and ${extra} more` : shown.join(', ');
+  const who = extra > 0 ? t('issue.undo.andMore', { list: shown.join(', '), count: extra }) : shown.join(', ');
   const summaries = [...new Set(changes.map((change) => change.summary))];
-  return `${who} ${summaries.length === 1 ? summaries[0] : 'updated'}`;
+  return t('issue.undo.subjectChanged', { who, change: summaries.length === 1 ? summaries[0]! : t('issue.undo.updated') });
 }

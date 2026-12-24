@@ -2,6 +2,7 @@ import { useMutation } from '@apollo/client/react';
 import { useEffect, useRef } from 'react';
 
 import { COMMENT_CREATE_MUTATION, COMMENT_DELETE_MUTATION } from '../board/queries';
+import { useT } from '../i18n';
 import type {
   CommentCreateMutationData,
   CommentCreateMutationVariables,
@@ -25,6 +26,7 @@ export interface CommentsChangedDetail {
  * that one.
  */
 export function CommentUndoHost() {
+  const t = useT();
   const [runCreate] = useMutation<CommentCreateMutationData, CommentCreateMutationVariables>(COMMENT_CREATE_MUTATION);
   const [runDelete] = useMutation<CommentDeleteMutationData, CommentDeleteMutationVariables>(COMMENT_DELETE_MUTATION);
   const applyRef = useRef<CommentUndoApply>(async () => ({ applied: [], conflicts: [] }));
@@ -40,19 +42,19 @@ export function CommentUndoHost() {
           });
           const comment = result.data?.commentCreate.comment ?? null;
           if (!result.data?.commentCreate.success || !comment) {
-            conflicts.push(`comment on ${item.issueIdentifier}`);
+            conflicts.push(t('issue.undo.conflictComment', { identifier: item.issueIdentifier }));
             continue;
           }
           applied.push({ index, commentId: comment.id });
           window.dispatchEvent(new CustomEvent<CommentsChangedDetail>(COMMENTS_CHANGED_EVENT, { detail: { issueId: item.issueId, posted: comment } }));
         } else {
           if (!item.commentId) {
-            conflicts.push(`comment on ${item.issueIdentifier}`);
+            conflicts.push(t('issue.undo.conflictComment', { identifier: item.issueIdentifier }));
             continue;
           }
           const result = await runDelete({ variables: { id: item.commentId } });
           if (!result.data?.commentDelete.success) {
-            conflicts.push(`comment on ${item.issueIdentifier}`);
+            conflicts.push(t('issue.undo.conflictComment', { identifier: item.issueIdentifier }));
             continue;
           }
           applied.push({ index, commentId: null });
