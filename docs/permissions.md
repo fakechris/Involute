@@ -6,7 +6,7 @@ follow it. Decisions recorded here were made on 2026-09-28.
 
 ## 1. Who can sign in
 
-A workspace signs in with **one account system**: Google, DingTalk, or (later)
+A workspace signs in with **one account system**: Google, DingTalk, Feishu, or (later)
 another one the deployment supports. The workspace picks it during the
 first-run guide; until then, every configured line is offered.
 
@@ -21,6 +21,17 @@ single address — it needs the app permission `qyapi_get_member`), falling back
 to the person's personal email from `contact/users/me`. An account with
 neither is refused at the callback with `authError=email_required`, which the
 guide and the sign-in page say plainly (INV-3411).
+
+The email a Feishu sign-in uses is the organisation's mailbox first
+(`enterprise_email`), then the address the person filled in (`email`), both
+from `authen/v1/user_info`; when the profile carries neither (the app lacks the
+email permissions), the directory record is read with the app's tenant token
+(`contact/v3/users/:union_id`). The identity is the `union_id`, not the
+per-app `open_id`. An account with no address is refused with
+`authError=email_required`, as for DingTalk. Set `AUTH_PROVIDERS=feishu`,
+`FEISHU_APP_ID`, `FEISHU_APP_SECRET` and `FEISHU_REDIRECT_URI` (ending in
+`/auth/feishu/callback`); `FEISHU_DOMAIN=larksuite.com` switches to Lark, and
+`FEISHU_SCOPES` adds OAuth scopes.
 
 An account gets in when **one** of these is true, checked in this order:
 
@@ -219,3 +230,25 @@ Tests that pin these rules: `workspace-access.test.ts`,
 `team-lifecycle.test.ts`, `project-sharing.test.ts`,
 `viewer-without-access.test.ts` (server) and `App.team-pages.test.tsx`,
 `AdministrationTabs.test.tsx`, `App.viewer-without-access.test.tsx` (web).
+
+## Feishu organisation sync
+
+`involute sync organization --provider feishu --mapping departments.json`
+turns Feishu departments into teams, exactly as the DingTalk source does (the
+engine is shared). The mapping names departments by `open_department_id`
+(`od-...`; `0` is the whole organisation):
+
+```json
+{
+  "departments": [
+    { "departmentId": "od-xxxx", "teamKey": "CORE", "role": "EDITOR", "includeSubDepartments": true }
+  ]
+}
+```
+
+The app needs `contact:department.base:readonly`, `contact:user.base:readonly`,
+`contact:user.email:readonly` and `contact:user.enterprise_email:readonly`, and
+its contact permission range must cover the mapped departments. People who have
+resigned are skipped; people with no `union_id` or no email are reported, not
+invented. Credentials come from `FEISHU_APP_ID` / `FEISHU_APP_SECRET` or the
+first-run guide.

@@ -16,7 +16,7 @@ export interface AuthProviderProfile {
   email: string;
   name: string;
   picture: string | null;
-  /** The provider's stable id for this person: Google `sub`, DingTalk `unionId`. */
+  /** The provider's stable id for this person: Google `sub`, DingTalk `unionId`, Feishu `union_id`. */
   subject: string;
 }
 
@@ -35,7 +35,7 @@ export interface SignInProvider {
 export interface AuthProvider {
   /** Stable id, used in URLs (`/auth/<id>/start`) and in the identity table. */
   readonly id: string;
-  /** The short name of the account system: "Google", "钉钉". */
+  /** The short name of the account system: "Google", "钉钉", "飞书". */
   readonly name: string;
   /** The label the sign-in button shows. */
   readonly label: string;
@@ -56,7 +56,7 @@ export interface AuthProviderDescriptor {
   startUrl: string;
 }
 
-export const AUTH_PROVIDER_IDS = ['google', 'dingtalk'] as const;
+export const AUTH_PROVIDER_IDS = ['google', 'dingtalk', 'feishu'] as const;
 
 export type AuthProviderId = (typeof AUTH_PROVIDER_IDS)[number];
 

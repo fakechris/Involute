@@ -52,7 +52,7 @@ it day to day by people and agents.
 - Google OAuth sessions, invite-only sign-in with approved domains, workspace
   roles Admin / Member / Guest, team roles Viewer / Editor / Owner, project
   sharing ([permissions.md](./permissions.md))
-- a first-run guide that picks the account system (Google or DingTalk) and
+- a first-run guide that picks the account system (Google, DingTalk or Feishu) and
   makes the first person who signs in the administrator
   ([permissions.md](./permissions.md) §1.1)
 - a deployment that needs nothing prepared: the secrets it signs with are

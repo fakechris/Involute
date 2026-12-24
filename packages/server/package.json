@@ -45,6 +45,14 @@
     "./dingtalk/client": {
       "types": "./dist/dingtalk/client.d.ts",
       "import": "./dist/dingtalk/client.js"
+    },
+    "./feishu/adapter": {
+      "types": "./dist/feishu/adapter.d.ts",
+      "import": "./dist/feishu/adapter.js"
+    },
+    "./feishu/client": {
+      "types": "./dist/feishu/client.d.ts",
+      "import": "./dist/feishu/client.js"
     }
   },
   "scripts": {

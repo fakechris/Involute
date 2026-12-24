@@ -51,7 +51,7 @@ Open the app and follow the setup guide at `/onboarding`:
 
 1. **Prove you own this deployment.** The server prints a setup code in its log
    when the workspace has no administrator yet. Copy it into the page.
-2. **Choose the account system.** Google or DingTalk — everybody in this
+2. **Choose the account system.** Google, DingTalk or Feishu — everybody in this
    workspace signs in with the one you pick.
 3. **Sign in.** That account becomes the administrator.
 
@@ -469,7 +469,7 @@ The web UI can use the same signed assertion via `VITE_INVOLUTE_VIEWER_ASSERTION
 
 A fresh workspace has nobody in it. The setup guide at `/onboarding` walks the
 first person through it: prove you own the deployment with the setup code from
-the server log, choose the account system (Google or DingTalk), sign in — and
+the server log, choose the account system (Google, DingTalk or Feishu), sign in — and
 that account is the administrator. The workspace then signs in with that
 account system only, and everybody else is invite-only as before.
 

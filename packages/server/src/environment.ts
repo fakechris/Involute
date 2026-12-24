@@ -21,6 +21,11 @@ export interface ServerEnvironment {
   dingTalkAppSecret: string | null;
   dingTalkRedirectUri: string | null;
   dingTalkScopes: string[];
+  feishuAppId: string | null;
+  feishuAppSecret: string | null;
+  feishuRedirectUri: string | null;
+  feishuScopes: string[];
+  feishuDomain: string | null;
   googleOAuthClientId: string | null;
   googleOAuthClientSecret: string | null;
   googleOAuthRedirectUri: string | null;
@@ -78,6 +83,14 @@ export function getServerEnvironment(env: NodeJS.ProcessEnv = process.env): Serv
     .split(/[\s,]+/)
     .map((scope) => scope.trim())
     .filter(Boolean);
+  const feishuAppId = env.FEISHU_APP_ID?.trim() || null;
+  const feishuAppSecret = env.FEISHU_APP_SECRET?.trim() || null;
+  const feishuRedirectUri = env.FEISHU_REDIRECT_URI?.trim() || null;
+  const feishuScopes = (env.FEISHU_SCOPES ?? '')
+    .split(/[\s,]+/)
+    .map((scope) => scope.trim())
+    .filter(Boolean);
+  const feishuDomain = env.FEISHU_DOMAIN?.trim() || null;
   const webhookSecret = env.INVOLUTE_WEBHOOK_SECRET?.trim() || null;
   const webhookUrls = env.INVOLUTE_WEBHOOK_URL?.trim() || null;
   const notificationEmail: NotificationEmailEnvironment = {
@@ -113,7 +126,7 @@ export function getServerEnvironment(env: NodeJS.ProcessEnv = process.env): Serv
   // its log at start-up, and the guide shows the provider as "needs
   // credentials" instead of hiding it.
   if (authProviderIds.length === 0) {
-    throw new Error('AUTH_PROVIDERS must name at least one sign-in line (google, dingtalk).');
+    throw new Error('AUTH_PROVIDERS must name at least one sign-in line (google, dingtalk, feishu).');
   }
 
   if (Boolean(webhookSecret) !== Boolean(webhookUrls)) {
@@ -133,6 +146,11 @@ export function getServerEnvironment(env: NodeJS.ProcessEnv = process.env): Serv
     dingTalkAppSecret,
     dingTalkRedirectUri,
     dingTalkScopes,
+    feishuAppId,
+    feishuAppSecret,
+    feishuDomain,
+    feishuRedirectUri,
+    feishuScopes,
     googleOAuthClientId,
     googleOAuthClientSecret,
     googleOAuthRedirectUri,
