@@ -1,26 +1,15 @@
 import { useCallback, useRef, useState, type FormEvent, type ReactNode } from 'react';
 
 import { Field, Select, TextArea } from './controls';
+import { resolutionOptions } from '../work/resolution';
 import { DialogShell } from './DialogShell';
 import { Btn } from './Primitives';
+import { Message, useT, type PlainMessageKey } from '../i18n';
+import { resolutionLabel, type WorkResolution } from '../work/resolution';
+
 import { WorkReference, WorkReferenceText } from './WorkReference';
 
-/** Why work was closed without being done (INV-1118); mirrors the server enum. */
-export type WorkResolution = 'COMPLETED' | 'WONT_DO' | 'INVALID' | 'DUPLICATE' | 'CANNOT_REPRODUCE' | 'OBSOLETE';
-
-export const RESOLUTION_OPTIONS: Array<{ value: WorkResolution; label: string }> = [
-  { value: 'WONT_DO', label: "Won't do" },
-  { value: 'INVALID', label: 'Invalid (not a real problem)' },
-  { value: 'DUPLICATE', label: 'Duplicate' },
-  { value: 'CANNOT_REPRODUCE', label: 'Cannot reproduce' },
-  { value: 'OBSOLETE', label: 'Obsolete' },
-  { value: 'COMPLETED', label: 'Already done elsewhere' },
-];
-
-export function resolutionLabel(value: string | null | undefined): string | null {
-  if (!value) return null;
-  return RESOLUTION_OPTIONS.find((option) => option.value === value)?.label ?? value;
-}
+export { resolutionLabel, type WorkResolution };
 
 export interface CloseReason {
   resolution: WorkResolution;
@@ -35,10 +24,11 @@ export function ResolutionSelect({ value, onChange, ariaLabel, disabled, size }:
   disabled?: boolean;
   size?: 'sm' | 'md';
 }) {
+  const t = useT();
   return (
     <Select aria-label={ariaLabel} value={value} disabled={disabled} size={size} onChange={(event) => onChange(event.target.value as WorkResolution | '')}>
-      <option value="">Choose why…</option>
-      {RESOLUTION_OPTIONS.map((option) => (
+      <option value="">{t('close.chooseWhy')}</option>
+      {resolutionOptions().map((option) => (
         <option key={option.value} value={option.value}>{option.label}</option>
       ))}
     </Select>
@@ -67,11 +57,13 @@ export interface BatchCloseItem {
 export type BatchCloseReasons = Record<string, CloseReason>;
 
 function BatchCloseDialog({ items, onDone }: { items: BatchCloseItem[]; onDone: (value: BatchCloseReasons | null) => void }) {
+  const t = useT();
   const [resolution, setResolution] = useState<WorkResolution | ''>('');
   const [reason, setReason] = useState('');
   const automatic = items.filter((item) => item.supersededBy);
   const manual = items.filter((item) => !item.supersededBy);
   const missing = manual.length > 0 && (!resolution || !reason.trim());
+  const manualList = <WorkReferenceText text={manual.map((item) => item.identifier).join(', ')} />;
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const answers: BatchCloseReasons = {};
@@ -85,16 +77,16 @@ function BatchCloseDialog({ items, onDone }: { items: BatchCloseItem[]; onDone: 
   return (
     <DialogShell
       variant="modal"
-      title={`Cancel ${items.length} items`}
-      eyebrow="Close without doing it"
-      ariaLabel="Close reason"
-      backdropLabel="Keep it open"
+      title={t('close.batch.title', { count: items.length })}
+      eyebrow={t('close.eyebrow')}
+      ariaLabel={t('close.reason.ariaLabel')}
+      backdropLabel={t('close.backdropLabel')}
       onClose={() => onDone(null)}
       onSubmit={submit}
       footer={(
         <>
-          <Btn variant="subtle" size="md" onClick={() => onDone(null)}>Keep open</Btn>
-          <Btn type="submit" variant="accent" size="md" disabled={automatic.length === 0 && missing}>Cancel work</Btn>
+          <Btn variant="subtle" size="md" onClick={() => onDone(null)}>{t('close.keepOpen')}</Btn>
+          <Btn type="submit" variant="accent" size="md" disabled={automatic.length === 0 && missing}>{t('close.cancelWork')}</Btn>
         </>
       )}
     >
@@ -105,10 +97,10 @@ function BatchCloseDialog({ items, onDone }: { items: BatchCloseItem[]; onDone: 
         })}
       </ul> : null}
       {manual.length > 0 ? <>
-        <p>For items without a replacement: <WorkReferenceText text={manual.map((item) => item.identifier).join(', ')} /></p>
-        <Field label="Resolution"><ResolutionSelect ariaLabel="Resolution" value={resolution} onChange={setResolution} /></Field>
-        <Field label="Reason"><TextArea aria-label="Close reason text" value={reason} onChange={(event) => setReason(event.target.value)} /></Field>
-        {missing ? <p role="status">Will keep open (choose a resolution and enter a reason): <WorkReferenceText text={manual.map((item) => item.identifier).join(', ')} /></p> : null}
+        <p><Message id="close.forItemsWithoutReplacement" values={{ items: manualList }} /></p>
+        <Field label={t('close.resolution')}><ResolutionSelect ariaLabel={t('close.resolution')} value={resolution} onChange={setResolution} /></Field>
+        <Field label={t('close.reason')}><TextArea aria-label={t('close.reasonText')} value={reason} onChange={(event) => setReason(event.target.value)} /></Field>
+        {missing ? <p role="status"><Message id="close.willKeepOpen" values={{ items: manualList }} /></p> : null}
       </> : null}
     </DialogShell>
   );
@@ -132,9 +124,11 @@ export function useBatchCloseReason() {
 }
 
 function CloseReasonDialog({ request, onDone }: { request: PendingRequest; onDone: (value: CloseReason | null) => void }) {
+  const t = useT();
   const [resolution, setResolution] = useState<WorkResolution | ''>(request.prefill?.resolution ?? '');
   const [reason, setReason] = useState(request.prefill?.reason ?? '');
-  const missing = !resolution ? 'Choose why it is closed.' : request.needsReason && !reason.trim() ? 'A bug is never closed without a reason (zero-bug).' : null;
+  // A message key, not a translated sentence: the dialog shows it again in whatever language is current (docs/design-system.md §3 rule 13).
+  const missing: PlainMessageKey | null = !resolution ? 'close.chooseWhyFirst' : request.needsReason && !reason.trim() ? 'close.bugNeedsReason' : null;
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -146,24 +140,24 @@ function CloseReasonDialog({ request, onDone }: { request: PendingRequest; onDon
     <DialogShell
       variant="modal"
       title={request.title}
-      eyebrow="Close without doing it"
-      ariaLabel="Close reason"
-      backdropLabel="Keep it open"
+      eyebrow={t('close.eyebrow')}
+      ariaLabel={t('close.reason.ariaLabel')}
+      backdropLabel={t('close.backdropLabel')}
       onClose={() => onDone(null)}
       onSubmit={submit}
       footer={
         <>
-          {missing ? <p className="observation-card__meta dialog-shell__footer-start">{missing}</p> : null}
-          <Btn variant="subtle" size="md" onClick={() => onDone(null)}>Keep open</Btn>
-          <Btn type="submit" variant="accent" size="md" disabled={Boolean(missing)}>Cancel work</Btn>
+          {missing ? <p className="observation-card__meta dialog-shell__footer-start">{t(missing)}</p> : null}
+          <Btn variant="subtle" size="md" onClick={() => onDone(null)}>{t('close.keepOpen')}</Btn>
+          <Btn type="submit" variant="accent" size="md" disabled={Boolean(missing)}>{t('close.cancelWork')}</Btn>
         </>
       }
     >
-      <Field label="Resolution">
-        <ResolutionSelect ariaLabel="Resolution" value={resolution} onChange={setResolution} />
+      <Field label={t('close.resolution')}>
+        <ResolutionSelect ariaLabel={t('close.resolution')} value={resolution} onChange={setResolution} />
       </Field>
-      <Field label={`Reason${request.needsReason ? '' : ' (optional)'}`}>
-        <TextArea aria-label="Close reason text" value={reason} onChange={(event) => setReason(event.target.value)} />
+      <Field label={request.needsReason ? t('close.reason') : t('close.reasonOptional')}>
+        <TextArea aria-label={t('close.reasonText')} value={reason} onChange={(event) => setReason(event.target.value)} />
       </Field>
     </DialogShell>
   );

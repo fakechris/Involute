@@ -3,6 +3,7 @@ import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
 
 import type { Html5BoardDragPayload, IssueSummary } from '../board/types';
 import { parseHtml5BoardDragPayload } from '../board/utils';
+import { Message, useT } from '../i18n';
 import { IssueCard } from './IssueCard';
 
 interface ColumnProps {
@@ -44,7 +45,8 @@ export function Column({
   onLoadMore,
 }: ColumnProps) {
   const total = issues.length + unloadedCount;
-  const countTitle = unloadedCount > 0 ? `${issues.length} loaded, ${unloadedCount} more not loaded yet` : undefined;
+  const t = useT();
+  const countTitle = unloadedCount > 0 ? t('board.column.countTitle', { loaded: issues.length, more: unloadedCount }) : undefined;
   const { isOver, setNodeRef } = useDroppable({
     id: stateId,
     data: {
@@ -70,7 +72,7 @@ export function Column({
   return (
     <section
       className={classNames}
-      aria-label={`${title} column${collapsed ? ' (collapsed)' : ''}`}
+      aria-label={collapsed ? t('board.column.collapsedLabel', { title }) : t('board.column.label', { title })}
       data-testid={`board-column-${stateId}`}
       data-state-id={stateId}
       onClick={collapsed ? onToggleCollapse : undefined}
@@ -87,8 +89,8 @@ export function Column({
               onToggleCollapse();
             }}
             aria-expanded={!collapsed}
-            aria-label={`${collapsed ? 'Expand' : 'Collapse'} ${title} column`}
-            title={collapsed ? 'Expand column' : 'Collapse column'}
+            aria-label={t(collapsed ? 'board.column.expandNamed' : 'board.column.collapseNamed', { title })}
+            title={t(collapsed ? 'board.column.expand' : 'board.column.collapse')}
           >
             <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none">
               <path d="M2 4L6 8L10 4" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" transform={collapsed ? 'rotate(90 6 6)' : 'rotate(-90 6 6)'} />
@@ -148,14 +150,14 @@ export function Column({
               ),
             )
           ) : unloadedCount > 0 ? null : (
-            <p className="board-column__empty">No issues in {title} yet.</p>
+            <p className="board-column__empty"><Message id="board.column.empty" values={{ title }} /></p>
           )}
           {unloadedCount > 0 ? (
-            <div className="board-column__unloaded" role="note" aria-label={`${title} not loaded`}>
-              <span>{unloadedCount} more not loaded</span>
+            <div className="board-column__unloaded" role="note" aria-label={t('board.column.notLoaded', { title })}>
+              <span>{t('board.column.moreNotLoaded', { count: unloadedCount })}</span>
               {onLoadMore ? (
                 <button type="button" className="board-column__load-more" disabled={loadingMore} onClick={onLoadMore}>
-                  {loadingMore ? 'Loading…' : 'Load more'}
+                  {loadingMore ? t('common.loading') : t('board.loadMore')}
                 </button>
               ) : null}
             </div>

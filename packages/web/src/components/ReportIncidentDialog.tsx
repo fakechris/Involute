@@ -10,7 +10,7 @@ import type {
   LabelSummary,
   ProjectSummaryItem,
 } from '../board/types';
-import { SEVERITY_OPTIONS } from '../board/severity';
+import { severityOptions } from '../board/severity';
 import { isTypeLabel } from '../work/labels';
 import { readLastPlacement, rememberPlacement, resolveInitialPlacement, type CreatePlacement, type PlaceableProject, type PlacementSource } from '../work/placement';
 import { Checkbox, Field, Select, TextArea, TextInput } from './controls';
@@ -183,7 +183,7 @@ export function ReportIncidentDialog({ isOpen, teamId, teamKey, projects, labels
                 <option value="" disabled>
                   Choose a severity
                 </option>
-                {SEVERITY_OPTIONS.map((option) => (
+                {severityOptions().map((option) => (
                   <option key={option.value} value={option.value} title={option.description}>
                     {option.label}
                   </option>

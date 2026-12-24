@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 
 import { LabelPill, PriorityIcon } from '../Primitives';
 import { StatusIcon } from '../StatusIcon';
+import { stateLabel, useT } from '../../i18n';
 import { Badge } from '../status';
 
 /**
@@ -210,6 +211,7 @@ export function IssueRow({
   meta,
   ...rest
 }: IssueRowProps) {
+  const t = useT();
   const issueHref = useIssueHref();
   const leading = (
     <>
@@ -225,8 +227,8 @@ export function IssueRow({
         <LabelPill key={label.id ?? label.name} label={{ name: label.name, color: label.color ?? 'var(--fg-faint)' }} size="xs" />
       ))}
       {meta}
-      {showState && issue.state ? <span className="list-row__state">{issue.state.name}</span> : null}
-      {showProject ? <Badge mono>{issue.repository ?? 'No project'}</Badge> : null}
+      {showState && issue.state ? <span className="list-row__state">{stateLabel(issue.state)}</span> : null}
+      {showProject ? <Badge mono>{issue.repository ?? t('project.none')}</Badge> : null}
       {sla}
       {age ? <span className="mono list-row__age">{age}</span> : null}
     </>

@@ -1,76 +1,55 @@
+import { t, type PlainMessageKey } from '../i18n/messages';
+
+const TYPE_MESSAGE: Record<string, PlainMessageKey> = {
+  'decision.requested': 'notification.type.decisionRequested',
+  'run.completed': 'notification.type.runCompleted',
+  'work.accepted': 'notification.type.workAccepted',
+  'work.committed': 'notification.type.workCommitted',
+  'work.rejected': 'notification.type.workRejected',
+  'work.uncommitted': 'notification.type.workUncommitted',
+  'work.review_rejected': 'notification.type.workReviewRejected',
+  'work.claim_expired': 'notification.type.workClaimExpired',
+  'run.stale': 'notification.type.runStale',
+  'review.overdue': 'notification.type.reviewOverdue',
+  'review.digest': 'notification.type.reviewDigest',
+  'attention.digest': 'notification.type.attentionDigest',
+  'research.closable': 'notification.type.researchClosable',
+  'incident.closable': 'notification.type.incidentClosable',
+  'delivery.approved': 'notification.type.deliveryApproved',
+  'executor.dispatched': 'notification.type.executorDispatched',
+  'delivery.declined': 'notification.type.deliveryDeclined',
+  'contract.breached': 'notification.type.contractBreached',
+  'evidence.submitted': 'notification.type.evidenceSubmitted',
+  'webhook.disabled': 'notification.type.webhookDisabled',
+  'bug.reported': 'notification.type.bugReported',
+  'contract.amendment_proposed': 'notification.type.contractAmendmentProposed',
+  'duplicate.marked': 'notification.type.duplicateMarked',
+  'duplicate.original_changed': 'notification.type.duplicateOriginalChanged',
+  'bug.sla_at_risk': 'notification.type.bugSlaAtRisk',
+  'bug.sla_breached': 'notification.type.bugSlaBreached',
+  'incident.follow_up_at_risk': 'notification.type.incidentFollowUpAtRisk',
+  'incident.follow_up_overdue': 'notification.type.incidentFollowUpOverdue',
+  'work.proposed_batch': 'notification.type.workProposedBatch',
+  'delivery.proposed': 'notification.type.deliveryProposed',
+  'executor.exhausted': 'notification.type.executorExhausted',
+  'contract.amendment_accepted': 'notification.type.contractAmendmentAccepted',
+  'contract.amendment_rejected': 'notification.type.contractAmendmentRejected',
+  'agent.request_input_required': 'notification.type.agentRequestInputRequired',
+  'comment.mentioned': 'notification.type.commentMentioned',
+  'incident.declared': 'notification.type.incidentDeclared',
+  'needinfo.answered': 'notification.type.needinfoAnswered',
+  'needinfo.requested': 'notification.type.needinfoRequested',
+  'policy.completed': 'notification.type.policyCompleted',
+  'work.claim_released': 'notification.type.workClaimReleased',
+  'work.scheduled_run': 'notification.type.workScheduledRun',
+};
+
 /** A notification type in words, for Activity and the notification bell (INV-2135). */
 export function formatNotificationType(type: string): string {
-  switch (type) {
-    case 'decision.requested':
-      return 'Decision requested';
-    case 'run.completed':
-      return 'Run completed';
-    case 'work.accepted':
-      return 'Work accepted';
-    case 'work.committed':
-      return 'Candidate committed';
-    case 'work.rejected':
-      return 'Candidate declined';
-    case 'work.uncommitted':
-      return 'Moved back to candidates';
-    case 'work.review_rejected':
-      return 'Returned to Ready';
-    case 'work.claim_expired':
-      return 'Agent claim expired';
-    case 'run.stale':
-      return 'Agent run went quiet';
-    case 'review.overdue':
-      return 'Fixed bug waiting too long for review';
-    case 'review.digest':
-      return 'Waiting for your review';
-    case 'attention.digest':
-      return 'What needs you today';
-    case 'research.closable':
-      return 'Research can be closed';
-    case 'incident.closable':
-      return 'Incident can be closed';
-    case 'delivery.approved':
-      return 'Delivery change approved';
-    case 'executor.dispatched':
-      return 'Sent to an agent';
-    case 'delivery.declined':
-      return 'Delivery change declined';
-    case 'contract.breached':
-      return 'Contract breached';
-    case 'evidence.submitted':
-      return 'Evidence submitted';
-    case 'webhook.disabled':
-      return 'Webhook disabled';
-    case 'bug.reported':
-      return 'Bug reported';
-    case 'contract.amendment_proposed':
-      return 'Contract change proposed';
-    case 'duplicate.marked':
-      return 'Marked as duplicate';
-    case 'duplicate.original_changed':
-      return 'Original of your duplicate changed';
-    case 'bug.sla_at_risk':
-      return 'Bug SLA at risk';
-    case 'bug.sla_breached':
-      return 'Bug SLA breached';
-    case 'incident.follow_up_at_risk':
-      return 'Incident follow-up due soon';
-    case 'incident.follow_up_overdue':
-      return 'Incident follow-up overdue';
-    case 'work.proposed_batch':
-      return 'New candidates';
-    case 'delivery.proposed':
-      return 'Delivery change proposed';
-    case 'executor.exhausted':
-      return 'Agent gave up after all attempts';
-    case 'contract.amendment_accepted':
-      return 'Contract change accepted';
-    case 'contract.amendment_rejected':
-      return 'Contract change declined';
-    default:
-      return type
-        .split('.')
-        .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-        .join(' ');
-  }
+  const key = TYPE_MESSAGE[type];
+  if (key) return t(key);
+  return type
+    .split('.')
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ');
 }

@@ -7,16 +7,16 @@ import {
   WORK_LINK_MUTATION,
 } from '../board/queries';
 import type {
-  IssueRelationEnd,
   IssueRelationsQueryData,
   IssueRelationsQueryVariables,
   WorkLinkDeleteMutationData,
   WorkLinkDeleteMutationVariables,
   WorkLinkMutationData,
   WorkLinkMutationVariables,
-  WorkLinkType,
 } from '../board/types';
 import { loadErrorMessage } from '../lib/apollo';
+import { stateLabel, useT, type PlainMessageKey } from '../i18n';
+import { ADDABLE_RELATIONS, groupRelations, isOpenBlocker, relationLabel, relationSummary, type RelationGroup } from '../work/relations';
 import { Btn } from './Primitives';
 import { StatusIcon } from './StatusIcon';
 import { LINKS_CHANGED_EVENT, type LinksChangedDetail } from '../undo/LinkUndoHost';
@@ -24,81 +24,13 @@ import { recordLinkGesture } from '../undo/status-undo';
 import { Select } from './controls';
 import { InlineError } from './status';
 
-/**
- * How a typed link reads from the open issue's side. A link is stored once,
- * `from --type--> to`, so the same edge is "Blocked by" on one end and
- * "Blocking" on the other. CONTAINS is left out: the parent and sub-issues
- * already have their own places in the panel, and removing a CONTAINS edge
- * here would bypass the parent projection.
- */
-const RELATION_GROUPS: Array<{
-  key: string;
-  label: string;
-  type: WorkLinkType;
-  direction: 'outgoing' | 'incoming' | 'either';
-}> = [
-  { key: 'blocked-by', label: 'Blocked by', type: 'BLOCKS', direction: 'incoming' },
-  { key: 'blocking', label: 'Blocking', type: 'BLOCKS', direction: 'outgoing' },
-  { key: 'related', label: 'Related', type: 'RELATED_TO', direction: 'either' },
-  { key: 'duplicate-of', label: 'Duplicate of', type: 'DUPLICATE_OF', direction: 'outgoing' },
-  { key: 'duplicated-by', label: 'Duplicated by', type: 'DUPLICATE_OF', direction: 'incoming' },
-  { key: 'regressed-by', label: 'Regressed by', type: 'REGRESSED_BY', direction: 'outgoing' },
-  { key: 'regressions', label: 'Regressions', type: 'REGRESSED_BY', direction: 'incoming' },
-  { key: 'derived-from', label: 'Derived from', type: 'DERIVED_FROM', direction: 'outgoing' },
-  { key: 'derivations', label: 'Derived into', type: 'DERIVED_FROM', direction: 'incoming' },
-  { key: 'discovered-during', label: 'Discovered during', type: 'DISCOVERED_DURING', direction: 'outgoing' },
-  { key: 'discoveries', label: 'Discovered here', type: 'DISCOVERED_DURING', direction: 'incoming' },
-];
+/** Why a change did not go through: the server's own words, or a message the app names by key. */
+type Failure = { key: PlainMessageKey } | { text: string };
 
-/** Relations a person can add from this issue; `reverse` means the target is the link's `from`. */
-const ADDABLE_RELATIONS: Array<{ key: string; label: string; type: WorkLinkType; reverse: boolean }> = [
-  { key: 'blocked-by', label: 'Blocked by', type: 'BLOCKS', reverse: true },
-  { key: 'blocking', label: 'Blocking', type: 'BLOCKS', reverse: false },
-  { key: 'related', label: 'Related to', type: 'RELATED_TO', reverse: false },
-  { key: 'duplicate-of', label: 'Duplicate of', type: 'DUPLICATE_OF', reverse: false },
-  { key: 'regressed-by', label: 'Regressed by', type: 'REGRESSED_BY', reverse: false },
-  { key: 'derived-from', label: 'Derived from', type: 'DERIVED_FROM', reverse: false },
-  { key: 'discovered-during', label: 'Discovered during', type: 'DISCOVERED_DURING', reverse: false },
-];
-
-export interface RelationRow {
-  linkId: string;
-  other: IssueRelationEnd;
-}
-
-type RelationLink = NonNullable<NonNullable<IssueRelationsQueryData['issue']>['links']>['nodes'][number];
-
-export function groupRelations(
-  issueId: string,
-  links: RelationLink[],
-): Array<{ key: string; label: string; type: WorkLinkType; rows: RelationRow[] }> {
-  return RELATION_GROUPS.map((group) => {
-    const rows: RelationRow[] = [];
-    for (const link of links) {
-      if (link.type !== group.type) continue;
-      const outgoing = link.from.id === issueId;
-      const incoming = link.to.id === issueId;
-      if (group.direction === 'outgoing' && outgoing) rows.push({ linkId: link.id, other: link.to });
-      else if (group.direction === 'incoming' && incoming) rows.push({ linkId: link.id, other: link.from });
-      else if (group.direction === 'either' && (outgoing || incoming)) {
-        rows.push({ linkId: link.id, other: outgoing ? link.to : link.from });
-      }
-    }
-    return { key: group.key, label: group.label, type: group.type, rows };
-  }).filter((group) => group.rows.length > 0);
-}
-
-/** Same rule the ready queue applies: a committed blocker that is neither Done nor Canceled. */
-export function isOpenBlocker(end: IssueRelationEnd): boolean {
-  return (
-    (end.commitmentStatus ?? 'COMMITTED') === 'COMMITTED' &&
-    end.state?.type !== 'COMPLETED' &&
-    end.state?.type !== 'CANCELED'
-  );
-}
-
-function refusalMessage(message: string | null | undefined): string {
-  return message?.trim() || 'The server refused the change.';
+/** The server's words for a refusal; when it said nothing, the message the app names by key. */
+function refusal(message: string | null | undefined): Failure {
+  const text = message?.trim();
+  return text ? { text } : { key: 'issue.relations.refused' };
 }
 
 interface IssueRelationsProps {
@@ -108,11 +40,13 @@ interface IssueRelationsProps {
 }
 
 export function IssueRelations({ issueId, disabled = false, onOpen }: IssueRelationsProps) {
+  const t = useT();
   const [adding, setAdding] = useState(false);
   const [relationKey, setRelationKey] = useState(ADDABLE_RELATIONS[0]!.key);
   const [target, setTarget] = useState('');
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Failure | null>(null);
+  const errorText = error ? ('key' in error ? t(error.key) : error.text) : null;
 
   const { data, loading, error: loadError, refetch } = useQuery<IssueRelationsQueryData, IssueRelationsQueryVariables>(
     ISSUE_RELATIONS_QUERY,
@@ -128,7 +62,7 @@ export function IssueRelations({ issueId, disabled = false, onOpen }: IssueRelat
   });
 
   const links = data?.issue?.id === issueId ? data.issue.links?.nodes ?? [] : [];
-  const groups = groupRelations(issueId, links);
+  const groups: RelationGroup[] = groupRelations(issueId, links);
   const selfIdentifier = links.find((link) => link.from.id === issueId)?.from.identifier
     ?? links.find((link) => link.to.id === issueId)?.to.identifier
     ?? issueId;
@@ -144,18 +78,18 @@ export function IssueRelations({ issueId, disabled = false, onOpen }: IssueRelat
   }, [issueId, refetch]);
 
   /** `action` resolves to null on success, or the reason the server gave for refusing. */
-  async function run(action: () => Promise<string | null>) {
+  async function run(action: () => Promise<Failure | null>) {
     setError(null);
     setPending(true);
     try {
-      const refusal = await action();
-      if (refusal === null) {
+      const failure = await action();
+      if (failure === null) {
         await refetch();
       } else {
-        setError(refusal);
+        setError(failure);
       }
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Could not change the relation.');
+      setError(caught instanceof Error ? { text: caught.message } : { key: 'issue.relations.changeFailed' });
     } finally {
       setPending(false);
     }
@@ -174,14 +108,14 @@ export function IssueRelations({ issueId, disabled = false, onOpen }: IssueRelat
         },
       });
       const payload = result?.data?.workLink;
-      if (!payload?.success) return refusalMessage(payload?.message);
+      if (!payload?.success) return refusal(payload?.message);
       if (payload.link) {
         recordLinkGesture([{
           linkId: payload.link.id,
           fromId: relation.reverse ? other : issueId,
           toId: relation.reverse ? issueId : other,
           type: relation.type,
-          summary: `${selfIdentifier} ${relation.label.toLowerCase()} ${other}`,
+          summary: relationSummary(selfIdentifier, relation, other),
           issueIds: [issueId, other],
           phase: 'linked',
         }]);
@@ -193,22 +127,22 @@ export function IssueRelations({ issueId, disabled = false, onOpen }: IssueRelat
   }
 
   return (
-    <div className="issue-panel__section issue-relations" aria-label="Relations">
+    <div className="issue-panel__section issue-relations" aria-label={t('issue.relations.title')}>
       <div className="issue-relations__header">
-        <span className="issue-panel__label">Relations</span>
+        <span className="issue-panel__label">{t('issue.relations.title')}</span>
         {!adding ? (
           <Btn variant="ghost" size="sm" disabled={disabled || pending} onClick={() => setAdding(true)}>
-            Add relation
+            {t('issue.relations.add')}
           </Btn>
         ) : null}
       </div>
 
       {loadError && links.length === 0 ? (
-        <InlineError>{loadErrorMessage(loadError, 'Could not load relations.', 'Relations')}</InlineError>
+        <InlineError>{loadErrorMessage(loadError, t('issue.relations.loadFailed'), t('issue.relations.title'))}</InlineError>
       ) : loading && !data ? (
-        <p className="issue-panel__empty-hint">Loading relations…</p>
+        <p className="issue-panel__empty-hint">{t('issue.relations.loading')}</p>
       ) : groups.length === 0 && !adding ? (
-        <p className="issue-panel__empty-hint">No blocking, related or duplicate links.</p>
+        <p className="issue-panel__empty-hint">{t('issue.relations.empty')}</p>
       ) : null}
 
       {groups.map((group) => (
@@ -229,26 +163,26 @@ export function IssueRelations({ issueId, disabled = false, onOpen }: IssueRelat
                     type="button"
                     className="issue-children__row issue-relations__open"
                     onClick={() => onOpen(row.other.id)}
-                    aria-label={`Open ${row.other.identifier}`}
+                    aria-label={t('common.openIdentifier', { identifier: row.other.identifier })}
                   >
                     <span className="issue-children__id">{row.other.identifier}</span>
                     <StatusIcon stateName={row.other.state?.name ?? ''} size={12} />
                     <span className="issue-children__title">{row.other.title}</span>
                     <span className="issue-relations__state">
-                      {row.other.commitmentStatus === 'CANDIDATE' ? 'Candidate' : row.other.state?.name ?? ''}
+                      {row.other.commitmentStatus === 'CANDIDATE' ? t('issue.relations.candidate') : (row.other.state ? stateLabel(row.other.state) : '')}
                     </span>
                   </button>
                   <button
                     type="button"
                     className="issue-relations__remove"
-                    aria-label={`Remove ${group.label.toLowerCase()} ${row.other.identifier}`}
-                    title="Remove relation"
+                    aria-label={t('relation.remove', { relation: group.label.toLowerCase(), identifier: row.other.identifier })}
+                    title={t('issue.relations.remove')}
                     disabled={disabled || pending}
                     onClick={() =>
                       void run(async () => {
                         const result = await deleteLink({ variables: { id: row.linkId } });
                         const payload = result?.data?.workLinkDelete;
-                        if (!payload?.success) return refusalMessage(payload?.message);
+                        if (!payload?.success) return refusal(payload?.message);
                         const link = links.find((candidate) => candidate.id === row.linkId);
                         if (link) {
                           recordLinkGesture([{
@@ -256,7 +190,7 @@ export function IssueRelations({ issueId, disabled = false, onOpen }: IssueRelat
                             fromId: link.from.id,
                             toId: link.to.id,
                             type: link.type,
-                            summary: `${selfIdentifier} ${group.label.toLowerCase()} ${row.other.identifier}`,
+                            summary: relationSummary(selfIdentifier, group, row.other.identifier),
                             issueIds: [link.from.id, link.to.id],
                             phase: 'unlinked',
                           }]);
@@ -283,19 +217,19 @@ export function IssueRelations({ issueId, disabled = false, onOpen }: IssueRelat
           }}
         >
           <Select
-            aria-label="Relation type"
+            aria-label={t('issue.relations.typeLabel')}
             value={relationKey}
             disabled={pending}
             onChange={(event) => setRelationKey(event.target.value)}
           >
             {ADDABLE_RELATIONS.map((relation) => (
               <option key={relation.key} value={relation.key}>
-                {relation.label}
+                {relationLabel(relation)}
               </option>
             ))}
           </Select>
           <input
-            aria-label="Related issue identifier"
+            aria-label={t('issue.relations.targetLabel')}
             placeholder="INV-123"
             value={target}
             disabled={pending}
@@ -303,7 +237,7 @@ export function IssueRelations({ issueId, disabled = false, onOpen }: IssueRelat
             onChange={(event) => setTarget(event.target.value)}
           />
           <Btn variant="primary" size="sm" disabled={pending || !target.trim()} onClick={submitAdd}>
-            Add
+            {t('common.add')}
           </Btn>
           <Btn
             variant="ghost"
@@ -315,14 +249,14 @@ export function IssueRelations({ issueId, disabled = false, onOpen }: IssueRelat
               setError(null);
             }}
           >
-            Cancel
+            {t('common.cancel')}
           </Btn>
         </form>
       ) : null}
 
-      {error ? (
+      {errorText ? (
         <InlineError>
-          {error}
+          {errorText}
         </InlineError>
       ) : null}
     </div>

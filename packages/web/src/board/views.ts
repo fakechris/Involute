@@ -1,4 +1,5 @@
 import type { BoardGroupBy, BoardIssueGroup, FieldDefinitionSummary, IssueSummary, LabelSummary, UserSummary } from './types';
+import { priorityLabel, stateLabel, t } from '../i18n';
 import { readLocalStorageValue } from '../lib/storage';
 import { newViewId } from '../lib/view-id';
 import { readPendingSavedViews, savedViewsStorageKey, writePendingSavedViews } from '../lib/saved-views-account';
@@ -389,34 +390,34 @@ export function buildBoardViewSummary(
   const tokens: string[] = [];
 
   if (viewState.query.trim()) {
-    tokens.push(`Query: ${viewState.query.trim()}`);
+    tokens.push(t('board.summary.query', { value: viewState.query.trim() }));
   }
 
   if (viewState.projectKey) {
-    tokens.push(`Project: ${viewState.projectKey}`);
+    tokens.push(t('board.summary.project', { value: viewState.projectKey }));
   }
 
   for (const assigneeId of viewState.assigneeIds) {
     if (assigneeId === 'unassigned') {
-      tokens.push('Assignee: Unassigned');
+      tokens.push(t('board.summary.assignee', { name: t('assignee.unassigned') }));
       continue;
     }
 
     const user = users.find((candidate) => candidate.id === assigneeId);
-    tokens.push(`Assignee: ${user?.name ?? user?.email ?? assigneeId}`);
+    tokens.push(t('board.summary.assignee', { name: user?.name ?? user?.email ?? assigneeId }));
   }
 
   for (const stateId of viewState.stateIds) {
     const stateName = team?.states.nodes.find((state) => state.id === stateId)?.name;
-    tokens.push(`State: ${stateName ?? stateId}`);
+    tokens.push(t('board.summary.state', { name: stateName ?? stateId }));
   }
 
   for (const labelId of viewState.labelIds) {
     const labelName = labels.find((label) => label.id === labelId)?.name;
-    tokens.push(`Label: ${labelName ?? labelId}`);
+    tokens.push(t('board.summary.label', { name: labelName ?? labelId }));
   }
 
-  tokens.push(`Sort: ${viewState.sortField} (${viewState.sortDirection})`);
+  tokens.push(t('board.summary.sort', { field: viewState.sortField, direction: viewState.sortDirection }));
 
   return tokens;
 }
@@ -424,14 +425,6 @@ export function buildBoardViewSummary(
 export function createSavedBoardViewId(): string {
   return newViewId();
 }
-
-const PRIORITY_LABELS: Record<number, string> = {
-  0: 'No priority',
-  1: 'Urgent',
-  2: 'High',
-  3: 'Medium',
-  4: 'Low',
-};
 
 const PRIORITY_ORDER = [1, 2, 3, 4, 0];
 
@@ -449,7 +442,7 @@ function groupByField(issues: IssueSummary[], definition: FieldDefinitionSummary
   if (definition?.type === 'ENUM') {
     for (const option of definition.options) buckets.push({ id: option.value, label: option.label, match: (value) => value === option.value });
   } else if (definition?.type === 'BOOLEAN') {
-    buckets.push({ id: 'true', label: 'Yes', match: (value) => value === true }, { id: 'false', label: 'No', match: (value) => value === false });
+    buckets.push({ id: 'true', label: t('common.yes'), match: (value) => value === true }, { id: 'false', label: t('common.no'), match: (value) => value === false });
   } else {
     const seen = [...new Set(issues.map(valueOf).filter((value): value is string => typeof value === 'string'))];
     for (const id of seen) {
@@ -460,7 +453,7 @@ function groupByField(issues: IssueSummary[], definition: FieldDefinitionSummary
   const groups = buckets.map((bucket) => ({ id: `attr-${key}-${bucket.id}`, label: bucket.label, issues: issues.filter((issue) => bucket.match(valueOf(issue))) }))
     .filter((group) => group.issues.length > 0 || definition?.type !== 'USER_REF');
   const unset = issues.filter((issue) => !buckets.some((bucket) => bucket.match(valueOf(issue))));
-  if (unset.length) groups.push({ id: `attr-${key}-none`, label: `No ${definition?.label ?? key}`, issues: unset });
+  if (unset.length) groups.push({ id: `attr-${key}-none`, label: t('board.group.noValue', { field: definition?.label ?? key }), issues: unset });
   return groups;
 }
 
@@ -473,7 +466,7 @@ export function groupIssuesBy(
   fields: FieldDefinitionSummary[] = [],
 ): BoardIssueGroup[] {
   if (groupBy === 'none') {
-    return [{ id: 'all', label: 'All issues', issues }];
+    return [{ id: 'all', label: t('board.group.all'), issues }];
   }
 
   if (groupBy.startsWith('attr:')) {
@@ -517,7 +510,7 @@ export function groupIssuesBy(
     if (noProjectIssues.length > 0) {
       groups.push({
         id: 'project-none',
-        label: 'No Project',
+        label: t('board.group.noProject'),
         issues: noProjectIssues,
         meta: { repository: null },
       });
@@ -544,7 +537,7 @@ export function groupIssuesBy(
 
     return sortedStates.map((state) => ({
       id: state.id,
-      label: state.name,
+      label: stateLabel(state),
       issues: grouped[state.id] ?? [],
       meta: { stateId: state.id },
     }));
@@ -566,7 +559,7 @@ export function groupIssuesBy(
 
     return PRIORITY_ORDER.map((p) => ({
       id: `priority-${p}`,
-      label: PRIORITY_LABELS[p] ?? `Priority ${p}`,
+      label: priorityLabel(p),
       issues: grouped[p] ?? [],
       meta: { priority: p },
     }));
@@ -596,7 +589,7 @@ export function groupIssuesBy(
       }
       groups.push({
         id: `assignee-${key}`,
-        label: key === 'unassigned' ? 'Unassigned' : (entry.user?.name ?? entry.user?.email ?? key),
+        label: key === 'unassigned' ? t('assignee.unassigned') : (entry.user?.name ?? entry.user?.email ?? key),
         issues: entry.issues,
         meta: { assigneeId: key === 'unassigned' ? null : key },
       });
@@ -644,7 +637,7 @@ export function groupIssuesBy(
     if (noLabelIssues.length > 0) {
       groups.push({
         id: 'label-none',
-        label: 'No label',
+        label: t('board.group.noLabel'),
         issues: noLabelIssues,
       });
     }
@@ -652,5 +645,5 @@ export function groupIssuesBy(
     return groups;
   }
 
-  return [{ id: 'all', label: 'All issues', issues }];
+  return [{ id: 'all', label: t('board.group.all'), issues }];
 }

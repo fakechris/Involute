@@ -42,15 +42,15 @@ describe('the language of the interface', () => {
     setBrowserLanguages('zh-CN', 'zh', 'en-US');
     renderApp();
 
-    expect(await screen.findByRole('heading', { name: 'All issues' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: '全部工单' })).toBeInTheDocument();
     expect(document.documentElement.lang).toBe('zh-CN');
     expect(window.localStorage.getItem(LOCALE_STORAGE_KEY)).toBeNull();
     expect(screen.getByRole('complementary', { name: '工作区导航' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /^看板/ })).toHaveAttribute('title', '前往看板 · G B');
     expect(screen.getByRole('link', { name: /^评审中/ })).toHaveAttribute('href', '/in-review');
     expect(screen.queryByRole('link', { name: /^Board/ })).not.toBeInTheDocument();
-    // Pages are translated one by one; one that is not yet keeps its English.
-    expect(screen.getByRole('heading', { name: 'All issues' })).toBeInTheDocument();
+    // The board follows the shell (INV-3479); a page translated later keeps its English until then.
+    expect(screen.getByRole('heading', { name: '全部工单' })).toBeInTheDocument();
   });
 
   it('says the page is English until the browser or the person says otherwise', async () => {
@@ -151,7 +151,7 @@ describe('the language of the interface', () => {
   it('reads the shortcuts sheet and searches it in Chinese', async () => {
     chooseChinese();
     renderApp();
-    await screen.findByRole('heading', { name: 'All issues' });
+    await screen.findByRole('heading', { name: '全部工单' });
 
     fireEvent.keyDown(window, { key: '?' });
     const dialog = await screen.findByRole('dialog', { name: '键盘快捷键' });

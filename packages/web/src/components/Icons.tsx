@@ -1,3 +1,4 @@
+import { priorityLabel } from '../i18n';
 import type { CSSProperties } from 'react';
 
 interface IconProps {
@@ -137,7 +138,7 @@ export function IcoMoon({ size = 14, ...rest }: IconProps) {
 export function IcoPrio({ level, size = 14 }: { level: number; size?: number }) {
   if (level === 0) {
     return (
-      <svg width={size} height={size} viewBox="0 0 14 14" fill="none" aria-label="No priority">
+      <svg width={size} height={size} viewBox="0 0 14 14" fill="none" aria-label={priorityLabel(0)}>
         <rect x="2" y="6.5" width="2.2" height="1" rx="0.3" fill="currentColor" opacity="0.5" />
         <rect x="5.9" y="6.5" width="2.2" height="1" rx="0.3" fill="currentColor" opacity="0.5" />
         <rect x="9.8" y="6.5" width="2.2" height="1" rx="0.3" fill="currentColor" opacity="0.5" />
@@ -146,7 +147,7 @@ export function IcoPrio({ level, size = 14 }: { level: number; size?: number }) 
   }
   if (level === 1) {
     return (
-      <svg width={size} height={size} viewBox="0 0 14 14" fill="none" aria-label="Urgent">
+      <svg width={size} height={size} viewBox="0 0 14 14" fill="none" aria-label={priorityLabel(1)}>
         <rect x="2" y="2" width="10" height="10" rx="2" fill="currentColor" />
         <rect x="6.3" y="4" width="1.4" height="4.5" rx="0.5" fill="var(--bg)" />
         <rect x="6.3" y="9.2" width="1.4" height="1.4" rx="0.5" fill="var(--bg)" />
@@ -155,7 +156,7 @@ export function IcoPrio({ level, size = 14 }: { level: number; size?: number }) 
   }
   const bars = level === 2 ? 3 : level === 3 ? 2 : 1;
   return (
-    <svg width={size} height={size} viewBox="0 0 14 14" fill="none" aria-label={['', '', 'High', 'Medium', 'Low'][level]}>
+    <svg width={size} height={size} viewBox="0 0 14 14" fill="none" aria-label={priorityLabel(level)}>
       <rect x="2" y="8" width="2.2" height="4" rx="0.4" fill="currentColor" opacity={bars >= 1 ? 1 : 0.3} />
       <rect x="5.9" y="5" width="2.2" height="7" rx="0.4" fill="currentColor" opacity={bars >= 2 ? 1 : 0.3} />
       <rect x="9.8" y="2" width="2.2" height="10" rx="0.4" fill="currentColor" opacity={bars >= 3 ? 1 : 0.3} />

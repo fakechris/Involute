@@ -7,6 +7,7 @@ import { parseHtml5BoardDragPayload } from '../board/utils';
 import { IssueCard } from './IssueCard';
 import { InlineCreate } from './InlineCreate';
 import { IcoPlus, IcoProject } from './Icons';
+import { useT } from '../i18n';
 import { PriorityIcon } from './Primitives';
 
 interface KanbanViewProps {
@@ -48,6 +49,7 @@ function KanbanColumn({
   onNativeDragEnd?: (() => void) | undefined;
   onFilterProject?: ((projectKey: string) => void) | undefined;
 }) {
+  const t = useT();
   const [isCreating, setIsCreating] = useState(false);
   const droppableId = group.meta?.stateId ?? group.id;
 
@@ -65,7 +67,7 @@ function KanbanColumn({
   return (
     <section
       className={`kanban-column${isOver ? ' kanban-column--active' : ''}`}
-      aria-label={`${group.label} column`}
+      aria-label={t('board.column.label', { title: group.label })}
     >
       <div className="kanban-column-header">
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, flex: 1 }}>
@@ -88,7 +90,7 @@ function KanbanColumn({
           type="button"
           className="kanban-column-add"
           onClick={() => setIsCreating(true)}
-          title="Create issue in this group"
+          title={t('board.group.create')}
         >
           <IcoPlus size={12} />
         </button>
@@ -145,7 +147,7 @@ function KanbanColumn({
             />
           ))}
           {group.issues.length === 0 && !isCreating && (
-            <p className="board-column__empty">No issues</p>
+            <p className="board-column__empty">{t('board.group.empty')}</p>
           )}
         </div>
       </SortableContext>

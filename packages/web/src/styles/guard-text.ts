@@ -23,6 +23,9 @@ export const BANNED_WORDS: ReadonlyArray<readonly [name: string, pattern: RegExp
 /** Attributes whose value a person reads as text. */
 export const TEXT_ATTRIBUTES = new Set(['title', 'aria-label', 'aria-description', 'placeholder', 'hint', 'label', 'body', 'alt']);
 
+/** The browser's own dialogs, which show their arguments and are no markup (INV-3479). */
+export const DIALOG_CALLS = new Set(['prompt', 'confirm', 'alert']);
+
 export interface VisibleTextOptions {
   /** Also the literals an expression shows whichever way it goes: `busy ? 'Saving…' : 'Save'`, `error && 'Failed'`, `'Loading ' + name`. */
   literalBranches?: boolean;
@@ -55,7 +58,10 @@ export function visibleTexts(fileName: string, source: string, options: VisibleT
   };
   const visit = (node: ts.Node) => {
     if (ts.isJsxText(node)) texts.push(node.text);
-    else if (ts.isJsxExpression(node) && (ts.isJsxElement(node.parent) || ts.isJsxFragment(node.parent))) {
+    else if (ts.isCallExpression(node) && DIALOG_CALLS.has(node.expression.getText(file).replace(/^window\./, ''))) {
+      // What the browser's dialog says, outside any markup: `window.prompt('Save view as', 'View')`.
+      for (const argument of node.arguments) texts.push(...shown(argument));
+    } else if (ts.isJsxExpression(node) && (ts.isJsxElement(node.parent) || ts.isJsxFragment(node.parent))) {
       texts.push(...shown(node.expression));
     } else if (ts.isJsxAttribute(node) && TEXT_ATTRIBUTES.has(node.name.getText(file))) {
       const init = node.initializer;

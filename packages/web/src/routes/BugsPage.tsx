@@ -1,4 +1,4 @@
-import { RESOLUTION_OPTIONS } from '../components/CloseReasonDialog';
+import { resolutionOptions } from '../work/resolution';
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery } from '@apollo/client/react';
 import { useNavigate } from 'react-router-dom';
@@ -508,7 +508,7 @@ const FALSE_REPORT: ReadonlySet<string> = new Set(['INVALID', 'CANNOT_REPRODUCE'
  */
 function BugResolutions({ metrics }: { metrics: BugMetricsData }) {
   const rows = metrics.byResolution ?? [];
-  const resolutions = RESOLUTION_OPTIONS.filter((option) => rows.some((row) => row.resolution === option.value));
+  const resolutions = resolutionOptions().filter((option) => rows.some((row) => row.resolution === option.value));
   const count = (resolution: string, source: string) => rows.find((row) => row.resolution === resolution && row.source === source)?.count ?? 0;
   const falseRate = (source: string) => {
     const total = metrics.bySource.find((entry) => entry.source === source)?.count ?? 0;

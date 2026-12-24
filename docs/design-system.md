@@ -99,6 +99,12 @@
     | 自治级别与 agent 信任级别 | **L0–L3** 同一刻度：信任 L*n* 的 agent 在允许 L*n* 的项目里才自动通过；首次出现附名称 | 不用另一套编号 |
     | 工作的负责人 | **Assignee** | Owner（Owner 只指团队 Owner 与 Human owner） |
     | 工作的种类 | **Kind**（Issue / Epic / Decision …） | Type（Type 只指 Bug / Feature / Improvement / Research / Incident） |
+    | 优先级 | **Urgent / High / Medium / Low**；没有优先级写 No priority | P0–P3、Important |
+    | 严重度 | **SEV1 Critical / SEV2 Major / SEV3 Minor** | severity level 1 |
+    | 复现频率 | **Always / Sometimes / Once** | reproducible、intermittent |
+    | 不做就关闭的原因 | **Won't do / Invalid / Duplicate / Cannot reproduce / Obsolete / Already done elsewhere** | close reason |
+    | 工作之间的关系 | **Blocked by / Blocking / Related to / Duplicate of / Regressed by / Derived from / Discovered during** | linked to、dependency |
+    | 新工作放在哪里 | **Project / Location**（No milestone、Directly in the project） | parent picker |
 
     **中文受控词汇表（INV-3475）**　中文与上表逐条对应：上表换一个词，这里跟着换。改词只改这张表和语言包，不改代码。
 
@@ -123,15 +129,22 @@
     | Agent | **智能体** | 代理、助手、bot |
     | 凭据与令牌 | **凭据**（credential）/ **令牌**（token） | 证书、密钥（密钥只指应用的 key / secret） |
     | 暂缓候选 | **暂缓** | 延后、推迟、snooze |
+    | 优先级 | **紧急 / 高 / 中 / 低**；没有优先级写无优先级 | 重要、P0–P3 |
+    | 严重度 | **SEV1 严重 / SEV2 主要 / SEV3 轻微** | 严重性、致命 |
+    | 复现频率 | **总是 / 有时 / 仅一次** | 必现、偶现 |
+    | 不做就关闭的原因 | **不做 / 无效 / 重复 / 无法复现 / 已过时 / 已在别处完成** | 关闭原因 |
+    | 工作之间的关系 | **阻塞它的 / 被它阻塞的 / 相关 / 重复于 / 派生自 / 发现于**（回归：引入此回归的 / 由此引入的回归） | 父级、依赖、关联 |
+    | 新工作放在哪里 | **项目 / 位置**（无里程碑、直接放在项目下） | 父级选择器 |
     | 其它 | 看板、设置、团队、工作区、标签、证据、运行、评审、后续事项、复盘、时限（SLA）、工作健康度 | 卫生、清理 |
 
-13. **界面文字进语言包（INV-3475）**：人读的文字（JSX 文本、`title` / `aria-label` / `placeholder`、提示与对话框里拼出的句子）写在 `src/i18n/locales/<语言>/` 的语言包里，组件用 `useT()` 取词；组件不直接 `import { t }`（这样切换语言时不会重渲染，`i18n-guard.test.ts` 挡下）。
+13. **界面文字进语言包（INV-3475）**：人读的文字（JSX 文本、`title` / `aria-label` / `placeholder`、提示与对话框里拼出的句子、浏览器对话框（`window.prompt` / `confirm` / `alert`）里的文字、事件处理函数里存起来再显示的提示）写在 `src/i18n/locales/<语言>/` 的语言包里，组件用 `useT()` 取词；组件不直接 `import { t }`（这样切换语言时不会重渲染，`i18n-guard.test.ts` 挡下）。
     - 英文语言包定键（`area.group.name`），其它语言按键逐条对齐，漏一条不编译；每条消息都要被用到。句子里的元素用 `<Message id values />`，整句留在语言包里；带复数的消息英文写 `one` / `other`，中文只写 `other`。
     - 日期、数字、列表用 `i18n/format.ts` 的 `format*`（跟随应用语言，不是浏览器语言）。常量表（快捷键表、设置分区表）存消息键（`PlainMessageKey`），渲染时再取词。
     - 中文用全角标点；中文与字母、数字之间留一个空格。每种语言用自己的名字显示（English / 简体中文），当前语言下也找得到。
-    - 新组件不写内联英文：`untranslated-baseline.json` 记录各文件现存的内联文本数，只降不升；三元表达式和 `&&` 里的字面量也算（`{busy ? 'Saving…' : 'Save'}` 是两条）。迁完一个文件，在同一个改动里用 `UPDATE_I18N_BASELINE=1` 调低基线。第 10 条的用词检查同时查两份语言包。
+    - 新组件不写内联英文：`untranslated-baseline.json` 记录各文件现存的内联文本数，只降不升；三元表达式和 `&&` 里的字面量也算（`{busy ? 'Saving…' : 'Save'}` 是两条），浏览器对话框（`window.prompt` / `confirm` / `alert`）的文字也算。迁完一个文件，在同一个改动里用 `UPDATE_I18N_BASELINE=1` 调低基线。第 10 条的用词检查同时查两份语言包。
+    - 棘轮看不见事件处理函数里的字面量（`setErrorMessage('Could not save.')`、`return 'Unassigned'`、默认参数 `placeholder = 'Filter…'`）。迁移一个文件时把它们一起找出来过一遍（检查方法：在文件里搜引号之间有两个以上英文单词的字符串），不要因为棘轮报 0 就以为迁完了。
     - 出错时存消息键，渲染时再取词；不要在出错那一刻就翻译好存起来，否则之后切换语言，这条提示还是旧语言。服务端返回的原话照存。
-    - `DialogShell` 的关闭按钮和遮罩名称默认取语言包（`common.close` / `common.closeNamed`），各页不必再传；只有在含义不同时才传自己的 `closeLabel`。
+    - `DialogShell` 的关闭按钮和遮罩名称默认取语言包（`common.close` / `common.closeNamed`），各页不必再传；只有在含义不同时才传自己的 `closeLabel`。`BulkActionBar` 的已选数量、「全选」「清除」和分组名同样默认取语言包（`common.selectedCount` / `common.selectAll` / `common.clear` / `common.bulkActions`）。
     - 界面发出的请求都带 `x-involute-locale`（`localeHeaders()`），服务端按它决定生成的文案用什么语言。Web 直接请求、自己应答预检的路由（`/auth/*` 这类）要放行这个头，否则浏览器在预检时就拒绝整个请求。
 
 ---

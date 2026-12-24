@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { IcoCheck, IcoClose, IcoProject } from './Icons';
+import { useT } from '../i18n';
 import { readStoredTeamKey } from '../board/utils';
 import { pickPinnedProjects, projectMatches, readProjectRecents, recordProjectRecent, shortProjectName } from './project-recents';
 
@@ -52,11 +53,12 @@ export function ProjectFilterCombobox({
   totalCount = 0,
   onSelectProject,
   className = '',
-  placeholder = 'Filter projects...',
+  placeholder,
   showQuickPills = false,
   extraOptions = NO_EXTRA_OPTIONS,
   teamKey,
 }: ProjectFilterComboboxProps) {
+  const t = useT();
   const recentsTeam = teamKey === undefined ? readStoredTeamKey() : teamKey;
   const [recentsState, setRecentsState] = useState(() => ({ team: recentsTeam, recents: readProjectRecents(recentsTeam) }));
   const recents = recentsState.team === recentsTeam ? recentsState.recents : readProjectRecents(recentsTeam);
@@ -244,8 +246,8 @@ export function ProjectFilterCombobox({
           onClick={() => (isOpen ? handleClose() : handleOpen())}
           aria-haspopup="listbox"
           aria-expanded={isOpen}
-          aria-label={activeProject ? `Project: ${activeProject.name}` : activeExtra ? `Project: ${activeExtra.label}` : 'Filter by project'}
-          title={activeProject ? `Project: ${activeProject.name} (${activeProject.identifier})` : activeExtra ? `Project: ${activeExtra.label}` : 'Filter by project'}
+          aria-label={activeProject ? t('board.projectFilter.named', { name: activeProject.name }) : activeExtra ? t('board.projectFilter.named', { name: activeExtra.label }) : t('board.projectFilter.filterBy')}
+          title={activeProject ? t('board.projectFilter.namedWithId', { name: activeProject.name, identifier: activeProject.identifier }) : activeExtra ? t('board.projectFilter.named', { name: activeExtra.label }) : t('board.projectFilter.filterBy')}
         >
           <IcoProject size={13} style={{ color: activeProject || activeExtra ? 'var(--accent)' : 'var(--fg-dim)', flexShrink: 0 }} />
           {activeExtra ? (
@@ -261,8 +263,8 @@ export function ProjectFilterCombobox({
             </>
           ) : (
             <>
-              <span className="project-combobox__trigger-label">Project:</span>
-              <span className="project-combobox__trigger-value">All Projects</span>
+              <span className="project-combobox__trigger-label">{t('board.projectFilter.label')}</span>
+              <span className="project-combobox__trigger-value">{t('board.projectFilter.allProjects')}</span>
               {totalCount > 0 ? (
                 <span className="project-combobox__trigger-count">{totalCount}</span>
               ) : null}
@@ -275,12 +277,12 @@ export function ProjectFilterCombobox({
           <button
             type="button"
             className="project-combobox__clear-btn"
-            title="Clear project filter (Show all)"
+            title={t('board.projectFilter.clearTitle')}
             onClick={(e) => {
               e.stopPropagation();
               onSelectProject(null);
             }}
-            aria-label="Clear project filter"
+            aria-label={t('board.projectFilter.clear')}
           >
             <IcoClose size={11} />
           </button>
@@ -289,14 +291,14 @@ export function ProjectFilterCombobox({
 
       {/* Quick Pills: All projects + recents (filled by issue count) + the selection */}
       {showQuickPills && projects.length > 0 ? (
-        <div className="project-combobox__quick-pills" role="group" aria-label="Quick project filters">
+        <div className="project-combobox__quick-pills" role="group" aria-label={t('board.projectFilter.quick')}>
           <button
             type="button"
             className={`board-project-pill${!activeProject && !activeExtra ? ' board-project-pill--active' : ''}`}
             aria-pressed={!activeProject && !activeExtra}
             onClick={() => selectProject(null)}
           >
-            <span className="board-project-pill__name">All projects</span>
+            <span className="board-project-pill__name">{t('board.projectFilter.allProjectsLower')}</span>
           </button>
           {pillProjects.map((p) => {
             const isActive = projectMatches(p, selectedProjectKey) || p === activeProject;
@@ -308,7 +310,7 @@ export function ProjectFilterCombobox({
                 aria-pressed={isActive}
                 aria-label={p.name}
                 onClick={() => (isActive ? selectProject(null) : selectProject(p.name))}
-                title={`Filter to ${p.name}${p.identifier ? ` (${p.identifier})` : ''} · ${p.issueCount} issues`}
+                title={t('board.projectFilter.filterTo', { name: p.name, details: p.identifier ? ` (${p.identifier})` : '', count: p.issueCount })}
               >
                 <span className="board-project-pill__name">{shortProjectName(p.name)}</span>
                 <span className="board-project-pill__count">{p.issueCount}</span>
@@ -323,7 +325,7 @@ export function ProjectFilterCombobox({
         <div
           className="project-combobox__popover"
           role="dialog"
-          aria-label="Project filter menu"
+          aria-label={t('board.projectFilter.menu')}
         >
           {/* Search Box */}
           <div className="project-combobox__search-wrap">
@@ -343,7 +345,7 @@ export function ProjectFilterCombobox({
               type="text"
               className="project-combobox__search-input"
               value={searchQuery}
-              placeholder={placeholder}
+              placeholder={placeholder ?? t('board.projectFilter.placeholder')}
               onChange={(e) => {
                 setSearchQuery(e.target.value);
                 setHighlightedIndex(0);
@@ -359,7 +361,7 @@ export function ProjectFilterCombobox({
                   setHighlightedIndex(0);
                   inputRef.current?.focus();
                 }}
-                aria-label="Clear search"
+                aria-label={t('board.projectFilter.clearSearch')}
               >
                 <IcoClose size={10} />
               </button>
@@ -379,7 +381,7 @@ export function ProjectFilterCombobox({
               <span className="project-combobox__item-check">
                 {!activeProject && !activeExtra ? <IcoCheck size={12} /> : null}
               </span>
-              <span className="project-combobox__item-name">All Projects</span>
+              <span className="project-combobox__item-name">{t('board.projectFilter.allProjects')}</span>
               {totalCount > 0 ? (
                 <span className="project-combobox__item-count">{totalCount}</span>
               ) : null}
@@ -410,7 +412,7 @@ export function ProjectFilterCombobox({
 
             {/* Project Rows */}
             {filteredProjects.length === 0 ? (
-              <li className="project-combobox__empty">No matching projects</li>
+              <li className="project-combobox__empty">{t('board.projectFilter.noMatch')}</li>
             ) : (
               filteredProjects.map((p, index) => {
                 const itemIndex = index + 1 + extraCount;
