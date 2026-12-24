@@ -308,6 +308,38 @@ test.describe('Involute Capture extension', () => {
     await expect(panel.getByLabel('Steps to reproduce')).toHaveValue(new RegExp(`^1\\. Open ${webOrigin}/\\?capture-e2e=1\\n2\\. $`));
     await expect(panel.locator('#location')).toHaveValue(project.identifier);
 
+    // The button on another page keeps what was typed, but not the element picked on the page before.
+    await panel.getByLabel('Title').fill('Filed from the larger view');
+    await panel.getByRole('button', { name: 'Pick element' }).click();
+    await expect(panel.locator('#notice')).toContainText('Click the element on the page');
+    await target.mouse.move(box.x + 5, box.y + box.height / 2);
+    await target.mouse.move(box.x + 10, box.y + box.height / 2);
+    await target.mouse.click(box.x + 10, box.y + box.height / 2);
+    await expect(panel.locator('#picked')).toContainText('All issues');
+    await expect(panel.getByRole('button', { name: 'Undo' })).toBeEnabled();
+    await target.goto(`${webOrigin}/?capture-e2e=1&page=2`);
+    await pressToolbar();
+    await expect(panel.getByLabel('Steps to reproduce')).toHaveValue(/page=2\n2\. $/);
+    await expect(panel.locator('#picked')).toBeHidden();
+    await expect(panel.getByLabel('Title')).toHaveValue('Filed from the larger view');
+
+    // Filed from "Open larger", the panel is done with it too, and the button starts a new report.
+    const secondOpened = context.waitForEvent('page');
+    await panel.getByRole('button', { name: 'Open larger' }).click();
+    const second = await secondOpened;
+    await expect(second.locator('#canvas')).toBeVisible();
+    await expect(second.locator('#location')).toHaveValue(project.identifier);
+    await second.getByLabel('Priority').selectOption('3');
+    await second.getByRole('button', { name: 'Report bug' }).click();
+    await expect(second.locator('#result')).toContainText('Reported ', { timeout: 20_000 });
+    await expect(panel.locator('#result')).toContainText('Filed from the larger view');
+    await expect(panel.locator('#form')).toBeHidden();
+    await second.close();
+    await target.bringToFront();
+    await pressToolbar();
+    await expect(panel.locator('#form')).toBeVisible();
+    await expect(panel.getByLabel('Title')).toHaveValue('');
+
     // The last project chosen on a site wins over the site's own project when the panel is opened again.
     const other = (await gql<{ issueCreate: { issue: { identifier: string } } }>(
       request,

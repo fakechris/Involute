@@ -33,7 +33,12 @@ export class ScreenshotEditor {
     return Boolean(this.image);
   }
 
-  async load(dataUrl: string, scale: number): Promise<void> {
+  /**
+   * Show a screenshot. `commit` runs once it is decoded, in the same step as
+   * the swap: what belongs to the new image (its markup, its page) changes with
+   * it, and the old image is never drawn without the strokes that cover it.
+   */
+  async load(dataUrl: string, scale: number, commit?: () => void): Promise<void> {
     const image = new Image();
     image.src = dataUrl;
     await image.decode();
@@ -42,6 +47,7 @@ export class ScreenshotEditor {
     this.canvas.width = image.naturalWidth;
     this.canvas.height = image.naturalHeight;
     this.canvas.hidden = false;
+    commit?.();
     this.draw();
   }
 

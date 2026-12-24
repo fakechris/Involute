@@ -3,7 +3,7 @@ import { AnnotationModel } from '../lib/annotations';
 import { assembleCapture } from '../lib/capture';
 import { normalizeOrigin } from '../lib/connect';
 import { buildBugReportInput, defaultSteps, validateForm, type BugForm, type Location, type Severity } from '../lib/form';
-import { ask, type CaptureResult, type CaptureStartedMessage, type PickerMessage } from '../lib/messages';
+import { ask, type CaptureResult, type CaptureStartedMessage, type PickerMessage, type ReportFiledMessage } from '../lib/messages';
 import { loadSitePicks, saveSitePick, type ConnectionStatus } from '../lib/settings';
 import type { PageInfo, PickedElement, RecorderSnapshot } from '../lib/types';
 import { ScreenshotEditor } from './editor';
@@ -110,6 +110,7 @@ function refreshHistoryButtons(): void {
 // ---- Draft: survives reopening the panel and "Open larger" ------------------
 
 async function saveDraft(): Promise<void> {
+  if (reported) return; // filed: do not bring its draft back
   try {
     await chrome.storage.session.set({
       [draftKey]: {
@@ -142,7 +143,6 @@ async function loadDraft(): Promise<Partial<DraftForm> | null> {
     | { screenshot: string | null; page: PageInfo | null; recorder: RecorderSnapshot | null; element: PickedElement | null; annotations: unknown; form?: Partial<DraftForm> }
     | undefined;
   if (!stored?.screenshot || !stored.page) return null;
-  state.page = stored.page;
   state.recorder = stored.recorder;
   state.element = stored.element;
   ui.title.value = stored.form?.title ?? '';
@@ -151,8 +151,9 @@ async function loadDraft(): Promise<Partial<DraftForm> | null> {
   state.stepsTouched = Boolean(stored.form?.stepsTouched);
   ui.priority.value = stored.form?.priority ?? '';
   ui.severity.value = stored.form?.severity ?? '';
-  await showScreenshot(stored.screenshot, stored.page);
-  editor.setModel(AnnotationModel.fromJSON(stored.annotations as { history?: unknown; index?: unknown }));
+  await showScreenshot(stored.screenshot, stored.page, () => {
+    editor.setModel(AnnotationModel.fromJSON(stored.annotations as { history?: unknown; index?: unknown }));
+  });
   refreshHistoryButtons();
   describePicked();
   return stored.form ?? {};
@@ -160,16 +161,20 @@ async function loadDraft(): Promise<Partial<DraftForm> | null> {
 
 // ---- Screenshot -------------------------------------------------------------
 
-async function showScreenshot(screenshot: string, page: PageInfo): Promise<void> {
-  state.screenshot = screenshot;
-  await editor.load(screenshot, page.viewport.dpr);
+async function showScreenshot(screenshot: string, page: PageInfo, commit?: () => void): Promise<void> {
+  await editor.load(screenshot, page.viewport.dpr, () => {
+    state.screenshot = screenshot;
+    state.page = page;
+    commit?.();
+  });
   show(ui.shotStatus, null);
 }
 
-async function applyCapture(result: CaptureResult): Promise<void> {
-  state.page = result.page;
-  state.recorder = result.recorder;
-  await showScreenshot(result.screenshot, result.page);
+async function applyCapture(result: CaptureResult, commit?: () => void): Promise<void> {
+  await showScreenshot(result.screenshot, result.page, () => {
+    commit?.();
+    state.recorder = result.recorder;
+  });
   if (!state.stepsTouched) ui.steps.value = defaultSteps(result.page.url, state.element);
   await saveDraft();
 }
@@ -201,21 +206,35 @@ function startNewReport(): void {
   ui.form.hidden = false;
 }
 
+/** Same address, whatever the fragment. */
+function samePage(a: string, b: string): boolean {
+  return a.split('#')[0] === b.split('#')[0];
+}
+
 /** The toolbar button or shortcut was pressed while this panel was open. */
 async function collectStartedCapture(): Promise<void> {
   try {
     const started = await ask<CaptureResult | null>({ type: 'capture.get', tabId });
     if (!started) return; // init already took it
+    await submission; // one begun while the capture was fetched
     show(ui.notice, null);
-    if (!reported) {
-      await applyCapture(started);
-      return;
+    const before = state.page?.url ?? null;
+    const fresh = reported;
+    await applyCapture(started, () => {
+      if (fresh) startNewReport();
+      else if (before && !samePage(before, started.page.url)) {
+        // The element was picked on the page before this one.
+        state.element = null;
+        if (editor.model.shapes.some((shape) => shape.kind === 'element')) editor.model.setElementBox(null);
+        describePicked();
+        refreshHistoryButtons();
+      }
+    });
+    if (fresh) {
+      await loadTeams();
+      await loadProjects();
     }
-    startNewReport();
-    await applyCapture(started);
-    await loadTeams();
-    await loadProjects();
-    await preselectProject(started.page.url);
+    if (fresh || normalizeOrigin(before) !== normalizeOrigin(started.page.url)) await preselectProject(started.page.url);
     await saveDraft();
   } catch (error) {
     show(ui.notice, (error as Error).message);
@@ -390,6 +409,19 @@ function readForm(): BugForm {
   };
 }
 
+/** This draft was filed, here or in the other view of it. */
+function showFiled(identifier: string, title: string): void {
+  const link = document.createElement('a');
+  link.href = `${state.connection?.server ?? ''}/issue/${identifier}`;
+  link.target = '_blank';
+  link.rel = 'noreferrer';
+  link.textContent = identifier;
+  ui.result.replaceChildren(document.createTextNode('Reported '), link, document.createTextNode(`: ${title}`));
+  ui.result.hidden = false;
+  ui.form.hidden = true;
+  reported = true;
+}
+
 async function submit(event: SubmitEvent): Promise<void> {
   event.preventDefault();
   show(ui.formError, null);
@@ -405,24 +437,21 @@ async function submit(event: SubmitEvent): Promise<void> {
   ui.submit.textContent = 'Reporting…';
   try {
     let screenshotAttachmentId: string | null = null;
+    // Read together, before any wait: a new capture may arrive during the upload.
     const png = editor.exportPng();
+    const { page, recorder, element } = state;
     if (png) {
       const upload = (await gql('UploadScreenshot', { input: { filename: 'screenshot.png', mimeType: 'image/png', content: png } })).fileUpload;
       if (!upload.success || !upload.attachment) throw new Error(upload.message ?? 'The screenshot could not be uploaded.');
       screenshotAttachmentId = upload.attachment.id;
     }
-    const capture = assembleCapture({ page: state.page, recorder: state.recorder, element: state.element, screenshotAttachmentId });
+    const capture = assembleCapture({ page, recorder, element, screenshotAttachmentId });
     const report = (await gql('ReportBug', { input: buildBugReportInput(form, capture) })).bugReport;
     if (!report.success || !report.issue) throw new Error(report.message ?? 'The bug could not be reported.');
-    const link = document.createElement('a');
-    link.href = `${state.connection?.server ?? ''}/issue/${report.issue.identifier}`;
-    link.target = '_blank';
-    link.rel = 'noreferrer';
-    link.textContent = report.issue.identifier;
-    ui.result.replaceChildren(document.createTextNode('Reported '), link, document.createTextNode(`: ${report.issue.title}`));
-    ui.result.hidden = false;
-    ui.form.hidden = true;
-    reported = true;
+    const { identifier, title } = report.issue;
+    showFiled(identifier, title);
+    const filed: ReportFiledMessage = { type: 'report.filed', tabId, identifier, title };
+    void chrome.runtime.sendMessage(filed).catch(() => undefined);
     await chrome.storage.session.remove(draftKey).catch(() => undefined);
   } catch (error) {
     show(ui.formError, (error as Error).message);
@@ -538,7 +567,8 @@ async function init(): Promise<void> {
 }
 
 const ready = init();
-chrome.runtime.onMessage.addListener((message: CaptureStartedMessage) => {
+chrome.runtime.onMessage.addListener((message: CaptureStartedMessage | ReportFiledMessage) => {
+  if (message.type === 'report.filed' && message.tabId === tabId) showFiled(message.identifier, message.title);
   if (wide || message.type !== 'capture.started' || message.tabId !== tabId) return;
   // After init and any submission under way, so neither sees the page change beneath it.
   void ready.catch(() => undefined).then(() => submission).then(collectStartedCapture);

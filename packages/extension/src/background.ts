@@ -204,6 +204,7 @@ chrome.runtime.onMessage.addListener((request: PanelRequest, sender, sendRespons
   // Only the extension's own pages (panel, editor tab, options); the picker in a page talks to the panel.
   if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(chrome.runtime.getURL(''))) return false;
   if (!request || typeof request !== 'object' || typeof request.type !== 'string') return false;
+  if ((request.type as string) === 'report.filed') return false; // between the panel and "Open larger"
   handle(request).then((value) => sendResponse({ ok: true, value }), (error) => sendResponse(fail(error)));
   return true;
 });

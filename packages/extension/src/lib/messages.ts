@@ -33,6 +33,14 @@ export async function ask<T>(request: PanelRequest): Promise<T> {
   return reply.value;
 }
 
+/** Between the side panel and "Open larger": the draft both show was filed. */
+export interface ReportFiledMessage {
+  type: 'report.filed';
+  tabId: number;
+  identifier: string;
+  title: string;
+}
+
 /** From the background to a panel already open for the tab: the button or shortcut took a new capture. */
 export interface CaptureStartedMessage {
   type: 'capture.started';

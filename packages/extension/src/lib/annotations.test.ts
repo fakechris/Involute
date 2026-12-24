@@ -113,5 +113,10 @@ describe('geometry and rendering', () => {
     expect(wrapText('abcdefgh', 3, measure)).toEqual(['abc', 'def', 'gh']);
     expect(wrapText('总价显示错误', 4, measure)).toEqual(['总价显示', '错误']);
     expect(wrapText('one\ntwo', 10, measure)).toEqual(['one', 'two']);
+    // Proportional widths: the word carried over after "i " is itself too long.
+    const proportional = (text: string) => [...text].reduce((sum, character) => sum + (character === 'W' ? 20 : 5), 0);
+    const lines = wrapText(`i ${'W'.repeat(11)}`, 210, proportional);
+    expect(lines.join('')).toBe(`i${'W'.repeat(11)}`);
+    expect(Math.max(...lines.map(proportional))).toBeLessThanOrEqual(210);
   });
 });

@@ -158,6 +158,11 @@ export function wrapText(text: string, maxWidth: number, measure: (text: string)
         lines.push(space > 0 ? line.slice(0, space) : line);
         line = space > 0 ? line.slice(space + 1) : '';
         if (character === ' ') continue;
+        // The word carried over may itself be too wide with this character.
+        if (line && measure(line + character) > maxWidth) {
+          lines.push(line);
+          line = '';
+        }
       }
       line += character;
     }
