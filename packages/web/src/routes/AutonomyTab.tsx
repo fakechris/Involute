@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from '@apollo/client/react';
 import { useMemo, useState } from 'react';
 
-import { loadErrorMessage } from '../lib/apollo';
+import { loadErrorMessage } from '../lib/load-errors';
 import { Btn } from '../components/Primitives';
 import { SettingsSectionHeader } from '../components/SettingsShell';
 import { Checkbox, Field, Select, TextArea, TextInput } from '../components/controls';

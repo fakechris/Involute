@@ -10,7 +10,8 @@ import {
   type CodeHostIdentity,
 } from '@turnkeyai/involute-shared';
 
-import { loadErrorMessage, useAuthenticationFailure } from '../lib/apollo';
+import { useAuthenticationFailure } from '../lib/apollo';
+import { loadErrorMessage } from '../lib/load-errors';
 import type { PullRequestLink } from '../board/types';
 import type { WorkEvidenceSummary } from '../work/types';
 import { extraImageHosts } from '../image-hosts';

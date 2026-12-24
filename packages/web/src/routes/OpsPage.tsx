@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useLazyQuery, useMutation, useQuery } from '@apollo/client/react';
 import { Link, useLocation } from 'react-router-dom';
 
-import { loadErrorMessage } from '../lib/apollo';
+import { loadErrorMessage } from '../lib/load-errors';
 import { PageBody, PageHeader } from '../components/layout';
 import { Btn } from '../components/Primitives';
 import { EmptyState, InlineError, LoadingState } from '../components/status';

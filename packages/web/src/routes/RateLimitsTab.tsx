@@ -7,7 +7,7 @@ import { DataTable } from '../components/DataTable';
 import { Btn } from '../components/Primitives';
 import { SettingsSectionHeader } from '../components/SettingsShell';
 import { InlineError, LoadingState } from '../components/status';
-import { loadErrorMessage } from '../lib/apollo';
+import { loadErrorMessage } from '../lib/load-errors';
 import { NoticeLine, attempt, type Notice } from './WorkspaceSettingsTabs';
 import type { Refusable } from './settings-queries';
 

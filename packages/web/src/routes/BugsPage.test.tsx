@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CombinedGraphQLErrors } from '@apollo/client/errors';
 
-import { READ_ONLY_TEAM_MESSAGE } from '../lib/apollo';
+import { readOnlyTeamMessage } from '../lib/load-errors';
 import { BugsPage } from './BugsPage';
 import { writeStoredTeamKey } from '../board/utils';
 import { expectRowOpensDrawer, renderWithDrawerHost } from '../test/drawer-host-harness';
@@ -501,7 +501,7 @@ describe('BugsPage for a team Viewer', () => {
       expect(within(list).getByLabelText('Status of INV-30')).toBeDisabled();
       expect(within(list).getByLabelText('Priority of INV-30')).toBeDisabled();
       expect(within(list).queryByRole('button', { name: 'Assign to me' })).toBeNull();
-      expect(screen.getByRole('note')).toHaveTextContent(READ_ONLY_TEAM_MESSAGE);
+      expect(screen.getByRole('note')).toHaveTextContent(readOnlyTeamMessage());
     } finally {
       query.mockImplementation(original);
     }
@@ -511,7 +511,7 @@ describe('BugsPage for a team Viewer', () => {
     mockUpdate.mockRejectedValueOnce(new CombinedGraphQLErrors({ errors: [{ message: 'You do not have edit access to this team.', extensions: { code: 'FORBIDDEN' } }] }));
     render(<MemoryRouter><BugsPage /></MemoryRouter>);
     fireEvent.change(screen.getByLabelText('Priority of INV-30'), { target: { value: '2' } });
-    expect(await screen.findByRole('alert')).toHaveTextContent(READ_ONLY_TEAM_MESSAGE);
+    expect(await screen.findByRole('alert')).toHaveTextContent(readOnlyTeamMessage());
     expect(screen.queryByText(/Refresh and try again/)).toBeNull();
   });
 });

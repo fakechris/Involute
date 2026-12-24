@@ -2,7 +2,7 @@ import { useQuery } from '@apollo/client/react';
 import { useCallback, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 
-import { loadErrorMessage } from '../lib/apollo';
+import { loadErrorMessage } from '../lib/load-errors';
 import { readStoredTeamKey } from '../board/utils';
 import { DependencyGraph, type FocusHops } from '../components/graph/DependencyGraph';
 import { openCreateIssueSurface } from '../app/shellStorage';

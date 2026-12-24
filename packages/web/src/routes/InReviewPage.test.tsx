@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CombinedGraphQLErrors } from '@apollo/client/errors';
 
-import { READ_ONLY_TEAM_MESSAGE } from '../lib/apollo';
+import { readOnlyTeamMessage } from '../lib/load-errors';
 import { InReviewPage } from './InReviewPage';
 
 const mockRunReview = vi.fn();
@@ -331,7 +331,7 @@ describe('InReviewPage for a team Viewer', () => {
     expect(within(readOnly).queryByRole('button', { name: 'Accept' })).toBeNull();
     expect(within(readOnly).queryByRole('button', { name: 'Return' })).toBeNull();
     expect(within(readOnly).queryByRole('checkbox')).toBeNull();
-    expect(within(readOnly).getByRole('note')).toHaveTextContent(READ_ONLY_TEAM_MESSAGE);
+    expect(within(readOnly).getByRole('note')).toHaveTextContent(readOnlyTeamMessage());
     fireEvent.click(screen.getByRole('button', { name: 'Select all visible' }));
     expect(screen.getByText('1 selected')).toBeInTheDocument();
   });
@@ -341,7 +341,7 @@ describe('InReviewPage for a team Viewer', () => {
     render(<MemoryRouter><InReviewPage /></MemoryRouter>);
     const card = screen.getByRole('listitem', { name: 'INV-101 in review' });
     fireEvent.click(within(card).getByRole('button', { name: 'Return' }));
-    expect(await within(card).findByRole('alert')).toHaveTextContent(READ_ONLY_TEAM_MESSAGE);
+    expect(await within(card).findByRole('alert')).toHaveTextContent(readOnlyTeamMessage());
     expect(screen.queryByText(/Refresh and retry failed rows/)).toBeNull();
   });
 
@@ -350,6 +350,6 @@ describe('InReviewPage for a team Viewer', () => {
     render(<MemoryRouter><InReviewPage /></MemoryRouter>);
     fireEvent.click(screen.getByLabelText('Select INV-101'));
     fireEvent.click(screen.getByRole('button', { name: 'Return selected' }));
-    expect((await screen.findAllByText(READ_ONLY_TEAM_MESSAGE)).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText(readOnlyTeamMessage())).length).toBeGreaterThan(0);
   });
 });

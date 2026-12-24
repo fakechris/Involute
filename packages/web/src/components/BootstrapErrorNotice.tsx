@@ -1,4 +1,4 @@
-import type { BoardBootstrapErrorState } from '../lib/apollo';
+import type { BoardBootstrapErrorState } from '../lib/load-errors';
 import { InlineError } from './status';
 
 /**

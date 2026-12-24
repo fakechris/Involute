@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery } from '@apollo/client/react';
 
-import { loadErrorMessage } from '../lib/apollo';
+import { loadErrorMessage } from '../lib/load-errors';
 import { TEAM_TRIAGE_QUERY, TEAM_TRIAGE_ROTATION_MUTATION } from '../board/queries';
 import type {
   TeamTriageQueryData,

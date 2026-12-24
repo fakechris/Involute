@@ -14,7 +14,7 @@ import type {
   WorkLinkMutationData,
   WorkLinkMutationVariables,
 } from '../board/types';
-import { loadErrorMessage } from '../lib/apollo';
+import { loadErrorMessage } from '../lib/load-errors';
 import { stateLabel, useT, type PlainMessageKey } from '../i18n';
 import { ADDABLE_RELATIONS, groupRelations, isOpenBlocker, relationLabel, relationSummary, type RelationGroup } from '../work/relations';
 import { Btn } from './Primitives';

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CombinedGraphQLErrors } from '@apollo/client/errors';
 
-import { READ_ONLY_TEAM_MESSAGE } from '../lib/apollo';
+import { readOnlyTeamMessage } from '../lib/load-errors';
 import { CandidatesPage } from './CandidatesPage';
 import { CommitUndoHost } from '../undo/CommitUndoHost';
 import { StatusUndoToast } from '../undo/StatusUndoToast';
@@ -941,7 +941,7 @@ describe('CandidatesPage for a team Viewer', () => {
     first.viewerCanWrite = false;
     render(<MemoryRouter><CandidatesPage /></MemoryRouter>);
     const card = screen.getByRole('article', { name: 'INV-40 candidate' });
-    expect(within(card).getByRole('note')).toHaveTextContent(READ_ONLY_TEAM_MESSAGE);
+    expect(within(card).getByRole('note')).toHaveTextContent(readOnlyTeamMessage());
     expect(within(card).getByRole('button', { name: 'Commit' })).toBeDisabled();
     expect(within(card).getByRole('button', { name: 'Decline' })).toBeDisabled();
     expect(within(card).getByRole('button', { name: 'Snooze 7d' })).toBeDisabled();
@@ -965,7 +965,7 @@ describe('CandidatesPage for a team Viewer', () => {
     render(<MemoryRouter><CandidatesPage /></MemoryRouter>);
     const card = screen.getByRole('article', { name: 'INV-40 candidate' });
     fireEvent.click(within(card).getByRole('button', { name: 'Commit' }));
-    expect(await within(card).findByRole('alert')).toHaveTextContent(READ_ONLY_TEAM_MESSAGE);
+    expect(await within(card).findByRole('alert')).toHaveTextContent(readOnlyTeamMessage());
     expect(screen.queryByText(/Check acceptance, owner, and revision/)).toBeNull();
   });
 });

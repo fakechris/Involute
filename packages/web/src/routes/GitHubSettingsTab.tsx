@@ -2,7 +2,7 @@ import { useLazyQuery, useMutation, useQuery } from '@apollo/client/react';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
-import { loadErrorMessage } from '../lib/apollo';
+import { loadErrorMessage } from '../lib/load-errors';
 import { Btn } from '../components/Primitives';
 import { Field, TextInput } from '../components/controls';
 import { SettingsSectionHeader } from '../components/SettingsShell';

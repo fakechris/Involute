@@ -12,7 +12,8 @@ import { ProjectFilterCombobox, type AvailableProject } from '../components/Proj
 import { Badge, BulkActionBar, EmptyState, InlineError, LoadingState } from '../components/status';
 import { filtersToIql, joinIql, useWorkFilters, WorkFilterBar } from '../components/WorkFilterBar';
 import { useListKeys } from '../components/useListKeys';
-import { changeErrorMessage, isForbiddenError, READ_ONLY_TEAM_MESSAGE } from '../lib/apollo';
+import { isForbiddenError } from '../lib/apollo';
+import { changeErrorMessage, readOnlyTeamMessage } from '../lib/load-errors';
 import { IN_REVIEW_PAGE_QUERY, IN_REVIEW_PROJECTS_QUERY, WORK_REVIEW_MUTATION } from '../work/queries';
 import type {
   InReviewPageQueryData,
@@ -298,7 +299,7 @@ export function InReviewPage() {
     }
 
     if (hadFailure) {
-      setBulkError(forbidden ? READ_ONLY_TEAM_MESSAGE : decision === 'ACCEPTED' ? BULK_ACCEPT_ERROR : BULK_REJECT_ERROR);
+      setBulkError(forbidden ? readOnlyTeamMessage() : decision === 'ACCEPTED' ? BULK_ACCEPT_ERROR : BULK_REJECT_ERROR);
     } else {
       setBulkReason('');
     }
@@ -463,7 +464,7 @@ export function InReviewPage() {
                   {itemErrors[item.id] ? <InlineError>{itemErrors[item.id]}</InlineError> : null}
                   <div className="observation-card__actions">
                     {item.deliveryRootId ? <Btn variant="accent" onClick={() => navigate(`/work/${item.deliveryRootId}`)}>Review delivery package</Btn> : item.viewerCanWrite === false ? (
-                      <p className="page-note page-note--wrap" role="note">{READ_ONLY_TEAM_MESSAGE}</p>
+                      <p className="page-note page-note--wrap" role="note">{readOnlyTeamMessage()}</p>
                     ) : <>
                     <Btn
                       variant="accent"

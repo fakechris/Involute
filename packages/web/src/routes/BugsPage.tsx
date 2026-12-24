@@ -27,7 +27,7 @@ import { ProjectFilterCombobox } from '../components/ProjectFilterCombobox';
 import { ProjectBadge } from '../components/ProjectBadge';
 import { ReportBugDialog } from '../components/ReportBugDialog';
 import { Badge, EmptyState, InlineError, LoadingState, StatRow, StatTile } from '../components/status';
-import { changeErrorMessage, READ_ONLY_TEAM_MESSAGE } from '../lib/apollo';
+import { changeErrorMessage, readOnlyTeamMessage } from '../lib/load-errors';
 import { useWorkFilters, WorkFilterBar } from '../components/WorkFilterBar';
 import { placementProjects } from '../work/placement';
 import { GRAPH_PROJECTS_QUERY } from '../work/queries';
@@ -339,7 +339,7 @@ export function BugsPage() {
               ) : (
                 <>
                 {visibleBugs.some((issue) => issue.viewerCanWrite === false) ? (
-                  <p className="page-note page-note--wrap" role="note">{READ_ONLY_TEAM_MESSAGE}</p>
+                  <p className="page-note page-note--wrap" role="note">{readOnlyTeamMessage()}</p>
                 ) : null}
                 <ul className="list-rows" aria-label="Open bugs list">
                   {visibleBugs.map((issue) => (
