@@ -55,7 +55,7 @@ describe('the Feishu sign-in line', () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
 
-      if (url === 'https://open.feishu.cn/open-apis/authen/v2/oauth/token') {
+      if (url === 'https://accounts.feishu.cn/oauth/v3/token') {
         return Response.json(options.token ?? { code: 0, access_token: 'user-token' });
       }
       if (url === 'https://open.feishu.cn/open-apis/authen/v1/user_info') {
@@ -130,6 +130,26 @@ describe('the Feishu sign-in line', () => {
 
     expect(rejection).toBeInstanceOf(SignInRefusedError);
     expect((rejection as SignInRefusedError).reason).toBe('email_required');
+  });
+
+  it('exchanges the code at the Lark accounts domain when asked', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+
+      if (url === 'https://accounts.larksuite.com/oauth/v3/token') {
+        return Response.json({ code: 0, access_token: 'user-token' });
+      }
+      if (url === 'https://open.larksuite.com/open-apis/authen/v1/user_info') {
+        return Response.json({ code: 0, data: { email: 'a@example.com', name: 'A', union_id: 'on-1' } });
+      }
+
+      throw new Error(`unexpected fetch: ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const profile = await createFeishuAuthProvider({ ...configuration, domain: 'larksuite.com' }).completeSignIn('c');
+
+    expect(profile.subject).toBe('on-1');
   });
 
   it('says why the token exchange failed', async () => {

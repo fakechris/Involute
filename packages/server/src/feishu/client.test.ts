@@ -127,6 +127,24 @@ describe('the Feishu client', () => {
     expect(await clientFor(fetcher).getDepartment('od-7')).toBeNull();
   });
 
+  it('reports a deleted department (40015) as missing, not as an error', async () => {
+    const fetcher = fakeFetch({
+      token: { token: 'token-1' },
+      api: () => ({ payload: { code: 40015, msg: 'department not found' } }),
+    });
+
+    expect(await clientFor(fetcher).getDepartment('od-gone')).toBeNull();
+  });
+
+  it('still raises other department errors', async () => {
+    const fetcher = fakeFetch({
+      token: { token: 'token-1' },
+      api: () => ({ payload: { code: 99991672, msg: 'no permission' } }),
+    });
+
+    await expect(clientFor(fetcher).getDepartment('od-1')).rejects.toThrow(FeishuError);
+  });
+
   it('follows the pages of a department list', async () => {
     let page = 0;
     const fetcher = fakeFetch({
@@ -152,7 +170,7 @@ describe('the Feishu client', () => {
     expect(fetcher.calls[1]?.url.searchParams.get('page_token')).toBe('next');
   });
 
-  it('maps the people of a department and leaves out the ones with no id', async () => {
+  it('maps the people of a department and keeps the ones with no id', async () => {
     const fetcher = fakeFetch({
       token: { token: 'token-1' },
       api: () => ({
@@ -182,7 +200,7 @@ describe('the Feishu client', () => {
     const users = await clientFor(fetcher).listDepartmentUsers('od-1');
 
     expect(fetcher.calls[0]?.url.searchParams.get('user_id_type')).toBe('union_id');
-    expect(users).toHaveLength(2);
+    expect(users).toHaveLength(3);
     expect(users[0]).toEqual({
       active: true,
       avatarUrl: 'https://img/240',
@@ -193,7 +211,8 @@ describe('the Feishu client', () => {
       title: 'Engineer',
       unionId: 'on-1',
     });
-    expect(users[1]?.active).toBe(false);
+    expect(users[1]).toMatchObject({ name: 'No Id', openId: null, unionId: null, active: true });
+    expect(users[2]?.active).toBe(false);
   });
 
   it('walks a department and everything under it', async () => {

@@ -5,7 +5,7 @@
  * the person confirms, Feishu calls back with a `code`, and the server trades
  * that code for the person's own profile.
  *
- *   ① POST /authen/v2/oauth/token                        — app credentials + code → user token
+ *   ① POST accounts.<domain>/oauth/v3/token              — app credentials + code → user token
  *   ② GET  /authen/v1/user_info                          — user token → the person
  *   ③ POST /auth/v3/tenant_access_token/internal         — app credentials → app token
  *   ④ GET  /contact/v3/users/:union_id                   — app token → directory email
@@ -109,7 +109,7 @@ export async function exchangeFeishuCodeForUserProfile(
 
   const apiBase = feishuApiBase(configuration.domain);
 
-  const tokenResponse = await fetch(`${apiBase}/open-apis/authen/v2/oauth/token`, {
+  const tokenResponse = await fetch(`${feishuAccountsBase(configuration.domain)}/oauth/v3/token`, {
     signal: AbortSignal.timeout(FEISHU_FETCH_TIMEOUT_MS),
     method: 'POST',
     headers: { 'content-type': 'application/json; charset=utf-8' },

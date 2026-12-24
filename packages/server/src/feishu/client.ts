@@ -306,10 +306,7 @@ export class FeishuClient {
       );
 
       for (const raw of result?.items ?? []) {
-        const user = toDirectoryUser(raw);
-        if (user) {
-          users.push(user);
-        }
+        users.push(toDirectoryUser(raw));
       }
 
       if (!result?.has_more || !result.page_token) {
@@ -380,9 +377,19 @@ export class FeishuClient {
   }
 }
 
-/** 40004 / 40001 style "no such department" answers across the contact API. */
+/**
+ * Feishu's "get department" answers for a department that cannot be read.
+ *
+ * 40015 is "department not found" — a mapping entry for a department that has
+ * since been deleted. 40004 is "no dept authority": the department exists but
+ * lies outside the app's contact permission range, which reads the same to
+ * the sync (nothing to import), so both are skipped with a warning rather
+ * than aborting the whole run. Any other error still propagates.
+ */
+const DEPARTMENT_NOT_FOUND_CODES: ReadonlySet<number> = new Set([40004, 40015]);
+
 function isDepartmentNotFound(error: FeishuError): boolean {
-  return error.code === 40004 || error.code === 42002 || error.code === 42003;
+  return error.code !== undefined && DEPARTMENT_NOT_FOUND_CODES.has(error.code);
 }
 
 function toDepartment(raw: FeishuRawDepartment): FeishuDepartment | null {
@@ -400,20 +407,18 @@ function toDepartment(raw: FeishuRawDepartment): FeishuDepartment | null {
   };
 }
 
-export function toDirectoryUser(raw: FeishuRawUser): FeishuDirectoryUser | null {
+export function toDirectoryUser(raw: FeishuRawUser): FeishuDirectoryUser {
   const unionId = raw.union_id?.trim() || null;
   const openId = raw.open_id?.trim() || null;
 
-  if (!unionId && !openId) {
-    return null;
-  }
-
+  // A row with no `union_id` is kept: the person can still be a member, and
+  // the engine counts them under "no identity" instead of losing them.
   return {
     active: raw.status?.is_resigned !== true && raw.status?.is_exited !== true,
     avatarUrl: raw.avatar?.avatar_240 ?? raw.avatar?.avatar_72 ?? raw.avatar?.avatar_origin ?? null,
     departmentIds: raw.department_ids ?? [],
     email: pickFeishuEmail(raw),
-    name: raw.name?.trim() || unionId || openId || '',
+    name: raw.name?.trim() || unionId || openId || 'Unnamed',
     openId,
     title: raw.job_title?.trim() || null,
     unionId,

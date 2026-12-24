@@ -112,6 +112,30 @@ describe('the Feishu organisation adapter', () => {
     expect(warnings[0]).toMatch(/not found/);
   });
 
+  it('keeps a person with neither id, so the engine can count them', async () => {
+    const client = fakeClient({
+      departments: new Map([['od-1', department('od-1', 'Core')]]),
+      users: new Map([
+        [
+          'od-1',
+          [
+            { ...person('Ann', 'ann@example.com', null), openId: null },
+            { ...person('Bo', 'bo@example.com', null), openId: null },
+            { ...person('Cy', 'cy@example.com', null), openId: 'ou-cy' },
+          ],
+        ],
+      ]),
+    });
+
+    const { input } = await collectFeishuOrganization(client, [{ departmentId: 'od-1', teamKey: 'CORE' }]);
+
+    expect(input.groups[0]?.people.map((entry) => [entry.name, entry.externalId])).toEqual([
+      ['Ann', null],
+      ['Bo', null],
+      ['Cy', null],
+    ]);
+  });
+
   it('says a person has no stable id rather than inventing one', async () => {
     const client = fakeClient({
       departments: new Map([['od-1', department('od-1', 'Core')]]),

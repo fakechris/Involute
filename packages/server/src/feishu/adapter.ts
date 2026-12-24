@@ -95,7 +95,9 @@ async function collectPeople(
         continue;
       }
 
-      people.set(person.unionId ?? person.openId ?? person.name, person);
+      // Two rows of one person share a `union_id`; a row with none is kept
+      // apart by its `open_id`, and only then by what it says about itself.
+      people.set(person.unionId ?? person.openId ?? `${person.name}\u0000${person.email ?? ''}`, person);
     }
   }
 

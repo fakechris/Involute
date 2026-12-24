@@ -136,9 +136,18 @@ describe('the first-run guide (INV-3348)', () => {
     expect(state.selectedProvider).toBeNull();
     // The guide shows every account system, so the operator can see which
     // ones this deployment has credentials for.
-    expect(state.providers.map((provider) => provider.id)).toEqual(['google', 'dingtalk']);
-    expect(state.providers.map((provider) => provider.configured)).toEqual([true, true]);
-    expect(state.providers.map((provider) => provider.enabled)).toEqual([true, true]);
+    // Feishu is supported but this deployment neither offers nor configures it.
+    expect(state.providers.map((provider) => provider.id)).toEqual(['google', 'dingtalk', 'feishu']);
+    expect(state.providers.map((provider) => provider.configured)).toEqual([true, true, false]);
+    expect(state.providers.map((provider) => provider.enabled)).toEqual([true, true, false]);
+
+    const feishu = state.providers.find((provider) => provider.id === 'feishu');
+    expect(feishu).toMatchObject({
+      callbackUrl: 'http://localhost:4201/auth/feishu/callback',
+      label: '飞书登录',
+      name: '飞书',
+      startUrl: '/auth/feishu/start',
+    });
   });
 
   it('answers the browser preflight, so a web app on another origin can write', async () => {
