@@ -16,15 +16,23 @@
 
       <section class="editor" aria-label="Screenshot">
         <div class="toolbar" role="toolbar" aria-label="Annotation tools">
+          <button type="button" data-tool="pen" aria-pressed="false" title="Draw freehand, for example a circle">Pen</button>
           <button type="button" data-tool="rect" aria-pressed="true" title="Draw a box">Box</button>
           <button type="button" data-tool="arrow" aria-pressed="false" title="Draw an arrow">Arrow</button>
-          <button type="button" data-tool="text" aria-pressed="false" title="Place text">Text</button>
+          <button type="button" data-tool="text" aria-pressed="false" title="Click the image and type a note">Text</button>
+          <button type="button" data-tool="cover" aria-pressed="false" title="Paint over sensitive content with a thick solid brush">Cover</button>
           <button type="button" data-tool="blur" aria-pressed="false" title="Blur out a region">Blur</button>
           <span class="toolbar__gap"></span>
           <button type="button" id="undo" disabled>Undo</button>
           <button type="button" id="redo" disabled>Redo</button>
         </div>
-        <label id="text-tool" class="inline" hidden>Text to place <input id="annotation-text" type="text" maxlength="120" value="" /></label>
+        <div id="colors" class="toolbar" role="group" aria-label="Color">
+          <button type="button" class="swatch" data-color="#e5484d" aria-pressed="true" aria-label="Red" title="Red"></button>
+          <button type="button" class="swatch" data-color="#ffc53d" aria-pressed="false" aria-label="Yellow" title="Yellow"></button>
+          <button type="button" class="swatch" data-color="#30a46c" aria-pressed="false" aria-label="Green" title="Green"></button>
+          <button type="button" class="swatch" data-color="#0091ff" aria-pressed="false" aria-label="Blue" title="Blue"></button>
+          <button type="button" class="swatch" data-color="#111827" aria-pressed="false" aria-label="Black" title="Black"></button>
+        </div>
         <div class="canvas-wrap">
           <canvas id="canvas" aria-label="Screenshot with annotations" hidden></canvas>
           <p id="shot-status" class="muted">Taking the screenshot…</p>

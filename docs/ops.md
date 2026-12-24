@@ -316,15 +316,26 @@ says out loud that the deployment wants none, and the server warns about it in
 the log.
 
 The operator opens `/onboarding`, types the code, chooses the account system
-(Google or DingTalk) and signs in; that account is the administrator.
+(Google, DingTalk or Feishu) and signs in; that account is the administrator.
 
-The account system's own application details (a DingTalk AppKey and AppSecret)
+The account system's own application details (a DingTalk AppKey and AppSecret, or a Feishu App ID and App Secret)
 are typed into the same guide — the operator creates the application while
 setting the instance up, so it cannot be in the environment beforehand. The
 guide shows the address to register in the console; the details are stored in
 the deployment's database with the secret half sealed. The environment still
 wins: a deployment that carries `DINGTALK_APP_KEY` and `DINGTALK_APP_SECRET`
-uses exactly those.
+uses exactly those (`FEISHU_APP_ID` and `FEISHU_APP_SECRET` for Feishu).
+
+The choice is stored in the database (`WorkspaceSettings.authProvider`), not in
+the environment. A server older than the account system does not know it, so
+rolling back past the release that added Feishu leaves nobody able to start a
+new session. Before such a rollback, configure another account system whose
+addresses match your people, then move the workspace to it and check that an
+administrator can sign in:
+
+```sql
+UPDATE "WorkspaceSettings" SET "authProvider" = 'google' WHERE id = 'workspace';
+```
 
 To name administrators without the guide, use `ADMIN_EMAIL_ALLOWLIST`, or
 re-assert one explicitly:

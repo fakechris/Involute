@@ -20,6 +20,7 @@ const REASONS = new Map<string, MessagePair>([
   ['suspended', ['auth.error.suspended.title', 'auth.error.suspended.body']],
   ['not_invited', ['auth.error.notInvited.title', 'auth.error.notInvited.body']],
   ['email_required', ['auth.error.emailRequired.title', 'auth.error.emailRequired.body']],
+  ['email_unverified', ['auth.error.emailUnverified.title', 'auth.error.emailUnverified.body']],
 ]);
 
 const FAILED: MessagePair = ['auth.error.failed.title', 'auth.error.failed.body'];

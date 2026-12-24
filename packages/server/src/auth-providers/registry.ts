@@ -2,13 +2,14 @@
  * Which sign-in lines a deployment offers.
  *
  * `AUTH_PROVIDERS` decides, and nothing else does: the public deployment
- * keeps `google`, a private one sets `dingtalk`, and both run the same code.
+ * keeps `google`, a private one sets `dingtalk` or `feishu`, and both run the same code.
  * With `AUTH_PROVIDERS` unset the server behaves exactly as it did before
  * INV-1288 — Google only.
  */
 
 import type { GoogleOAuthConfiguration } from '../google-oauth.js';
 import { createDingTalkAuthProvider, isDingTalkConfigured, type DingTalkConfiguration } from './dingtalk.js';
+import { createFeishuAuthProvider, isFeishuConfigured, type FeishuConfiguration } from './feishu.js';
 import { createGoogleAuthProvider } from './google.js';
 import { isAuthProviderId, type AuthProvider, type AuthProviderDescriptor } from './types.js';
 
@@ -17,6 +18,7 @@ export const DEFAULT_AUTH_PROVIDER_IDS = ['google'] as const;
 export interface AuthProviderRegistryOptions {
   appOrigin: string;
   dingTalk: DingTalkConfiguration;
+  feishu: FeishuConfiguration;
   googleOAuth: GoogleOAuthConfiguration;
   /** Provider ids to offer, in the order the buttons should appear. */
   enabledProviderIds: readonly string[];
@@ -35,7 +37,7 @@ export function parseAuthProviderIds(value: string | null | undefined): string[]
   const unknown = ids.filter((id) => !isAuthProviderId(id));
   if (unknown.length > 0) {
     throw new Error(
-      `Unknown auth provider(s): ${unknown.join(', ')}. Supported: google, dingtalk.`,
+      `Unknown auth provider(s): ${unknown.join(', ')}. Supported: google, dingtalk, feishu.`,
     );
   }
 
@@ -67,6 +69,7 @@ export function resolveAllAuthProviders(options: AuthProviderRegistryOptions): A
   return [
     createGoogleAuthProvider(options.googleOAuth),
     createDingTalkAuthProvider(options.dingTalk),
+    createFeishuAuthProvider(options.feishu),
   ];
 }
 
@@ -86,4 +89,8 @@ export function describeAuthProviders(
 
 export function isDingTalkAvailable(configuration: DingTalkConfiguration): boolean {
   return isDingTalkConfigured(configuration);
+}
+
+export function isFeishuAvailable(configuration: FeishuConfiguration): boolean {
+  return isFeishuConfigured(configuration);
 }

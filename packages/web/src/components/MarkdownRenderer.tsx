@@ -303,10 +303,10 @@ function collectList(lines: string[], start: number): { block: ListBlock; next: 
   return { block, next: index };
 }
 
-/** A task-list checkbox; its name for screen readers follows the language. */
+/** A task list item's box: read-only, and named in the language the app shows. */
 function TaskCheckbox({ checked }: { checked: boolean }) {
   const t = useT();
-  return <input type="checkbox" checked={checked} disabled readOnly aria-label={checked ? t('markdown.taskDone') : t('markdown.taskNotDone')} />;
+  return <input type="checkbox" checked={checked} disabled readOnly aria-label={checked ? t('state.done') : t('misc.markdown.notDone')} />;
 }
 
 function renderList(block: ListBlock, key: string): ReactNode {
@@ -314,9 +314,7 @@ function renderList(block: ListBlock, key: string): ReactNode {
     const itemKey = `${key}-${index}`;
     return (
       <li key={itemKey} className={item.checked === null ? undefined : 'markdown-content__task'}>
-        {item.checked === null ? null : (
-          <TaskCheckbox checked={item.checked} />
-        )}
+        {item.checked === null ? null : <TaskCheckbox checked={item.checked} />}
         {inlineLines(item.text, itemKey)}
         {item.children ? renderList(item.children, `${itemKey}-sub`) : null}
       </li>
@@ -498,7 +496,7 @@ export function MarkdownRenderer({ content, className, clamp, size = 'md' }: Mar
       </div>
       {overflows || expanded ? (
         <Btn variant="ghost" className="markdown-content__toggle" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}>
-          {expanded ? t('markdown.showLess') : t('markdown.showMore')}
+          {expanded ? t('misc.markdown.showLess') : t('misc.markdown.showMore')}
         </Btn>
       ) : null}
     </div>

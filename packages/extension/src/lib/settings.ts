@@ -46,3 +46,40 @@ export function connectionStatus(settings: Settings): ConnectionStatus {
     managedOrigins: settings.managedOrigins,
   };
 }
+
+/** The team and project a person last chose for one site; project is '' when only a team was chosen. */
+export interface SitePick {
+  team: string;
+  project: string;
+}
+
+/** One key per site, so choices made on two sites at once cannot overwrite each other. */
+const sitePickKey = (origin: string) => `sitePick:${origin}`;
+
+/** The last choice on any local address: a dev server's port changes between runs. */
+const LOCAL_PICK_KEY = 'sitePick:local';
+
+/** This machine: localhost (and its subdomains), 127.x.x.x, [::1], 0.0.0.0. */
+export function isLocalOrigin(origin: string): boolean {
+  const { hostname } = new URL(origin);
+  return hostname === 'localhost' || hostname.endsWith('.localhost') || hostname === '[::1]' || hostname === '0.0.0.0' || /^127(\.\d+){3}$/.test(hostname);
+}
+
+/** What to preselect on this page, best first: this exact address, then, on a local one, any local address. */
+export async function loadSitePicks(url: string | null): Promise<SitePick[]> {
+  const origin = normalizeOrigin(url);
+  if (!origin) return [];
+  const keys = [sitePickKey(origin), ...(isLocalOrigin(origin) ? [LOCAL_PICK_KEY] : [])];
+  const stored = (await chrome.storage.local.get(keys)) as Record<string, Partial<SitePick> | undefined>;
+  return keys.flatMap((key) => {
+    const pick = stored[key];
+    if (typeof pick?.team !== 'string' || !pick.team) return [];
+    return [{ team: pick.team, project: typeof pick.project === 'string' ? pick.project : '' }];
+  });
+}
+
+export async function saveSitePick(url: string | null, pick: SitePick): Promise<void> {
+  const origin = normalizeOrigin(url);
+  if (!origin || !pick.team) return;
+  await chrome.storage.local.set({ [sitePickKey(origin)]: pick, ...(isLocalOrigin(origin) ? { [LOCAL_PICK_KEY]: pick } : {}) });
+}

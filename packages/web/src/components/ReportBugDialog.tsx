@@ -25,15 +25,15 @@ import { PlacementPicker } from './PlacementPicker';
 import { DialogFields, applicableValues, missingRequiredFields, useApplicableFields, type FieldValues } from './DialogFields';
 import { Btn } from './Primitives';
 import { RichTextEditor } from './RichTextEditor';
+import { Message, useT } from '../i18n';
+import type { PlainMessageKey } from '../i18n';
 
-const PRIORITY_OPTIONS = [
-  { value: 1, label: 'Urgent' },
-  { value: 2, label: 'High' },
-  { value: 3, label: 'Medium' },
-  { value: 4, label: 'Low' },
+const PRIORITY_OPTIONS: Array<[number, PlainMessageKey]> = [
+  [1, 'priority.urgent'],
+  [2, 'priority.high'],
+  [3, 'priority.medium'],
+  [4, 'priority.low'],
 ];
-
-const REPORT_ERROR_MESSAGE = 'Could not report the bug. Please try again.';
 // A deploy SHA (INV-1121): 7–40 hex, optionally as the sha-… image tag.
 const FOUND_IN_SHA = /^(sha-)?[0-9a-f]{7,40}$/i;
 
@@ -59,6 +59,7 @@ interface ReportBugDialogProps {
  * bugs with similar titles are shown so duplicates are caught before filing.
  */
 export function ReportBugDialog({ isOpen, teamId, teamKey, projects, labels, boardRepository, initialTitle = '', initialDescription = '', onClose, onReported }: ReportBugDialogProps) {
+  const t = useT();
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [attachmentIds, setAttachmentIds] = useState<string[]>([]);
@@ -172,14 +173,14 @@ export function ReportBugDialog({ isOpen, teamId, teamKey, projects, labels, boa
       });
       const payload = result.data?.bugReport;
       if (!payload?.success || !payload.issue) {
-        setErrorMessage(payload?.message ?? REPORT_ERROR_MESSAGE);
+        setErrorMessage(payload?.message ?? t('bugs.report.failed'));
         return;
       }
       if (!triage && placement) rememberPlacement(teamKey, placement);
       setReported({ id: payload.issue.id, identifier: payload.issue.identifier, triage });
       onReported?.();
     } catch {
-      setErrorMessage(REPORT_ERROR_MESSAGE);
+      setErrorMessage(t('bugs.report.failed'));
     }
   }
 
@@ -196,21 +197,21 @@ export function ReportBugDialog({ isOpen, teamId, teamKey, projects, labels, boa
   return (
     <DialogShell
       variant="side"
-      title="Report bug"
-      eyebrow="Involute"
-      ariaLabel="Report bug drawer"
-      backdropLabel="Close report bug drawer"
+      title={t('bugs.report.submit')}
+      eyebrow={t('common.appName')}
+      ariaLabel={t('bugs.report.drawerLabel')}
+      backdropLabel={t('bugs.report.backdropLabel')}
       onClose={onClose}
       onSubmit={reported ? undefined : (event) => void handleSubmit(event)}
       footer={reported ? (
         <>
-          <Btn variant="subtle" size="md" onClick={reportAnother}>Report another</Btn>
+          <Btn variant="subtle" size="md" onClick={reportAnother}>{t('bugs.report.another')}</Btn>
           <Link
             className="ui-action ui-action--accent ui-action--md"
             to={reported.triage ? '/candidates' : `/?issue=${encodeURIComponent(reported.identifier)}`}
             onClick={onClose}
           >
-            {reported.triage ? 'Open triage' : 'Open on board'}
+            {reported.triage ? t('bugs.report.openTriage') : t('bugs.common.openOnBoard')}
           </Link>
         </>
       ) : (
@@ -218,34 +219,35 @@ export function ReportBugDialog({ isOpen, teamId, teamKey, projects, labels, boa
           {errorMessage ? (
             <p className="dialog-shell__error dialog-shell__footer-start" role="alert">{errorMessage}</p>
           ) : null}
-          <Btn variant="ghost" size="md" onClick={onClose}>Cancel</Btn>
+          <Btn variant="ghost" size="md" onClick={onClose}>{t('common.cancel')}</Btn>
           <Btn type="submit" variant="accent" size="md" disabled={!canSubmit} loading={isSaving}>
-            {isSaving ? 'Reporting…' : 'Report bug'}
+            {isSaving ? t('bugs.report.submitting') : t('bugs.report.submit')}
           </Btn>
         </>
       )}
     >
       {reported ? (
         <p role="status">
-          Bug <span className="mono">{reported.identifier}</span>{' '}
-          {reported.triage
-            ? 'sent to triage. Someone will place it and commit it or decline it.'
-            : 'reported. The team was notified.'}
+          {reported.triage ? (
+            <Message id="bugs.report.statusTriage" values={{ identifier: <span className="mono">{reported.identifier}</span> }} />
+          ) : (
+            <Message id="bugs.report.statusReported" values={{ identifier: <span className="mono">{reported.identifier}</span> }} />
+          )}
         </p>
       ) : (
         <>
-          <Field label="Title" htmlFor="report-bug-title">
+          <Field label={t('bugs.common.title')} htmlFor="report-bug-title">
             <TextInput
               ref={titleInputRef}
-              aria-label="Bug title"
+              aria-label={t('bugs.report.titleAria')}
               value={title}
               disabled={isSaving}
               onChange={(event) => setTitle(event.target.value)}
             />
           </Field>
           {similarBugs.length > 0 ? (
-            <div className="similar-bugs" role="region" aria-label="Similar open bugs">
-              <span className="observation-hint">Similar open bugs — is it one of these?</span>
+            <div className="similar-bugs" role="region" aria-label={t('bugs.report.similarLabel')}>
+              <span className="observation-hint">{t('bugs.report.similarHint')}</span>
               <ul>
                 {similarBugs.map((bug) => (
                   <li key={bug.id}>
@@ -259,10 +261,10 @@ export function ReportBugDialog({ isOpen, teamId, teamKey, projects, labels, boa
             </div>
           ) : null}
 
-          <Field label="Steps to reproduce" htmlFor="report-bug-steps">
+          <Field label={t('bugs.report.steps')} htmlFor="report-bug-steps">
             <TextArea
-              aria-label="Steps to reproduce"
-              placeholder={'1. Open …\n2. Click …\n3. See …'}
+              aria-label={t('bugs.report.stepsAria')}
+              placeholder={t('bugs.report.stepsPlaceholder')}
               value={steps}
               disabled={isSaving}
               onChange={(event) => setSteps(event.target.value)}
@@ -270,45 +272,45 @@ export function ReportBugDialog({ isOpen, teamId, teamKey, projects, labels, boa
           </Field>
 
           <div className="field">
-            <span className="field__label">Description</span>
+            <span className="field__label">{t('issue.field.description')}</span>
             <RichTextEditor
               value={description}
               onChange={setDescription}
               disabled={isSaving}
-              placeholder="Expected vs actual behaviour, screenshots…"
-              ariaLabel="Bug description"
+              placeholder={t('bugs.report.descriptionPlaceholder')}
+              ariaLabel={t('bugs.report.descriptionAria')}
               hideSubmit
               onUploaded={(attachment) => setAttachmentIds((current) => (current.includes(attachment.id) ? current : [...current, attachment.id]))}
             />
           </div>
 
           <div className="field-grid">
-            <Field label="Priority">
+            <Field label={t('bugs.report.priority')}>
               <Select
-                aria-label="Bug priority"
+                aria-label={t('bugs.report.priorityAria')}
                 value={priority}
                 disabled={isSaving}
                 onChange={(event) => setPriority(Number(event.target.value))}
               >
                 <option value={0} disabled>
-                  Choose a priority
+                  {t('bugs.report.priorityPlaceholder')}
                 </option>
-                {PRIORITY_OPTIONS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
+                {PRIORITY_OPTIONS.map(([value, key]) => (
+                  <option key={value} value={value}>
+                    {t(key)}
                   </option>
                 ))}
               </Select>
             </Field>
-            <Field label="Severity (optional)">
+            <Field label={t('bugs.report.severity')}>
               <Select
-                aria-label="Bug severity"
-                title="How bad the effect is, apart from priority. Unsure? Pick the higher one."
+                aria-label={t('bugs.report.severityAria')}
+                title={t('bugs.report.severityHint')}
                 value={severity}
                 disabled={isSaving}
                 onChange={(event) => setSeverity(event.target.value as IssueSeverity | '')}
               >
-                <option value="">Not judged</option>
+                <option value="">{t('bugs.report.severityNone')}</option>
                 {severityOptions().map((option) => (
                   <option key={option.value} value={option.value} title={option.description}>
                     {option.label}
@@ -316,15 +318,15 @@ export function ReportBugDialog({ isOpen, teamId, teamKey, projects, labels, boa
                 ))}
               </Select>
             </Field>
-            <Field label="Reproduces (optional)">
+            <Field label={t('bugs.report.reproducibility')}>
               <Select
-                aria-label="Bug reproducibility"
-                title="How often it shows up when you try. Sometimes / Once: a person accepts the fix; it is never auto-accepted."
+                aria-label={t('bugs.report.reproducibilityAria')}
+                title={t('bugs.report.reproducibilityHint')}
                 value={reproducibility}
                 disabled={isSaving}
                 onChange={(event) => setReproducibility(event.target.value as BugReproducibility | '')}
               >
-                <option value="">Not known</option>
+                <option value="">{t('bugs.report.reproducibilityNone')}</option>
                 {reproducibilityOptions().map((option) => (
                   <option key={option.value} value={option.value} title={option.description}>
                     {option.label}
@@ -332,12 +334,12 @@ export function ReportBugDialog({ isOpen, teamId, teamKey, projects, labels, boa
                 ))}
               </Select>
             </Field>
-            <Field label="Found in (deploy SHA)" error={!foundInValid ? 'A commit SHA: 7 to 40 hex characters.' : undefined}>
+            <Field label={t('bugs.report.foundIn')} error={!foundInValid ? t('bugs.report.foundInError') : undefined}>
               <TextInput
-                aria-label="Found in deploy SHA"
-                title="The deploy you saw it on: its commit SHA. Starts as the build this server runs; clear it if you saw it elsewhere."
+                aria-label={t('bugs.report.foundInAria')}
+                title={t('bugs.report.foundInHint')}
                 value={foundInSha ?? runningBuildSha ?? ''}
-                placeholder="Build unknown"
+                placeholder={t('bugs.report.foundInPlaceholder')}
                 spellCheck={false}
                 disabled={isSaving}
                 onChange={(event) => setFoundInSha(event.target.value)}
@@ -347,7 +349,7 @@ export function ReportBugDialog({ isOpen, teamId, teamKey, projects, labels, boa
 
           <div className="field">
             {triage ? (
-              <p className="observation-hint">It goes to triage; whoever commits it chooses where it belongs.</p>
+              <p className="observation-hint">{t('bugs.report.triageHint')}</p>
             ) : (
               <PlacementPicker
                 projects={projects}
@@ -361,7 +363,7 @@ export function ReportBugDialog({ isOpen, teamId, teamKey, projects, labels, boa
               />
             )}
             <Checkbox
-              label="Not sure where it belongs — send to triage"
+              label={t('bugs.report.triageCheckbox')}
               checked={triage}
               disabled={isSaving}
               onChange={(event) => setTriage(event.target.checked)}
@@ -372,7 +374,7 @@ export function ReportBugDialog({ isOpen, teamId, teamKey, projects, labels, boa
 
           {extraLabels.length > 0 ? (
             <div className="field">
-              <span className="field__label">Labels</span>
+              <span className="field__label">{t('issue.field.labels')}</span>
               <div className="checkbox-group">
                 {extraLabels.map((label) => (
                   <Checkbox

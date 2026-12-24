@@ -12,7 +12,7 @@ English | [中文](README.zh.md) | [User manual](docs/manual/README.md)
 > Codex, Claude Code, and other agents connect over MCP. People use the web app to plan,
 > edit, and review work. Headless operation is supported; no LLM is required.
 
-**Status** latest release [`npm-v0.3.0`](docs/releases/npm-v0.3.0.md) (2026-11-24) · running in production at [involute.lumenopen.com](https://involute.lumenopen.com/) · work-graph kernel, autonomy policy L0–L3, bug and incident flows shipped · Apache-2.0
+**Status** latest npm release **`@lumenopen/involute@0.4.0`** (auto-published via OIDC Trusted Publishing; previous [`npm-v0.3.0`](docs/releases/npm-v0.3.0.md)) · running in production at [involute.lumenopen.com](https://involute.lumenopen.com/) · work-graph kernel, autonomy policy L0–L3, bug and incident flows shipped · Apache-2.0
 
 ## 🖥️ Preview
 
@@ -51,9 +51,16 @@ Open the app and follow the setup guide at `/onboarding`:
 
 1. **Prove you own this deployment.** The server prints a setup code in its log
    when the workspace has no administrator yet. Copy it into the page.
-2. **Choose the account system.** Google or DingTalk — everybody in this
+2. **Choose the account system.** Google, DingTalk or Feishu — everybody in this
    workspace signs in with the one you pick.
 3. **Sign in.** That account becomes the administrator.
+
+The guide offers Google unless `.env` says otherwise. For Feishu, set
+`AUTH_PROVIDERS=feishu` (or `dingtalk`, or a comma-separated list) in `.env`
+and run `./setup.sh --local` again; the application details can then be typed
+into the guide. A Feishu organisation without Feishu Mail also needs
+`FEISHU_TRUST_CONTACT_EMAIL=true` — read
+[what that means](docs/permissions.md#1-who-can-sign-in) first.
 
 The code is derived from `ONBOARDING_SETUP_SECRET` (or `VIEWER_ASSERTION_SECRET`),
 so it is stable across restarts and is never stored in the database. Set
@@ -177,6 +184,8 @@ Optional but recommended server variables:
 
 - `AUTH_TOKEN` — trusted bearer token used by the CLI and local/dev bootstrap flows
 - `VIEWER_ASSERTION_SECRET` — HMAC secret used to verify signed viewer assertions for trusted impersonation
+- `AUTH_PROVIDERS` — the account systems to offer, comma-separated: `google` (the default), `dingtalk`, `feishu`
+- `FEISHU_APP_ID`, `FEISHU_APP_SECRET`, `FEISHU_REDIRECT_URI`, `FEISHU_DOMAIN`, `FEISHU_SCOPES`, `FEISHU_TRUST_CONTACT_EMAIL` — Feishu (Lark) sign-in, see [docs/permissions.md](docs/permissions.md#1-who-can-sign-in)
 - `GOOGLE_OAUTH_CLIENT_ID` — Google OAuth client id for browser sign-in
 - `GOOGLE_OAUTH_CLIENT_SECRET` — Google OAuth client secret
 - `GOOGLE_OAUTH_REDIRECT_URI` — Google callback URL handled by the API server
@@ -469,7 +478,7 @@ The web UI can use the same signed assertion via `VITE_INVOLUTE_VIEWER_ASSERTION
 
 A fresh workspace has nobody in it. The setup guide at `/onboarding` walks the
 first person through it: prove you own the deployment with the setup code from
-the server log, choose the account system (Google or DingTalk), sign in — and
+the server log, choose the account system (Google, DingTalk or Feishu), sign in — and
 that account is the administrator. The workspace then signs in with that
 account system only, and everybody else is invite-only as before.
 
@@ -649,3 +658,13 @@ Railway remains a possible later hosting path, but it is not the current blockin
 ## License
 
 [Apache-2.0](./LICENSE)
+
+## Publishing npm packages (automated)
+
+`@lumenopen/involute-shared`, `@lumenopen/involute-server`, and `@lumenopen/involute` are published sequentially via `.github/workflows/npm-publish.yml` using **npm OIDC Trusted Publishing** with Sigstore provenance (no `NPM_TOKEN` or manual `package.json` version edits required):
+
+```bash
+gh workflow run npm-publish.yml --repo fakechris/Involute --ref main -f version=X.Y.Z
+```
+
+Creating a GitHub Release or pushing an `npm-vX.Y.Z` tag triggers the same workflow.

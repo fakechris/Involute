@@ -51,6 +51,16 @@ const DINGTALK: ProviderView = {
   callbackUrl: 'http://localhost:4201/auth/dingtalk/callback',
 };
 
+const FEISHU: ProviderView = {
+  id: 'feishu',
+  name: '飞书',
+  label: '飞书登录',
+  configured: false,
+  enabled: true,
+  startUrl: '/auth/feishu/start',
+  callbackUrl: 'http://localhost:4201/auth/feishu/callback',
+};
+
 const PROVIDERS: ProviderView[] = [GOOGLE, DINGTALK];
 
 function state(overrides: Partial<StateView> = {}): StateView {
@@ -163,6 +173,33 @@ describe('the first-run guide (INV-3348)', () => {
     expect(screen.getByText('钉钉')).toBeVisible();
     expect(screen.getByText('Needs the application details')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Use 钉钉' })).not.toBeInTheDocument();
+  });
+
+  it('lists Feishu, and offers no button for it until it has its details', async () => {
+    stubServer(state({ providers: [GOOGLE, DINGTALK, FEISHU] }));
+    renderGuide();
+
+    expect(await screen.findByRole('heading', { name: /choose the account system/i })).toBeVisible();
+    expect(screen.getByText('飞书')).toBeVisible();
+    expect(screen.getAllByText('Needs the application details')).toHaveLength(2);
+    expect(screen.queryByRole('button', { name: 'Use 飞书' })).not.toBeInTheDocument();
+  });
+
+  it('saves the Feishu application details and shows its callback address', async () => {
+    const { calls } = stubServer(state({ providers: [FEISHU] }));
+    renderGuide();
+
+    expect(await screen.findByText('http://localhost:4201/auth/feishu/callback')).toBeVisible();
+    fireEvent.change(screen.getByLabelText('Application key'), { target: { value: 'cli_app' } });
+    fireEvent.change(screen.getByLabelText('Application secret'), { target: { value: 'the-secret' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save the details' }));
+
+    await waitFor(() => expect(calls.some((call) => call.path === 'credentials')).toBe(true));
+    expect(calls.find((call) => call.path === 'credentials')?.body).toEqual({
+      provider: 'feishu',
+      clientId: 'cli_app',
+      clientSecret: 'the-secret',
+    });
   });
 
   it('remembers the choice and then asks the person to sign in', async () => {

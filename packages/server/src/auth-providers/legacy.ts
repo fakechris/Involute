@@ -26,7 +26,7 @@ const LEGACY_IDENTITY_COLUMNS: Readonly<Record<string, LegacyIdentityColumn>> = 
 /**
  * Write the legacy column for a sign-in line that has one.
  *
- * A line with no legacy column (DingTalk, and anything after it) writes
+ * A line with no legacy column (DingTalk, Feishu, and anything after them) writes
  * nothing: its identity lives in the identity table alone.
  */
 export async function linkLegacyIdentity(

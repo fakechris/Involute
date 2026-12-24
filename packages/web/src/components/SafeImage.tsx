@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { isRenderableImageUrl } from '@lumenopen/involute-shared';
 
+import { useT } from '../i18n';
 import { extraImageHosts } from '../image-hosts';
 import { ImageViewer } from './ImageViewer';
 
@@ -32,6 +33,7 @@ function isSafeHref(src: string): boolean {
  * link. The server never fetches the URL.
  */
 export function SafeImage({ src, alt, className, allowExtensionless = false, onOpen }: SafeImageProps) {
+  const t = useT();
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState(false);
   const renderable = !failed && isRenderableImageUrl(src, { allowExtensionless, extraHosts: extraImageHosts() });
@@ -54,7 +56,7 @@ export function SafeImage({ src, alt, className, allowExtensionless = false, onO
 
   return (
     <>
-      <button type="button" className="safe-image" aria-label={alt || 'View image'} onClick={openViewer}>
+      <button type="button" className="safe-image" aria-label={alt || t('misc.image.view')} onClick={openViewer}>
         <img
           className={className}
           src={src}

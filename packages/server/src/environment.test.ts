@@ -31,6 +31,27 @@ describe('server environment', () => {
     expect(environment.adminEmailAllowlist).toEqual(['admin@example.com']);
   });
 
+  it('reads the Feishu application details and accepts the feishu provider', () => {
+    const environment = getServerEnvironment({
+      AUTH_PROVIDERS: 'feishu',
+      FEISHU_APP_ID: ' cli_app ',
+      FEISHU_APP_SECRET: 'secret',
+      FEISHU_DOMAIN: 'larksuite.com',
+      FEISHU_REDIRECT_URI: 'https://example.com/auth/feishu/callback',
+      FEISHU_SCOPES: 'contact:user.email:readonly, offline_access',
+      FEISHU_TRUST_CONTACT_EMAIL: 'true',
+    });
+
+    expect(environment.authProviderIds).toEqual(['feishu']);
+    expect(environment.feishuAppId).toBe('cli_app');
+    expect(environment.feishuAppSecret).toBe('secret');
+    expect(environment.feishuDomain).toBe('larksuite.com');
+    expect(environment.feishuRedirectUri).toBe('https://example.com/auth/feishu/callback');
+    expect(environment.feishuScopes).toEqual(['contact:user.email:readonly', 'offline_access']);
+    expect(environment.feishuTrustContactEmail).toBe(true);
+    expect(getServerEnvironment({}).feishuTrustContactEmail).toBe(false);
+  });
+
   it('fails fast when required Google OAuth credentials are incomplete', () => {
     expect(() => getServerEnvironment({
       GOOGLE_OAUTH_CLIENT_ID: 'client-id',

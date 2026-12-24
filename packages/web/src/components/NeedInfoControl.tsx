@@ -4,6 +4,7 @@ import { useMutation } from '@apollo/client/react';
 import { NEED_INFO_REQUEST_MUTATION, NEED_INFO_WITHDRAW_MUTATION } from '../board/queries';
 import type { AgentRequestSummary, UserSummary } from '../board/types';
 import type { SessionViewer } from '../lib/session';
+import { useT } from '../i18n';
 import { Select } from './controls';
 import { InlineError } from './status';
 
@@ -30,6 +31,7 @@ export function NeedInfoControl({
   viewer: SessionViewer | null;
   onChanged?: () => void;
 }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const [targetId, setTargetId] = useState('');
   const [question, setQuestion] = useState('');
@@ -45,7 +47,7 @@ export function NeedInfoControl({
   if (!open) {
     return (
       <button type="button" className="ui-action" onClick={() => setOpen(true)}>
-        Ask for info
+        {t('misc.needInfo.open')}
       </button>
     );
   }
@@ -55,7 +57,7 @@ export function NeedInfoControl({
     try {
       const result = (await run({ variables: { input: { workId: issueId, targetId, question: question.trim() } } })).data?.needInfoRequest;
       if (!result?.success) {
-        setError(result?.message ?? 'Could not ask.');
+        setError(result?.message ?? t('misc.needInfo.failed'));
         return;
       }
       setOpen(false);
@@ -63,30 +65,30 @@ export function NeedInfoControl({
       setTargetId('');
       onChanged?.();
     } catch {
-      setError('Could not ask.');
+      setError(t('misc.needInfo.failed'));
     }
   }
 
   return (
-    <div className="request-actions" role="group" aria-label="Ask for info">
-      <Select aria-label="Who should answer" value={targetId} onChange={(event) => setTargetId(event.target.value)}>
-        <option value="">Choose who should answer</option>
+    <div className="request-actions" role="group" aria-label={t('misc.needInfo.aria')}>
+      <Select aria-label={t('misc.needInfo.whoAria')} value={targetId} onChange={(event) => setTargetId(event.target.value)}>
+        <option value="">{t('misc.needInfo.chooseWho')}</option>
         {choices.map((person) => (
           <option key={person.id} value={person.id}>
             {person.name ?? person.email ?? person.id}
-            {person.actorKind === 'AGENT' ? ' (agent)' : ''}
+            {person.actorKind === 'AGENT' ? t('misc.needInfo.agentSuffix') : ''}
           </option>
         ))}
       </Select>
       <textarea
-        aria-label="What do you need to know"
-        placeholder="What do you need to know? Their next comment here answers it."
+        aria-label={t('misc.needInfo.questionAria')}
+        placeholder={t('misc.needInfo.questionPlaceholder')}
         rows={2}
         value={question}
         onChange={(event) => setQuestion(event.target.value)}
       />
       <button type="button" className="ui-action" onClick={() => setOpen(false)}>
-        Cancel
+        {t('common.cancel')}
       </button>
       <button
         type="button"
@@ -94,7 +96,7 @@ export function NeedInfoControl({
         disabled={!targetId || !question.trim() || Boolean(state?.loading)}
         onClick={() => void submit()}
       >
-        Ask
+        {t('misc.needInfo.ask')}
       </button>
       {error ? (
         <InlineError>
@@ -115,6 +117,7 @@ export function NeedInfoWithdrawButton({
   viewer: SessionViewer | null;
   onChanged?: () => void;
 }) {
+  const t = useT();
   const [error, setError] = useState<string | null>(null);
   const [run, state] = useMutation<
     { needInfoWithdraw: { success: boolean; message?: string | null } },
@@ -127,24 +130,24 @@ export function NeedInfoWithdrawButton({
 
   async function withdraw() {
     setError(null);
-    const reason = mine ? null : window.prompt('Why are you withdrawing someone else\'s question?')?.trim() || null;
+    const reason = mine ? null : window.prompt(t('misc.needInfo.withdrawPrompt'))?.trim() || null;
     if (!mine && !reason) return;
     try {
       const result = (await run({ variables: { requestId: request.id, reason } })).data?.needInfoWithdraw;
       if (!result?.success) {
-        setError(result?.message ?? 'Could not withdraw it.');
+        setError(result?.message ?? t('misc.needInfo.withdrawFailed'));
         return;
       }
       onChanged?.();
     } catch {
-      setError('Could not withdraw it.');
+      setError(t('misc.needInfo.withdrawFailed'));
     }
   }
 
   return (
     <>
       <button type="button" className="ui-action" disabled={Boolean(state?.loading)} onClick={() => void withdraw()}>
-        Withdraw question
+        {t('misc.needInfo.withdraw')}
       </button>
       {error ? (
         <InlineError>

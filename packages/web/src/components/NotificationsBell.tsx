@@ -64,7 +64,6 @@ export function NotificationsBell({ authenticated }: { authenticated: boolean })
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
-  const t = useT();
 
   useEffect(() => {
     if (!isOpen) return;
@@ -101,6 +100,7 @@ export function NotificationsBell({ authenticated }: { authenticated: boolean })
     skip: !authenticated || !isOpen,
     variables: { first: PANEL_SIZE },
   });
+  const t = useT();
   const [markRead] = useMutation(MARK_READ_MUTATION);
   const [markAllRead] = useMutation(MARK_ALL_READ_MUTATION);
 
@@ -126,8 +126,8 @@ export function NotificationsBell({ authenticated }: { authenticated: boolean })
       <button
         type="button"
         className="app-shell__footer-settings"
-        title={unreadCount > 0 ? t('activity.bell.titleUnread') : t('activity.page.title')}
-        aria-label={unreadCount > 0 ? t('activity.bell.labelUnread') : t('activity.page.title')}
+        title={unreadCount > 0 ? t('misc.bell.unreadTitle') : t('misc.bell.activity')}
+        aria-label={unreadCount > 0 ? t('misc.bell.unreadAria') : t('misc.bell.activity')}
         aria-haspopup="dialog"
         aria-expanded={isOpen}
         data-testid="notifications-bell"
@@ -139,9 +139,9 @@ export function NotificationsBell({ authenticated }: { authenticated: boolean })
       </button>
 
       {isOpen ? (
-        <div className="notif-bell__panel" role="dialog" aria-label={t('activity.page.title')} data-testid="notifications-panel">
+        <div className="notif-bell__panel" role="dialog" aria-label={t('misc.bell.activity')} data-testid="notifications-panel">
           <div className="notif-bell__panel-head">
-            <strong>{t('activity.page.title')}</strong>
+            <strong>{t('misc.bell.activity')}</strong>
             <button
               type="button"
               className="notif-bell__link"
@@ -150,7 +150,7 @@ export function NotificationsBell({ authenticated }: { authenticated: boolean })
                 navigate('/inbox');
               }}
             >
-              {t('activity.bell.open')}
+              {t('misc.bell.open')}
             </button>
             {unreadCount > 0 ? (
               <button
@@ -162,14 +162,14 @@ export function NotificationsBell({ authenticated }: { authenticated: boolean })
                   });
                 }}
               >
-                {t('activity.page.markAllRead')}
+                {t('misc.bell.markAllRead')}
               </button>
             ) : null}
           </div>
           {listQuery.loading && items.length === 0 ? (
             <div className="notif-bell__empty">{t('common.loading')}</div>
           ) : items.length === 0 ? (
-            <div className="notif-bell__empty">{t('activity.bell.empty')}</div>
+            <div className="notif-bell__empty">{t('misc.bell.empty')}</div>
           ) : (
             <ul className="notif-bell__list">
               {items.map((item) => (

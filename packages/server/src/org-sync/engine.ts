@@ -29,6 +29,15 @@
  * person with no email address cannot be admitted and is reported, not
  * dropped in silence.
  *
+ * When the id and the address point at two different accounts, the import
+ * changes nothing for that person and says so: it is the case sign-in refuses
+ * too (`../auth-providers/identity.ts`), and access given to either account
+ * could be given to the wrong person.
+ *
+ * `prune` removes people who are no longer listed. Somebody who is listed but
+ * could not be admitted has not left, so the accounts their record points at
+ * keep the access they have.
+ *
  * ## Which teams it may change
  *
  * Only the teams it has mapped. A team is linked to its group by a row in
@@ -132,16 +141,21 @@ export async function syncOrganization(
 
     log(`Syncing ${group.name ?? teamKey} → team ${teamKey}...`);
 
-    const memberUserIds = new Set<string>();
+    // Everybody the source still lists, whether or not they were admitted.
+    const listedUserIds = new Set<string>();
 
     for (const person of group.people) {
-      const userId = await admitPerson(prisma, person, input.provider, dryRun, summary);
+      const admission = await admitPerson(prisma, person, input.provider, dryRun, summary);
+
+      for (const id of admission.listedUserIds) {
+        listedUserIds.add(id);
+      }
+
+      const { userId } = admission;
 
       if (!userId) {
         continue;
       }
-
-      memberUserIds.add(userId);
 
       const membership = await prisma.teamMembership.findUnique({
         where: { teamId_userId: { teamId: team.id, userId } },
@@ -170,14 +184,22 @@ export async function syncOrganization(
     }
 
     // --- Leaving ---------------------------------------------------------
-    if (prune) {
+    // A group whose people all came back unusable (an application that lost
+    // the email permission, for example) is not a group everybody left.
+    const nobodyRecognised = group.people.length > 0 && listedUserIds.size === 0;
+
+    if (prune && nobodyRecognised) {
+      summary.warnings.push(
+        `Nobody listed in group ${group.externalId} could be matched to an account, so no member was removed from team ${teamKey}.`,
+      );
+    } else if (prune) {
       const current = await prisma.teamMembership.findMany({
         where: { teamId: team.id },
         select: { id: true, userId: true },
       });
 
       for (const membership of current) {
-        if (memberUserIds.has(membership.userId)) {
+        if (listedUserIds.has(membership.userId)) {
           continue;
         }
 
@@ -315,6 +337,13 @@ async function resolveTeam(
   return { id: created.id };
 }
 
+interface Admission {
+  /** The account to give the membership to; null when the person was not admitted. */
+  userId: string | null;
+  /** The accounts this record points at. They are still listed, so `prune` leaves them alone. */
+  listedUserIds: string[];
+}
+
 /**
  * The person behind a source's record: found, or created, and linked to the
  * source's identity.
@@ -325,20 +354,49 @@ async function admitPerson(
   provider: string,
   dryRun: boolean,
   summary: OrganizationSyncSummary,
-): Promise<string | null> {
+): Promise<Admission> {
   const email = person.email?.trim().toLowerCase() ?? '';
+  const identity = person.externalId
+    ? await prisma.userIdentity.findUnique({
+        where: { provider_subject: { provider, subject: person.externalId } },
+      })
+    : null;
 
   if (!email) {
     summary.peopleWithoutEmail.push(person.name);
-    return null;
+    return { listedUserIds: identity ? [identity.userId] : [], userId: null };
   }
 
   const existing = await prisma.user.findUnique({ where: { email } });
-  let userId: string;
 
-  if (existing) {
-    userId = existing.id;
-  } else {
+  if (person.externalId && existing) {
+    // The two cases sign-in refuses: the id belongs to another account, or
+    // the account already signs in at this source under another id.
+    const otherIdentity = identity
+      ? identity.userId !== existing.id
+      : (await prisma.userIdentity.findFirst({
+          where: { provider, userId: existing.id },
+          select: { id: true },
+        })) !== null;
+
+    if (otherIdentity) {
+      summary.warnings.push(
+        identity
+          ? `${person.name} has the ${provider} identity ${person.externalId}, which is already linked to another account than the one with their email; nothing was changed for this person.`
+          : `${person.name} has the email of an account that is already linked to another ${provider} identity; nothing was changed for this person.`,
+      );
+      return {
+        listedUserIds: identity ? [identity.userId, existing.id] : [existing.id],
+        userId: null,
+      };
+    }
+  }
+
+  // No account has the address but the id is known: the address changed at
+  // the source. It is the same person, as it is at sign-in.
+  let userId = existing?.id ?? identity?.userId;
+
+  if (!userId) {
     summary.peopleCreated += 1;
 
     if (dryRun) {
@@ -358,17 +416,10 @@ async function admitPerson(
     }
   }
 
-  // The source's identity, so the person can sign in through that source.
   if (!person.externalId) {
     summary.peopleWithoutIdentity.push(person.name);
-    return userId;
-  }
-
-  const identity = await prisma.userIdentity.findUnique({
-    where: { provider_subject: { provider, subject: person.externalId } },
-  });
-
-  if (!identity) {
+  } else if (!identity) {
+    // The source's identity, so the person can sign in through that source.
     summary.peopleLinked += 1;
 
     if (!dryRun) {
@@ -376,13 +427,9 @@ async function admitPerson(
         data: { provider, subject: person.externalId, userId },
       });
     }
-  } else if (identity.userId !== userId) {
-    summary.warnings.push(
-      `${person.name} has the ${provider} identity ${person.externalId}, which is already linked to another account; it was not changed.`,
-    );
   }
 
-  return userId;
+  return { listedUserIds: [userId], userId };
 }
 
 export type { OrganizationGroup, OrganizationPerson, OrganizationSyncInput, TeamMembershipRole };

@@ -2,6 +2,7 @@ import { gql } from '@apollo/client';
 import { useQuery } from '@apollo/client/react';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { Badge } from './status';
+import { useT } from '../i18n';
 
 export const WORK_COVERAGE_HINTS_QUERY = gql`
   query WorkCoverageHints($id: String!) { workCoverageHints(id: $id) {
@@ -15,18 +16,19 @@ interface Hints {
     codeFindings: Array<{ evidenceId: string; message: string }> }>;
 }
 export function CoverageHints({ workId }: { workId: string }) {
+  const t = useT();
   const { data, error } = useQuery<{ workCoverageHints: Hints }>(WORK_COVERAGE_HINTS_QUERY, { variables: { id: workId }, fetchPolicy: 'network-only' });
   if (error || !data) return null;
   const hints = data.workCoverageHints;
   if (!hints) return null;
   if (!['advice', 'abstained'].includes(hints.status) || !Array.isArray(hints.criteria)) return null;
-  return <section className="work-context__section" aria-label="Evidence gap hints">
-    <h2>Evidence gap hints</h2>
-    <p>Advisory — not verification. A test description cannot prove a real deployment. Human acceptance is unchanged.</p>
+  return <section className="work-context__section" aria-label={t('delivery.coverageHints.label')}>
+    <h2>{t('delivery.coverageHints.title')}</h2>
+    <p>{t('delivery.coverageHints.hint')}</p>
     {hints.criteria.map(criterion => <div key={criterion.id} className="card">
       <Badge>{criterion.judgment}</Badge>
       <MarkdownRenderer content={criterion.text} />
-      <p>Source evidence considered</p>
+      <p>{t('delivery.coverageHints.sources')}</p>
       <ul>{criterion.sources.map(source => <li key={source.id}>
         <a href={/^https:\/\//.test(source.url) ? source.url : undefined} target="_blank" rel="noreferrer">{source.id}</a> · {source.origin}
         {source.summary ? <MarkdownRenderer content={source.summary} /> : null}

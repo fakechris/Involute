@@ -1,5 +1,6 @@
 import { createContext, useContext, useId, useLayoutEffect, useState, type Dispatch, type PropsWithChildren, type SetStateAction } from 'react';
 
+import { useT } from '../i18n';
 import { rememberSignInReturn } from '../lib/session';
 
 export const SessionEndedContext = createContext<string | null | undefined>(undefined);
@@ -16,6 +17,7 @@ export function SessionEndedProvider({ signInUrl, children }: PropsWithChildren<
 }
 
 export function SessionEndedNotice({ floating = false }: { floating?: boolean }) {
+  const t = useT();
   const signInUrl = useContext(SessionEndedContext);
   const [inlineNotices, setInlineNotices] = useContext(InlineNoticesContext);
   const id = useId();
@@ -34,13 +36,13 @@ export function SessionEndedNotice({ floating = false }: { floating?: boolean })
     <div className={`page-notice page-notice--session-ended${floating ? ' page-notice--floating' : ''}`} role="alert">
       {signInUrl ? (
         <>
-          <p className="page-notice__text">Your session ended. Copy any unsaved text before you sign in.</p>
+          <p className="page-notice__text">{t('misc.session.copyBeforeSignIn')}</p>
           <a className="ui-action ui-action--accent ui-action--sm" href={signInUrl} onClick={rememberSignInReturn}>
-            Sign in
+            {t('shell.session.signIn')}
           </a>
         </>
       ) : (
-        <p className="page-notice__text">Your session ended. Copy any unsaved text, then contact your workspace admin to sign in.</p>
+        <p className="page-notice__text">{t('misc.session.contactAdmin')}</p>
       )}
     </div>
   );

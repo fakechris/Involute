@@ -6,6 +6,7 @@ import { Btn } from '../components/Primitives';
 import { PageBody, PageHeader } from '../components/layout';
 import { InlineError } from '../components/status';
 import { allowedExtensionIds, type ExtensionConnectMessage } from '../extension/constants';
+import { Message, useT } from '../i18n';
 import { EXTENSION_TOKEN_CREATE_MUTATION, EXTENSION_TOKEN_REVOKE_MUTATION } from '../extension/queries';
 import { fetchSessionState, type SessionViewer } from '../lib/session';
 
@@ -47,6 +48,7 @@ type Status = { kind: 'idle' } | { kind: 'working' } | { kind: 'connected' } | {
  * window.postMessage). A token the extension did not take is revoked at once.
  */
 export function ExtensionConnectPage() {
+  const t = useT();
   const [searchParams] = useSearchParams();
   const extensionId = searchParams.get('extension') ?? allowedExtensionIds()[0]!;
   const known = allowedExtensionIds().includes(extensionId);
@@ -64,7 +66,7 @@ export function ExtensionConnectPage() {
   async function connect() {
     if (!viewer) return;
     if (!chromeRuntime()) {
-      setStatus({ kind: 'error', message: 'Open this page in Chrome with the Involute Capture extension installed.' });
+      setStatus({ kind: 'error', message: t('admin.extensionConnect.needChrome') });
       return;
     }
     setStatus({ kind: 'working' });
@@ -72,7 +74,7 @@ export function ExtensionConnectPage() {
       const result = await runCreate({ variables: { name: 'Involute Capture' } });
       const created = result.data?.extensionTokenCreate;
       if (!created?.success || !created.token || !created.extensionToken) {
-        setStatus({ kind: 'error', message: created?.message ?? 'The extension could not be connected.' });
+        setStatus({ kind: 'error', message: created?.message ?? t('admin.extensionConnect.notConnected') });
         return;
       }
       const kept = await deliverToExtension(extensionId, {
@@ -85,38 +87,38 @@ export function ExtensionConnectPage() {
       if (!kept) {
         // Nobody holds it: do not leave a live token behind.
         await runRevoke({ variables: { id: created.extensionToken.id } }).catch(() => undefined);
-        setStatus({ kind: 'error', message: 'The extension did not answer. Check that Involute Capture is installed and enabled, then try again.' });
+        setStatus({ kind: 'error', message: t('admin.extensionConnect.noAnswer') });
         return;
       }
       setStatus({ kind: 'connected' });
     } catch {
-      setStatus({ kind: 'error', message: 'The extension could not be connected.' });
+      setStatus({ kind: 'error', message: t('admin.extensionConnect.notConnected') });
     }
   }
 
   return (
     <div className="observation-page">
-      <PageHeader title="Connect Involute Capture" />
+      <PageHeader title={t('admin.extensionConnect.title')} />
       <PageBody width="narrow">
         {!known ? (
           <InlineError>
-            This page was opened by an extension Involute does not know ({extensionId}). Nothing will be sent to it.
+            {t('admin.extensionConnect.unknownExtension', { id: extensionId })}
           </InlineError>
         ) : (
           <>
             <p>
-              Involute Capture files bugs from any page with a screenshot and the page's context.
-              Connecting gives it a token that can only report bugs as you, upload their screenshots
-              and read where a bug can go. It expires in 90 days; disconnect it any time in{' '}
-              <Link to="/settings?tab=extensions">Settings → Extensions</Link>.
+              <Message
+                id="admin.extensionConnect.intro"
+                values={{ link: <Link to="/settings?tab=extensions">{t('admin.extensionConnect.settingsLink')}</Link> }}
+              />
             </p>
-            {viewer ? <p className="observation-card__meta">Signed in as {viewer.name ?? viewer.email}</p> : null}
+            {viewer ? <p className="observation-card__meta">{t('admin.extensionConnect.signedInAs', { person: viewer.name ?? viewer.email })}</p> : null}
             {status.kind === 'connected' ? (
-              <p role="status">Connected. You can close this tab and file bugs from the extension.</p>
+              <p role="status">{t('admin.extensionConnect.connected')}</p>
             ) : (
               <div>
                 <Btn variant="accent" disabled={!viewer || status.kind === 'working'} onClick={() => void connect()}>
-                  {status.kind === 'working' ? 'Connecting…' : 'Connect extension'}
+                  {status.kind === 'working' ? t('admin.extensionConnect.connecting') : t('admin.extensionConnect.connect')}
                 </Btn>
               </div>
             )}

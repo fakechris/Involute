@@ -35,6 +35,7 @@ export {
   formatNumber,
   formatRelativeTime,
   formatCompactRelativeTime,
+  formatRowAge,
   formatTime,
 } from './format';
 export { stateLabel } from './state-label';

@@ -242,6 +242,103 @@ describe('the organisation import engine (INV-1288)', () => {
     expect(await prisma.user.count({ where: { email: 'ann@example.com' } })).toBe(1);
   });
 
+  describe('when the id and the address disagree', () => {
+    /** Ann is imported as p1; Bo has an account of his own that was never linked. */
+    async function annAndBo() {
+      await syncOrganization({
+        input: input([group('g1', 'CORE', [person('p1', 'Ann Li', 'ann@example.com')])]),
+        prisma,
+      });
+      const ann = await prisma.user.findUniqueOrThrow({ where: { email: 'ann@example.com' } });
+      const bo = await prisma.user.create({ data: { email: 'bo@example.com', name: 'Bo Wang' } });
+      return { ann, bo };
+    }
+
+    it('gives the account with the address no access, and keeps the access of the linked one', async () => {
+      const { ann, bo } = await annAndBo();
+
+      const summary = await syncOrganization({
+        input: input([group('g1', 'CORE', [person('p1', 'Ann Li', 'bo@example.com')], { role: 'OWNER' })]),
+        prune: true,
+        prisma,
+      });
+
+      expect(summary.warnings.some((warning) => warning.includes('already linked to another account'))).toBe(true);
+      expect(summary.membersAdded).toBe(0);
+      expect(summary.membersRemoved).toBe(0);
+      expect(await prisma.teamMembership.count({ where: { userId: bo.id } })).toBe(0);
+      expect((await prisma.teamMembership.findFirstOrThrow({ where: { userId: ann.id } })).role).toBe('EDITOR');
+    });
+
+    it('does not link a second identity of the same source to one account', async () => {
+      const { ann } = await annAndBo();
+
+      const summary = await syncOrganization({
+        input: input([group('g1', 'CORE', [person('p9', 'Another Ann', 'ann@example.com')])]),
+        prune: true,
+        prisma,
+      });
+
+      expect(summary.peopleLinked).toBe(0);
+      expect(summary.membersRemoved).toBe(0);
+      expect(summary.warnings.some((warning) => warning.includes('another roster identity'))).toBe(true);
+      const identities = await prisma.userIdentity.findMany({ where: { userId: ann.id } });
+      expect(identities.map((identity) => identity.subject)).toEqual(['p1']);
+    });
+
+    it('keeps one account when the address changed at the source', async () => {
+      const { ann } = await annAndBo();
+
+      const summary = await syncOrganization({
+        input: input([group('g1', 'CORE', [person('p1', 'Ann Li', 'ann.li@example.com')])]),
+        prune: true,
+        prisma,
+      });
+
+      expect(summary.peopleCreated).toBe(0);
+      expect(summary.membersUnchanged).toBe(1);
+      expect(summary.membersRemoved).toBe(0);
+      expect(await prisma.teamMembership.count({ where: { userId: ann.id } })).toBe(1);
+      expect(await prisma.user.count({ where: { email: 'ann.li@example.com' } })).toBe(0);
+    });
+  });
+
+  it('does not prune somebody who is still listed but lost their address', async () => {
+    const ann = person('p1', 'Ann Li', 'ann@example.com');
+    await syncOrganization({
+      input: input([group('g1', 'CORE', [ann, person('p2', 'Bo Wang', 'bo@example.com')])]),
+      prisma,
+    });
+
+    const summary = await syncOrganization({
+      input: input([group('g1', 'CORE', [{ ...ann, email: null }])]),
+      prune: true,
+      prisma,
+    });
+
+    expect(summary.peopleWithoutEmail).toEqual(['Ann Li']);
+    // Bo left; Ann is still there.
+    expect(summary.membersRemoved).toBe(1);
+    const left = await prisma.teamMembership.findMany({ where: { team: { key: 'CORE' } }, select: { user: true } });
+    expect(left.map((membership) => membership.user.email)).toEqual(['ann@example.com']);
+  });
+
+  it('prunes nobody when no listed person can be matched to an account', async () => {
+    await syncOrganization({
+      input: input([group('g1', 'CORE', [person('p1', 'Ann Li', 'ann@example.com')])]),
+      prisma,
+    });
+
+    const summary = await syncOrganization({
+      input: input([group('g1', 'CORE', [person(null, 'Ann Li', null)])]),
+      prune: true,
+      prisma,
+    });
+
+    expect(summary.membersRemoved).toBe(0);
+    expect(summary.warnings.some((warning) => warning.includes('no member was removed'))).toBe(true);
+  });
+
   it('writes nothing in a dry run', async () => {
     const summary = await syncOrganization({
       dryRun: true,

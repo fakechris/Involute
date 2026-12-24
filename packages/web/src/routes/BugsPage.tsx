@@ -33,6 +33,8 @@ import { placementProjects } from '../work/placement';
 import { GRAPH_PROJECTS_QUERY } from '../work/queries';
 import type { GraphProjectsQueryData } from '../work/types';
 import { matchesProject, matchesWorkFilters, projectsFromCounts, useProjectParam, NO_REPOSITORY_OPTIONS } from './work-filter-match';
+import { useT } from '../i18n';
+import type { PlainMessageKey } from '../i18n';
 
 const CLOSED_STATE_TYPES = new Set(['COMPLETED', 'CANCELED']);
 const BUG_LABEL_NAMES = ['bug', 'Bug', 'BUG'];
@@ -49,6 +51,7 @@ function formatWeekLabel(weekStart: string): string {
 }
 
 export function BugsPage() {
+  const t = useT();
   const navigate = useNavigate();
   const issueHref = useIssueHref();
   const teamKey = readStoredTeamKey();
@@ -98,7 +101,7 @@ export function BugsPage() {
   }, [data?.issues.nodes]);
 
   const statesByTeam = useMemo(
-    () => new Map((data?.teams?.nodes ?? []).map((team) => [team.id, [...(team.states?.nodes ?? [])].sort((a, b) => a.position - b.position)])),
+    () => new Map((data?.teams?.nodes ?? []).map((team) => [team.id, [...(team?.states?.nodes ?? [])].sort((a, b) => a.position - b.position)])),
     [data?.teams?.nodes],
   );
   const [viewerId, setViewerId] = useState<string | null>(null);
@@ -149,17 +152,17 @@ export function BugsPage() {
     <div className="observation-page">
       <PageHeader
         icon={<IcoBug size={14} />}
-        title="Bugs"
+        title={t('shell.nav.bugs')}
         count={summary?.openCount ?? 0}
         actions={!data || reportTeam?.viewerCanWrite ? (
           // Shown while the page loads, disabled until it knows which team the bug goes to.
           <Btn variant="accent" disabled={!data || (reportProjectsLoading && !reportProjectData)} onClick={() => setIsReportBugOpen(true)}>
-            Report bug
+            {t('bugs.report.submit')}
           </Btn>
         ) : null}
       />
       <PageToolbar
-        aria-label="Bug filters"
+        aria-label={t('bugs.filters.label')}
         projects={
           <ProjectFilterCombobox
             projects={projects}
@@ -177,24 +180,24 @@ export function BugsPage() {
         {error ? (
           <div role="alert">
             <EmptyState
-              title="Could not load bug statistics"
-              body="Confirm the API server is running, then retry."
+              title={t('bugs.error.title')}
+              body={t('bugs.common.apiServerHint')}
               action={
                 <Btn variant="subtle" onClick={() => void refetch()}>
-                  Retry
+                  {t('common.retry')}
                 </Btn>
               }
             />
           </div>
         ) : loading && !summary ? (
-          <LoadingState>Loading bugs…</LoadingState>
+          <LoadingState>{t('bugs.loading')}</LoadingState>
         ) : summary ? (
           <div className="bugs-content">
-            <StatRow aria-label="Bug statistics">
-              <StatTile value={summary.openCount} label="Open" />
-              <StatTile value={summary.unclaimedOpenCount} label="Unclaimed" />
-              <StatTile value={urgentHighOpen} label="Urgent + High open" />
-              <StatTile value={formatAge(summary.avgOpenAgeDays)} label="Avg open age (days)" />
+            <StatRow aria-label={t('bugs.stats.label')}>
+              <StatTile value={summary.openCount} label={t('bugs.stats.open')} />
+              <StatTile value={summary.unclaimedOpenCount} label={t('bugs.stats.unclaimed')} />
+              <StatTile value={urgentHighOpen} label={t('bugs.stats.urgentHigh')} />
+              <StatTile value={formatAge(summary.avgOpenAgeDays)} label={t('bugs.stats.avgAge')} />
             </StatRow>
 
             {summary.metrics ? <BugTriageMetrics metrics={summary.metrics} /> : null}
@@ -202,23 +205,23 @@ export function BugsPage() {
             <FixedBetweenDeploys repositories={summary.byRepository.flatMap((row) => (row.repository ? [row.repository] : []))} />
 
             <div className="bugs-grid">
-              <section className="bugs-panel" aria-label="Bugs by project">
-                <h2 className="bugs-panel__title">By project</h2>
+              <section className="bugs-panel" aria-label={t('bugs.byProject.label')}>
+                <h2 className="bugs-panel__title">{t('bugs.byProject.title')}</h2>
                 {summary.byRepository.length === 0 ? (
-                  <p className="bugs-panel__empty">No bugs yet.</p>
+                  <p className="bugs-panel__empty">{t('bugs.byProject.empty')}</p>
                 ) : (
                   <table className="bugs-table">
                     <thead>
                       <tr>
-                        <th>Project</th>
-                        <th>Open</th>
-                        <th>Closed</th>
+                        <th>{t('bugs.byProject.project')}</th>
+                        <th>{t('bugs.byProject.open')}</th>
+                        <th>{t('bugs.byProject.closed')}</th>
                       </tr>
                     </thead>
                     <tbody>
                       {summary.byRepository.map((row) => (
                         <tr key={row.repository ?? '__none__'}>
-                          <td className="mono">{row.repository ?? 'No project'}</td>
+                          <td className="mono">{row.repository ?? t('project.none')}</td>
                           <td>{row.openCount}</td>
                           <td>{row.closedCount}</td>
                         </tr>
@@ -228,16 +231,16 @@ export function BugsPage() {
                 )}
               </section>
 
-              <section className="bugs-panel" aria-label="Open bugs by type">
-                <h2 className="bugs-panel__title">Open by type</h2>
+              <section className="bugs-panel" aria-label={t('bugs.byType.label')}>
+                <h2 className="bugs-panel__title">{t('bugs.byType.title')}</h2>
                 {summary.byTypeLabel.length === 0 ? (
-                  <p className="bugs-panel__empty">No type labels on open bugs.</p>
+                  <p className="bugs-panel__empty">{t('bugs.byType.empty')}</p>
                 ) : (
                   <table className="bugs-table">
                     <thead>
                       <tr>
-                        <th>Label</th>
-                        <th>Open</th>
+                        <th>{t('bugs.byType.labelName')}</th>
+                        <th>{t('bugs.byType.open')}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -246,28 +249,28 @@ export function BugsPage() {
                           <td>{row.label}</td>
                           <td>{row.count}</td>
                         </tr>
-                      ))}
+                    ))}
                     </tbody>
                   </table>
                 )}
               </section>
 
-              <section className="bugs-panel" aria-label="Open bugs by severity">
-                <h2 className="bugs-panel__title">Open by severity</h2>
+              <section className="bugs-panel" aria-label={t('bugs.bySeverity.label')}>
+                <h2 className="bugs-panel__title">{t('bugs.bySeverity.title')}</h2>
                 {(summary.bySeverity ?? []).length === 0 ? (
-                  <p className="bugs-panel__empty">No open bugs.</p>
+                  <p className="bugs-panel__empty">{t('bugs.bySeverity.empty')}</p>
                 ) : (
                   <table className="bugs-table">
                     <thead>
                       <tr>
-                        <th>Severity</th>
-                        <th>Open</th>
+                        <th>{t('bugs.bySeverity.severity')}</th>
+                        <th>{t('bugs.bySeverity.open')}</th>
                       </tr>
                     </thead>
                     <tbody>
                       {(summary.bySeverity ?? []).map((row) => (
                         <tr key={row.severity ?? '__none__'}>
-                          <td>{row.severity ? severityLabel(row.severity) : 'No severity'}</td>
+                          <td>{row.severity ? severityLabel(row.severity) : t('severity.none')}</td>
                           <td>{row.count}</td>
                         </tr>
                       ))}
@@ -276,16 +279,16 @@ export function BugsPage() {
                 )}
               </section>
 
-              <section className="bugs-panel" aria-label="Most duplicated open bugs">
-                <h2 className="bugs-panel__title">Reported again most</h2>
+              <section className="bugs-panel" aria-label={t('bugs.duplicated.label')}>
+                <h2 className="bugs-panel__title">{t('bugs.duplicated.title')}</h2>
                 {(summary.mostDuplicated ?? []).length === 0 ? (
-                  <p className="bugs-panel__empty">No open bug has been reported twice.</p>
+                  <p className="bugs-panel__empty">{t('bugs.duplicated.empty')}</p>
                 ) : (
                   <table className="bugs-table">
                     <thead>
                       <tr>
-                        <th>Bug</th>
-                        <th>Duplicates</th>
+                        <th>{t('bugs.duplicated.bug')}</th>
+                        <th>{t('bugs.duplicated.duplicates')}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -295,7 +298,7 @@ export function BugsPage() {
                             <ListRow
                               as="div"
                               variant="compact"
-                              rowTitle="Often reported again: consider raising its priority"
+                              rowTitle={t('bugs.duplicated.rowTitle')}
                               leading={<PriorityIcon level={bug.priority} size={12} />}
                               id={bug.identifier}
                               title={bug.title}
@@ -312,8 +315,8 @@ export function BugsPage() {
               </section>
             </div>
 
-            <section className="bugs-panel" aria-label="Bug creation trend">
-              <h2 className="bugs-panel__title">Committed bugs, by week created (last 8 weeks)</h2>
+            <section className="bugs-panel" aria-label={t('bugs.trend.label')}>
+              <h2 className="bugs-panel__title">{t('bugs.trend.title')}</h2>
               <div className="bugs-trend">
                 {summary.createdPerWeek.map((week) => (
                   <div className="bugs-trend__week" key={week.weekStart}>
@@ -330,18 +333,18 @@ export function BugsPage() {
               </div>
             </section>
 
-            <section className="bugs-panel" aria-label="Open bugs">
-              <h2 className="bugs-panel__title">Open bugs</h2>
+            <section className="bugs-panel" aria-label={t('bugs.open.label')}>
+              <h2 className="bugs-panel__title">{t('bugs.open.title')}</h2>
               {openBugs.length === 0 ? (
-                <p className="bugs-panel__empty">No open bugs. Nice.</p>
+                <p className="bugs-panel__empty">{t('bugs.open.empty')}</p>
               ) : visibleBugs.length === 0 ? (
-                <p className="bugs-panel__empty">No open bug matches these filters.</p>
+                <p className="bugs-panel__empty">{t('bugs.open.noMatch')}</p>
               ) : (
                 <>
                 {visibleBugs.some((issue) => issue.viewerCanWrite === false) ? (
                   <p className="page-note page-note--wrap" role="note">{readOnlyTeamMessage()}</p>
                 ) : null}
-                <ul className="list-rows" aria-label="Open bugs list">
+                <ul className="list-rows" aria-label={t('bugs.open.listLabel')}>
                   {visibleBugs.map((issue) => (
                     <BugRow
                       key={issue.id}
@@ -376,74 +379,78 @@ export function BugsPage() {
   );
 }
 
-const SOURCE_LABEL: Record<BugMetricsData['bySource'][number]['source'], string> = {
-  HUMAN_REPORT: 'Reported by people',
-  AGENT: 'Filed by agents',
-  OTHER: 'Other',
+const SOURCE_LABEL: Record<BugMetricsData['bySource'][number]['source'], PlainMessageKey> = {
+  HUMAN_REPORT: 'bugs.triage.source.human',
+  AGENT: 'bugs.triage.source.agent',
+  OTHER: 'bugs.triage.source.other',
 };
 
 function formatRate(rate: number | null | undefined): string {
   return rate === null || rate === undefined ? '—' : `${Math.round(rate * 100)}%`;
 }
 
-function formatHours(hours: number | null): string {
-  if (hours === null) return '—';
-  return hours < 48 ? `${hours}h` : `${Math.round(hours / 24)}d`;
-}
-
 /** Bug route v1 health (INV-751): how fast bugs are triaged and fixed, and where they come from. */
 function BugTriageMetrics({ metrics }: { metrics: BugMetricsData }) {
+  const t = useT();
   const slaClosed = metrics.slaMetCount + metrics.slaBreachedClosedCount;
+  const formatHours = (hours: number | null): string => {
+    if (hours === null) return '—';
+    return hours < 48 ? t('bugs.common.hours', { count: hours }) : t('bugs.common.days', { count: Math.round(hours / 24) });
+  };
   return (
     <>
-      <StatRow aria-label="Triage and SLA">
+      <StatRow aria-label={t('bugs.triage.label')}>
         {metrics.regression ? (
           <StatTile
             tone={metrics.regression.regressedCount ? 'alert' : 'default'}
             value={formatRate(metrics.regression.regressionRate)}
-            label={`Regression rate: ${metrics.regression.regressedCount} of ${metrics.regression.deliveredCount} items Done in the last ${metrics.regression.windowDays} days`}
+            label={t('bugs.triage.regressionRate', {
+              regressed: metrics.regression.regressedCount,
+              delivered: metrics.regression.deliveredCount,
+              days: metrics.regression.windowDays,
+            })}
           />
         ) : null}
-        <StatTile to="/candidates?type=bug" value={metrics.untriagedCount} label="Candidates waiting for triage" />
+        <StatTile to="/candidates?type=bug" value={metrics.untriagedCount} label={t('bugs.triage.untriaged')} />
         <StatTile
           value={`${formatHours(metrics.triageHoursP50)} / ${formatHours(metrics.triageHoursP90)}`}
-          label={`Time to triage, median / 90th percentile (${metrics.triagedCount} triaged)`}
+          label={t('bugs.triage.timeToTriage', { count: metrics.triagedCount })}
         />
         <StatTile
           value={metrics.slaMetRate === null ? '—' : `${Math.round(metrics.slaMetRate * 100)}%`}
-          label={`Closed within SLA (${metrics.slaMetCount} of ${slaClosed} closed)`}
-          title="Bugs moved to Done or Canceled before their SLA deadline."
+          label={t('bugs.triage.closedWithinSla', { met: metrics.slaMetCount, total: slaClosed })}
+          title={t('bugs.triage.closedWithinSlaTitle')}
         />
         <StatTile
           tone={metrics.breachedOpen.length ? 'alert' : 'default'}
           value={`${metrics.breachedOpen.length} / ${metrics.atRiskOpenCount}`}
-          label="Open bugs past SLA / near the SLA deadline"
+          label={t('bugs.triage.pastSla')}
         />
         <StatTile
           tone={metrics.unplacedOpenCount ? 'alert' : 'default'}
           value={metrics.unplacedOpenCount}
-          label="Open bugs not in any project tree (goal 0)"
+          label={t('bugs.triage.unplaced')}
         />
         {metrics.reopenedCount !== undefined ? (
           <StatTile
             value={formatRate(metrics.reopenRate)}
-            label={`Reopened (${metrics.reopenedCount} of ${metrics.closedEverCount ?? 0} closed)`}
+            label={t('bugs.triage.reopened', { reopened: metrics.reopenedCount, closed: metrics.closedEverCount ?? 0 })}
           />
         ) : null}
         {metrics.reopenedAfterAutoAcceptCount !== undefined ? (
           <StatTile
             tone={metrics.reopenedAfterAutoAcceptCount ? 'alert' : 'default'}
             value={formatRate(metrics.reopenedAfterAutoAcceptRate)}
-            label={`Reopened after auto-accept (${metrics.reopenedAfterAutoAcceptCount} of ${metrics.autoAcceptedCount ?? 0})`}
+            label={t('bugs.triage.reopenedAfterAutoAccept', { count: metrics.reopenedAfterAutoAcceptCount, total: metrics.autoAcceptedCount ?? 0 })}
           />
         ) : null}
       </StatRow>
 
       <div className="bugs-grid">
-        <section className="bugs-panel" aria-label="Open bugs past their SLA">
-          <h2 className="bugs-panel__title">Past their SLA</h2>
+        <section className="bugs-panel" aria-label={t('bugs.triage.pastSlaLabel')}>
+          <h2 className="bugs-panel__title">{t('bugs.triage.pastSlaTitle')}</h2>
           {metrics.breachedOpen.length === 0 ? (
-            <p className="bugs-panel__empty">None — every open bug is within its SLA.</p>
+            <p className="bugs-panel__empty">{t('bugs.triage.pastSlaEmpty')}</p>
           ) : (
             <ul className="list-rows">
               {metrics.breachedOpen.map((bug) => (
@@ -452,22 +459,22 @@ function BugTriageMetrics({ metrics }: { metrics: BugMetricsData }) {
                   issue={bug}
                   open="drawer"
                   alert
-                  meta={<Badge tone="danger">{formatHours(bug.overdueHours)} over</Badge>}
+                  meta={<Badge tone="danger">{t('bugs.triage.overdue', { duration: formatHours(bug.overdueHours) })}</Badge>}
                 />
               ))}
             </ul>
           )}
         </section>
-        <section className="bugs-panel" aria-label="Bugs by source">
-          <h2 className="bugs-panel__title">Source of all bugs ever filed</h2>
+        <section className="bugs-panel" aria-label={t('bugs.triage.bySourceLabel')}>
+          <h2 className="bugs-panel__title">{t('bugs.triage.bySourceTitle')}</h2>
           {metrics.bySource.length === 0 ? (
-            <p className="bugs-panel__empty">No bugs yet.</p>
+            <p className="bugs-panel__empty">{t('bugs.triage.bySourceEmpty')}</p>
           ) : (
             <table className="bugs-table">
               <tbody>
                 {metrics.bySource.map((entry) => (
                   <tr key={entry.source}>
-                    <td>{SOURCE_LABEL[entry.source]}</td>
+                    <td>{t(SOURCE_LABEL[entry.source])}</td>
                     <td className="mono">{entry.count}</td>
                   </tr>
                 ))}
@@ -476,13 +483,16 @@ function BugTriageMetrics({ metrics }: { metrics: BugMetricsData }) {
           )}
         </section>
         <BugResolutions metrics={metrics} />
-        {metrics.regression ? (['byProject', 'byMilestone'] as const).map((key) => (
-          <section key={key} className="bugs-panel" aria-label={`Regressions by ${key === 'byProject' ? 'project' : 'milestone'}`}>
-            <h2 className="bugs-panel__title">Regressions by {key === 'byProject' ? 'project' : 'milestone'}</h2>
-            {metrics.regression![key].length === 0 ? <p className="bugs-panel__empty">No delivered work in this window.</p> : (
-              <div className="bugs-table-scroll" role="region" aria-label={`Regression distribution by ${key === 'byProject' ? 'project' : 'milestone'}`} tabIndex={0}>
+
+        {metrics.regression ? (['byProject', 'byMilestone'] as const).map((key) => {
+          const project = key === 'byProject';
+          return (
+          <section key={key} className="bugs-panel" aria-label={t(project ? 'bugs.triage.regressionsByProject' : 'bugs.triage.regressionsByMilestone')}>
+            <h2 className="bugs-panel__title">{t(project ? 'bugs.triage.regressionsByProject' : 'bugs.triage.regressionsByMilestone')}</h2>
+            {metrics.regression![key].length === 0 ? <p className="bugs-panel__empty">{t('bugs.triage.noDeliveredWork')}</p> : (
+              <div className="bugs-table-scroll" role="region" aria-label={t(project ? 'bugs.triage.distributionByProject' : 'bugs.triage.distributionByMilestone')} tabIndex={0}>
               <table className="bugs-table">
-                <thead><tr><th>{key === 'byProject' ? 'Project' : 'Milestone'}</th><th>Delivered</th><th>Regressed</th><th>Rate</th></tr></thead>
+                <thead><tr><th>{t(project ? 'bugs.triage.project' : 'bugs.triage.milestone')}</th><th>{t('bugs.triage.delivered')}</th><th>{t('bugs.triage.regressed')}</th><th>{t('bugs.triage.rate')}</th></tr></thead>
                 <tbody>{metrics.regression![key].map((group) => (
                   <tr key={group.id ?? '__none__'}>
                     <td>{key === 'byProject' ? <ProjectBadge repository={null} name={group.title} /> : group.title}</td><td>{group.deliveredCount}</td><td>{group.regressedCount}</td><td>{formatRate(group.regressionRate)}</td>
@@ -492,7 +502,8 @@ function BugTriageMetrics({ metrics }: { metrics: BugMetricsData }) {
               </div>
             )}
           </section>
-        )) : null}
+          );
+        }) : null}
       </div>
     </>
   );
@@ -507,6 +518,7 @@ const FALSE_REPORT: ReadonlySet<string> = new Set(['INVALID', 'CANNOT_REPRODUCE'
  * source — shows which reporter files noise.
  */
 function BugResolutions({ metrics }: { metrics: BugMetricsData }) {
+  const t = useT();
   const rows = metrics.byResolution ?? [];
   const resolutions = resolutionOptions().filter((option) => rows.some((row) => row.resolution === option.value));
   const count = (resolution: string, source: string) => rows.find((row) => row.resolution === resolution && row.source === source)?.count ?? 0;
@@ -517,16 +529,16 @@ function BugResolutions({ metrics }: { metrics: BugMetricsData }) {
     return `${Math.round((noise / total) * 100)}%`;
   };
   return (
-    <section className="bugs-panel" aria-label="Bugs closed without a fix">
-      <h2 className="bugs-panel__title">Closed without a fix</h2>
+    <section className="bugs-panel" aria-label={t('bugs.triage.closedWithoutFixLabel')}>
+      <h2 className="bugs-panel__title">{t('bugs.triage.closedWithoutFixTitle')}</h2>
       {resolutions.length === 0 ? (
-        <p className="bugs-panel__empty">No bug has been declined or canceled yet.</p>
+        <p className="bugs-panel__empty">{t('bugs.triage.closedWithoutFixEmpty')}</p>
       ) : (
         <table className="bugs-table">
           <thead>
             <tr>
-              <th>Resolution</th>
-              {SOURCES.map((source) => <th key={source}>{SOURCE_LABEL[source]}</th>)}
+              <th>{t('bugs.triage.resolution')}</th>
+              {SOURCES.map((source) => <th key={source}>{t(SOURCE_LABEL[source])}</th>)}
             </tr>
           </thead>
           <tbody>
@@ -537,7 +549,7 @@ function BugResolutions({ metrics }: { metrics: BugMetricsData }) {
               </tr>
             ))}
             <tr>
-              <td>Invalid or not reproducible, share of all reported</td>
+              <td>{t('bugs.triage.invalidShare')}</td>
               {SOURCES.map((source) => <td key={source} className="mono">{falseRate(source)}</td>)}
             </tr>
           </tbody>
@@ -547,11 +559,11 @@ function BugResolutions({ metrics }: { metrics: BugMetricsData }) {
   );
 }
 
-const PRIORITIES: Array<[number, string]> = [
-  [1, 'Urgent'],
-  [2, 'High'],
-  [3, 'Medium'],
-  [4, 'Low'],
+const PRIORITIES: Array<[number, PlainMessageKey]> = [
+  [1, 'priority.urgent'],
+  [2, 'priority.high'],
+  [3, 'priority.medium'],
+  [4, 'priority.low'],
 ];
 
 /**
@@ -575,6 +587,7 @@ export function BugRow({
   focused: boolean;
   onRefresh: () => void;
 }) {
+  const t = useT();
   const [runUpdate, updateState] = useMutation<IssueUpdateMutationData, IssueUpdateMutationVariables>(ISSUE_UPDATE_MUTATION);
   const [error, setError] = useState<string | null>(null);
   const saving = Boolean(updateState?.loading);
@@ -584,12 +597,12 @@ export function BugRow({
     try {
       const result = await runUpdate({ variables: { id: issue.id, input: { ...input, expectedRevision: issue.revision } } });
       if (!result.data?.issueUpdate.success) {
-        setError(result.data?.issueUpdate.message ?? 'The change was not saved. Refresh and try again.');
+        setError(result.data?.issueUpdate.message ?? t('bugs.row.changeNotSaved'));
         return;
       }
       onRefresh();
     } catch (caught) {
-      setError(changeErrorMessage(caught, 'The change was not saved. Refresh and try again.'));
+      setError(changeErrorMessage(caught, t('bugs.row.changeNotSaved')));
     }
   }
 
@@ -609,7 +622,7 @@ export function BugRow({
         <>
           <Select
             size="sm"
-            aria-label={`Status of ${issue.identifier}`}
+            aria-label={t('bugs.row.statusAria', { identifier: issue.identifier })}
             value={issue.state.id}
             disabled={!canWrite || saving || states.length === 0}
             onChange={(event) => void update({ stateId: event.target.value })}
@@ -620,21 +633,21 @@ export function BugRow({
           </Select>
           <Select
             size="sm"
-            aria-label={`Priority of ${issue.identifier}`}
+            aria-label={t('bugs.row.priorityAria', { identifier: issue.identifier })}
             value={issue.priority}
             disabled={!canWrite || saving}
             onChange={(event) => void update({ priority: Number(event.target.value) })}
           >
-            {issue.priority === 0 ? <option value={0}>No priority</option> : null}
-            {PRIORITIES.map(([value, label]) => (
-              <option key={value} value={value}>{label}</option>
+            {issue.priority === 0 ? <option value={0}>{t('priority.none')}</option> : null}
+            {PRIORITIES.map(([value, key]) => (
+              <option key={value} value={value}>{t(key)}</option>
             ))}
           </Select>
           {mine ? (
-            <Badge tone="accent">Yours</Badge>
+            <Badge tone="accent">{t('bugs.row.yours')}</Badge>
           ) : canWrite ? (
             <Btn variant="ghost" disabled={saving || !viewerId} onClick={() => void update({ assigneeId: viewerId })}>
-              Assign to me
+              {t('bugs.row.assignToMe')}
             </Btn>
           ) : null}
         </>

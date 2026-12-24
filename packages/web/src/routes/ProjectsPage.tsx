@@ -12,6 +12,8 @@ import { ProjectSharing } from '../components/ProjectSharing';
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 
+import { Message, useT } from '../i18n';
+
 import {
   BOARD_PAGE_QUERY,
   PROJECT_ISSUES_QUERY,
@@ -54,12 +56,15 @@ function ProjectStateBadge({ project }: { project: { state: { name: string; type
   );
 }
 
-const PROGRESS_SEGMENTS: ReadonlyArray<{ type: WorkflowStateType; label: string }> = [
-  { type: 'COMPLETED', label: 'Done' },
-  { type: 'REVIEW', label: 'Review' },
-  { type: 'STARTED', label: 'Active' },
-  { type: 'UNSTARTED', label: 'Ready' },
-  { type: 'BACKLOG', label: 'Backlog' },
+const PROGRESS_SEGMENTS: ReadonlyArray<{
+  type: WorkflowStateType;
+  label: 'projects.progress.done' | 'projects.progress.review' | 'projects.progress.active' | 'projects.progress.ready' | 'projects.progress.backlog';
+}> = [
+  { type: 'COMPLETED', label: 'projects.progress.done' },
+  { type: 'REVIEW', label: 'projects.progress.review' },
+  { type: 'STARTED', label: 'projects.progress.active' },
+  { type: 'UNSTARTED', label: 'projects.progress.ready' },
+  { type: 'BACKLOG', label: 'projects.progress.backlog' },
 ];
 
 function ProjectProgressBar({
@@ -67,6 +72,7 @@ function ProjectProgressBar({
 }: {
   issues: Array<{ state?: { type: WorkflowStateType } | null }>;
 }) {
+  const t = useT();
   const total = issues.length;
   if (total === 0) return null;
 
@@ -80,12 +86,18 @@ function ProjectProgressBar({
   return (
     <div className="projects-progress">
       <div className="projects-progress__summary">
-        <span className="projects-progress__percent">{percent}% complete</span>
-        <span>{completed}/{total} issues</span>
+        <span className="projects-progress__percent">{t('projects.progress.percent', { percent })}</span>
+        <span>{t('projects.progress.issues', { completed, total })}</span>
       </div>
       <div
         className="projects-progress__bar"
-        title={`Completed: ${countOf('COMPLETED')} | In Review: ${countOf('REVIEW')} | In Progress: ${countOf('STARTED')} | Ready: ${countOf('UNSTARTED')} | Backlog: ${countOf('BACKLOG')}`}
+        title={t('projects.progress.title', {
+          completed: countOf('COMPLETED'),
+          review: countOf('REVIEW'),
+          progress: countOf('STARTED'),
+          ready: countOf('UNSTARTED'),
+          backlog: countOf('BACKLOG'),
+        })}
       >
         {segments.map((segment) => (
           <div
@@ -99,7 +111,7 @@ function ProjectProgressBar({
         {segments.map((segment) => (
           <span key={segment.type} className="projects-progress__key">
             <span className={`projects-progress__dot projects-state--${segment.type.toLowerCase()}`} aria-hidden="true" />
-            {segment.count} {segment.label}
+            {segment.count} {t(segment.label)}
           </span>
         ))}
       </div>
@@ -121,6 +133,7 @@ function hostFormValue(provider: CodeHostProvider, host: string | null | undefin
 
 export function ProjectsPage() {
   const navigate = useNavigate();
+  const t = useT();
   const [searchParams] = useSearchParams();
   // Projects belong to a team. The sidebar links carry the team in the URL;
   // older links without `team` still use the last team the person opened.
@@ -239,25 +252,25 @@ export function ProjectsPage() {
     const location = rawRepository ? parseRepositoryLocation(rawRepository) : null;
     if (rawRepository && !location) {
       setFormError(provider === 'gitlab'
-        ? 'Repository is group/project, or paste the repository URL, such as https://gitlab.example.com/caiwu/cangkuyi.'
-        : 'Repository is owner/name, such as fakechris/lumenbox, or paste its GitHub URL.');
+        ? t('projects.error.repositoryGitlabUrl')
+        : t('projects.error.repositoryGithubUrl'));
       return;
     }
     const repository = location?.path ?? '';
     const typedHost = formHost.trim();
     const host = normalizeCodeHostHost(typedHost || location?.host || '') ?? (provider === 'github' ? 'github.com' : '');
     if (repository && provider === 'gitlab' && !host) {
-      setFormError('Enter the GitLab host, such as gitlab.example.com, or paste the repository URL.');
+      setFormError(t('projects.error.gitlabHost'));
       return;
     }
     if (repository && !isValidRepositoryPath(repository, provider)) {
       setFormError(provider === 'gitlab'
-        ? 'Repository is group/project (subgroups are allowed), such as caiwu/cangkuyi.'
-        : 'Repository is owner/name, such as fakechris/lumenbox.');
+        ? t('projects.error.repositoryGitlabPath')
+        : t('projects.error.repositoryGithubPath'));
       return;
     }
     if (alias && !ALIAS_PATTERN.test(alias)) {
-      setFormError('Alias is 2 to 10 letters, such as LUM.');
+      setFormError(t('projects.error.alias'));
       return;
     }
     setFormError(null);
@@ -282,7 +295,7 @@ export function ProjectsPage() {
         const created = await runCreate({ variables: { input }, refetchQueries });
         const payload = created.data?.issueCreate;
         if (!payload?.success || !payload.issue) {
-          setFormError(payload?.message ?? 'The project was not created.');
+          setFormError(payload?.message ?? t('projects.error.notCreated'));
           return;
         }
         projectId = payload.issue.id;
@@ -293,7 +306,10 @@ export function ProjectsPage() {
             refetchQueries,
           });
           if (!aliased.data?.issueUpdate.success) {
-            setFormError(`The project was created, but its ${alias ? 'alias was' : 'web origins were'} not saved: ${aliased.data?.issueUpdate.message ?? 'refused.'}`);
+            const message = aliased.data?.issueUpdate.message ?? t('projects.error.refused');
+            setFormError(alias
+              ? t('projects.error.aliasNotSaved', { message })
+              : t('projects.error.originsNotSaved', { message }));
             setDialogMode('edit');
             setSelectedProjectId(projectId);
             setEditingOriginal({ repository, provider, host, alias: '', autoAcceptBugs: false, webOrigins: [] });
@@ -331,20 +347,20 @@ export function ProjectsPage() {
         }
         const updated = await runUpdate({ variables: { id: projectId, input }, refetchQueries });
         if (!updated.data?.issueUpdate.success) {
-          setFormError(updated.data?.issueUpdate.message ?? 'The project was not saved.');
+          setFormError(updated.data?.issueUpdate.message ?? t('projects.error.notSaved'));
           return;
         }
       }
       setIsDialogOpen(false);
     } catch (error) {
-      setFormError(error instanceof Error ? error.message : 'The project was not saved.');
+      setFormError(error instanceof Error ? error.message : t('projects.error.notSaved'));
     } finally {
       setSaving(false);
     }
   }
 
   async function handleDelete(projectId: string) {
-    if (!window.confirm('Delete this project? Child tasks will be unlinked but not deleted.')) return;
+    if (!window.confirm(t('projects.list.deleteConfirm'))) return;
     await runDelete({
       variables: { id: projectId },
       refetchQueries: [{ query: PROJECT_ISSUES_QUERY, variables: { teamKey: currentTeamKey } }],
@@ -357,92 +373,98 @@ export function ProjectsPage() {
     isDialogOpen ? (
       <DialogShell
         variant="modal"
-        title={dialogMode === 'create' ? 'New project' : 'Edit project'}
+        title={dialogMode === 'create' ? t('projects.list.new') : t('projects.list.edit')}
         onClose={() => setIsDialogOpen(false)}
         onSubmit={handleSubmit}
         footer={(
           <>
-            <Btn variant="subtle" size="md" onClick={() => setIsDialogOpen(false)}>Cancel</Btn>
+            <Btn variant="subtle" size="md" onClick={() => setIsDialogOpen(false)}>{t('common.cancel')}</Btn>
             <Btn type="submit" variant="accent" size="md" disabled={saving}>
-              {dialogMode === 'create' ? 'Create' : 'Save'}
+              {dialogMode === 'create' ? t('common.create') : t('issue.action.save')}
             </Btn>
           </>
         )}
       >
-        <Field label="Name">
+        <Field label={t('projects.dialog.name')}>
           <TextInput
             value={formName}
             onChange={(e) => setFormName(e.target.value)}
-            placeholder="Project name"
+            placeholder={t('projects.dialog.namePlaceholder')}
             required
           />
         </Field>
-        <Field label="Description">
+        <Field label={t('issue.field.description')}>
           <TextArea
             size="sm"
             value={formDesc}
             onChange={(e) => setFormDesc(e.target.value)}
-            placeholder="Optional description"
+            placeholder={t('projects.dialog.descriptionPlaceholder')}
           />
         </Field>
         <div className="field-grid">
-          <Field label="Code host">
+          <Field label={t('projects.dialog.codeHost')}>
             <Select
-              aria-label="Code host"
+              aria-label={t('projects.dialog.codeHost')}
               value={formProvider}
               onChange={(e) => setFormProvider(e.target.value === 'gitlab' ? 'gitlab' : 'github')}
             >
-              <option value="github">GitHub</option>
-              <option value="gitlab">GitLab</option>
+              <option value="github">{t('projects.dialog.providerGithub')}</option>
+              <option value="gitlab">{t('projects.dialog.providerGitlab')}</option>
             </Select>
           </Field>
           <Field
-            label="Repository host"
+            label={t('projects.dialog.repositoryHost')}
             hint={formProvider === 'gitlab'
-              ? 'The GitLab instance, gitlab.com or a self-hosted host such as github.91jinrong.com.'
-              : 'Leave empty for github.com.'}
+              ? t('projects.dialog.repositoryHostHintGitlab')
+              : t('projects.dialog.repositoryHostHintGithub')}
           >
             <TextInput
-              aria-label="Repository host"
+              aria-label={t('projects.dialog.repositoryHost')}
               value={formHost}
               onChange={(e) => setFormHost(e.target.value)}
-              placeholder={formProvider === 'gitlab' ? 'gitlab.example.com' : 'github.com'}
+              placeholder={formProvider === 'gitlab'
+                ? t('projects.dialog.repositoryHostPlaceholderGitlab')
+                : t('projects.dialog.repositoryHostPlaceholderGithub')}
             />
           </Field>
         </div>
         <div className="field-grid">
-          <Field label="Repository">
+          <Field label={t('projects.dialog.repository')}>
             <TextInput
-              aria-label="Repository"
+              aria-label={t('projects.dialog.repository')}
               value={formRepository}
               onChange={(e) => setFormRepository(e.target.value)}
-              placeholder={formProvider === 'gitlab' ? 'group/project or repository URL' : 'owner/name'}
+              placeholder={formProvider === 'gitlab' ? t('projects.dialog.repositoryPlaceholderGitlab') : t('projects.dialog.repositoryPlaceholderGithub')}
             />
           </Field>
-          <Field label="Reference alias">
+          <Field label={t('projects.dialog.alias')}>
             <TextInput
-              aria-label="Reference alias"
+              aria-label={t('projects.dialog.alias')}
               value={formAlias}
               onChange={(e) => setFormAlias(e.target.value)}
-              placeholder="e.g. LUM"
+              placeholder={t('projects.dialog.aliasPlaceholder')}
             />
           </Field>
         </div>
         <p className="field__hint">
-          Merge requests, pull requests and branches in this repository are routed to this project. With an alias, they may reference work as{' '}
-          <span className="mono">{(formAlias.trim() || 'ALIAS').toUpperCase()}-123</span> as well as by the team key.
+          <Message
+            id="projects.dialog.aliasHint"
+            values={{
+              reference: <span className="mono">{(formAlias.trim() || 'ALIAS').toUpperCase()}-123</span>,
+            }}
+          />
         </p>
         <Field
-          label="Web origins"
-          hint="Where this project's web app runs, one per line or comma separated. Bugs reported from these pages with the capture extension go to this project."
+          label={t('projects.dialog.webOrigins')}
+          hint={t('projects.dialog.webOriginsHint')}
         >
           <TextArea
-            aria-label="Web origins"
+            aria-label={t('projects.dialog.webOrigins')}
             size="sm"
             className="mono"
             value={formWebOrigins}
             onChange={(e) => setFormWebOrigins(e.target.value)}
-            placeholder="https://app.example.com, http://localhost:5173"
+            placeholder={t('projects.dialog.webOriginsPlaceholder')}
           />
         </Field>
         {dialogMode === 'edit' && selectedProjectId ? (
@@ -461,11 +483,16 @@ export function ProjectsPage() {
           <Checkbox
             checked={formCascade}
             onChange={(e) => setFormCascade(e.target.checked)}
-            label={<>Move the project&apos;s work from {editingOriginal.repository} to the new repository too</>}
+            label={(
+              <Message
+                id="projects.dialog.cascade"
+                values={{ repository: <span className="mono">{editingOriginal.repository}</span> }}
+              />
+            )}
           />
         ) : null}
         <div className="field-grid">
-          <Field label="Status">
+          <Field label={t('issue.field.status')}>
             <Select
               value={formStateId}
               onChange={(e) => setFormStateId(e.target.value)}
@@ -474,16 +501,16 @@ export function ProjectsPage() {
             </Select>
           </Field>
           {cancelingProject ? (
-            <Field label="Resolution">
-              <ResolutionSelect ariaLabel="Project resolution" value={formResolution} onChange={setFormResolution} />
+            <Field label={t('projects.dialog.resolution')}>
+              <ResolutionSelect ariaLabel={t('projects.dialog.resolutionAria')} value={formResolution} onChange={setFormResolution} />
             </Field>
           ) : null}
-          <Field label="Lead">
+          <Field label={t('projects.dialog.lead')}>
             <Select
               value={formLeadId}
               onChange={(e) => setFormLeadId(e.target.value)}
             >
-              <option value="">No lead</option>
+              <option value="">{t('projects.dialog.noLead')}</option>
               {users.map((u) => <option key={u.id} value={u.id}>{u.name ?? u.email ?? u.id}</option>)}
             </Select>
           </Field>
@@ -516,26 +543,24 @@ export function ProjectsPage() {
     <div className="observation-page">
       <PageHeader
         icon={<IcoProject />}
-        title="Projects"
+        title={t('projects.list.title')}
         count={isLoading || loadError ? undefined : projects.length}
-        actions={canCreate && !loadError ? <Btn variant="subtle" icon={<IcoPlus size={12} />} size="sm" onClick={openCreateDialog}>New project</Btn> : null}
+        actions={canCreate && !loadError ? <Btn variant="subtle" icon={<IcoPlus size={12} />} size="sm" onClick={openCreateDialog}>{t('projects.list.new')}</Btn> : null}
       />
 
       <PageBody width="wide">
         {isLoading ? (
-          <LoadingState>Loading projects…</LoadingState>
+          <LoadingState>{t('projects.list.loading')}</LoadingState>
         ) : loadError ? (
-          <QueryErrorState title="Could not load projects" onRetry={teamsError ? refetchTeams : refetch} />
+          <QueryErrorState title={t('projects.list.loadFailed')} onRetry={teamsError ? refetchTeams : refetch} />
         ) : projects.length === 0 ? (
           <EmptyState
             icon={<IcoProject size={20} />}
-            title="No projects yet"
-            body={canCreate
-              ? 'Create a project work node (kind: PROJECT) to organize related tasks towards a goal.'
-              : 'You have no access to a team’s projects yet. Ask a team owner to add you, or to share a project with you.'}
+            title={t('projects.list.emptyTitle')}
+            body={canCreate ? t('projects.list.emptyBody') : t('projects.list.emptyBodyNoAccess')}
             action={canCreate ? (
               <Btn variant="subtle" icon={<IcoPlus size={12} />} size="md" onClick={openCreateDialog}>
-                New project
+                {t('projects.list.new')}
               </Btn>
             ) : null}
           />
@@ -555,7 +580,7 @@ export function ProjectsPage() {
                     <span className="projects-card__title">{project.title}</span>
                     <ProjectBadge repository={project.repository} repositoryHost={project.repositoryHost} titlePrefix="Repository" />
                     {project.alias && (
-                      <span className="mono projects-card__alias" title={`PRs may reference this project's work as ${project.alias}-123`}>
+                      <span className="mono projects-card__alias" title={t('projects.list.aliasTitle', { alias: project.alias })}>
                         {project.alias}
                       </span>
                     )}
@@ -577,17 +602,17 @@ export function ProjectsPage() {
                         to={`/?project=${encodeURIComponent(project.repository || project.title)}`}
                         className="ui-action ui-action--subtle ui-action--sm"
                         onClick={(e) => e.stopPropagation()}
-                        title={`Open ${project.title} on board`}
+                        title={t('projects.list.openOnBoardTitle', { title: project.title })}
                       >
-                        Board →
+                        {t('projects.list.boardLink')}
                       </Link>
                       <Link
                         to={`/graph?project=${encodeURIComponent(project.repository || project.title)}`}
                         className="ui-action ui-action--subtle ui-action--sm"
                         onClick={(e) => e.stopPropagation()}
-                        title={`Open ${project.title} on graph`}
+                        title={t('projects.list.openOnGraphTitle', { title: project.title })}
                       >
-                        Graph →
+                        {t('projects.list.graphLink')}
                       </Link>
                     </div>
                   </div>
@@ -628,11 +653,12 @@ function ProjectDetailView({
   const shareUrl = `${window.location.origin}/?${shareParams.toString()}`;
   const [menuOpen, setMenuOpen] = useState(false);
   const issues = project.children?.nodes ?? [];
+  const t = useT();
 
   return (
     <div className="observation-page">
       <PageHeader
-        back={<Btn variant="ghost" icon={<IcoChevL size={12} />} size="sm" onClick={onBack}>Projects</Btn>}
+        back={<Btn variant="ghost" icon={<IcoChevL size={12} />} size="sm" onClick={onBack}>{t('projects.list.title')}</Btn>}
         title={(
           <>
             <span className="mono projects-identifier">{project.identifier}</span> {project.title}
@@ -642,23 +668,23 @@ function ProjectDetailView({
         actions={(
           <>
             <Btn variant="subtle" size="sm" onClick={() => navigate(`/?project=${encodeURIComponent(project.repository || project.title)}`)}>
-              Open on Board →
+              {t('projects.detail.openOnBoard')}
             </Btn>
             <Btn variant="subtle" size="sm" onClick={() => navigate(`/graph?project=${encodeURIComponent(project.repository || project.title)}`)}>
-              Graph →
+              {t('projects.list.graphLink')}
             </Btn>
             <Btn variant="subtle" size="sm" onClick={() => navigate(`/work/${project.id}`)}>
-              Work context
+              {t('graph.context.title')}
             </Btn>
             <div className="projects-menu">
-              <Btn variant="ghost" icon={<IcoMore size={14} />} size="sm" title="Project actions" onClick={() => setMenuOpen(!menuOpen)} />
+              <Btn variant="ghost" icon={<IcoMore size={14} />} size="sm" title={t('projects.detail.actionsTitle')} onClick={() => setMenuOpen(!menuOpen)} />
               {menuOpen && (
                 <div className="projects-menu__popover">
                   <button type="button" className="projects-menu__item" onClick={() => { setMenuOpen(false); onEdit(); }}>
-                    Edit
+                    {t('issue.action.edit')}
                   </button>
                   <button type="button" className="projects-menu__item projects-menu__item--danger" onClick={() => { setMenuOpen(false); onDelete(); }}>
-                    Delete
+                    {t('issue.action.delete')}
                   </button>
                 </div>
               )}
@@ -676,18 +702,20 @@ function ProjectDetailView({
           {project.assignee && (
             <span className="projects-person">
               <Avatar user={{ name: project.assignee.name ?? undefined }} size={18} />
-              Lead: {project.assignee.name}
+              {t('projects.detail.lead', { name: project.assignee.name ?? '' })}
             </span>
           )}
           {project.repository && (
             <span>
-              Repository: {project.repositoryProvider === 'gitlab' && project.repositoryHost
-                ? `${project.repositoryHost}/${project.repository}`
-                : project.repository}
+              {t('projects.detail.repository', {
+                repository: project.repositoryProvider === 'gitlab' && project.repositoryHost
+                  ? `${project.repositoryHost}/${project.repository}`
+                  : project.repository,
+              })}
             </span>
           )}
-          {project.alias && <span>Alias: <span className="mono">{project.alias}</span></span>}
-          <span>{issues.length} child issues (CONTAINS)</span>
+          {project.alias && <span>{t('projects.detail.alias', { alias: project.alias })}</span>}
+          <span>{t('projects.detail.childIssues', { count: issues.length })}</span>
         </div>
 
         <ProjectProgressBar issues={issues} />
@@ -720,7 +748,7 @@ function ProjectDetailView({
         ) : (
           <EmptyState
             size="inline"
-            title="No child issues linked via CONTAINS yet. Link tasks from their issue page or via MCP work_link."
+            title={t('projects.detail.noChildren')}
           />
         )}
       </PageBody>
@@ -745,6 +773,7 @@ function ProjectMigrationFreezePanel({
     { projectId: string; frozen: boolean; migratedToOrigin?: string | null; migratedToRoot?: string | null }
   >(PROJECT_MIGRATION_FREEZE_SET_MUTATION);
   const loading = Boolean(freezeState?.loading);
+  const t = useT();
 
   async function handleToggle(frozen: boolean) {
     setError(null);
@@ -761,41 +790,41 @@ function ProjectMigrationFreezePanel({
         })
       ).data?.projectMigrationFreezeSet;
       if (result?.success) {
-        setStatusMessage(result.message ?? (frozen ? 'Project frozen for cutover.' : 'Project unfrozen.'));
+        setStatusMessage(result.message ?? (frozen ? t('projects.migration.frozenStatus') : t('projects.migration.unfrozenStatus')));
         onChanged();
       } else {
-        setError(result?.message ?? 'Could not update freeze state.');
+        setError(result?.message ?? t('projects.migration.updateFailed'));
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not update freeze state.');
+      setError(err instanceof Error ? err.message : t('projects.migration.updateFailed'));
     }
   }
 
   return (
-    <section className="work-context__section" aria-label="Migration cutover">
-      <h3>Migration cutover</h3>
+    <section className="work-context__section" aria-label={t('projects.migration.title')}>
+      <h3>{t('projects.migration.title')}</h3>
       {isFrozen ? (
         <p role="status">
-          This project is frozen read-only since {new Date(project.migrationFrozenAt!).toLocaleString()}.
-          {project.migratedToOrigin ? ` Migrated to ${project.migratedToOrigin}` : ''}
+          {t('projects.migration.frozen', { date: new Date(project.migrationFrozenAt!).toLocaleString() })}
+          {project.migratedToOrigin ? ` ${t('projects.migration.migratedTo', { origin: project.migratedToOrigin })}` : ''}
           {project.migratedToRoot ? ` (${project.migratedToRoot})` : ''}.
         </p>
       ) : (
         <div className="request-actions">
-          <Field label="Target instance URL">
+          <Field label={t('projects.migration.targetUrl')}>
             <TextInput
-              aria-label="Target instance URL"
+              aria-label={t('projects.migration.targetUrl')}
               value={origin}
               onChange={(e) => setOrigin(e.target.value)}
-              placeholder="https://internal.example.com"
+              placeholder={t('projects.migration.targetUrlPlaceholder')}
             />
           </Field>
-          <Field label="Target root identifier">
+          <Field label={t('projects.migration.targetRoot')}>
             <TextInput
-              aria-label="Target root identifier"
+              aria-label={t('projects.migration.targetRoot')}
               value={root}
               onChange={(e) => setRoot(e.target.value)}
-              placeholder="Target project key"
+              placeholder={t('projects.migration.targetRootPlaceholder')}
             />
           </Field>
         </div>
@@ -803,11 +832,11 @@ function ProjectMigrationFreezePanel({
       <div className="request-actions">
         {isFrozen ? (
           <Btn variant="subtle" size="sm" disabled={loading} onClick={() => void handleToggle(false)}>
-            Unfreeze project
+            {t('projects.migration.unfreeze')}
           </Btn>
         ) : (
           <Btn variant="subtle" size="sm" disabled={loading} onClick={() => void handleToggle(true)}>
-            Freeze for cutover
+            {t('projects.migration.freeze')}
           </Btn>
         )}
       </div>

@@ -8,6 +8,8 @@ export const auth = {
   'auth.error.notInvited.body': 'Sign in with the account that was invited, or ask a workspace admin for an invitation.',
   'auth.error.emailRequired.title': 'This account has no email address',
   'auth.error.emailRequired.body': 'Add an email address to the account in the sign-in system, then try again.',
+  'auth.error.emailUnverified.title': 'The email address of this account is not verified',
+  'auth.error.emailUnverified.body': 'The sign-in system does not confirm that this address is yours. Ask the person who runs this server to turn on organisation mailboxes in the sign-in system, or to accept contact addresses in the server settings.',
   'auth.error.failed.title': 'Could not sign in',
   'auth.error.failed.body': 'Sign in again to return to the page you were trying to open.',
 

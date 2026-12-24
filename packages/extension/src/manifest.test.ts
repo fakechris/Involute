@@ -35,7 +35,8 @@ describe('manifest', () => {
     expect([...manifest.permissions].sort()).toEqual(['activeTab', 'scripting', 'sidePanel', 'storage']);
     expect(manifest.host_permissions).toBeUndefined();
     expect(manifest.optional_host_permissions.sort()).toEqual(['http://*/*', 'https://*/*']);
-    expect(manifest.commands['capture-bug']!.suggested_key.default).toBe('Alt+Shift+B');
+    // Not Alt+Shift+B: Chrome on Linux leaves that suggestion unassigned. The e2e test checks Chrome assigns this one.
+    expect(manifest.commands['capture-bug']!.suggested_key.default).toBe('Alt+Shift+K');
   });
 
   it('lets only Involute and local development pages message it', () => {

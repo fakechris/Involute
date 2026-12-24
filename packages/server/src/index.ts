@@ -27,12 +27,14 @@ import { createYoga } from 'graphql-yoga';
 import { createAuthenticationPlugin, createGraphQLContext } from './auth.js';
 import { getAllowedBrowserOrigins, handleAuthRoutes, type AuthProviderRuntime } from './auth-routes.js';
 import type { DingTalkConfiguration } from './auth-providers/dingtalk.js';
+import type { FeishuConfiguration } from './auth-providers/feishu.js';
 import { resolveAllAuthProviders, resolveAuthProviders } from './auth-providers/registry.js';
 import { ProviderCredentialCache } from './auth-provider-credentials.js';
 import { ensureDeploymentSecrets, sealingEnvironment } from './deployment-secrets.js';
 import { FALLBACK_ORIGIN, originFromRequest, readWorkspaceOrigin, writeWorkspaceOrigin } from './workspace-origin.js';
 import { handleDocsRoutes } from './docs-routes.js';
 import { getExposedError } from './errors.js';
+import { LOCALE_HEADER_NAME, resolveServerLocale, runWithServerLocale } from './i18n/index.js';
 import type { GoogleOAuthConfiguration } from './google-oauth.js';
 import { collectOutboundWebhookTargets, flushEventOutbox } from './event-outbox.js';
 import {
@@ -104,6 +106,8 @@ export interface StartServerOptions {
   googleOAuth?: Partial<GoogleOAuthConfiguration>;
   /** The DingTalk line's credentials (INV-1288). */
   dingTalk?: Partial<DingTalkConfiguration>;
+  /** The Feishu line's credentials. */
+  feishu?: Partial<FeishuConfiguration>;
   /** Which sign-in lines this deployment offers (INV-1288). */
   authProviderIds?: string[];
   /** The first-run guide (INV-3348): setup code, mode and cookie key. */
@@ -230,6 +234,8 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
         authToken,
         semanticIndex,
         viewerAssertionSecret,
+        // INV-3478: the browser sends the language it shows; MCP and the CLI send none and read English.
+        locale: resolveServerLocale(request.headers.get(LOCALE_HEADER_NAME)),
       });
       // Name the identity for the diagnosis page (INV-2406): its counts are keyed on a hash.
       if (context.viewer) {
@@ -291,10 +297,20 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
       scopes: environment.dingTalkScopes,
       ...options.dingTalk,
     };
+    const feishu = {
+      appId: environment.feishuAppId ?? credentials.get('feishu')?.clientId ?? null,
+      appSecret: environment.feishuAppSecret ?? credentials.get('feishu')?.clientSecret ?? null,
+      domain: environment.feishuDomain,
+      redirectUri: environment.feishuRedirectUri ?? credentials.get('feishu')?.redirectUri ?? null,
+      scopes: environment.feishuScopes,
+      trustContactEmail: environment.feishuTrustContactEmail,
+      ...options.feishu,
+    };
     const providerOptions = {
       appOrigin: configuredOrigin || workspaceOrigin || FALLBACK_ORIGIN,
       dingTalk,
       enabledProviderIds,
+      feishu,
       googleOAuth: {
         appOrigin: configuredOrigin || workspaceOrigin || FALLBACK_ORIGIN,
         clientId: options.googleOAuth?.clientId ?? environment.googleOAuthClientId ?? credentials.get('google')?.clientId ?? null,
@@ -602,7 +618,12 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
           return;
         }
 
-        yoga(request, response);
+        // INV-3478: the language travels with the request, so the error-masking
+        // hook (which runs outside the GraphQL context) can render a refusal in it.
+        const requestedLocale = request.headers[LOCALE_HEADER_NAME];
+        runWithServerLocale(resolveServerLocale(Array.isArray(requestedLocale) ? requestedLocale[0] : requestedLocale), () => {
+          void yoga(request, response);
+        });
       });
     }).catch((error: unknown) => {
       const exposedError = getExposedError(error);

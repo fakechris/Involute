@@ -10,6 +10,8 @@ import { PageBody, PageHeader } from '../components/layout';
 import { Btn } from '../components/Primitives';
 import { IssueRow } from '../components/list';
 import { Badge, EmptyState, InlineError, LoadingState, StatRow, StatTile } from '../components/status';
+import { Message, useT } from '../i18n';
+import type { PlainMessageKey } from '../i18n';
 
 /**
  * Where the team's work graph falls short of norm v1 (INV-718/721): the
@@ -17,6 +19,7 @@ import { Badge, EmptyState, InlineError, LoadingState, StatRow, StatTile } from 
  * worded dependency is offered inline; everything else is fixed on the item.
  */
 export function HygienePage() {
+  const t = useT();
   const teamKey = readStoredTeamKey() ?? 'INV';
   const { data, loading, error, refetch } = useQuery<WorkHygieneQueryData, { teamKey: string }>(WORK_HYGIENE_QUERY, {
     variables: { teamKey },
@@ -27,52 +30,54 @@ export function HygienePage() {
   /** "A mentions B": the second item as an inline reference. */
   const itemRef = (ref: HygieneRef) => <IssueRow as="div" variant="compact" issue={ref} open="drawer" />;
 
+  const stats: Array<[PlainMessageKey, number]> = [
+    ['ops.hygiene.stat.unplaced', hygiene?.unplacedCount ?? 0],
+    ['ops.hygiene.stat.unlinkedMentions', hygiene?.unlinkedMentionCount ?? 0],
+    ['ops.hygiene.stat.dependencyWithoutBlocks', hygiene?.dependencyWithoutBlocksCount ?? 0],
+    ['ops.hygiene.stat.researchWithoutDownstream', hygiene?.researchWithoutDownstreamCount ?? 0],
+    ['ops.hygiene.stat.researchClosable', hygiene?.researchClosableCount ?? 0],
+    ['ops.hygiene.stat.researchWithoutAttachment', hygiene?.researchWithoutAttachmentCount ?? 0],
+    ['ops.hygiene.stat.reviewWithoutDelivery', hygiene?.reviewWithoutDeliveryLinksCount ?? 0],
+    ['ops.hygiene.stat.incidentsWithoutDownstream', hygiene?.incidentsWithoutDownstreamCount ?? 0],
+    ['ops.hygiene.stat.incidentsWithoutPostmortem', hygiene?.incidentsWithoutPostmortemCount ?? 0],
+    ['ops.hygiene.stat.overdueFollowUps', hygiene?.overdueFollowUpCount ?? 0],
+  ];
+
   return (
     <div className="observation-page">
-      <PageHeader title="Work health" hint={`Team ${teamKey} · committed work checked against the work graph rules`} />
+      <PageHeader title={t('shell.nav.hygiene')} hint={t('ops.hygiene.hint', { team: teamKey })} />
       <PageBody width="wide">
         {error ? (
           <div role="alert">
             <EmptyState
-              title="Could not load the health check"
+              title={t('ops.hygiene.errorTitle')}
               body={loadErrorMessage(error)}
-              action={<Btn variant="subtle" onClick={() => void refetch()}>Retry</Btn>}
+              action={<Btn variant="subtle" onClick={() => void refetch()}>{t('common.retry')}</Btn>}
             />
           </div>
         ) : loading && !hygiene ? (
           <LoadingState />
         ) : hygiene ? (
           <div className="hygiene">
-            <StatRow aria-label="Summary">
-              {[
-                ['Not in any project tree', hygiene.unplacedCount],
-                ['Mentions without a link', hygiene.unlinkedMentionCount],
-                ['Dependencies not linked as blocking', hygiene.dependencyWithoutBlocksCount],
-                ['Research with nothing derived', hygiene.researchWithoutDownstreamCount],
-                ['Research ready to close', hygiene.researchClosableCount],
-                ['Research without an attachment', hygiene.researchWithoutAttachmentCount],
-                ['In Review with no commit, PR or evidence', hygiene.reviewWithoutDeliveryLinksCount],
-                ['Incidents without follow-ups', hygiene.incidentsWithoutDownstreamCount],
-                ['SEV1/SEV2 incidents with no file attached', hygiene.incidentsWithoutPostmortemCount],
-                ['Overdue incident follow-ups', hygiene.overdueFollowUpCount],
-              ].map(([label, count]) => (
-                <StatTile key={label as string} tone={count ? 'warn' : 'success'} value={count} label={label} />
+            <StatRow aria-label={t('ops.hygiene.summaryLabel')}>
+              {stats.map(([key, count]) => (
+                <StatTile key={key} tone={count ? 'warn' : 'success'} value={count} label={t(key)} />
               ))}
             </StatRow>
 
-            <section aria-label="Not in any project tree">
-              <h2>Not in any project tree · {hygiene.unplacedCount}</h2>
-              <p className="observation-hint">No parent chain reaches a PROJECT of the same repository. Give each a parent (it may sit directly under the project as "No milestone").</p>
+            <section aria-label={t('ops.hygiene.stat.unplaced')}>
+              <h2>{t('ops.hygiene.sectionCount', { label: t('ops.hygiene.stat.unplaced'), count: hygiene.unplacedCount })}</h2>
+              <p className="observation-hint">{t('ops.hygiene.hint.unplaced')}</p>
               <ul className="list-rows">
                 {hygiene.unplaced.map((item) => (
-                  <IssueRow open="drawer" key={item.id} issue={item} meta={`${item.kind} · ${item.repository ?? 'no repository'}`} />
+                  <IssueRow open="drawer" key={item.id} issue={item} meta={`${item.kind} · ${item.repository ?? t('ops.hygiene.noRepository')}`} />
                 ))}
               </ul>
             </section>
 
-            <section aria-label="Dependencies not linked as blocking">
-              <h2>Dependencies not linked as blocking · {hygiene.dependencyWithoutBlocksCount}</h2>
-              <p className="observation-hint">The text reads like one depends on the other. Record it if it is true; ignore it if the mention is only an example.</p>
+            <section aria-label={t('ops.hygiene.stat.dependencyWithoutBlocks')}>
+              <h2>{t('ops.hygiene.sectionCount', { label: t('ops.hygiene.stat.dependencyWithoutBlocks'), count: hygiene.dependencyWithoutBlocksCount })}</h2>
+              <p className="observation-hint">{t('ops.hygiene.hint.dependencies')}</p>
               {linkError ? <InlineError>{linkError}</InlineError> : null}
               <ul className="list-rows">
                 {hygiene.dependencyWithoutBlocks.map((pair) => (
@@ -80,7 +85,7 @@ export function HygienePage() {
                     open="drawer"
                     key={`${pair.from.id}>${pair.to.id}`}
                     issue={pair.from}
-                    meta={<>mentions {itemRef(pair.to)}</>}
+                    meta={<Message id="ops.hygiene.mentions" values={{ reference: itemRef(pair.to) }} />}
                     trailing={
                     <button
                       type="button"
@@ -90,7 +95,7 @@ export function HygienePage() {
                         try {
                           const result = await runLink({ variables: { fromId: pair.to.id, toId: pair.from.id, type: 'BLOCKS' } });
                           if (!result.data?.workLink.success) {
-                            setLinkError(result.data?.workLink.message ?? `Could not record ${pair.to.identifier} blocks ${pair.from.identifier}.`);
+                            setLinkError(result.data?.workLink.message ?? t('ops.hygiene.recordFailed', { to: pair.to.identifier, from: pair.from.identifier }));
                             return;
                           }
                         } catch (linkFailure) {
@@ -100,7 +105,7 @@ export function HygienePage() {
                         await refetch();
                       }}
                     >
-                      {pair.to.identifier} blocks {pair.from.identifier}
+                      {t('ops.hygiene.recordLink', { to: pair.to.identifier, from: pair.from.identifier })}
                     </button>
                     }
                   />
@@ -108,9 +113,9 @@ export function HygienePage() {
               </ul>
             </section>
 
-            <section aria-label="Research with nothing derived">
-              <h2>Research with nothing derived · {hygiene.researchWithoutDownstreamCount}</h2>
-              <p className="observation-hint">Finished research should lead somewhere: propose its actionable points and "won't do" decisions as derived from it, or write "no actionable points" (无可执行点) in its description.</p>
+            <section aria-label={t('ops.hygiene.stat.researchWithoutDownstream')}>
+              <h2>{t('ops.hygiene.sectionCount', { label: t('ops.hygiene.stat.researchWithoutDownstream'), count: hygiene.researchWithoutDownstreamCount })}</h2>
+              <p className="observation-hint">{t('ops.hygiene.hint.researchDownstream')}</p>
               <ul className="list-rows">
                 {hygiene.researchWithoutDownstream.map((item) => (
                   <IssueRow open="drawer" key={item.id} issue={item} />
@@ -118,9 +123,9 @@ export function HygienePage() {
               </ul>
             </section>
 
-            <section aria-label="Research ready to close">
-              <h2>Research ready to close · {hygiene.researchClosableCount}</h2>
-              <p className="observation-hint">Everything derived from this research is committed; nothing is left to wait for. Its proposer closes it. An agent may close Type: Research. You can also open the item and move it to Done.</p>
+            <section aria-label={t('ops.hygiene.stat.researchClosable')}>
+              <h2>{t('ops.hygiene.sectionCount', { label: t('ops.hygiene.stat.researchClosable'), count: hygiene.researchClosableCount })}</h2>
+              <p className="observation-hint">{t('ops.hygiene.hint.researchClosable')}</p>
               <ul className="list-rows">
                 {hygiene.researchClosable.map((item) => (
                   <IssueRow open="drawer" key={item.id} issue={item} />
@@ -128,9 +133,9 @@ export function HygienePage() {
               </ul>
             </section>
 
-            <section aria-label="Research without an attachment">
-              <h2>Research without an attachment · {hygiene.researchWithoutAttachmentCount}</h2>
-              <p className="observation-hint">Finished research keeps its report as a file on the item, so others can check it: attach it from the item's Files (agents: work_attach_file). It leaves this list once a file is attached.</p>
+            <section aria-label={t('ops.hygiene.stat.researchWithoutAttachment')}>
+              <h2>{t('ops.hygiene.sectionCount', { label: t('ops.hygiene.stat.researchWithoutAttachment'), count: hygiene.researchWithoutAttachmentCount })}</h2>
+              <p className="observation-hint">{t('ops.hygiene.hint.researchAttachment')}</p>
               <ul className="list-rows">
                 {hygiene.researchWithoutAttachment.map((item) => (
                   <IssueRow open="drawer" key={item.id} issue={item} />
@@ -138,9 +143,9 @@ export function HygienePage() {
               </ul>
             </section>
 
-            <section aria-label="In Review with no commit, PR or evidence">
-              <h2>In Review with no commit, PR or evidence · {hygiene.reviewWithoutDeliveryLinksCount}</h2>
-              <p className="observation-hint">The person who accepts this work cannot see what was done. Add the commit and PR to a run, or attach a link. The item leaves this list when one appears.</p>
+            <section aria-label={t('ops.hygiene.stat.reviewWithoutDelivery')}>
+              <h2>{t('ops.hygiene.sectionCount', { label: t('ops.hygiene.stat.reviewWithoutDelivery'), count: hygiene.reviewWithoutDeliveryLinksCount })}</h2>
+              <p className="observation-hint">{t('ops.hygiene.hint.reviewWithoutDelivery')}</p>
               <ul className="list-rows">
                 {hygiene.reviewWithoutDeliveryLinks.map((item) => (
                   <IssueRow open="drawer" key={item.id} issue={item} />
@@ -148,9 +153,9 @@ export function HygienePage() {
               </ul>
             </section>
 
-            <section aria-label="Overdue incident follow-ups">
-              <h2>Overdue incident follow-ups · {hygiene.overdueFollowUpCount}</h2>
-              <p className="observation-hint">Committed work derived from an incident, past its deadline (Urgent 7 days, High 14, otherwise 30 from commitment; paused in Review). Finish it, or decline it with a reason.</p>
+            <section aria-label={t('ops.hygiene.stat.overdueFollowUps')}>
+              <h2>{t('ops.hygiene.sectionCount', { label: t('ops.hygiene.stat.overdueFollowUps'), count: hygiene.overdueFollowUpCount })}</h2>
+              <p className="observation-hint">{t('ops.hygiene.hint.overdueFollowUps')}</p>
               <ul className="list-rows">
                 {hygiene.overdueFollowUps.map((item) => (
                   <IssueRow open="drawer" key={item.id} issue={item} />
@@ -158,22 +163,27 @@ export function HygienePage() {
               </ul>
             </section>
 
-            <section aria-label="Incidents without follow-ups">
-              <h2>Incidents without follow-ups · {hygiene.incidentsWithoutDownstreamCount}</h2>
+            <section aria-label={t('ops.hygiene.stat.incidentsWithoutDownstream')}>
+              <h2>{t('ops.hygiene.sectionCount', { label: t('ops.hygiene.stat.incidentsWithoutDownstream'), count: hygiene.incidentsWithoutDownstreamCount })}</h2>
               <p className="observation-hint">
-                To link a follow-up, open the follow-up issue and choose <strong>Relations → Add relation → Derived from</strong>.
-                Enter the incident’s issue ID and select <strong>Add</strong>. If no follow-up is needed, add “no actionable points” to the incident’s description before moving it to Done.
+                <Message
+                  id="ops.hygiene.hint.incidentsWithoutDownstream"
+                  values={{
+                    relation: <strong>{t('issue.relations.title')} → {t('issue.relations.add')} → {t('relation.derivedFrom')}</strong>,
+                    add: <strong>{t('common.add')}</strong>,
+                  }}
+                />
               </p>
               <ul className="list-rows">
                 {hygiene.incidentsWithoutDownstream.map((item) => (
-                  <IssueRow open="drawer" key={item.id} issue={item} meta={<Badge mono>{item.severity ?? 'no severity'}</Badge>} />
+                  <IssueRow open="drawer" key={item.id} issue={item} meta={<Badge mono>{item.severity ?? t('ops.hygiene.noSeverity')}</Badge>} />
                 ))}
               </ul>
             </section>
 
-            <section aria-label="SEV1/SEV2 incidents with no file attached">
-              <h2>SEV1/SEV2 incidents with no file attached · {hygiene.incidentsWithoutPostmortemCount}</h2>
-              <p className="observation-hint">A SEV1 or SEV2 incident in Review or Done needs its postmortem attached. Any file counts. Attach the postmortem from the incident's Files.</p>
+            <section aria-label={t('ops.hygiene.stat.incidentsWithoutPostmortem')}>
+              <h2>{t('ops.hygiene.sectionCount', { label: t('ops.hygiene.stat.incidentsWithoutPostmortem'), count: hygiene.incidentsWithoutPostmortemCount })}</h2>
+              <p className="observation-hint">{t('ops.hygiene.hint.incidentsWithoutPostmortem')}</p>
               <ul className="list-rows">
                 {hygiene.incidentsWithoutPostmortem.map((item) => (
                   <IssueRow open="drawer" key={item.id} issue={item} meta={<Badge mono>{item.severity}</Badge>} />
@@ -181,12 +191,12 @@ export function HygienePage() {
               </ul>
             </section>
 
-            <section aria-label="Mentions without a link">
-              <h2>Mentions without a link · {hygiene.unlinkedMentionCount}</h2>
-              <p className="observation-hint">Written before mentions were linked automatically. New mentions link themselves.</p>
+            <section aria-label={t('ops.hygiene.stat.unlinkedMentions')}>
+              <h2>{t('ops.hygiene.sectionCount', { label: t('ops.hygiene.stat.unlinkedMentions'), count: hygiene.unlinkedMentionCount })}</h2>
+              <p className="observation-hint">{t('ops.hygiene.hint.unlinkedMentions')}</p>
               <ul className="list-rows">
                 {hygiene.unlinkedMentions.map((pair) => (
-                  <IssueRow open="drawer" key={`${pair.from.id}>${pair.to.id}`} issue={pair.from} meta={<>mentions {itemRef(pair.to)}</>} />
+                  <IssueRow open="drawer" key={`${pair.from.id}>${pair.to.id}`} issue={pair.from} meta={<Message id="ops.hygiene.mentions" values={{ reference: itemRef(pair.to) }} />} />
                 ))}
               </ul>
             </section>

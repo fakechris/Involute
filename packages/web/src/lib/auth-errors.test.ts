@@ -10,6 +10,7 @@ describe('the words for a sign-in that did not finish', () => {
     });
     expect(describeAuthError('not_invited')?.title).toBe('This workspace is invite-only');
     expect(describeAuthError('email_required')?.title).toBe('This account has no email address');
+    expect(describeAuthError('email_unverified')?.title).toBe('The email address of this account is not verified');
   });
 
   it('says only that sign-in failed for anything else, including a name every object has', () => {

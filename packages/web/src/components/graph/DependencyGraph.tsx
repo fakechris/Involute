@@ -14,6 +14,7 @@ import {
   type GraphNode,
 } from '../../work/graph-model';
 import { StatusIcon } from '../StatusIcon';
+import { kindBadgeLabel, useT } from '../../i18n';
 import { useWorkHoverCard } from '../WorkReference';
 import { milestoneHue, STATE_TYPE_COLOR } from './graph-colors';
 import { Select } from '../controls';
@@ -43,19 +44,19 @@ interface DrawnEdge {
   label: string | null;
 }
 
-const OTHER_LINK_LABEL: Partial<Record<GraphEdge['type'], string>> = {
-  RELATED_TO: 'related',
-  DUPLICATE_OF: 'duplicate of',
-  REGRESSED_BY: 'regressed by',
-  DERIVED_FROM: 'derived from',
-  DISCOVERED_DURING: 'discovered during',
+const OTHER_LINK_LABEL: Partial<Record<GraphEdge['type'], 'graph.dependencies.linkRelated' | 'graph.dependencies.linkDuplicateOf' | 'graph.dependencies.linkRegressedBy' | 'graph.dependencies.linkDerivedFrom' | 'graph.dependencies.linkDiscoveredDuring'>> = {
+  RELATED_TO: 'graph.dependencies.linkRelated',
+  DUPLICATE_OF: 'graph.dependencies.linkDuplicateOf',
+  REGRESSED_BY: 'graph.dependencies.linkRegressedBy',
+  DERIVED_FROM: 'graph.dependencies.linkDerivedFrom',
+  DISCOVERED_DURING: 'graph.dependencies.linkDiscoveredDuring',
 };
 
-const EDGE_LEGEND: Array<{ kind: DrawnEdge['kind']; label: string }> = [
-  { kind: 'open', label: 'Waiting on an open blocker' },
-  { kind: 'violated', label: 'Started before its blocker closed' },
-  { kind: 'resolved', label: 'Blocker done' },
-  { kind: 'other', label: 'Related / duplicate / derived' },
+const EDGE_LEGEND: Array<{ kind: DrawnEdge['kind']; label: 'graph.dependencies.legendWaiting' | 'graph.dependencies.legendViolated' | 'graph.dependencies.legendResolved' | 'graph.dependencies.legendOther' }> = [
+  { kind: 'open', label: 'graph.dependencies.legendWaiting' },
+  { kind: 'violated', label: 'graph.dependencies.legendViolated' },
+  { kind: 'resolved', label: 'graph.dependencies.legendResolved' },
+  { kind: 'other', label: 'graph.dependencies.legendOther' },
 ];
 
 /**
@@ -77,6 +78,7 @@ export function DependencyGraph({
   onOpen,
 }: DependencyGraphProps) {
   const [zoom, setZoom] = useState(1);
+  const t = useT();
   // The same work card as a reference in text (INV-1544), not a native tooltip.
   const hover = useWorkHoverCard();
   const viewportRef = useRef<HTMLDivElement | null>(null);
@@ -152,7 +154,7 @@ export function DependencyGraph({
     <div className="graph-options">
       <label>
         <input type="checkbox" checked={rollup} onChange={(event) => onRollupChange(event.target.checked)} />
-        Milestones only
+        {t('graph.dependencies.milestonesOnly')}
       </label>
       <label>
         <input
@@ -161,18 +163,18 @@ export function DependencyGraph({
           disabled={rollup}
           onChange={(event) => onShowOtherLinksChange(event.target.checked)}
         />
-        Related / duplicate links
+        {t('graph.dependencies.otherLinks')}
       </label>
       <label>
-        Focus depth
+        {t('graph.dependencies.focusDepth')}
         <Select
-          aria-label="Focus depth"
+          aria-label={t('graph.dependencies.focusDepth')}
           value={String(hops)}
           onChange={(event) => onHopsChange(event.target.value === 'all' ? 'all' : event.target.value === '1' ? 1 : 2)}
         >
-          <option value="1">1 step</option>
-          <option value="2">2 steps</option>
-          <option value="all">Whole chain</option>
+          <option value="1">{t('graph.dependencies.oneStep')}</option>
+          <option value="2">{t('graph.dependencies.twoSteps')}</option>
+          <option value="all">{t('graph.dependencies.wholeChain')}</option>
         </Select>
       </label>
     </div>
@@ -184,13 +186,15 @@ export function DependencyGraph({
         <div className="dependency-graph__toolbar">{options}</div>
         {rollup && edges.some((edge) => edge.type === 'BLOCKS') ? (
           <div className="empty-state" role="status">
-            <h3>No dependencies between milestones</h3>
-            <p>Every blocking link stays inside one milestone. Turn off “Milestones only” to see them.</p>
+            <h3>{t('graph.dependencies.emptyMilestonesTitle')}</h3>
+            <p>{t('graph.dependencies.emptyMilestonesBody')}</p>
           </div>
         ) : (
           <div className="empty-state" role="status">
-            <h3>No dependencies in this project</h3>
-            <p>No blocking links touch its work{showOtherLinks ? ', and no other typed links either' : ''}.</p>
+            <h3>{t('graph.dependencies.emptyTitle')}</h3>
+            <p>
+              {showOtherLinks ? t('graph.dependencies.emptyBodyOther') : t('graph.dependencies.emptyBody')}
+            </p>
           </div>
         )}
       </div>
@@ -203,27 +207,27 @@ export function DependencyGraph({
     <div className="dependency-graph">
       <div className="dependency-graph__toolbar">
         {options}
-        <div className="dependency-graph__legend" aria-label="Edge legend">
+        <div className="dependency-graph__legend" aria-label={t('graph.dependencies.legend')}>
           {EDGE_LEGEND.filter((entry) => entry.kind !== 'other' || (showOtherLinks && !rollup)).map((entry) => (
             <span key={entry.kind} className="dependency-graph__legend-item">
               <svg width="26" height="8" aria-hidden="true">
                 <line x1="1" y1="4" x2="25" y2="4" className={`dependency-edge dependency-edge--${entry.kind}`} />
               </svg>
-              {entry.label}
+              {t(entry.label)}
             </span>
           ))}
         </div>
         <div className="dependency-graph__zoom">
-          <button type="button" aria-label="Zoom out" onClick={() => setZoom((value) => Math.max(0.4, value - 0.1))}>−</button>
+          <button type="button" aria-label={t('graph.dependencies.zoomOut')} onClick={() => setZoom((value) => Math.max(0.4, value - 0.1))}>−</button>
           <span className="mono">{Math.round(zoom * 100)}%</span>
-          <button type="button" aria-label="Zoom in" onClick={() => setZoom((value) => Math.min(1.6, value + 0.1))}>+</button>
-          <button type="button" onClick={() => setZoom(fitZoom())}>Fit</button>
+          <button type="button" aria-label={t('graph.dependencies.zoomIn')} onClick={() => setZoom((value) => Math.min(1.6, value + 0.1))}>+</button>
+          <button type="button" onClick={() => setZoom(fitZoom())}>{t('graph.dependencies.fit')}</button>
           <button type="button" onClick={() => setZoom(1)}>100%</button>
         </div>
       </div>
 
       <div className="dependency-graph__body">
-        <div className="dependency-graph__viewport" role="region" aria-label="Dependency graph" ref={viewportRef}>
+        <div className="dependency-graph__viewport" role="region" aria-label={t('graph.dependencies.aria')} ref={viewportRef}>
           <div style={{ width: layout.width * zoom, height: layout.height * zoom }}>
             <div
               className="dependency-graph__canvas"
@@ -303,7 +307,7 @@ export function DependencyGraph({
                       borderLeftColor: milestone ? `hsl(${milestoneHue(milestone.id)} 60% 55%)` : undefined,
                     }}
                     aria-pressed={node.id === activeFocus}
-                    aria-label={`Focus ${node.identifier} ${node.title}`}
+                    aria-label={t('graph.dependencies.focusLabel', { identifier: node.identifier, title: node.title })}
                     aria-describedby={hover.describedBy(node.identifier)}
                     {...hover.anchorProps(node.identifier)}
                     onClick={() => onFocus(node.id === activeFocus ? null : node.id)}
@@ -312,8 +316,8 @@ export function DependencyGraph({
                     <span className="dependency-node__head">
                       <StatusIcon stateName={node.stateName} size={11} />
                       <span className="dependency-node__id">{node.identifier}</span>
-                      {node.kind !== 'ISSUE' ? <span className="dependency-node__kind">{node.kind}</span> : null}
-                      {blockers.length > 0 ? <span className="dependency-node__blocked">{blockers.length} open</span> : null}
+                      {node.kind !== 'ISSUE' ? <span className="dependency-node__kind">{kindBadgeLabel(node.kind)}</span> : null}
+                      {blockers.length > 0 ? <span className="dependency-node__blocked">{t('graph.dependencies.openBlockers', { count: blockers.length })}</span> : null}
                     </span>
                     <span className="dependency-node__title">{node.title}</span>
                   </button>
@@ -349,6 +353,7 @@ interface FocusPanelProps {
 }
 
 function FocusPanel({ node, edges, byId, milestone, onOpen, onFocus }: FocusPanelProps) {
+  const t = useT();
   const upstream = edges.filter((edge) => edge.type === 'BLOCKS' && edge.toId === node.id).map((edge) => byId.get(edge.fromId));
   const downstream = edges.filter((edge) => edge.type === 'BLOCKS' && edge.fromId === node.id).map((edge) => byId.get(edge.toId));
   const list = (label: string, items: Array<GraphNode | undefined>) => (
@@ -365,22 +370,22 @@ function FocusPanel({ node, edges, byId, milestone, onOpen, onFocus }: FocusPane
   );
 
   return (
-    <aside className="dependency-focus" aria-label={`Focused ${node.identifier}`}>
+    <aside className="dependency-focus" aria-label={t('graph.dependencies.focusedLabel', { identifier: node.identifier })}>
       <div className="dependency-focus__header">
         <span className="mono">{node.identifier}</span>
-        <button type="button" aria-label="Clear focus" onClick={() => onFocus(null)}>×</button>
+        <button type="button" aria-label={t('graph.dependencies.clearFocus')} onClick={() => onFocus(null)}>×</button>
       </div>
       <h3>{node.title}</h3>
       <p className="observation-hint">
         {node.stateName}
         {node.assigneeName ? ` · ${node.assigneeName}` : ''}
         {milestone && milestone.id !== node.id ? ` · ${milestone.identifier} ${milestone.title}` : ''}
-        {node.external ? ' · outside this project' : ''}
+        {node.external ? t('graph.dependencies.outsideProject') : ''}
       </p>
-      {list('Blocked by', upstream)}
-      {list('Blocking', downstream)}
+      {list(t('relation.blockedBy'), upstream)}
+      {list(t('relation.blocking'), downstream)}
       <button type="button" className="ui-action" onClick={() => onOpen(node.id)}>
-        Open issue
+        {t('graph.dependencies.openIssue')}
       </button>
     </aside>
   );
