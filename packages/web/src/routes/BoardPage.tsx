@@ -34,6 +34,7 @@ import { RouteIssueDrawer } from '../components/RouteIssueDrawer';
 import { isEditableTarget } from '../components/IssueDrawerHost';
 
 import { looksLikeIql, neighbourhoodIdentifierOf, withoutNeighbourhoodTerm } from '../board/iql-eval';
+import { Message, kindLabel, priorityLabel, stateLabel, useLocale, useT, type PlainMessageKey } from '../i18n';
 import {
   BOARD_FIELDS_QUERY,
   BOARD_PAGE_QUERY,
@@ -237,6 +238,9 @@ function isRevisionConflict(message: string): boolean {
 }
 
 export function BoardPage() {
+  const t = useT();
+  // Labels read the language when they are computed, so the memoized ones follow a switch.
+  const locale = useLocale();
   const navigate = useNavigate();
   const sessionEndedSignInUrl = useContext(SessionEndedContext);
   const [searchParams, setSearchParams] = useSearchParams();
@@ -1004,7 +1008,7 @@ export function BoardPage() {
   );
   const boardViewTokens = useMemo(
     () => buildBoardViewSummary(boardViewState, selectedTeam, users, labels),
-    [boardViewState, labels, selectedTeam, users],
+    [boardViewState, labels, selectedTeam, users, locale],
   );
 
   const visibleIssuesRef = useRef<IssueSummary[]>(visibleIssues);
@@ -1368,7 +1372,7 @@ export function BoardPage() {
     setCollapsedColumns((prev) => ({ ...prev, [stateId]: !prev[stateId] }));
   }, []);
 
-  const columns = useMemo(() => getBoardColumns(selectedTeam, visibleIssues), [selectedTeam, visibleIssues]);
+  const columns = useMemo(() => getBoardColumns(selectedTeam, visibleIssues), [selectedTeam, visibleIssues, locale]);
   // Preview only in the rendered columns and lists. Writing the hover into issueOverrides
   // would hide the source state from recordMove when the card is dropped (INV-3306).
   const previewIssues = useMemo(() => {
@@ -1386,7 +1390,7 @@ export function BoardPage() {
   const groupFields = useMemo(() => groupableFields(boardFieldsData?.applicableFieldDefinitions ?? []), [boardFieldsData]);
   const issueGroups = useMemo(
     () => groupIssuesBy(previewIssues, boardViewState.groupBy, selectedTeam, users, labels, groupFields),
-    [previewIssues, boardViewState.groupBy, selectedTeam, users, labels, groupFields],
+    [previewIssues, boardViewState.groupBy, selectedTeam, users, labels, groupFields, locale],
   );
   const activeIssue = useMemo(
     () => visibleIssues.find((issue) => issue.id === activeIssueId) ?? null,
@@ -1559,9 +1563,9 @@ export function BoardPage() {
   function pickerOptions(kind: 'state' | 'priority' | 'assignee' | 'label', ids: string[]): QuickPickerOption[] {
     const targets = ids.map((id) => boardVisibleIssues.find((issue) => issue.id === id)).filter((issue): issue is IssueSummary => Boolean(issue));
     const all = <T,>(predicate: (issue: IssueSummary) => T) => targets.length > 0 && targets.every((issue) => predicate(issue));
-    if (kind === 'state') return (selectedTeam?.states.nodes ?? []).map((state) => ({ id: state.id, label: state.name, checked: all((issue) => issue.state.id === state.id) }));
-    if (kind === 'priority') return [1, 2, 3, 4, 0].map((value) => ({ id: String(value), label: ['No priority', 'Urgent', 'High', 'Medium', 'Low'][value]!, hotkey: String(value), checked: all((issue) => issue.priority === value) }));
-    if (kind === 'assignee') return [{ id: 'unassigned', label: 'Unassigned', checked: all((issue) => !issue.assignee) }, ...users.map((user) => ({ id: user.id, label: user.name ?? user.email ?? user.id, checked: all((issue) => issue.assignee?.id === user.id) }))];
+    if (kind === 'state') return (selectedTeam?.states.nodes ?? []).map((state) => ({ id: state.id, label: stateLabel(state), checked: all((issue) => issue.state.id === state.id) }));
+    if (kind === 'priority') return [1, 2, 3, 4, 0].map((value) => ({ id: String(value), label: priorityLabel(value), hotkey: String(value), checked: all((issue) => issue.priority === value) }));
+    if (kind === 'assignee') return [{ id: 'unassigned', label: t('assignee.unassigned'), checked: all((issue) => !issue.assignee) }, ...users.map((user) => ({ id: user.id, label: user.name ?? user.email ?? user.id, checked: all((issue) => issue.assignee?.id === user.id) }))];
     return labels.map((label) => ({ id: label.id, label: label.name, checked: all((issue) => issue.labels.nodes.some((item) => item.id === label.id)) }));
   }
 
@@ -2985,10 +2989,10 @@ export function BoardPage() {
   if (error && !iqlError && !retainedBoardData) {
     return (
       <main className="board-page board-page--state">
-        <PageHeader title="Board" />
+        <PageHeader title={t('shell.nav.board')} />
         {authenticationError && sessionEndedSignInUrl !== undefined ? (
           <InlineError variant="block" role="none">
-            {sessionEndedSignInUrl ? 'Your session ended. Sign in to load this view.' : 'Your session ended.'}
+            {sessionEndedSignInUrl ? t('board.page.sessionEndedSignIn') : t('board.page.sessionEnded')}
           </InlineError>
         ) : (
           <BootstrapErrorNotice state={getBoardBootstrapErrorMessage(error)} />
@@ -2996,18 +3000,18 @@ export function BoardPage() {
       </main>
     );
   }
-  const pickerTitles = { state: 'Change status', priority: 'Set priority', assignee: 'Assign to', label: 'Toggle label' } as const;
+  const pickerTitles = { state: 'board.quickPicker.state', priority: 'board.quickPicker.priority', assignee: 'board.quickPicker.assignee', label: 'board.quickPicker.label' } as const satisfies Record<'state' | 'priority' | 'assignee' | 'label', PlainMessageKey>;
   const headerActions = (
     <>
       {isTeamSwitching ? (
         <span className="page-note" aria-live="polite">
-          Switching to {teams.find((team) => team.key === pendingTeamKey)?.name ?? pendingTeamKey}…
+          {t('board.page.switchingTo', { team: teams.find((team) => team.key === pendingTeamKey)?.name ?? (pendingTeamKey ?? '') })}
         </span>
       ) : null}
       {teams.length > 1 ? (
         <Select
           size="sm"
-          aria-label="Select team"
+          aria-label={t('board.page.selectTeam')}
           value={pendingTeamKey ?? activeTeamKey ?? selectedTeam?.key ?? ''}
           onChange={(event) => {
             const nextTeamKey = event.target.value;
@@ -3024,15 +3028,15 @@ export function BoardPage() {
         </Select>
       ) : null}
       {!isBacklogView ? (
-        <Btn variant="ghost" icon={<IcoFilter size={14} />} size="sm" onClick={() => setFilterBarVisible((v) => !v)}>{filterBarVisible ? 'Hide filters' : 'Filter'}</Btn>
+        <Btn variant="ghost" icon={<IcoFilter size={14} />} size="sm" onClick={() => setFilterBarVisible((v) => !v)}>{filterBarVisible ? t('board.page.hideFilters') : t('board.page.filter')}</Btn>
       ) : null}
       {!isBacklogView && !filterBarVisible && activeFilterCount > 0 ? (
         <span className="board-filter-indicator" role="status">
           <button type="button" className="board-filter-indicator__open" onClick={() => setFilterBarVisible(true)}>
-            {activeFilterCount} {activeFilterCount === 1 ? 'filter' : 'filters'}
+            {t.plural('board.page.filterCount', activeFilterCount)}
           </button>
-          <button type="button" className="board-filter-indicator__clear" aria-label="Clear all filters" title="Clear all filters (⇧F)" onClick={() => clearAllFiltersRef.current()}>
-            Clear
+          <button type="button" className="board-filter-indicator__clear" aria-label={t('board.page.clearAllFilters')} title={t('board.page.clearAllFiltersShortcut')} onClick={() => clearAllFiltersRef.current()}>
+            {t('common.clear')}
           </button>
         </span>
       ) : null}
@@ -3045,7 +3049,7 @@ export function BoardPage() {
             kbd="C"
             size="sm"
             onClick={() => openCreateDialog()}
-          >Create issue</Btn>
+          >{t('board.create.title')}</Btn>
           <Btn
             variant="ghost"
             icon={<IcoBug size={12} />}
@@ -3054,7 +3058,7 @@ export function BoardPage() {
               setMutationError(null);
               setIsReportBugOpen(true);
             }}
-          >Report bug</Btn>
+          >{t('board.page.reportBug')}</Btn>
           <Btn
             variant="ghost"
             icon={<IcoBell size={12} />}
@@ -3063,7 +3067,7 @@ export function BoardPage() {
               setMutationError(null);
               setIsReportIncidentOpen(true);
             }}
-          >Report incident</Btn>
+          >{t('board.page.reportIncident')}</Btn>
         </>
       ) : null}
     </>
@@ -3097,8 +3101,8 @@ export function BoardPage() {
       {iqlError ? <InlineError>{iqlError}</InlineError> : null}
       <FilterSearch
         ref={boardSearchInputRef}
-        aria-label="Search board issues"
-        placeholder="Filter by identifier, title…"
+        aria-label={t('board.page.searchLabel')}
+        placeholder={t('board.page.searchPlaceholder')}
         value={boardViewState.query}
         shortcut="/"
         blurOnEmptyEscape
@@ -3108,28 +3112,28 @@ export function BoardPage() {
         trailing={(
           // Search across all work, including candidates outside this board.
           <button type="button" className="search-all-work" onClick={() => openWorkSearch(boardViewState.query.trim())}>
-            Search all work →
+            {t('board.page.searchAllWork')}
           </button>
         )}
       />
       <WorkFilterBar {...workFilterState} />
-      <Btn variant="subtle" size="sm" onClick={() => writeBoardQuery('superseded:yes -state-type:canceled,completed')}>Superseded, open</Btn>
+      <Btn variant="subtle" size="sm" onClick={() => writeBoardQuery('superseded:yes -state-type:canceled,completed')}>{t('board.page.supersededOpen')}</Btn>
       <FilterMenu
-        label="States"
-        options={teamStates.map((state) => ({ value: state.id, label: state.name }))}
+        label={t('board.page.states')}
+        options={teamStates.map((state) => ({ value: state.id, label: stateLabel(state) }))}
         selected={boardViewState.stateIds}
         onToggle={(stateId) => toggleBoardFilterValue('stateIds', stateId)}
       />
       <FilterMenu
-        label="Labels"
+        label={t('board.page.labels')}
         options={labels.map((label) => ({ value: label.id, label: label.name }))}
         selected={boardViewState.labelIds}
         onToggle={(labelId) => toggleBoardFilterValue('labelIds', labelId)}
       />
       <FilterMenu
-        label="Assignees"
+        label={t('board.page.assignees')}
         options={[
-          { value: 'unassigned', label: 'Unassigned' },
+          { value: 'unassigned', label: t('assignee.unassigned') },
           ...users.map((user) => ({ value: user.id, label: user.name ?? user.email ?? user.id, 'aria-label': user.name ?? user.email ?? user.id })),
         ]}
         selected={boardViewState.assigneeIds}
@@ -3137,45 +3141,46 @@ export function BoardPage() {
       />
       {neighbourhoodId ? (
         <FilterChip
-          removeLabel={`Remove Neighbourhood: ${neighbourhoodId}`}
+          removeLabel={t('board.page.removeNeighbourhood', { identifier: neighbourhoodId })}
           onRemove={() => writeBoardQuery(withoutNeighbourhoodTerm(boardViewState.query))}
         >
-          Neighbourhood: {neighbourhoodId}
+          {t('board.page.neighbourhood', { identifier: neighbourhoodId })}
         </FilterChip>
       ) : null}
       {neighbourhoodId ? <NeighbourhoodTruncationHint identifier={neighbourhoodId} /> : null}
       {boardViewState.projectKey ? (
-        <FilterChip removeLabel={`Remove Project: ${boardViewState.projectKey}`} onRemove={() => handleSelectProject(null)}>
-          Project: {boardViewState.projectKey}
+        <FilterChip removeLabel={t('board.page.removeProject', { value: boardViewState.projectKey })} onRemove={() => handleSelectProject(null)}>
+          {t('board.summary.project', { value: boardViewState.projectKey })}
         </FilterChip>
       ) : null}
       {boardViewState.stateIds.map((stateId) => {
-        const stateName = teamStates.find((state) => state.id === stateId)?.name ?? stateId;
+        const chipState = teamStates.find((state) => state.id === stateId);
+        const stateName = chipState ? stateLabel(chipState) : stateId;
         return (
-          <FilterChip key={stateId} removeLabel={`Remove State: ${stateName}`} onRemove={() => toggleBoardFilterValue('stateIds', stateId)}>
-            State: {stateName}
+          <FilterChip key={stateId} removeLabel={t('board.page.removeState', { name: stateName })} onRemove={() => toggleBoardFilterValue('stateIds', stateId)}>
+            {t('board.summary.state', { name: stateName })}
           </FilterChip>
         );
       })}
       {boardViewState.assigneeIds.map((assigneeId) => (
-        <FilterChip key={assigneeId} removeLabel={`Remove Assignee: ${userName(assigneeId)}`} onRemove={() => toggleBoardFilterValue('assigneeIds', assigneeId)}>
-          Assignee: {userName(assigneeId)}
+        <FilterChip key={assigneeId} removeLabel={t('board.page.removeAssignee', { name: userName(assigneeId) })} onRemove={() => toggleBoardFilterValue('assigneeIds', assigneeId)}>
+          {t('board.summary.assignee', { name: userName(assigneeId) })}
         </FilterChip>
       ))}
       {boardViewState.labelIds.map((labelId) => {
         const labelName = labels.find((label) => label.id === labelId)?.name ?? labelId;
         return (
-          <FilterChip key={labelId} removeLabel={`Remove Label: ${labelName}`} onRemove={() => toggleBoardFilterValue('labelIds', labelId)}>
-            Label: {labelName}
+          <FilterChip key={labelId} removeLabel={t('board.page.removeLabel', { name: labelName })} onRemove={() => toggleBoardFilterValue('labelIds', labelId)}>
+            {t('board.summary.label', { name: labelName })}
           </FilterChip>
         );
       })}
       {hasBoardFilters ? (
-        <button type="button" className="filter-clear" title="Clear all filters (⇧F)" onClick={() => clearAllFiltersRef.current()}>Clear all</button>
+        <button type="button" className="filter-clear" title={t('board.page.clearAllFiltersShortcut')} onClick={() => clearAllFiltersRef.current()}>{t('board.page.clearAll')}</button>
       ) : null}
       {activeSavedBoardViewId ? (
         <span className="page-note">
-          Loaded view: {savedBoardViews.find((v) => v.id === activeSavedBoardViewId)?.name ?? 'Unknown'}
+          {t('board.page.loadedView', { name: savedBoardViews.find((v) => v.id === activeSavedBoardViewId)?.name ?? t('board.page.unknownView') })}
         </span>
       ) : null}
     </>
@@ -3187,14 +3192,14 @@ export function BoardPage() {
         <>
           <SortControl
             sort={{
-              'aria-label': 'Sort board by',
+              'aria-label': t('board.sort.sortBy'),
               value: boardViewState.sortField,
               options: [
-                { value: 'updatedAt', label: 'Updated' },
-                { value: 'createdAt', label: 'Created' },
-                { value: 'priority', label: 'Priority' },
-                { value: 'identifier', label: 'ID' },
-                { value: 'title', label: 'Title' },
+                { value: 'updatedAt', label: t('board.sort.updated') },
+                { value: 'createdAt', label: t('board.sort.created') },
+                { value: 'priority', label: t('board.sort.priority') },
+                { value: 'identifier', label: t('board.sort.identifier') },
+                { value: 'title', label: t('board.sort.title') },
               ],
               onChange: (sortField: BoardViewState['sortField']) => {
                 setBoardViewState((currentState) => ({ ...currentState, sortField }));
@@ -3202,7 +3207,7 @@ export function BoardPage() {
               },
             }}
             direction={{
-              'aria-label': 'Sort board direction',
+              'aria-label': t('board.sort.direction'),
               value: boardViewState.sortDirection,
               onChange: (sortDirection) => {
                 setBoardViewState((currentState) => ({ ...currentState, sortDirection }));
@@ -3210,16 +3215,16 @@ export function BoardPage() {
               },
             }}
             group={{
-              'aria-label': 'Group board by',
+              'aria-label': t('board.sort.groupBy'),
               value: boardViewState.groupBy,
               options: [
-                { value: 'status', label: 'Status' },
-                { value: 'project', label: 'Project' },
-                { value: 'priority', label: 'Priority' },
-                { value: 'assignee', label: 'Assignee' },
-                { value: 'label', label: 'Label' },
+                { value: 'status', label: t('board.sort.status') },
+                { value: 'project', label: kindLabel('PROJECT') },
+                { value: 'priority', label: t('board.sort.priority') },
+                { value: 'assignee', label: t('assignee.label') },
+                { value: 'label', label: t('board.sort.label') },
                 ...groupFields.map((field) => ({ value: `attr:${field.key}` as BoardGroupBy, label: field.label })),
-                { value: 'none', label: 'None' },
+                { value: 'none', label: t('board.group.none') },
               ],
               onChange: (groupBy: BoardGroupBy) => {
                 setBoardViewState((currentState) => ({ ...currentState, groupBy }));
@@ -3229,16 +3234,16 @@ export function BoardPage() {
             }}
           />
           <FilterMenu
-            label="Columns"
+            label={t('board.page.columns')}
             align="end"
             hideCount
-            options={teamStates.map((state) => ({ value: state.id, label: state.name, 'aria-label': `Toggle ${state.name} column` }))}
+            options={teamStates.map((state) => ({ value: state.id, label: stateLabel(state), 'aria-label': t('board.column.toggleNamed', { title: stateLabel(state) }) }))}
             selected={teamStates.filter((state) => !collapsedColumns[state.id]).map((state) => state.id)}
             onToggle={toggleColumnCollapse}
           />
           <SavedViewControl
-            aria-label="Load saved board view"
-            placeholder="Views"
+            aria-label={t('board.page.loadSavedView')}
+            placeholder={t('board.filter.viewsPlaceholder')}
             views={savedBoardViews}
             activeViewId={activeSavedBoardViewId}
             onLoad={(viewId) => {
@@ -3266,11 +3271,11 @@ export function BoardPage() {
         </>
       ) : null}
       <SegmentedControl
-        aria-label="Board layout"
+        aria-label={t('board.page.layout')}
         value={boardViewState.viewMode}
         options={[
-          { value: 'list' as BoardViewMode, label: 'List', icon: <IcoList size={12} /> },
-          { value: 'board' as BoardViewMode, label: 'Board', icon: <IcoBoard size={12} /> },
+          { value: 'list' as BoardViewMode, label: t('board.page.layoutList'), icon: <IcoList size={12} /> },
+          { value: 'board' as BoardViewMode, label: t('shell.nav.board'), icon: <IcoBoard size={12} /> },
         ]}
         onChange={(viewMode) => {
           setBoardViewState((s) => ({ ...s, viewMode }));
@@ -3284,8 +3289,8 @@ export function BoardPage() {
     <>
       {error && retainedBoardData && !authenticationError && !iqlError ? (
         <InlineError>
-          The board could not refresh, so it shows what was loaded before.{' '}
-          <Btn variant="subtle" onClick={() => void refetch().catch(() => undefined)}>Retry</Btn>
+          {t('board.page.staleData')}{' '}
+          <Btn variant="subtle" onClick={() => void refetch().catch(() => undefined)}>{t('common.retry')}</Btn>
         </InlineError>
       ) : null}
       {mutationError ? (
@@ -3302,7 +3307,7 @@ export function BoardPage() {
         hasMoreIssues={hasMoreIssues}
         isLoadingMoreIssues={isLoadingMoreIssues}
         loadedCount={visibleIssues.length}
-        scopeLabel={rawProjectKey ? 'in this project' : 'in this team'}
+        scope={rawProjectKey ? 'project' : 'team'}
         totalCount={
           rawProjectKey
             ? (availableProjects.find(
@@ -3319,34 +3324,34 @@ export function BoardPage() {
 
   const bulkActionBar = (
     <BulkActionBar count={selectedIssueIds.length} onSelectAll={selectAllVisibleIssues} onClear={() => setSelectedIssueIds([])}>
-      <Select size="sm" aria-label="Bulk move selected issues to state" value={bulkTargetStateId} onChange={(event) => setBulkTargetStateId(event.target.value)}>
-        <option value="">Move to…</option>
-        {teamStates.map((state) => (<option key={state.id} value={state.id}>{state.name}</option>))}
+      <Select size="sm" aria-label={t('board.bulk.moveLabel')} value={bulkTargetStateId} onChange={(event) => setBulkTargetStateId(event.target.value)}>
+        <option value="">{t('board.bulk.moveTo')}</option>
+        {teamStates.map((state) => (<option key={state.id} value={state.id}>{stateLabel(state)}</option>))}
       </Select>
       {bulkTargetStateId ? (
-        <Btn variant="accent" disabled={isSavingState} onClick={() => void applyBulkStateChange()}>Apply to selected</Btn>
+        <Btn variant="accent" disabled={isSavingState} onClick={() => void applyBulkStateChange()}>{t('board.bulk.applyToSelected')}</Btn>
       ) : null}
-      <Select size="sm" aria-label="Bulk assign selected issues" value={bulkAssigneeId} onChange={(event) => setBulkAssigneeId(event.target.value)}>
-        <option value="">Assign to…</option>
-        <option value="unassigned">Unassigned</option>
+      <Select size="sm" aria-label={t('board.bulk.assignLabel')} value={bulkAssigneeId} onChange={(event) => setBulkAssigneeId(event.target.value)}>
+        <option value="">{t('board.bulk.assignTo')}</option>
+        <option value="unassigned">{t('assignee.unassigned')}</option>
         {users.map((user) => (<option key={user.id} value={user.id}>{user.name ?? user.email ?? user.id}</option>))}
       </Select>
       {bulkAssigneeId ? (
-        <Btn variant="subtle" disabled={isSavingState} onClick={() => void applyBulkAssigneeChange()}>Apply assignee</Btn>
+        <Btn variant="subtle" disabled={isSavingState} onClick={() => void applyBulkAssigneeChange()}>{t('board.bulk.applyAssignee')}</Btn>
       ) : null}
-      <Select size="sm" aria-label="Bulk add label to selected issues" value={bulkLabelId} onChange={(event) => setBulkLabelId(event.target.value)}>
-        <option value="">Add label…</option>
+      <Select size="sm" aria-label={t('board.bulk.addLabelLabel')} value={bulkLabelId} onChange={(event) => setBulkLabelId(event.target.value)}>
+        <option value="">{t('board.bulk.addLabelOption')}</option>
         {labels.map((label) => (<option key={label.id} value={label.id}>{label.name}</option>))}
       </Select>
       {bulkLabelId ? (
-        <Btn variant="subtle" disabled={isSavingState} onClick={() => void applyBulkLabelAdd()}>Add label</Btn>
+        <Btn variant="subtle" disabled={isSavingState} onClick={() => void applyBulkLabelAdd()}>{t('board.bulk.addLabel')}</Btn>
       ) : null}
-      <Select size="sm" aria-label="Bulk remove label from selected issues" value={bulkRemoveLabelId} onChange={(event) => setBulkRemoveLabelId(event.target.value)}>
-        <option value="">Remove label…</option>
+      <Select size="sm" aria-label={t('board.bulk.removeLabelLabel')} value={bulkRemoveLabelId} onChange={(event) => setBulkRemoveLabelId(event.target.value)}>
+        <option value="">{t('board.bulk.removeLabelOption')}</option>
         {labels.map((label) => (<option key={label.id} value={label.id}>{label.name}</option>))}
       </Select>
       {bulkRemoveLabelId ? (
-        <Btn variant="subtle" disabled={isSavingState} onClick={() => void applyBulkLabelRemove()}>Remove label</Btn>
+        <Btn variant="subtle" disabled={isSavingState} onClick={() => void applyBulkLabelRemove()}>{t('board.bulk.removeLabel')}</Btn>
       ) : null}
     </BulkActionBar>
   );
@@ -3480,7 +3485,7 @@ export function BoardPage() {
     <main ref={boardMainRef} className="board-page" tabIndex={-1}>
       {picker ? (
         <QuickPicker
-          title={`${pickerTitles[picker.kind]}${picker.targetIds.length > 1 ? ` · ${picker.targetIds.length} issues` : ''}`}
+          title={`${t(pickerTitles[picker.kind])}${picker.targetIds.length > 1 ? t('board.quickPicker.issueCount', { count: picker.targetIds.length }) : ''}`}
           options={pickerOptions(picker.kind, picker.targetIds)}
           onPick={(option) => applyPick(picker.kind, picker.targetIds, option)}
           onClose={() => setPicker(null)}
@@ -3515,21 +3520,21 @@ export function BoardPage() {
                 {selectedTeam.key}
               </Link>
             ) : null}
-            <span className="page-header__crumb">{selectedTeam?.name ?? 'Involute'}</span>
+            <span className="page-header__crumb">{selectedTeam?.name ?? t('common.appName')}</span>
             <span className="page-header__crumb-sep" aria-hidden="true"><IcoChevR size={12} /></span>
           </>
         )}
-        title={activeProject ? activeProject.name : isBacklogView ? 'Backlog' : 'All issues'}
+        title={activeProject ? activeProject.name : isBacklogView ? t('shell.nav.backlog') : t('board.group.all')}
         count={activeProject
           ? activeProject.issueCount
           : (queryData?.projectSummary?.totalCount ?? boardVisibleIssues.length)}
         hint={isBacklogView ? (
           <>
-            <span>{`List view for ${selectedTeam?.name ?? 'your workspace'} issues.`}</span>{' '}
-            <span>Agent proposals wait in <Link to="/candidates">Candidates</Link>.</span>
+            <span>{t('board.page.backlogHint', { team: selectedTeam?.name ?? t('board.page.yourWorkspace') })}</span>{' '}
+            <span><Message id="board.page.proposalsHint" values={{ link: <Link to="/candidates">{t('shell.nav.candidates')}</Link> }} /></span>
           </>
         ) : (
-          <span>{`Workflow overview for ${selectedTeam?.name ?? 'your workspace'}.`}</span>
+          <span>{t('board.page.overviewHint', { team: selectedTeam?.name ?? t('board.page.yourWorkspace') })}</span>
         )}
         actions={headerActions}
       />
@@ -3553,14 +3558,14 @@ export function BoardPage() {
         />
       ) : (
         <>
-          <PageToolbar aria-label="Board filters" projects={projectFilter} filters={boardFilters} view={boardViewControls} />
+          <PageToolbar aria-label={t('board.page.toolbarLabel')} projects={projectFilter} filters={boardFilters} view={boardViewControls} />
           {notices}
         </>
       )}
 
       {isBacklogView ? null : loading && !queryData ? (
         <PageBody>
-          <LoadingState>Loading board…</LoadingState>
+          <LoadingState>{t('board.page.loading')}</LoadingState>
         </PageBody>
       ) : (
         <PageBody width="full" padding="none">
@@ -3585,7 +3590,7 @@ export function BoardPage() {
           onDragEnd={(event) => void handleDragEnd(event)}
         >
           {boardViewState.viewMode === 'board' && boardViewState.groupBy === 'status' ? (
-            <section className="board-grid" aria-label="Kanban board">
+            <section className="board-grid" aria-label={t('board.page.kanbanLabel')}>
               {columns.map((column) => (
                 <Column
                   key={column.name}
@@ -3650,7 +3655,7 @@ export function BoardPage() {
               onFilterProject={handleSelectProject}
             />
           ) : (
-            <section className="board-list" aria-label="Issue list">
+            <section className="board-list" aria-label={t('board.page.listLabel')}>
               {issueGroups.map((group: BoardIssueGroup) => (
                 <div key={group.id}>
                   {boardViewState.groupBy !== 'none' && (
@@ -3667,7 +3672,7 @@ export function BoardPage() {
                       <span className="issue-group-header__count">{group.issues.length}</span>
                       {group.meta?.repository !== undefined && group.issues.length > 0 && (
                         <span className="issue-group-header__progress">
-                          {group.issues.filter((i) => i.state.type === 'COMPLETED').length}/{group.issues.length} completed
+                          {t('board.page.completedCount', { done: group.issues.filter((i) => i.state.type === 'COMPLETED').length, total: group.issues.length })}
                         </span>
                       )}
                       <button
@@ -3676,7 +3681,7 @@ export function BoardPage() {
                         onClick={() => setInlineCreateGroupId(
                           inlineCreateGroupId === group.id ? null : group.id,
                         )}
-                        title="Create issue in this group"
+                        title={t('board.group.create')}
                       >
                         <IcoPlus size={12} />
                       </button>
@@ -3713,7 +3718,7 @@ export function BoardPage() {
                     />
                   ))}
                   {group.issues.length === 0 && boardViewState.groupBy !== 'none' && inlineCreateGroupId !== group.id && (
-                    <div className="issue-group-empty">No issues</div>
+                    <div className="issue-group-empty">{t('board.group.empty')}</div>
                   )}
                 </div>
               ))}

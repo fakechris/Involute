@@ -1,4 +1,5 @@
 import type { UserSummary } from '../board/types';
+import { formatCompactRelativeTime, Message, useT, type Translate } from '../i18n';
 
 /**
  * Who said this, and what are they.
@@ -16,11 +17,12 @@ export function ActorBadge({
   /** Receives the handle, or the id for a legacy actor without one — both resolve on /agents/:handle. */
   onSelect?: (handleOrId: string) => void;
 }) {
+  const t = useT();
   if (!actor) {
-    return <strong className="actor-badge__name">Unknown author</strong>;
+    return <strong className="actor-badge__name">{t('actor.unknown')}</strong>;
   }
 
-  const label = actor.name ?? actor.email ?? 'Unknown author';
+  const label = actor.name ?? actor.email ?? t('actor.unknown');
   const isAgent = actor.actorKind === 'AGENT';
   const isService = actor.actorKind === 'SERVICE';
 
@@ -34,7 +36,7 @@ export function ActorBadge({
   const owner = isAgent ? actor.owner?.name ?? actor.owner?.handle ?? null : null;
   const facts = (isService
     ? [actor.runtime]
-    : [actor.runtime, presenceLabel(actor)]).filter(Boolean) as string[];
+    : [actor.runtime, presenceLabel(t, actor)]).filter(Boolean) as string[];
 
   return (
     <span className={`actor-badge actor-badge--${isService ? 'service' : 'agent'}`}>
@@ -56,8 +58,8 @@ export function ActorBadge({
         </strong>
       )}
       {handle ? <span className="actor-badge__handle">@{handle}</span> : null}
-      <span className="actor-badge__kind">{isService ? 'SYSTEM' : 'AGENT'}</span>
-      {owner ? <span className="actor-badge__fact">owner {owner}</span> : null}
+      <span className="actor-badge__kind">{isService ? t('actor.kind.service') : t('actor.kind.agent')}</span>
+      {owner ? <span className="actor-badge__fact"><Message id="actor.owner" values={{ owner }} /></span> : null}
       {facts.map((fact) => (
         <span key={fact} className="actor-badge__fact">
           {fact}
@@ -72,35 +74,19 @@ export function ActorBadge({
  * than "offline": the server knows when the credential was last used, not
  * whether the process is up.
  */
-function presenceLabel(actor: UserSummary): string | null {
+function presenceLabel(t: Translate, actor: UserSummary): string | null {
   switch (actor.presence) {
     case 'active':
-      return 'active now';
+      return t('actor.presence.activeNow');
     case 'idle':
-      return 'active recently';
+      return t('actor.presence.activeRecently');
     case 'away':
       return actor.lastSeenAt
-        ? `last seen ${formatRelative(actor.lastSeenAt)}`
-        : 'not seen recently';
+        ? t('actor.presence.lastSeen', { time: formatCompactRelativeTime(actor.lastSeenAt) })
+        : t('actor.presence.notSeenRecently');
     case 'never-seen':
-      return 'never connected';
+      return t('actor.presence.neverConnected');
     default:
       return null;
   }
-}
-
-function formatRelative(iso: string): string {
-  const deltaMs = Date.now() - new Date(iso).getTime();
-  const minutes = Math.round(deltaMs / 60_000);
-
-  if (minutes < 60) {
-    return `${Math.max(minutes, 1)}m ago`;
-  }
-
-  const hours = Math.round(minutes / 60);
-  if (hours < 24) {
-    return `${hours}h ago`;
-  }
-
-  return `${Math.round(hours / 24)}d ago`;
 }

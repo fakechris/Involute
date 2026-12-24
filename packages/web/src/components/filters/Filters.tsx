@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type ReactNode, type Ref } from 're
 
 import { Checkbox, Select } from '../controls';
 import { IcoClose, IcoSearch } from '../Icons';
+import { useT } from '../../i18n';
 import { Btn } from '../Primitives';
 
 /**
@@ -33,7 +34,9 @@ export interface FilterMenuProps {
 }
 
 /** A trigger with a checkbox popover; closes on Escape and outside click. */
-export function FilterMenu({ label, options, selected, onToggle, align = 'start', hideCount = false, emptyText = 'Nothing to filter' }: FilterMenuProps) {
+export function FilterMenu({ label, options, selected, onToggle, align = 'start', hideCount = false, emptyText }: FilterMenuProps) {
+  const t = useT();
+  const nothing = emptyText ?? t('board.filter.nothingToFilter');
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -77,7 +80,7 @@ export function FilterMenu({ label, options, selected, onToggle, align = 'start'
       </button>
       {open ? (
         <div id={popoverId} className={align === 'end' ? 'filter-menu__popover filter-menu__popover--end' : 'filter-menu__popover'} role="group" aria-label={label}>
-          {options.length === 0 ? <p className="filter-menu__empty">{emptyText}</p> : null}
+          {options.length === 0 ? <p className="filter-menu__empty">{nothing}</p> : null}
           {options.map((option) => (
             <Checkbox
               key={option.value}
@@ -174,19 +177,20 @@ export interface SortControlProps<S extends string, G extends string> {
 
 /** Sort field + direction (+ optional Group by), each a small Select with a dim caption. */
 export function SortControl<S extends string, G extends string = string>({ sort, direction, group }: SortControlProps<S, G>) {
+  const t = useT();
   return (
     <div className="sort-control">
-      <span className="sort-control__caption">Sort</span>
+      <span className="sort-control__caption">{t('board.filter.sort')}</span>
       <Select size="sm" aria-label={sort['aria-label']} value={sort.value} onChange={(event) => sort.onChange(event.target.value as S)}>
         {sort.options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
       </Select>
       <Select size="sm" aria-label={direction['aria-label']} value={direction.value} onChange={(event) => direction.onChange(event.target.value as 'asc' | 'desc')}>
-        <option value="asc">Ascending</option>
-        <option value="desc">Descending</option>
+        <option value="asc">{t('board.filter.ascending')}</option>
+        <option value="desc">{t('board.filter.descending')}</option>
       </Select>
       {group ? (
         <>
-          <span className="sort-control__caption">Group</span>
+          <span className="sort-control__caption">{t('board.filter.group')}</span>
           <Select size="sm" aria-label={group['aria-label']} value={group.value} onChange={(event) => group.onChange(event.target.value as G)}>
             {group.options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
           </Select>
@@ -211,16 +215,17 @@ export interface SavedViewControlProps {
 }
 
 /** Saved views: a select to load one, then Save / Delete / Clear. */
-export function SavedViewControl({ views, activeViewId, onLoad, onSave, onDelete, onClear, 'aria-label': ariaLabel, placeholder = 'Views' }: SavedViewControlProps) {
+export function SavedViewControl({ views, activeViewId, onLoad, onSave, onDelete, onClear, 'aria-label': ariaLabel, placeholder }: SavedViewControlProps) {
+  const t = useT();
   return (
     <div className="saved-view-control">
       <Select size="sm" aria-label={ariaLabel} value={activeViewId} onChange={(event) => onLoad(event.target.value)}>
-        <option value="">{placeholder}</option>
+        <option value="">{placeholder ?? t('board.filter.viewsPlaceholder')}</option>
         {views.map((view) => <option key={view.id} value={view.id}>{view.name}</option>)}
       </Select>
-      <Btn variant="subtle" onClick={onSave}>Save view</Btn>
-      {onDelete ? <Btn variant="ghost" disabled={!activeViewId} onClick={onDelete}>Delete view</Btn> : null}
-      <Btn variant="ghost" onClick={onClear}>Clear</Btn>
+      <Btn variant="subtle" onClick={onSave}>{t('board.filter.saveView')}</Btn>
+      {onDelete ? <Btn variant="ghost" disabled={!activeViewId} onClick={onDelete}>{t('board.filter.deleteView')}</Btn> : null}
+      <Btn variant="ghost" onClick={onClear}>{t('common.clear')}</Btn>
     </div>
   );
 }

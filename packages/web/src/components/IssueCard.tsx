@@ -11,8 +11,7 @@ import { ProjectBadge } from './ProjectBadge';
 import { PriorityIcon } from './Primitives';
 import { StatusIcon } from './StatusIcon';
 import { severityLabel } from '../board/severity';
-
-const PRIORITY_NAMES: Record<number, string> = { 1: 'Urgent', 2: 'High', 3: 'Medium', 4: 'Low' };
+import { formatTime, kindBadgeLabel, priorityLabel, useT } from '../i18n';
 
 interface IssueCardProps {
   issue: IssueSummary;
@@ -63,6 +62,7 @@ export function IssueCard({
   onNativeDragStart,
   onFilterProject,
 }: IssueCardProps) {
+  const t = useT();
   const suppressNextSelectRef = useRef(false);
   const {
     attributes,
@@ -132,7 +132,7 @@ export function IssueCard({
         >
           <input
             type="checkbox"
-            aria-label={`Select ${issue.identifier}`}
+            aria-label={t('board.card.select', { identifier: issue.identifier })}
             checked={isSelected}
             onChange={() => onToggleSelected(issue)}
           />
@@ -158,13 +158,13 @@ export function IssueCard({
 
           onSelect?.(issue);
         }}
-        aria-label={`Open ${issue.identifier}`}
+        aria-label={t('common.openIdentifier', { identifier: issue.identifier })}
       >
         <div className="issue-card__header">
           <span className="issue-card__identifier">
             <StatusIcon stateName={issue.state.name} size={12} />
             {issue.priority > 0 ? (
-              <span title={`Priority: ${PRIORITY_NAMES[issue.priority] ?? issue.priority}`} aria-label={`Priority ${PRIORITY_NAMES[issue.priority] ?? issue.priority}`}>
+              <span title={t('board.card.priorityNamed', { priority: priorityLabel(issue.priority) })} aria-label={t('board.card.priorityLabel', { priority: priorityLabel(issue.priority) })}>
                 <PriorityIcon level={issue.priority} size={12} />
               </span>
             ) : null}
@@ -174,7 +174,7 @@ export function IssueCard({
             {issue.severity ? (
               <span
                 className={`issue-card__severity issue-card__severity--${issue.severity.toLowerCase()}`}
-                title={`Severity: ${severityLabel(issue.severity)}`}
+                title={t('board.card.severityNamed', { severity: severityLabel(issue.severity) })}
                 data-testid={`issue-severity-${issue.id}`}
               >
                 {issue.severity}
@@ -183,10 +183,10 @@ export function IssueCard({
             {openBlockers.length > 0 ? (
               <span
                 className="issue-card__blocked-badge"
-                title={`Blocked by ${openBlockers.map((blocker) => `${blocker.identifier} ${blocker.title}`).join(', ')}`}
+                title={t('board.card.blockedBy', { blockers: openBlockers.map((blocker) => `${blocker.identifier} ${blocker.title}`).join(', ') })}
                 data-testid={`issue-blocked-${issue.id}`}
               >
-                Blocked{openBlockers.length > 1 ? ` · ${openBlockers.length}` : ''}
+                {t('board.card.blocked')}{openBlockers.length > 1 ? ` · ${openBlockers.length}` : ''}
               </span>
             ) : null}
             <PullRequestBadge pullRequests={issue.pullRequests} />
@@ -213,7 +213,7 @@ export function IssueCard({
                   textTransform: 'uppercase',
                 }}
               >
-                {issue.kind}
+                {kindBadgeLabel(issue.kind)}
               </span>
             ) : null}
           </div>
@@ -244,9 +244,9 @@ export function IssueCard({
           {issue.claim ? (
             <span
               className="issue-card__claim-badge"
-              title={`Agent 租约中: ${issue.claim.actor.name ?? 'Agent'} (租约有效至 ${new Date(issue.claim.leaseUntil).toLocaleTimeString()})`}
+              title={t('board.card.claimedTitle', { actor: issue.claim.actor.name ?? t('common.agent'), until: formatTime(issue.claim.leaseUntil) })}
             >
-              🤖 {issue.claim.actor.name ?? 'Agent'}
+              🤖 {issue.claim.actor.name ?? t('common.agent')}
             </span>
           ) : null}
           <div className="issue-card__assignee-group">
@@ -255,7 +255,7 @@ export function IssueCard({
                 {getInitials(issue.assignee.name)}
               </div>
             ) : null}
-            <span className="issue-card__assignee">{issue.assignee?.name ?? (issue.claim ? '' : 'Unassigned')}</span>
+            <span className="issue-card__assignee">{issue.assignee?.name ?? (issue.claim ? '' : t('assignee.unassigned'))}</span>
           </div>
         </div>
       </button>

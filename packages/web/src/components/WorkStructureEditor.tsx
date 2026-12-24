@@ -6,8 +6,8 @@ import { GRAPH_PROJECTS_QUERY } from '../work/queries';
 import type { GraphProjectsQueryData, WorkKind } from '../work/types';
 import { placementProjects, type CreatePlacement } from '../work/placement';
 import type { BugReproducibility, IssueSeverity } from '../board/types';
-import { SEVERITY_OPTIONS } from '../board/severity';
-import { REPRODUCIBILITY_OPTIONS } from '../board/reproducibility';
+import { severityOptions } from '../board/severity';
+import { reproducibilityOptions } from '../board/reproducibility';
 import { PlacementPicker } from './PlacementPicker';
 import { Select } from './controls';
 
@@ -142,7 +142,7 @@ export function WorkStructureEditor({
             onChange={(event) => onUpdate({ severity: (event.target.value || null) as IssueSeverity | null })}
           >
             <option value="">No severity</option>
-            {SEVERITY_OPTIONS.map((option) => (
+            {severityOptions().map((option) => (
               <option key={option.value} value={option.value} title={option.description}>
                 {option.label}
               </option>
@@ -161,7 +161,7 @@ export function WorkStructureEditor({
             onChange={(event) => onUpdate({ reproducibility: (event.target.value || null) as BugReproducibility | null })}
           >
             <option value="">Not known</option>
-            {REPRODUCIBILITY_OPTIONS.map((option) => (
+            {reproducibilityOptions().map((option) => (
               <option key={option.value} value={option.value} title={option.description}>
                 {option.label}
               </option>

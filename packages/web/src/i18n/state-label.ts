@@ -18,7 +18,7 @@ const STATE_MESSAGE: Record<WorkflowStateType, PlainMessageKey> = {
  * still called by its default English name reads in the app's language, one the
  * team renamed reads as the team wrote it.
  */
-export function stateLabel(state: { name: string; type: WorkflowStateType }, locale: Locale = getLocale()): string {
-  const key = STATE_MESSAGE[state.type];
-  return state.name === translate(DEFAULT_LOCALE, key) ? translate(locale, key) : state.name;
+export function stateLabel(state: { name: string; type?: string | null | undefined }, locale: Locale = getLocale()): string {
+  const key = state.type ? STATE_MESSAGE[state.type as WorkflowStateType] : undefined;
+  return key && state.name === translate(DEFAULT_LOCALE, key) ? translate(locale, key) : state.name;
 }

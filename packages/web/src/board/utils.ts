@@ -7,6 +7,7 @@ import type {
   TeamSummary,
   WorkflowStateSummary,
 } from './types';
+import { stateLabel } from '../i18n';
 import { readLocalStorageValue } from '../lib/storage';
 
 // Closed group enum: ordering is by state group first, so custom-named states
@@ -128,7 +129,7 @@ export function getBoardColumns(team: TeamSummary | null, issues: IssueSummary[]
   return [...statesById.values()]
     .sort(compareBoardStates)
     .map((state) => ({
-      name: state.name,
+      name: stateLabel(state),
       stateId: state.id,
     }));
 }

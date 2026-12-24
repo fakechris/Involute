@@ -2,6 +2,7 @@ import { useEffect, useRef, type FormEvent } from 'react';
 
 import type { TeamSummary } from '../board/types';
 import type { CreatePlacement, PlaceableProject, PlacementSource } from '../work/placement';
+import { kindLabel, useT } from '../i18n';
 import { Checkbox, Field, Select, TextInput } from './controls';
 import { DialogFields, applicableValues, missingRequiredFields, useApplicableFields, type FieldValues } from './DialogFields';
 import { DialogShell } from './DialogShell';
@@ -68,6 +69,7 @@ export function BoardCreateIssueDialog({
   attributes = {},
   onAttributesChange,
 }: BoardCreateIssueDialogProps) {
+  const t = useT();
   const titleInputRef = useRef<HTMLInputElement | null>(null);
   const formRef = useRef<HTMLFormElement | null>(null);
   const { definitions: fieldDefinitions, loading: fieldsLoading } = useApplicableFields(isOpen ? selectedTeam?.id : null, placement?.parentId, createKind, null);
@@ -90,10 +92,10 @@ export function BoardCreateIssueDialog({
   return (
     <DialogShell
       variant="modal"
-      title="Create issue"
-      eyebrow="Involute"
-      ariaLabel="Create issue drawer"
-      backdropLabel="Close create issue drawer"
+      title={t('board.create.title')}
+      eyebrow={t('common.appName')}
+      ariaLabel={t('board.create.drawerLabel')}
+      backdropLabel={t('board.create.backdropLabel')}
       onClose={onClose}
       onSubmit={onSubmit}
       formRef={formRef}
@@ -108,24 +110,24 @@ export function BoardCreateIssueDialog({
       footer={
         <>
           <div className="dialog-shell__footer-start">
-            <Checkbox label="Create more" checked={createMore} onChange={(event) => onCreateMoreChange(event.target.checked)} />
-            {!placement ? <span className="observation-hint">Choose where it belongs</span> : null}
+            <Checkbox label={t('board.create.createMore')} checked={createMore} onChange={(event) => onCreateMoreChange(event.target.checked)} />
+            {!placement ? <span className="observation-hint">{t('placement.choose')}</span> : null}
           </div>
           <Btn
             type="submit"
             variant="accent"
             size="md"
             disabled={isSaving || !createTitle.trim() || !selectedTeam || !placement || missingFields.length > 0 || fieldsLoading}
-            title="Create issue (⌘/Ctrl + Enter)"
+            title={t('board.create.submitTitle')}
           >
-            Create issue
+            {t('board.create.title')}
           </Btn>
         </>
       }
     >
-      <Field label="Type">
+      <Field label={t('board.create.type')}>
         <Select
-          aria-label="Work type"
+          aria-label={t('board.create.workTypeLabel')}
           value={createKind}
           disabled={isSaving}
           onChange={(event) => {
@@ -133,17 +135,15 @@ export function BoardCreateIssueDialog({
             else onCreateKindChange(event.target.value as CreatableKind);
           }}
         >
-          <option value="ISSUE">Issue</option>
-          <option value="EPIC">Epic</option>
-          <option value="DECISION">Decision</option>
-          {onReportBug ? <option value="BUG">Bug — report with steps and priority</option> : null}
+          {(['ISSUE', 'EPIC', 'DECISION'] as const).map((kind) => <option key={kind} value={kind}>{kindLabel(kind)}</option>)}
+          {onReportBug ? <option value="BUG">{t('board.create.bugOption')}</option> : null}
         </Select>
       </Field>
 
-      <Field label="Title" htmlFor="create-issue-title">
+      <Field label={t('board.create.titleLabel')} htmlFor="create-issue-title">
         <TextInput
           ref={titleInputRef}
-          aria-label="Issue title"
+          aria-label={t('board.create.titleInput')}
           value={createTitle}
           disabled={isSaving}
           onChange={(event) => onTitleChange(event.target.value)}
@@ -152,13 +152,13 @@ export function BoardCreateIssueDialog({
 
       <div className="field">
         <label className="field__label" htmlFor="create-issue-description">
-          Description
+          {t('board.create.description')}
         </label>
         {/* Paste, drop or attach screenshots like in a comment (INV-1132). */}
         <RichTextEditor
           id="create-issue-description"
-          ariaLabel="Issue description"
-          placeholder="Describe it; paste or drop screenshots"
+          ariaLabel={t('board.create.descriptionInput')}
+          placeholder={t('board.create.descriptionPlaceholder')}
           value={createDescription}
           disabled={isSaving}
           onChange={onDescriptionChange}
@@ -167,9 +167,9 @@ export function BoardCreateIssueDialog({
       </div>
 
       {teams.length > 1 ? (
-        <Field label="Team">
+        <Field label={t('board.create.team')}>
           <Select
-            aria-label="Select team"
+            aria-label={t('board.create.teamInput')}
             value={selectedTeam?.key ?? ''}
             disabled={isSaving}
             onChange={(event) => onTeamChange(event.target.value)}

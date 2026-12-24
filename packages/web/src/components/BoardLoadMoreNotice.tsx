@@ -1,3 +1,4 @@
+import { useT } from '../i18n';
 import { Btn } from './Primitives';
 
 interface BoardLoadMoreNoticeProps {
@@ -6,8 +7,8 @@ interface BoardLoadMoreNoticeProps {
   isLoadingMoreIssues: boolean;
   loadedCount?: number | undefined;
   totalCount?: number | undefined;
-  /** What the total counts, e.g. "in this project" / "in this team". */
-  scopeLabel?: string | undefined;
+  /** What the total counts: the team's issues, or one project's. */
+  scope?: 'team' | 'project' | undefined;
   onLoadMore: () => void;
 }
 
@@ -17,9 +18,10 @@ export function BoardLoadMoreNotice({
   isLoadingMoreIssues,
   loadedCount,
   totalCount,
-  scopeLabel = 'in this team',
+  scope = 'team',
   onLoadMore,
 }: BoardLoadMoreNoticeProps) {
+  const t = useT();
   if (!hasMoreIssues && !errorMessage) {
     return null;
   }
@@ -27,8 +29,8 @@ export function BoardLoadMoreNotice({
   const noticeText = errorMessage
     ? errorMessage
     : loadedCount && totalCount
-      ? `Showing the first ${loadedCount} of ${totalCount} issues ${scopeLabel}.`
-      : 'Showing the first page of issues.';
+      ? t('board.loadMore.showingFirst', { loaded: loadedCount, total: totalCount, scope: t(scope === 'project' ? 'board.loadMore.scopeProject' : 'board.loadMore.scopeTeam') })
+      : t('board.loadMore.showingFirstPage');
 
   return (
     <section
@@ -38,7 +40,7 @@ export function BoardLoadMoreNotice({
       <p className="page-notice__text">{noticeText}</p>
       {hasMoreIssues ? (
         <Btn variant="subtle" disabled={isLoadingMoreIssues} onClick={onLoadMore}>
-          {isLoadingMoreIssues ? 'Loading more issues…' : 'Load more issues'}
+          {isLoadingMoreIssues ? t('board.loadMore.loading') : t('board.loadMore.button')}
         </Btn>
       ) : null}
     </section>

@@ -12,6 +12,7 @@ import {
   type PlaceableProject,
   type PlacementSource,
 } from '../work/placement';
+import { Message, kindLabel, useT } from '../i18n';
 import { Select } from './controls';
 
 interface PlacementPickerProps {
@@ -57,6 +58,7 @@ export function PlacementPicker({
   excludeId,
   autoCorrect = true,
 }: PlacementPickerProps) {
+  const t = useT();
   const placeable = projects.filter((project) => project.identifier);
   const repository = value?.repository ?? '';
   const { data, loading } = useQuery<PlacementOptionsQueryData, { repository: string }>(PLACEMENT_OPTIONS_QUERY, {
@@ -84,27 +86,27 @@ export function PlacementPicker({
   if (placeable.length === 0) {
     return (
       <p className="placement-picker__empty" role="note">
-        New work goes under a project. <Link to="/projects">Create a project</Link> first.
+        <Message id="placement.empty" values={{ link: <Link to="/projects">{t('placement.createProject')}</Link> }} />
       </p>
     );
   }
 
   return (
-    <div className="placement-picker" role="group" aria-label="Where it belongs">
+    <div className="placement-picker" role="group" aria-label={t('placement.group')}>
       <label className="field-stack">
         <span>
-          Project
-          {source === 'last' ? <span className="placement-picker__hint"> · Last used</span> : null}
+          {kindLabel('PROJECT')}
+          {source === 'last' ? <span className="placement-picker__hint">{t('placement.lastUsed')}</span> : null}
         </span>
         <Select
-          aria-label="Project"
+          aria-label={kindLabel('PROJECT')}
           value={project ? placementProjectKey(project) : repository}
           disabled={disabled}
           onChange={(event) =>
             onChange(projectPlacement(placeable.find((candidate) => placementProjectKey(candidate) === event.target.value)))
           }
         >
-          <option value="">Choose a project</option>
+          <option value="">{t('placement.chooseProject')}</option>
           {placeable.map((candidate) => (
             <option key={placementProjectKey(candidate)} value={placementProjectKey(candidate)}>
               {candidate.name}
@@ -113,21 +115,21 @@ export function PlacementPicker({
         </Select>
       </label>
       <label className="field-stack">
-        <span>Location</span>
+        <span>{t('placement.location')}</span>
         <Select
-          aria-label="Location"
+          aria-label={t('placement.location')}
           value={value?.parentId ?? ''}
           disabled={disabled || (!repository && !project)}
           onChange={(event) => onChange({ repository, parentId: event.target.value })}
         >
-          {!repository && !project ? <option value="">Choose a project first</option> : null}
+          {!repository && !project ? <option value="">{t('placement.chooseProjectFirst')}</option> : null}
           {value?.parentLabel ? <option value={value.parentId}>{value.parentLabel}</option> : null}
           {project?.identifier ? (
-            <option value={project.identifier}>{kind === 'ISSUE' || kind === 'EPIC' ? 'No milestone' : 'Directly in the project'}</option>
+            <option value={project.identifier}>{t(kind === 'ISSUE' || kind === 'EPIC' ? 'placement.noMilestone' : 'placement.directlyInProject')}</option>
           ) : null}
           {containers.map((option) => (
             <option key={option.id} value={option.id}>
-              {option.kind === 'EPIC' ? 'Epic · ' : ''}
+              {option.kind === 'EPIC' ? t('placement.epicPrefix') : ''}
               {option.identifier} — {option.title}
             </option>
           ))}

@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 
 import type { IssueSummary, TeamSummary, UserSummary } from '../board/types';
 import { openWorkSearch } from '../board/utils';
+import { formatDate, kindLabel, stateLabel, useT } from '../i18n';
 import { SAVED_VIEWS_ACCOUNT_EVENT } from '../lib/saved-views-account';
 import {
   applyBacklogViewState,
@@ -65,6 +66,7 @@ export function BacklogPage({
   onBulkStateChange,
   onSupersededFilter,
 }: BacklogPageProps) {
+  const t = useT();
   const [targetStateId, setTargetStateId] = useState('');
   const [saving, setSaving] = useState(false);
   const workFilterState = useWorkFilters();
@@ -252,8 +254,8 @@ export function BacklogPage({
     <>
       <FilterSearch
         ref={searchInputRef}
-        aria-label="Search backlog issues"
-        placeholder="Filter by identifier, title, or description"
+        aria-label={t('backlog.searchLabel')}
+        placeholder={t('backlog.searchPlaceholder')}
         value={viewState.query}
         shortcut="/"
         onChange={(query) => {
@@ -263,57 +265,58 @@ export function BacklogPage({
         trailing={(
           // The box filters what the list loaded; this searches everything (INV-925).
           <button type="button" className="search-all-work" onClick={() => openWorkSearch(viewState.query.trim())}>
-            Search all work →
+            {t('board.page.searchAllWork')}
           </button>
         )}
       />
       <WorkFilterBar {...workFilterState} />
-      {onSupersededFilter ? <Btn variant="subtle" size="sm" onClick={onSupersededFilter}>Superseded, open</Btn> : null}
+      {onSupersededFilter ? <Btn variant="subtle" size="sm" onClick={onSupersededFilter}>{t('board.page.supersededOpen')}</Btn> : null}
       <FilterMenu
-        label="States"
-        options={teamStates.map((state) => ({ value: state.id, label: state.name }))}
+        label={t('board.page.states')}
+        options={teamStates.map((state) => ({ value: state.id, label: stateLabel(state) }))}
         selected={viewState.stateIds}
         onToggle={(stateId) => toggleAndUnload('stateIds', stateId)}
       />
       <FilterMenu
-        label="Labels"
+        label={t('board.page.labels')}
         options={labels.map((label) => ({ value: label.id, label: label.name }))}
         selected={viewState.labelIds}
         onToggle={(labelId) => toggleAndUnload('labelIds', labelId)}
       />
       <FilterMenu
-        label="Assignees"
+        label={t('board.page.assignees')}
         options={[
-          { value: 'unassigned', label: 'Unassigned' },
+          { value: 'unassigned', label: t('assignee.unassigned') },
           ...users.map((user) => ({ value: user.id, label: user.name ?? user.email ?? user.id })),
         ]}
         selected={viewState.assigneeIds}
         onToggle={(assigneeId) => toggleAndUnload('assigneeIds', assigneeId)}
       />
       {viewState.stateIds.map((stateId) => {
-        const stateName = teamStates.find((state) => state.id === stateId)?.name ?? stateId;
+        const chipState = teamStates.find((state) => state.id === stateId);
+        const stateName = chipState ? stateLabel(chipState) : stateId;
         return (
-          <FilterChip key={stateId} removeLabel={`Remove State: ${stateName}`} onRemove={() => toggleAndUnload('stateIds', stateId)}>
-            State: {stateName}
+          <FilterChip key={stateId} removeLabel={t('board.page.removeState', { name: stateName })} onRemove={() => toggleAndUnload('stateIds', stateId)}>
+            {t('board.summary.state', { name: stateName })}
           </FilterChip>
         );
       })}
       {viewState.assigneeIds.map((assigneeId) => (
-        <FilterChip key={assigneeId} removeLabel={`Remove Assignee: ${userName(assigneeId)}`} onRemove={() => toggleAndUnload('assigneeIds', assigneeId)}>
-          Assignee: {userName(assigneeId)}
+        <FilterChip key={assigneeId} removeLabel={t('board.page.removeAssignee', { name: userName(assigneeId) })} onRemove={() => toggleAndUnload('assigneeIds', assigneeId)}>
+          {t('board.summary.assignee', { name: userName(assigneeId) })}
         </FilterChip>
       ))}
       {viewState.labelIds.map((labelId) => {
         const labelName = labels.find((label) => label.id === labelId)?.name ?? labelId;
         return (
-          <FilterChip key={labelId} removeLabel={`Remove Label: ${labelName}`} onRemove={() => toggleAndUnload('labelIds', labelId)}>
-            Label: {labelName}
+          <FilterChip key={labelId} removeLabel={t('board.page.removeLabel', { name: labelName })} onRemove={() => toggleAndUnload('labelIds', labelId)}>
+            {t('board.summary.label', { name: labelName })}
           </FilterChip>
         );
       })}
       <span className="page-note">
-        {filteredIssues.length} visible
-        {activeSavedViewId ? ` · Loaded view: ${savedViews.find((view) => view.id === activeSavedViewId)?.name ?? 'Unknown'}` : ''}
+        {t('backlog.visibleCount', { count: filteredIssues.length })}
+        {activeSavedViewId ? ` · ${t('board.page.loadedView', { name: savedViews.find((view) => view.id === activeSavedViewId)?.name ?? t('board.page.unknownView') })}` : ''}
       </span>
     </>
   );
@@ -322,15 +325,15 @@ export function BacklogPage({
     <>
       <SortControl
         sort={{
-          'aria-label': 'Sort backlog by',
+          'aria-label': t('backlog.sortBy'),
           value: viewState.sortField,
           options: [
-            { value: 'identifier', label: 'Identifier' },
-            { value: 'title', label: 'Title' },
-            { value: 'state', label: 'State' },
-            { value: 'assignee', label: 'Assignee' },
-            { value: 'updatedAt', label: 'Updated' },
-            { value: 'createdAt', label: 'Created' },
+            { value: 'identifier', label: t('backlog.col.identifier') },
+            { value: 'title', label: t('board.sort.title') },
+            { value: 'state', label: t('backlog.col.state') },
+            { value: 'assignee', label: t('assignee.label') },
+            { value: 'updatedAt', label: t('board.sort.updated') },
+            { value: 'createdAt', label: t('board.sort.created') },
           ],
           onChange: (sortField: BacklogViewState['sortField']) => {
             setViewState((currentState) => ({ ...currentState, sortField }));
@@ -338,7 +341,7 @@ export function BacklogPage({
           },
         }}
         direction={{
-          'aria-label': 'Sort backlog direction',
+          'aria-label': t('backlog.sortDirection'),
           value: viewState.sortDirection,
           onChange: (sortDirection) => {
             setViewState((currentState) => ({ ...currentState, sortDirection }));
@@ -347,8 +350,8 @@ export function BacklogPage({
         }}
       />
       <SavedViewControl
-        aria-label="Load saved backlog view"
-        placeholder="Current filters"
+        aria-label={t('backlog.loadSavedView')}
+        placeholder={t('backlog.currentFilters')}
         views={savedViews}
         activeViewId={activeSavedViewId}
         onLoad={loadSavedView}
@@ -361,25 +364,25 @@ export function BacklogPage({
 
   return (
     <>
-      <PageToolbar aria-label="Backlog filters" projects={projectFilter} filters={filters} view={view} />
+      <PageToolbar aria-label={t('backlog.toolbarLabel')} projects={projectFilter} filters={filters} view={view} />
       {notices}
       <PageBody width="full" padding="none">
         {loading ? (
           <div className="backlog-surface backlog-surface--padded">
-            <LoadingState>Loading board…</LoadingState>
+            <LoadingState>{t('board.page.loading')}</LoadingState>
           </div>
         ) : filteredIssues.length > 0 ? (
           <div className="backlog-surface">
             <table className="backlog-table">
               <thead>
                 <tr>
-                  <th scope="col">Identifier</th>
-                  <th scope="col">Title</th>
-                  <th scope="col">Project</th>
-                  <th scope="col">State</th>
-                  <th scope="col">Labels</th>
-                  <th scope="col">Assignee</th>
-                  <th scope="col">Updated</th>
+                  <th scope="col">{t('backlog.col.identifier')}</th>
+                  <th scope="col">{t('board.sort.title')}</th>
+                  <th scope="col">{kindLabel('PROJECT')}</th>
+                  <th scope="col">{t('backlog.col.state')}</th>
+                  <th scope="col">{t('board.sort.label')}</th>
+                  <th scope="col">{t('assignee.label')}</th>
+                  <th scope="col">{t('board.sort.updated')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -388,7 +391,7 @@ export function BacklogPage({
                     <td>
                       {onBulkStateChange ? (
                         <Checkbox
-                          aria-label={`Select ${issue.identifier}`}
+                          aria-label={t('board.card.select', { identifier: issue.identifier })}
                           label={issue.identifier}
                           checked={selectedIds.includes(issue.id)}
                           onChange={() => setSelectedIds((ids) => ids.includes(issue.id) ? ids.filter((id) => id !== issue.id) : [...ids, issue.id])}
@@ -411,13 +414,13 @@ export function BacklogPage({
                         <span className="backlog-table__none">—</span>
                       )}
                     </td>
-                    <td>{issue.state.name}</td>
+                    <td>{stateLabel(issue.state)}</td>
                     <td>
                       {issue.labels.nodes.length > 0
                         ? [...new Set(issue.labels.nodes.map((label) => label.name))].join(', ')
                         : '—'}
                     </td>
-                    <td>{issue.assignee?.name ?? issue.assignee?.email ?? 'Unassigned'}</td>
+                    <td>{issue.assignee?.name ?? issue.assignee?.email ?? t('assignee.unassigned')}</td>
                     <td>{formatBacklogTimestamp(issue.updatedAt)}</td>
                   </tr>
                 ))}
@@ -425,13 +428,13 @@ export function BacklogPage({
             </table>
           </div>
         ) : (
-          <EmptyState title="No issues match the current backlog view." />
+          <EmptyState title={t('backlog.emptyTitle')} />
         )}
       </PageBody>
       {onBulkStateChange ? <BulkActionBar count={filteredIssues.filter((issue) => selectedIds.includes(issue.id)).length} onSelectAll={() => setSelectedIds(filteredIssues.map((issue) => issue.id))} onClear={() => setSelectedIds([])}>
-        <Select size="sm" aria-label="Bulk move selected issues to state" value={targetStateId} onChange={(event) => setTargetStateId(event.target.value)}>
-          <option value="">Move to…</option>
-          {teamStates.map((state) => <option key={state.id} value={state.id}>{state.name}</option>)}
+        <Select size="sm" aria-label={t('board.bulk.moveLabel')} value={targetStateId} onChange={(event) => setTargetStateId(event.target.value)}>
+          <option value="">{t('board.bulk.moveTo')}</option>
+          {teamStates.map((state) => <option key={state.id} value={state.id}>{stateLabel(state)}</option>)}
         </Select>
         {targetStateId ? <Btn variant="accent" disabled={saving} onClick={() => {
           setSaving(true);
@@ -442,16 +445,14 @@ export function BacklogPage({
           }).finally(() => {
             setSaving(false);
           });
-        }}>Apply to selected</Btn> : null}
+        }}>{t('board.bulk.applyToSelected')}</Btn> : null}
       </BulkActionBar> : null}
     </>
   );
 }
 
 function formatBacklogTimestamp(value: string): string {
-  return new Intl.DateTimeFormat(undefined, {
-    dateStyle: 'medium',
-  }).format(new Date(value));
+  return formatDate(value);
 }
 
 function createSavedViewId(): string {

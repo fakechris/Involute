@@ -37,4 +37,5 @@ export {
   formatTime,
 } from './format';
 export { stateLabel } from './state-label';
+export { kindBadgeLabel, kindLabel, priorityLabel, workTypeLabel } from './work-labels';
 export { LOCALE_HEADER } from '@turnkeyai/involute-shared/messages';

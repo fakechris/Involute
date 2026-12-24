@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { IcoPlus } from './Icons';
+import { useT } from '../i18n';
 
 interface InlineCreateProps {
   contextLabel: string;
@@ -8,6 +9,7 @@ interface InlineCreateProps {
 }
 
 export function InlineCreate({ contextLabel, onSubmit, onCancel }: InlineCreateProps) {
+  const t = useT();
   const [title, setTitle] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -41,10 +43,10 @@ export function InlineCreate({ contextLabel, onSubmit, onCancel }: InlineCreateP
         value={title}
         onChange={(e) => setTitle(e.target.value)}
         onKeyDown={handleKeyDown}
-        placeholder={`Issue title — creating in ${contextLabel}`}
+        placeholder={t('board.inlineCreate.placeholder', { context: contextLabel })}
       />
       <span className="inline-create__hint">
-        <kbd>↵</kbd> Create
+        <kbd>↵</kbd> {t('common.create')}
         <span style={{ marginLeft: 6 }}><kbd>Esc</kbd></span>
       </span>
     </div>

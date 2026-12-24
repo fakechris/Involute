@@ -166,7 +166,7 @@ export const MUTATION_SURFACES: Record<string, HumanSurface> = {
   workClaimRelease: { kind: 'web', doc: 'WORK_CLAIM_RELEASE_MUTATION', components: ['components/ClaimControl.tsx'], label: 'Why release this claim', test: 'components/ClaimControl.test.tsx' },
   workCommit: { kind: 'web', doc: 'WORK_COMMIT_MUTATION', components: ['routes/CandidatesPage.tsx', 'routes/AttentionPage.tsx'], label: 'Commit', test: 'routes/CandidatesPage.test.tsx' },
   workLink: { kind: 'web', doc: 'WORK_LINK_MUTATION', components: ['components/IssueRelations.tsx'], label: 'Relation type', test: 'App.issue-relations.test.tsx' },
-  workLinkDelete: { kind: 'web', doc: 'WORK_LINK_DELETE_MUTATION', components: ['components/IssueRelations.tsx'], label: 'Remove ', test: 'App.issue-relations.test.tsx' },
+  workLinkDelete: { kind: 'web', doc: 'WORK_LINK_DELETE_MUTATION', components: ['components/IssueRelations.tsx'], label: 'Remove relation', test: 'App.issue-relations.test.tsx' },
   workShareRemove: { kind: 'web', doc: 'WORK_SHARE_REMOVE_MUTATION', components: ['components/ProjectSharing.tsx'], label: 'Remove', test: 'App.project-sharing.test.tsx' },
   workShareUpsert: { kind: 'web', doc: 'WORK_SHARE_UPSERT_MUTATION', components: ['components/ProjectSharing.tsx'], label: 'Share', test: 'App.project-sharing.test.tsx' },
   teamArchive: { kind: 'web', doc: 'TEAM_ARCHIVE_MUTATION', components: ['routes/AdministrationTabs.tsx', 'routes/TeamPages.tsx'], label: 'Archive', test: 'routes/AdministrationTabs.test.tsx' },

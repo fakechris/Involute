@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
+import { useT } from '../i18n';
+
 /**
  * The in-place picker behind S / P / A / L on the board (INV-1087): type to
  * filter, ↑↓ to move, Enter to choose, Esc to cancel. Opens over the page and
@@ -25,6 +27,7 @@ export function QuickPicker({
   onPick: (option: QuickPickerOption) => void;
   onClose: () => void;
 }) {
+  const t = useT();
   const [query, setQuery] = useState('');
   const [index, setIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -57,7 +60,7 @@ export function QuickPicker({
         <input
           ref={inputRef}
           className="quick-picker__input"
-          aria-label={`${title} filter`}
+          aria-label={t('board.quickPicker.filterLabel', { title })}
           placeholder={title}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
@@ -87,7 +90,7 @@ export function QuickPicker({
               {option.hotkey ? <kbd className="quick-picker__key">{option.hotkey}</kbd> : null}
             </li>
           ))}
-          {visible.length === 0 ? <li className="quick-picker__empty">No match</li> : null}
+          {visible.length === 0 ? <li className="quick-picker__empty">{t('board.quickPicker.noMatch')}</li> : null}
         </ul>
       </div>
     </div>

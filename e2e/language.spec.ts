@@ -57,4 +57,32 @@ test.describe('the language of the interface', () => {
     await expect(sheet.getByText('前往候选')).toBeVisible();
     await expect(sheet.getByText('前往看板')).toHaveCount(0);
   });
+
+  test('reads the board in Chinese, and reads it in English again after a switch (INV-3479)', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.getByRole('heading', { name: '全部工单', exact: true })).toBeVisible();
+    const board = page.getByRole('region', { name: '看板', exact: true });
+    // A state still called by its default English name reads in Chinese; the identifier stays.
+    await expect(board.getByRole('region', { name: '就绪列', exact: true })).toBeVisible();
+    await expect(board.getByRole('heading', { name: '进行中', exact: true })).toBeVisible();
+    await expect(board.getByRole('region', { name: '就绪列', exact: true }).getByRole('heading', { name: '就绪', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: '新建工单', exact: true })).toBeVisible();
+
+    await page.getByRole('button', { name: '新建工单', exact: true }).click();
+    const drawer = page.getByRole('dialog', { name: '新建工单抽屉' });
+    await expect(drawer).toBeVisible();
+    await expect(drawer.getByLabel('工单标题', { exact: true })).toBeVisible();
+    await expect(drawer.getByPlaceholder('描述它；粘贴或拖入截图')).toBeVisible();
+    // Other specs create projects in this stack, so the picker may be there or the note that asks for one.
+    await expect(drawer.getByRole('combobox', { name: '工作类型' }).locator('option:checked')).toHaveText('工单');
+    await page.keyboard.press('Escape');
+    await expect(drawer).toHaveCount(0);
+
+    // The switch reaches what the page computed before: column titles come from the catalog too.
+    await page.getByRole('button', { name: '界面调整' }).click();
+    await page.getByRole('region', { name: '界面调整' }).getByRole('button', { name: 'English' }).click();
+    await expect(page.getByRole('heading', { name: 'All issues', exact: true })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Ready column', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Create issue', exact: true })).toBeVisible();
+  });
 });

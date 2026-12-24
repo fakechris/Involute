@@ -1,4 +1,6 @@
 import { useSearchParams } from 'react-router-dom';
+import type { WorkKind } from '../work/types';
+import { kindLabel, priorityLabel, useT, workTypeLabel } from '../i18n';
 import { Select, TextInput } from './controls';
 
 /**
@@ -84,53 +86,45 @@ export interface WorkFilterBarProps extends ReturnType<typeof useWorkFilters> {
   hide?: ReadonlyArray<WorkFilterField> | undefined;
 }
 
+const KINDS: WorkKind[] = ['ISSUE', 'EPIC', 'MILESTONE', 'DECISION', 'PROJECT'];
+
 export function WorkFilterBar({ filters, setFilter, clearFilters, hide = [] }: WorkFilterBarProps) {
+  const t = useT();
   const shows = (field: WorkFilterField) => !hide.includes(field);
   return (
-    <div className="work-filter-bar" role="group" aria-label="Filters">
+    <div className="work-filter-bar" role="group" aria-label={t('board.workFilter.group')}>
       {shows('type') ? (
-        <Select size="sm" aria-label="Filter by type" value={filters.type} onChange={(event) => setFilter('type', event.target.value as WorkFilters['type'])}>
-          <option value="">All types</option>
-          <option value="bug">Bug</option>
-          <option value="feature">Feature</option>
-          <option value="improvement">Improvement</option>
-          <option value="research">Research</option>
-          <option value="untyped">No type</option>
+        <Select size="sm" aria-label={t('board.workFilter.type')} value={filters.type} onChange={(event) => setFilter('type', event.target.value as WorkFilters['type'])}>
+          <option value="">{t('board.workFilter.allTypes')}</option>
+          {TYPES.map((type) => <option key={type} value={type}>{workTypeLabel(type)}</option>)}
+          <option value="untyped">{t('board.workFilter.noType')}</option>
         </Select>
       ) : null}
       {shows('kind') ? (
-        <Select size="sm" aria-label="Filter by kind" value={filters.kind} onChange={(event) => setFilter('kind', event.target.value as WorkFilters['kind'])}>
-          <option value="">All kinds</option>
-          <option value="ISSUE">Issue</option>
-          <option value="EPIC">Epic</option>
-          <option value="MILESTONE">Milestone</option>
-          <option value="DECISION">Decision</option>
-          <option value="PROJECT">Project</option>
+        <Select size="sm" aria-label={t('board.workFilter.kind')} value={filters.kind} onChange={(event) => setFilter('kind', event.target.value as WorkFilters['kind'])}>
+          <option value="">{t('board.workFilter.allKinds')}</option>
+          {KINDS.map((kind) => <option key={kind} value={kind}>{kindLabel(kind)}</option>)}
         </Select>
       ) : null}
       {shows('priority') ? (
-        <Select size="sm" aria-label="Filter by priority" value={filters.priority} onChange={(event) => setFilter('priority', event.target.value as WorkFilters['priority'])}>
-          <option value="">Any priority</option>
-          <option value="1">Urgent</option>
-          <option value="2">High</option>
-          <option value="3">Medium</option>
-          <option value="4">Low</option>
-          <option value="0">No priority</option>
+        <Select size="sm" aria-label={t('board.workFilter.priority')} value={filters.priority} onChange={(event) => setFilter('priority', event.target.value as WorkFilters['priority'])}>
+          <option value="">{t('board.workFilter.anyPriority')}</option>
+          {[1, 2, 3, 4, 0].map((priority) => <option key={priority} value={String(priority)}>{priorityLabel(priority)}</option>)}
         </Select>
       ) : null}
       {shows('owner') ? (
-        <Select size="sm" aria-label="Filter by owner" value={filters.owner} onChange={(event) => setFilter('owner', event.target.value as WorkFilters['owner'])}>
-          <option value="">Any owner</option>
-          <option value="me">Mine</option>
-          <option value="none">Unassigned</option>
+        <Select size="sm" aria-label={t('board.workFilter.owner')} value={filters.owner} onChange={(event) => setFilter('owner', event.target.value as WorkFilters['owner'])}>
+          <option value="">{t('board.workFilter.anyOwner')}</option>
+          <option value="me">{t('board.workFilter.mine')}</option>
+          <option value="none">{t('assignee.unassigned')}</option>
         </Select>
       ) : null}
       <TextInput
         type="search"
         size="sm"
         className="work-filter-bar__search"
-        aria-label="Filter by text"
-        placeholder="Search title or description"
+        aria-label={t('board.workFilter.text')}
+        placeholder={t('board.workFilter.searchPlaceholder')}
         defaultValue={filters.q}
         key={filters.q}
         onKeyDown={(event) => {
@@ -142,7 +136,7 @@ export function WorkFilterBar({ filters, setFilter, clearFilters, hide = [] }: W
       />
       {hasWorkFilters(filters) ? (
         <button type="button" className="work-filter-bar__clear" onClick={clearFilters}>
-          Clear filters
+          {t('board.workFilter.clear')}
         </button>
       ) : null}
     </div>

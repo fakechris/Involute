@@ -15,8 +15,8 @@ import type {
   ServerBuildQueryData,
   SimilarBugsQueryData,
 } from '../board/types';
-import { SEVERITY_OPTIONS } from '../board/severity';
-import { REPRODUCIBILITY_OPTIONS } from '../board/reproducibility';
+import { severityOptions } from '../board/severity';
+import { reproducibilityOptions } from '../board/reproducibility';
 import { isTypeLabel } from '../work/labels';
 import { readLastPlacement, rememberPlacement, resolveInitialPlacement, type CreatePlacement, type PlaceableProject, type PlacementSource } from '../work/placement';
 import { Checkbox, Field, Select, TextArea, TextInput } from './controls';
@@ -309,7 +309,7 @@ export function ReportBugDialog({ isOpen, teamId, teamKey, projects, labels, boa
                 onChange={(event) => setSeverity(event.target.value as IssueSeverity | '')}
               >
                 <option value="">Not judged</option>
-                {SEVERITY_OPTIONS.map((option) => (
+                {severityOptions().map((option) => (
                   <option key={option.value} value={option.value} title={option.description}>
                     {option.label}
                   </option>
@@ -325,7 +325,7 @@ export function ReportBugDialog({ isOpen, teamId, teamKey, projects, labels, boa
                 onChange={(event) => setReproducibility(event.target.value as BugReproducibility | '')}
               >
                 <option value="">Not known</option>
-                {REPRODUCIBILITY_OPTIONS.map((option) => (
+                {reproducibilityOptions().map((option) => (
                   <option key={option.value} value={option.value} title={option.description}>
                     {option.label}
                   </option>

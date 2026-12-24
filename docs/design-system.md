@@ -99,6 +99,12 @@
     | 自治级别与 agent 信任级别 | **L0–L3** 同一刻度：信任 L*n* 的 agent 在允许 L*n* 的项目里才自动通过；首次出现附名称 | 不用另一套编号 |
     | 工作的负责人 | **Assignee** | Owner（Owner 只指团队 Owner 与 Human owner） |
     | 工作的种类 | **Kind**（Issue / Epic / Decision …） | Type（Type 只指 Bug / Feature / Improvement / Research / Incident） |
+    | 优先级 | **Urgent / High / Medium / Low**；没有优先级写 No priority | P0–P3、Important |
+    | 严重度 | **SEV1 Critical / SEV2 Major / SEV3 Minor** | severity level 1 |
+    | 复现频率 | **Always / Sometimes / Once** | reproducible、intermittent |
+    | 不做就关闭的原因 | **Won't do / Invalid / Duplicate / Cannot reproduce / Obsolete / Already done elsewhere** | close reason |
+    | 工作之间的关系 | **Blocked by / Blocking / Related to / Duplicate of / Regressed by / Derived from / Discovered during** | linked to、dependency |
+    | 新工作放在哪里 | **Project / Location**（No milestone、Directly in the project） | parent picker |
 
     **中文受控词汇表（INV-3475）**　中文与上表逐条对应：上表换一个词，这里跟着换。改词只改这张表和语言包，不改代码。
 
@@ -123,6 +129,12 @@
     | Agent | **智能体** | 代理、助手、bot |
     | 凭据与令牌 | **凭据**（credential）/ **令牌**（token） | 证书、密钥（密钥只指应用的 key / secret） |
     | 暂缓候选 | **暂缓** | 延后、推迟、snooze |
+    | 优先级 | **紧急 / 高 / 中 / 低**；没有优先级写无优先级 | 重要、P0–P3 |
+    | 严重度 | **SEV1 严重 / SEV2 主要 / SEV3 轻微** | 严重性、致命 |
+    | 复现频率 | **总是 / 有时 / 仅一次** | 必现、偶现 |
+    | 不做就关闭的原因 | **不做 / 无效 / 重复 / 无法复现 / 已过时 / 已在别处完成** | 关闭原因 |
+    | 工作之间的关系 | **阻塞它的 / 被它阻塞的 / 相关 / 重复于 / 派生自 / 发现于**（回归：引入此回归的 / 由此引入的回归） | 父级、依赖、关联 |
+    | 新工作放在哪里 | **项目 / 位置**（无里程碑、直接放在项目下） | 父级选择器 |
     | 其它 | 看板、设置、团队、工作区、标签、证据、运行、评审、后续事项、复盘、时限（SLA）、工作健康度 | 卫生、清理 |
 
 13. **界面文字进语言包（INV-3475）**：人读的文字（JSX 文本、`title` / `aria-label` / `placeholder`、提示与对话框里拼出的句子）写在 `src/i18n/locales/<语言>/` 的语言包里，组件用 `useT()` 取词；组件不直接 `import { t }`（这样切换语言时不会重渲染，`i18n-guard.test.ts` 挡下）。
