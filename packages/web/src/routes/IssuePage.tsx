@@ -377,7 +377,7 @@ export function IssuePage() {
 
   async function persistContractChange(issue: IssueSummary, changes: ContractValues) {
     const saved = await persistIssueUpdate(issue, changes, (current) => ({ ...current, ...changes }));
-    if (!saved) throw new Error('Contract not saved');
+    if (!saved) throw new Error(t('common.mutation.contractNotSaved'));
   }
 
   async function persistLabelsChange(issue: IssueSummary, labelIds: string[]) {
@@ -432,7 +432,7 @@ export function IssuePage() {
       });
 
       if (!result.data?.commentCreate.success || !result.data.commentCreate.comment) {
-        throw new Error('Comment mutation failed');
+        throw new Error(t('common.mutation.commentFailed'));
       }
 
       setLocalIssue((currentIssue) =>
@@ -467,7 +467,7 @@ export function IssuePage() {
       });
 
       if (!result.data?.issueDelete.success || !result.data.issueDelete.issueId) {
-        throw new Error('Delete issue mutation failed');
+        throw new Error(t('common.mutation.issueDeleteFailed'));
       }
 
       setLocalIssue(null);
@@ -493,7 +493,7 @@ export function IssuePage() {
       });
 
       if (!result.data?.commentDelete.success || !result.data.commentDelete.commentId) {
-        throw new Error('Delete comment mutation failed');
+        throw new Error(t('common.mutation.commentDeleteFailed'));
       }
 
       const deleted = issue.comments.nodes.find((comment) => comment.id === commentId);

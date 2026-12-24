@@ -11,7 +11,7 @@ afterEach(() => {
 const session: SessionState = {
   authMode: 'none',
   authenticated: false,
-  authProviders: [{ id: 'dingtalk', name: '钉钉', label: '钉钉登录', startUrl: '/auth/dingtalk/start' }],
+  authProviders: [{ id: 'dingtalk', name: 'DingTalk', label: 'Sign in with DingTalk', startUrl: '/auth/dingtalk/start' }],
   googleOAuthConfigured: false,
   onboardingRequired: false,
   selectedProvider: 'dingtalk',
@@ -24,6 +24,6 @@ describe('the sign-in page (INV-3411)', () => {
 
     expect(screen.getByText('This account has no email address')).toBeVisible();
     expect(screen.getByText(/add an email address to the account/i)).toBeVisible();
-    expect(screen.getByRole('link', { name: '钉钉登录' })).toHaveAttribute('href', expect.stringContaining('/auth/dingtalk/start'));
+    expect(screen.getByRole('link', { name: 'Sign in with DingTalk' })).toHaveAttribute('href', expect.stringContaining('/auth/dingtalk/start'));
   });
 });

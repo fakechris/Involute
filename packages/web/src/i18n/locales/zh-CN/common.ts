@@ -36,4 +36,37 @@ export const common: Record<keyof typeof english, MessageTemplate> = {
   'common.rateLimit.notice': {
     other: '此浏览器发送了过多请求。服务端将在 {{count}} 秒内继续拒绝这些请求。此时的更改不会被保存。',
   },
+
+  // 一次保存可能落到的失败，以及卡片上写死的几个词。棘轮只数 JSX 里的
+  // 文字，这些在模块里，所以放在语言包里。
+  'common.mutation.contractNotSaved': '合同没有保存。',
+  'common.mutation.commentFailed': '评论提交失败。',
+  'common.mutation.commentDeleteFailed': '删除评论失败。',
+  'common.mutation.issueDeleteFailed': '删除工单失败。',
+  'common.mutation.failed': '操作失败。',
+  'common.mutation.uploadFailed': '上传失败。',
+  'common.mutation.serverNoAnswer': '服务端没有回应。',
+  'common.mutation.serverCopyChanged': '服务端的内容已经变了。',
+  'common.mutation.issueUpdateRefused': '工单更新被拒绝。',
+  'common.mutation.noMilestoneResponse': '没有拿到里程碑的数据。',
+  'common.mutation.noBurndownResponse': '没有拿到燃尽图的数据。',
+  'common.mutation.noDeliveryLatencyResponse': '没有拿到交付延迟的数据。',
+
+  // 还什么都没有的列表。
+  'common.empty.noLabelsYet': '还没有标签。',
+  'common.empty.noRepository': '没有仓库',
+
+  // 评审卡片对代码与运行的说法。
+  'common.review.merged': '已合并',
+  'common.review.commitNotMerged': '有提交或合并请求，尚未合并。',
+  'common.review.noCommit': '没有提交或合并请求。',
+  'common.review.agentRunFinished': '智能体运行已结束。',
+  'common.review.noFinishedAgentRun': '没有已结束的智能体运行。',
+
+  // 时间线给出的几个时间窗。
+  'common.timeline.allTime': '全部时间',
+  'common.timeline.last7Days': '最近 7 天',
+  'common.timeline.last30Days': '最近 30 天',
+  'common.timeline.thisMonth': '本月',
+  'common.timeline.custom': '自定义',
 };

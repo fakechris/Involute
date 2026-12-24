@@ -137,7 +137,7 @@ export function RouteIssueDrawer({ issueRef, onClose, returnFocusFallback }: {
 
   async function persistContractChange(current: IssueSummary, changes: ContractValues) {
     const saved = await persistIssueUpdate(current, changes, (value) => ({ ...value, ...changes }));
-    if (!saved) throw new Error('Contract not saved');
+    if (!saved) throw new Error(t('common.mutation.contractNotSaved'));
   }
 
   async function persistLabelsChange(current: IssueSummary, labelIds: string[]) {
@@ -162,7 +162,7 @@ export function RouteIssueDrawer({ issueRef, onClose, returnFocusFallback }: {
     try {
       const result = await runCommentCreate({ variables: { input: { issueId: current.id, body: trimmed } } });
       const comment = result.data?.commentCreate.comment;
-      if (!result.data?.commentCreate.success || !comment) throw new Error('Comment mutation failed');
+      if (!result.data?.commentCreate.success || !comment) throw new Error(t('common.mutation.commentFailed'));
       setLocalIssue((value) =>
         value
           ? {
@@ -186,7 +186,7 @@ export function RouteIssueDrawer({ issueRef, onClose, returnFocusFallback }: {
     setSaving(true);
     try {
       const result = await runCommentDelete({ variables: { id: commentId } });
-      if (!result.data?.commentDelete.success || !result.data.commentDelete.commentId) throw new Error('Delete comment mutation failed');
+      if (!result.data?.commentDelete.success || !result.data.commentDelete.commentId) throw new Error(t('common.mutation.commentDeleteFailed'));
       const deleted = current.comments.nodes.find((comment) => comment.id === commentId);
       setLocalIssue((value) => (value ? { ...value, comments: { nodes: value.comments.nodes.filter((comment) => comment.id !== commentId) } } : value));
       if (deleted) {
@@ -205,7 +205,7 @@ export function RouteIssueDrawer({ issueRef, onClose, returnFocusFallback }: {
     setSaving(true);
     try {
       const result = await runIssueDelete({ variables: { id: current.id } });
-      if (!result.data?.issueDelete.success || !result.data.issueDelete.issueId) throw new Error('Delete issue mutation failed');
+      if (!result.data?.issueDelete.success || !result.data.issueDelete.issueId) throw new Error(t('common.mutation.issueDeleteFailed'));
       recordDeleteGesture([{ issueId: current.id, identifier: current.identifier, phase: 'deleted' }]);
       onClose();
     } catch {

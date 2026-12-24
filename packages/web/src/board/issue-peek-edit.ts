@@ -1,5 +1,7 @@
 /** Draft-safe peek editing (INV-271). Pure so a slow response cannot land on the wrong issue. */
 
+import { t } from '../i18n';
+
 export type PeekPhase = 'idle' | 'editing' | 'saving' | 'saved' | 'error' | 'conflict';
 
 export interface PeekDraft {
@@ -235,7 +237,7 @@ export function notePeekRevision(session: PeekSession, issueId: string, revision
   const draft = session.drafts[issueId];
   if (!draft || draft.phase === 'saving') return session;
   if (serverText !== draft.savedText && draft.text !== draft.savedText) {
-    return put(session, { ...draft, phase: 'conflict', serverText, serverRevision: revision, message: 'The server copy changed.', kept: false });
+    return put(session, { ...draft, phase: 'conflict', serverText, serverRevision: revision, message: t('common.mutation.serverCopyChanged'), kept: false });
   }
   if (serverText !== draft.savedText) {
     return put(session, { ...draft, text: serverText, savedText: serverText, baseRevision: revision, phase: 'idle', message: null, fieldMessage: null });

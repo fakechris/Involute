@@ -13,7 +13,7 @@ import type { WorkFilters } from '../components/WorkFilterBar';
 const TYPES = ['bug', 'feature', 'improvement', 'research'];
 
 /** The combobox item for work with no repository (`project=__none__`). */
-export const NO_REPOSITORY_OPTIONS: ReadonlyArray<ProjectFilterExtraOption> = [{ key: '__none__', label: 'No repository' }];
+export const NO_REPOSITORY_OPTIONS: ReadonlyArray<ProjectFilterExtraOption> = [{ key: '__none__', labelKey: 'common.empty.noRepository' }];
 
 export interface FilterableWork {
   title: string;

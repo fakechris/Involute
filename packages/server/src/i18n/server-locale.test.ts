@@ -110,6 +110,77 @@ async function postGraphQL({ query, locale }: { query: string; locale?: string }
   return { status: response.status, body: await response.json() };
 }
 
+/**
+ * The sign-in buttons the browser shows (INV-3554). The web app renders the
+ * label the server sends, so the server has to send it in the language the
+ * request asks for.
+ */
+describe('the sign-in button in the language the request asks for (INV-3554)', () => {
+  let signInServer: StartedServer;
+
+  beforeAll(async () => {
+    signInServer = await startServer({
+      appOrigin: 'http://localhost:4201',
+      authProviderIds: ['google', 'dingtalk', 'feishu'],
+      authToken: TEST_AUTH_TOKEN,
+      dingTalk: {
+        appKey: 'ding-app-key',
+        appSecret: 'ding-app-secret',
+        redirectUri: 'http://localhost:4201/auth/dingtalk/callback',
+        scopes: ['corpid'],
+      },
+      googleOAuth: { clientId: 'client-id', clientSecret: 'client-secret', redirectUri: 'http://localhost:4201/auth/google/callback' },
+      port: 0,
+      prisma,
+    });
+  });
+
+  afterAll(async () => {
+    await signInServer.stop();
+  });
+
+  async function getJson(path: string, locale?: string): Promise<any> {
+    const response = await fetch(`${signInServer.url}${path}`, { headers: locale ? { 'x-involute-locale': locale } : {} });
+    return response.json();
+  }
+
+  it('names the button in the language the request asks for', async () => {
+    const english = await getJson('/auth/session', 'en');
+    expect(english.authProviders.map((provider: { id: string; label: string }) => [provider.id, provider.label])).toEqual([
+      ['google', 'Sign in with Google'],
+      ['dingtalk', 'Sign in with DingTalk'],
+    ]);
+
+    const chinese = await getJson('/auth/session', 'zh-CN');
+    expect(chinese.authProviders.map((provider: { id: string; label: string }) => [provider.id, provider.label])).toEqual([
+      ['google', '用 Google 登录'],
+      ['dingtalk', '用钉钉登录'],
+    ]);
+  });
+
+  it('names the account system in that language too', async () => {
+    const english = await getJson('/auth/session', 'en');
+    const chinese = await getJson('/auth/session', 'zh-CN');
+    expect(english.authProviders.map((provider: { name: string }) => provider.name)).toEqual(['Google', 'DingTalk']);
+    expect(chinese.authProviders.map((provider: { name: string }) => provider.name)).toEqual(['Google', '钉钉']);
+  });
+
+  it('names the button on the first-run guide too', async () => {
+    const english = await getJson('/auth/onboarding', 'en');
+    const chinese = await getJson('/auth/onboarding', 'zh-CN');
+    const labelOf = (state: any, id: string) => state.providers.find((provider: { id: string }) => provider.id === id)?.label;
+    expect(labelOf(english, 'dingtalk')).toBe('Sign in with DingTalk');
+    expect(labelOf(chinese, 'dingtalk')).toBe('用钉钉登录');
+  });
+
+  it('says a sign-in line without credentials in that language', async () => {
+    const english = await getJson('/auth/feishu/start', 'en');
+    const chinese = await getJson('/auth/feishu/start', 'zh-CN');
+    expect(english.error).toBe('Feishu is not configured.');
+    expect(chinese.error).toBe('飞书还没有配置。');
+  });
+});
+
 function timelineQuery(issueId: string): string {
   return `{ issueTimeline(issueId: "${issueId}") { entries { kind summary changes { field from to } } } }`;
 }

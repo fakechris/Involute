@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { IcoCheck, IcoClose, IcoProject } from './Icons';
-import { useT } from '../i18n';
+import { useT, type PlainMessageKey, type Translate } from '../i18n';
 import { readStoredTeamKey } from '../board/utils';
 import { pickPinnedProjects, projectMatches, readProjectRecents, recordProjectRecent, shortProjectName } from './project-recents';
 
@@ -41,11 +41,19 @@ export interface ProjectFilterComboboxProps {
 
 export interface ProjectFilterExtraOption {
   key: string;
-  label: string;
+  /** The message that names this option, when the app owns the name. */
+  labelKey?: PlainMessageKey;
+  /** The name itself, when the caller spelled it out. */
+  label?: string;
   count?: number;
 }
 
 const NO_EXTRA_OPTIONS: ReadonlyArray<ProjectFilterExtraOption> = [];
+
+/** The name an extra option shows, in the language the app shows. */
+function extraLabel(option: ProjectFilterExtraOption, t: Translate): string {
+  return option.labelKey ? t(option.labelKey) : option.label ?? '';
+}
 
 export function ProjectFilterCombobox({
   projects,
@@ -246,13 +254,13 @@ export function ProjectFilterCombobox({
           onClick={() => (isOpen ? handleClose() : handleOpen())}
           aria-haspopup="listbox"
           aria-expanded={isOpen}
-          aria-label={activeProject ? t('board.projectFilter.named', { name: activeProject.name }) : activeExtra ? t('board.projectFilter.named', { name: activeExtra.label }) : t('board.projectFilter.filterBy')}
-          title={activeProject ? t('board.projectFilter.namedWithId', { name: activeProject.name, identifier: activeProject.identifier }) : activeExtra ? t('board.projectFilter.named', { name: activeExtra.label }) : t('board.projectFilter.filterBy')}
+          aria-label={activeProject ? t('board.projectFilter.named', { name: activeProject.name }) : activeExtra ? t('board.projectFilter.named', { name: extraLabel(activeExtra, t) }) : t('board.projectFilter.filterBy')}
+          title={activeProject ? t('board.projectFilter.namedWithId', { name: activeProject.name, identifier: activeProject.identifier }) : activeExtra ? t('board.projectFilter.named', { name: extraLabel(activeExtra, t) }) : t('board.projectFilter.filterBy')}
         >
           <IcoProject size={13} style={{ color: activeProject || activeExtra ? 'var(--accent)' : 'var(--fg-dim)', flexShrink: 0 }} />
           {activeExtra ? (
             <>
-              <span className="project-combobox__trigger-name">{activeExtra.label}</span>
+              <span className="project-combobox__trigger-name">{extraLabel(activeExtra, t)}</span>
               {activeExtra.count !== undefined ? <span className="project-combobox__trigger-count">{activeExtra.count}</span> : null}
             </>
           ) : activeProject ? (
@@ -402,7 +410,7 @@ export function ProjectFilterCombobox({
                   <span className="project-combobox__item-check">
                     {isSelected ? <IcoCheck size={12} /> : null}
                   </span>
-                  <span className="project-combobox__item-name">{option.label}</span>
+                  <span className="project-combobox__item-name">{extraLabel(option, t)}</span>
                   {option.count !== undefined ? <span className="project-combobox__item-count">{option.count}</span> : null}
                 </li>
               );

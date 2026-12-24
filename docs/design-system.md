@@ -149,6 +149,7 @@
     - 页面之外也要用的取词函数（需要你的等待时长与分组计数 `work/attention-text.ts`）放在 `.ts` 模块里，可以用模块级的 `t`；按类别从表里取的复数消息，表的类型是 `CountPluralMessageKey`（只有 `{{count}}` 要填）。
     - `DialogShell` 的关闭按钮和遮罩名称默认取语言包（`common.close` / `common.closeNamed`），各页不必再传；只有在含义不同时才传自己的 `closeLabel`。`BulkActionBar` 的已选数量、「全选」「清除」和分组名同样默认取语言包（`common.selectedCount` / `common.selectAll` / `common.clear` / `common.bulkActions`）。
     - 界面发出的请求都带 `x-involute-locale`（`localeHeaders()`），服务端按它决定生成的文案用什么语言。Web 直接请求、自己应答预检的路由（`/auth/*` 这类）要放行这个头，否则浏览器在预检时就拒绝整个请求。
+    - 人读的文字进语言包，开发者看的日志不进：`console.error` / `console.warn` 的诊断文字、类组件里的 `console.error`（组件读不到模块级 `t`）、前端按前缀匹配的服务端报错前缀（如 `Invalid IQL query:`）。它们不出现在界面上，保留英文。
 
 ---
 

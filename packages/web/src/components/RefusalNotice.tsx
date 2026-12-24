@@ -4,15 +4,7 @@ import type { RefusalNext } from '../board/types';
 import { useT } from '../i18n';
 import { WorkReferenceText } from './WorkReference';
 
-/** A save the server refused, with its reason and the way to do it instead. */
-export class IssueUpdateRefused extends Error {
-  constructor(
-    readonly reason: string | null,
-    readonly next: RefusalNext | null = null,
-  ) {
-    super(reason ?? 'Issue update refused');
-  }
-}
+export { IssueUpdateRefused } from '../lib/refusal';
 
 /**
  * The step to show beside an error: the refusal's next step while that

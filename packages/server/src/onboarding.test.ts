@@ -144,8 +144,8 @@ describe('the first-run guide (INV-3348)', () => {
     const feishu = state.providers.find((provider) => provider.id === 'feishu');
     expect(feishu).toMatchObject({
       callbackUrl: 'http://localhost:4201/auth/feishu/callback',
-      label: '飞书登录',
-      name: '飞书',
+      label: 'Sign in with Feishu',
+      name: 'Feishu',
       startUrl: '/auth/feishu/start',
     });
   });

@@ -43,9 +43,10 @@ export function changeErrorMessage(error: unknown, fallback: string): string {
 /**
  * Why the board could not start, and what the visitor can do about it.
  *
- * The two developer hints stay English on purpose: they name environment
- * variables and a local storage key, which a person reading the app never
- * sees (docs/design-system.md §3, rule 12).
+ * The developer hints name an environment variable and a local storage key.
+ * The catalog holds their names as placeholders, because a person reading the
+ * app never sees them (docs/design-system.md §3, rule 12); the names are
+ * filled in here, where the module knows them.
  */
 export function getBoardBootstrapErrorMessage(error: Error): BoardBootstrapErrorState {
   const message = error.message.toLowerCase();
@@ -80,10 +81,9 @@ export function getBoardBootstrapErrorMessage(error: Error): BoardBootstrapError
       }
 
       return {
-        title: 'Authentication required',
-        description:
-          'Sign in with Google to use the board, or set `VITE_INVOLUTE_AUTH_TOKEN` / localStorage `involute.authToken` for trusted local development.',
-        action: { label: 'Sign in with Google', href: `${getServerBaseUrl()}/auth/google/start` },
+        title: t('auth.authRequired'),
+        description: t('auth.devHint', { env: 'VITE_INVOLUTE_AUTH_TOKEN', storage: 'involute.authToken' }),
+        action: { label: t('auth.signIn.google'), href: `${getServerBaseUrl()}/auth/google/start` },
       };
     }
 
@@ -91,7 +91,7 @@ export function getBoardBootstrapErrorMessage(error: Error): BoardBootstrapError
       title: t('board.bootstrap.authFailedTitle'),
       description:
         source === 'dev-default'
-          ? 'The board used the default development token, but the API rejected it. Set `VITE_INVOLUTE_AUTH_TOKEN` or store a valid token in localStorage under `involute.authToken`, then reload.'
+          ? t('auth.devDefaultHint', { env: 'VITE_INVOLUTE_AUTH_TOKEN', storage: 'involute.authToken' })
           : t('board.bootstrap.authFailedDescription'),
     };
   }

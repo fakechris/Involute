@@ -62,4 +62,11 @@ export const auth: Record<keyof typeof english, MessageTemplate> = {
 
   'auth.onboarding.signIn.title': '{{step}}. 登录',
   'auth.onboarding.signIn.hint': '使用{{name}}登录。该账号将成为管理员。',
+
+  // 登录按钮，以及开发模式下按钮下面的说明。
+  'auth.authRequired': '需要登录',
+  'auth.devHint':
+    '用 Google 登录以使用看板；本地开发时也可以设置 `{{env}}`，或在 localStorage 的 `{{storage}}` 下存一个令牌。',
+  'auth.devDefaultHint':
+    '看板用了默认的开发令牌，但 API 拒绝了它。请设置 `{{env}}`，或在 localStorage 的 `{{storage}}` 下存一个有效令牌，然后重新加载。',
 };

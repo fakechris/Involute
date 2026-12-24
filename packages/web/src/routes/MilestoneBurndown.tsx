@@ -179,7 +179,7 @@ export function MilestoneBurndown({ teamKey, repository, start, end }: { teamKey
             fetchPolicy: 'no-cache',
           });
           if (!active) return;
-          if (!response.data) throw new Error('No milestone response.');
+          if (!response.data) throw new Error(t('common.mutation.noMilestoneResponse'));
           const page: Connection = response.data.issues;
           nodes.push(...page.nodes);
           after = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null;
@@ -198,7 +198,7 @@ export function MilestoneBurndown({ teamKey, repository, start, end }: { teamKey
     let active = true;
     void client.query<{ milestoneBurndown: BurndownResult }>({ query: MILESTONE_BURNDOWN_QUERY, variables, fetchPolicy: 'no-cache' })
       .then(response => {
-        if (!response.data) throw new Error('No burndown response.');
+        if (!response.data) throw new Error(t('common.mutation.noBurndownResponse'));
         if (active) setResult({ key: requestKey, data: response.data.milestoneBurndown });
       }).catch((error: unknown) => { if (active) setResult({ key: requestKey, error: loadErrorMessage(error) ?? t('projects.burndown.loadFailedShort') }); });
     return () => { active = false; };
