@@ -4,6 +4,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 
 import { loadErrorMessage } from '../lib/load-errors';
 import { readStoredTeamKey } from '../board/utils';
+import { useT } from '../i18n';
 import { DependencyGraph, type FocusHops } from '../components/graph/DependencyGraph';
 import { openCreateIssueSurface } from '../app/shellStorage';
 import { GraphOutline } from '../components/graph/GraphOutline';
@@ -70,6 +71,7 @@ export function GraphPage() {
 function ProjectGraphPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  const t = useT();
   const project = searchParams.get('project');
   const viewParam = searchParams.get('view');
   const view: GraphView = viewParam === 'dependencies' || viewParam === 'timeline' ? viewParam : 'outline';
@@ -176,16 +178,16 @@ function ProjectGraphPage() {
 
   return (
     <div className="observation-page">
-      <PageHeader icon={<IcoGraph />} title="Graph" />
+      <PageHeader icon={<IcoGraph />} title={t('graph.page.title')} />
       <PageToolbar
-        aria-label="Graph controls"
+        aria-label={t('graph.page.controls')}
         projects={projects.length > 0 ? (
           <ProjectFilterCombobox
             projects={projects}
             selectedProjectKey={project}
             {...(projectsQuery.data ? { totalCount: projectsQuery.data.projectSummary.totalCount } : {})}
             onSelectProject={(key) => update({ project: key, focus: null })}
-            placeholder="Choose a project"
+            placeholder={t('graph.page.chooseProject')}
             showQuickPills
           />
         ) : null}
@@ -193,17 +195,17 @@ function ProjectGraphPage() {
           <>
             <SegmentedControl
               semantics="tabs"
-              aria-label="Graph view"
+              aria-label={t('graph.page.view')}
               value={view}
               onChange={(next) => update({ view: next === 'outline' ? null : next })}
               options={[
-                { value: 'outline', label: 'Outline' },
-                { value: 'dependencies', label: `Dependencies${blockCount > 0 ? ` · ${blockCount}` : ''}` },
-                { value: 'timeline', label: 'Timeline' },
+                { value: 'outline', label: t('graph.page.viewOutline') },
+                { value: 'dependencies', label: `${t('graph.page.viewDependencies')}${blockCount > 0 ? ` · ${blockCount}` : ''}` },
+                { value: 'timeline', label: t('graph.page.viewTimeline') },
               ]}
             />
             <Checkbox
-              label="Include candidates"
+              label={t('graph.page.includeCandidates')}
               checked={includeCandidates}
               onChange={(event) => update({ candidates: event.target.checked ? '1' : null })}
             />
@@ -223,23 +225,23 @@ function ProjectGraphPage() {
         ) : graphQuery.error ? (
           <div role="alert">
             <EmptyState
-              title={view === 'timeline' ? 'Could not load the timeline' : "Could not load this project's graph"}
+              title={view === 'timeline' ? t('graph.page.loadTimelineFailed') : t('graph.page.loadFailed')}
               body={loadErrorMessage(graphQuery.error)}
-              action={<Btn variant="subtle" onClick={() => void graphQuery.refetch()}>Retry</Btn>}
+              action={<Btn variant="subtle" onClick={() => void graphQuery.refetch()}>{t('common.retry')}</Btn>}
             />
           </div>
         ) : graphQuery.loading && !graph ? (
-          <LoadingState>{view === 'timeline' ? 'Loading timeline…' : 'Loading graph…'}</LoadingState>
+          <LoadingState>{view === 'timeline' ? t('graph.page.loadingTimeline') : t('graph.page.loading')}</LoadingState>
         ) : graph && nodes.length === 0 ? (
           <EmptyState
-            title={`No work in ${project}`}
-            body={`Nothing committed resolves to this project${includeCandidates ? ', including candidates' : ''}.`}
+            title={t('graph.page.noWorkTitle', { project: project ?? '' })}
+            body={includeCandidates ? t('graph.page.noWorkBodyCandidates') : t('graph.page.noWorkBody')}
           />
         ) : graph ? (
           <>
             {graph.truncated ? (
               <p className="graph-truncated" role="status">
-                This project has more work than one view loads; the graph shows the first {nodes.length} items.
+                {t('graph.page.truncated', { count: nodes.length })}
               </p>
             ) : null}
             {view === 'outline' ? (
@@ -252,7 +254,7 @@ function ProjectGraphPage() {
               />
             ) : view === 'timeline' ? (
               !timeline.loaded ? (
-                <LoadingState>Loading timeline…</LoadingState>
+                <LoadingState>{t('graph.page.loadingTimeline')}</LoadingState>
               ) : (
                 <ProjectTimeline
                   outline={outline}
@@ -304,21 +306,22 @@ function ProjectChooser({
   onRetry: () => Promise<unknown>;
   onChoose: (key: string) => void;
 }) {
+  const t = useT();
   if (failed) {
-    return <QueryErrorState title="Could not load projects" onRetry={onRetry} />;
+    return <QueryErrorState title={t('projects.list.loadFailed')} onRetry={onRetry} />;
   }
-  if (loading && projects.length === 0) return <LoadingState>Loading projects…</LoadingState>;
+  if (loading && projects.length === 0) return <LoadingState>{t('projects.list.loading')}</LoadingState>;
   if (projects.length === 0) {
     return (
       <EmptyState
-        title="No projects yet"
-        body="The graph is drawn per project; work declaring a repository forms one."
+        title={t('projects.list.emptyTitle')}
+        body={t('graph.page.chooserBody')}
       />
     );
   }
   return (
     <div className="graph-chooser">
-      <p className="observation-hint">Choose a project to see its structure and dependencies.</p>
+      <p className="observation-hint">{t('graph.page.chooserHint')}</p>
       <ul>
         {projects.map((item) => (
           <li key={item.key}>

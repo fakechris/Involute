@@ -26,7 +26,38 @@ import type {
   WorkRef,
 } from '../work/types';
 import { isAuthenticationError } from '../lib/apollo';
+import { kindLabel, Message, useT } from '../i18n';
 import { WorkReferenceText } from '../components/WorkReference';
+
+/** The values the page prints as they are, in the language the app shows. */
+const COMMITMENT_MESSAGE = {
+  CANDIDATE: 'graph.context.commitmentCandidate',
+  COMMITTED: 'graph.context.commitmentCommitted',
+  REJECTED: 'graph.context.commitmentRejected',
+} as const;
+
+const RUN_STATUS_MESSAGE = {
+  QUEUED: 'graph.context.runStatusQueued',
+  RUNNING: 'graph.context.runStatusRunning',
+  BLOCKED: 'graph.context.runStatusBlocked',
+  COMPLETED: 'graph.context.runStatusCompleted',
+  FAILED: 'graph.context.runStatusFailed',
+} as const;
+
+const ACTOR_KIND_MESSAGE = {
+  HUMAN: 'graph.context.actorKindHuman',
+  AGENT: 'graph.context.actorKindAgent',
+  SERVICE: 'graph.context.actorKindService',
+} as const;
+
+const EVIDENCE_KIND_MESSAGE = {
+  PR: 'graph.context.evidenceKindPr',
+  TEST: 'graph.context.evidenceKindTest',
+  LOG: 'graph.context.evidenceKindLog',
+  SCREENSHOT: 'graph.context.evidenceKindScreenshot',
+  ARTIFACT: 'graph.context.evidenceKindArtifact',
+  DECISION: 'graph.context.evidenceKindDecision',
+} as const;
 
 function formatWhen(value: string | null | undefined): string {
   if (!value) {
@@ -58,11 +89,12 @@ function RelatedList({
   items: WorkRef[];
   onOpen: (id: string) => void;
 }) {
+  const t = useT();
   return (
     <section className="work-context__section">
       <h2>{label}</h2>
       {items.length === 0 ? (
-        <EmptyState size="inline" title="None" />
+        <EmptyState size="inline" title={t('graph.context.none')} />
       ) : (
         <ul className="work-context__links">
           {items.map((item) => (
@@ -82,6 +114,7 @@ function RelatedList({
 export function WorkContextPage() {
   const navigate = useNavigate();
   const { id } = useParams();
+  const t = useT();
   // Who is looking decides which request actions apply (INV-794).
   const [viewer, setViewer] = useState<SessionViewer | null>(null);
   useEffect(() => {
@@ -111,9 +144,9 @@ export function WorkContextPage() {
   if (loading && !bundle) {
     return (
       <div className="observation-page">
-        <PageHeader title="Work context" />
+        <PageHeader title={t('graph.context.title')} />
         <PageBody width="default">
-          <LoadingState>Loading work context…</LoadingState>
+          <LoadingState>{t('graph.context.loading')}</LoadingState>
         </PageBody>
       </div>
     );
@@ -122,13 +155,13 @@ export function WorkContextPage() {
   if (error && !keepAfterSignOut) {
     return (
       <div className="observation-page">
-        <PageHeader title="Work context" />
+        <PageHeader title={t('graph.context.title')} />
         <PageBody width="default">
           <div role="alert">
             <EmptyState
-              title="Could not load work context"
-              body="The page did not load. The item may still exist. Try again."
-              action={<Btn variant="subtle" onClick={() => void refetch()}>Retry</Btn>}
+              title={t('graph.context.loadFailed')}
+              body={t('graph.context.loadFailedBody')}
+              action={<Btn variant="subtle" onClick={() => void refetch()}>{t('common.retry')}</Btn>}
             />
           </div>
         </PageBody>
@@ -139,9 +172,9 @@ export function WorkContextPage() {
   if (!bundle) {
     return (
       <div className="observation-page">
-        <PageHeader title="Work context" />
+        <PageHeader title={t('graph.context.title')} />
         <PageBody width="default">
-          <EmptyState title="Work not found" body="Check the identifier, for example INV-123." />
+          <EmptyState title={t('graph.context.notFound')} body={t('graph.context.notFoundBody')} />
         </PageBody>
       </div>
     );
@@ -155,7 +188,7 @@ export function WorkContextPage() {
         back={(
           <>
             <Btn variant="ghost" icon={<IcoChevL size={12} />} onClick={() => navigate(-1)}>
-              Back
+              {t('graph.context.back')}
             </Btn>
             <span className="mono">{work.identifier}</span>
           </>
@@ -163,16 +196,16 @@ export function WorkContextPage() {
         title={work.title}
         hint={(
           <>
-            <Badge tone="accent">{work.commitmentStatus.toLowerCase()}</Badge>
+            <Badge tone="accent">{t(COMMITMENT_MESSAGE[work.commitmentStatus])}</Badge>
             {' '}
             <span className="observation-card__meta">{work.state.name}</span>
             {' · '}
-            <span className="observation-card__meta">rev {work.revision}</span>
+            <span className="observation-card__meta">{t('graph.context.revision', { revision: work.revision })}</span>
           </>
         )}
         actions={(
           <Btn variant="subtle" onClick={() => navigate(`/issue/${work.id}`)}>
-            Open issue page
+            {t('graph.context.openIssuePage')}
           </Btn>
         )}
       />
@@ -180,21 +213,21 @@ export function WorkContextPage() {
         <DeliverySection workId={work.id} />
         {work.commitmentStatus === 'CANDIDATE' ? (
           <section className="work-context__section">
-            <h2>Candidate</h2>
-            <p>Nobody has committed to this yet. Committing or declining it happens in the candidate queue.</p>
+            <h2>{t('issue.relations.candidate')}</h2>
+            <p>{t('graph.context.candidateBody')}</p>
             <Link
               className="ui-action ui-action--accent"
               to={(work.labels?.nodes ?? []).some((label) => label.name.toLowerCase() === 'bug') ? '/candidates?type=bug' : '/candidates'}
             >
-              Triage this candidate
+              {t('graph.context.triageCandidate')}
             </Link>
           </section>
         ) : null}
         <section className="work-context__section">
           <div className="work-context__section-head">
-            <h2>Contract</h2>
+            <h2>{t('issue.contract.title')}</h2>
             <Btn variant="subtle" onClick={() => navigate(`/issue/${work.id}#contract`)}>
-              Edit contract
+              {t('issue.contract.edit')}
             </Btn>
           </div>
           {/* Decide a proposed change before reviewing against the old terms (INV-869). */}
@@ -206,44 +239,46 @@ export function WorkContextPage() {
             />
           ) : null}
           <dl className="observation-contract observation-contract--stack">
-            <ContractField label="Kind" value={work.kind.toLowerCase()} />
-            <ContractField label="Outcome" value={work.outcome} markdown />
-            <ContractField label="Scope" value={work.scope} markdown />
-            <ContractField label="Constraints" value={work.constraints} markdown />
-            <ContractField label="Acceptance" value={work.acceptance} markdown />
-            <ContractField label="Verification" value={work.verification} markdown />
-            <ContractField label="Repository" value={work.repository} />
-            <ContractField label="Owner" value={work.assignee?.name ?? work.assignee?.email} />
+            <ContractField label={t('graph.context.kind')} value={kindLabel(work.kind)} />
+            <ContractField label={t('issue.contract.outcome')} value={work.outcome} markdown />
+            <ContractField label={t('issue.contract.scope')} value={work.scope} markdown />
+            <ContractField label={t('issue.contract.constraints')} value={work.constraints} markdown />
+            <ContractField label={t('issue.contract.acceptance')} value={work.acceptance} markdown />
+            <ContractField label={t('issue.contract.verification')} value={work.verification} markdown />
+            <ContractField label={t('graph.context.repository')} value={work.repository} />
+            <ContractField label={t('graph.context.owner')} value={work.assignee?.name ?? work.assignee?.email} />
           </dl>
         </section>
-        <RelatedList label="Parents" items={bundle.ancestors} onOpen={(workId) => navigate(`/work/${workId}`)} />
-        <RelatedList label="Blocked by" items={bundle.blockedBy} onOpen={(workId) => navigate(`/work/${workId}`)} />
-        <RelatedList label="Blocks" items={bundle.blocks} onOpen={(workId) => navigate(`/work/${workId}`)} />
+        <RelatedList label={t('graph.context.parents')} items={bundle.ancestors} onOpen={(workId) => navigate(`/work/${workId}`)} />
+        <RelatedList label={t('relation.blockedBy')} items={bundle.blockedBy} onOpen={(workId) => navigate(`/work/${workId}`)} />
+        <RelatedList label={t('graph.context.blocks')} items={bundle.blocks} onOpen={(workId) => navigate(`/work/${workId}`)} />
         <section className="work-context__section">
-          <h2>Claim</h2>
+          <h2>{t('issue.section.claim')}</h2>
           <ClaimControl workId={bundle.work.id} claim={bundle.claim} />
         </section>
-        {work.deliveryRootId ? <Link to={`/work/${work.deliveryRootId}`}>Review the delivery package</Link> : null}
+        {work.deliveryRootId ? <Link to={`/work/${work.deliveryRootId}`}>{t('graph.context.reviewDelivery')}</Link> : null}
         {work.state.type === 'REVIEW' && !work.deliveryRootId ? (
           <HumanReviewSection work={work} onReviewed={() => refetch()} />
         ) : null}
         <section className="work-context__section">
-          <h2>Runs</h2>
+          <h2>{t('graph.context.runs')}</h2>
           {latestAgent ? <RespondToAgent workId={bundle.work.id} agent={latestAgent} /> : null}
           {bundle.runs.length === 0 ? (
-            <EmptyState size="inline" title="No runs" />
+            <EmptyState size="inline" title={t('graph.context.noRuns')} />
           ) : (
             <ul className="work-context__timeline">
               {bundle.runs.map((run) => (
                 <li key={run.id}>
                   <strong className="mono">{run.publicId}</strong>
-                  <span>{run.status.toLowerCase()}</span>
-                  {run.scheduleRound ? <span className="mono" title="A scheduled run of this item">scheduled run {run.scheduleRound}</span> : null}
+                  <span>{t(RUN_STATUS_MESSAGE[run.status] ?? 'graph.context.runStatusQueued')}</span>
+                  {run.scheduleRound ? (
+                    <span className="mono" title={t('graph.context.scheduledRunTitle')}>{t('graph.context.scheduledRun', { round: run.scheduleRound })}</span>
+                  ) : null}
                   {run.presence === 'stale' ? (
-                    <span className="work-context__stale" title="No report, evidence or comment from the agent for a long time">stale</span>
+                    <span className="work-context__stale" title={t('graph.context.staleTitle')}>{t('graph.context.stale')}</span>
                   ) : null}
                   {run.status === 'RUNNING' && run.lastActivityAt ? (
-                    <span className="observation-card__meta">last activity {formatWhen(run.lastActivityAt)}</span>
+                    <span className="observation-card__meta">{t('graph.context.lastActivity', { when: formatWhen(run.lastActivityAt) })}</span>
                   ) : null}
                   {run.phase ? <span>{run.phase}</span> : null}
                   {run.summary ? <MarkdownRenderer content={run.summary} size="sm" className="work-context__summary" /> : null}
@@ -251,15 +286,15 @@ export function WorkContextPage() {
                   {run.followups ? (
                     <span className="observation-card__meta" data-testid={`run-followups-${run.publicId}`}>
                       {run.followups.noneReason != null ? (
-                        <>No follow-ups: {run.followups.noneReason}</>
+                        <Message id="graph.context.noFollowups" values={{ reason: run.followups.noneReason }} />
                       ) : (
-                        <>Follow-ups: <WorkReferenceText text={run.followups.identifiers.join(', ')} /></>
+                        <Message id="graph.context.followups" values={{ list: <WorkReferenceText text={run.followups.identifiers.join(', ')} /> }} />
                       )}
                     </span>
                   ) : null}
-                  <span className="observation-card__meta">base rev {run.baseRevision ?? '—'}</span>
-                  <span className="observation-card__meta">claim {run.claimId ?? '—'}</span>
-                  <span className="observation-card__meta">actor {run.actorId ?? '—'}</span>
+                  <span className="observation-card__meta">{t('graph.context.baseRevision', { revision: run.baseRevision ?? '—' })}</span>
+                  <span className="observation-card__meta">{t('graph.context.claimId', { id: run.claimId ?? '—' })}</span>
+                  <span className="observation-card__meta">{t('graph.context.actorId', { id: run.actorId ?? '—' })}</span>
                   <span className="observation-card__meta">
                     {formatWhen(run.startedAt)} → {formatWhen(run.endedAt)}
                   </span>
@@ -280,31 +315,41 @@ export function WorkContextPage() {
           )}
         </section>
         <section className="work-context__section">
-          <h2>Evidence</h2>
+          <h2>{t('graph.context.evidence')}</h2>
           <CoverageHints key={`${bundle.work.id}:${bundle.work.contractDigest}:${bundle.evidence.map(e => `${e.id}:${e.retractedAt}`).join(',')}:${bundle.runs.map(r => `${r.id}:${r.commitSha}:${r.pullRequestNumber}`).join(',')}`} workId={bundle.work.id} />
           <EvidenceAttachForm workId={bundle.work.id} />
           {bundle.evidence.length === 0 ? (
-            <EmptyState size="inline" title="No evidence" />
+            <EmptyState size="inline" title={t('graph.context.noEvidence')} />
           ) : (
             <ul className="work-context__timeline">
               {bundle.evidence.map((item) => (
                 <li key={item.id} style={item.retractedAt ? { opacity: 0.6 } : undefined}>
-                  <strong>{item.kind.toLowerCase()}</strong>
+                  <strong>{t(EVIDENCE_KIND_MESSAGE[item.kind] ?? 'graph.context.evidenceKindArtifact')}</strong>
                   <a href={item.url} target="_blank" rel="noreferrer" style={item.retractedAt ? { textDecoration: 'line-through' } : undefined}>
                     {item.url}
                   </a>
                   {item.retractedAt ? (
                     <span title={item.retractReason ?? undefined}>
-                      retracted by {item.retractedBy?.handle ? `@${item.retractedBy.handle}` : item.retractedBy?.name ?? 'someone'} {formatWhen(item.retractedAt)}
-                      {item.supersededByWork ? <> · belongs to <a href={`/issue/${item.supersededByWork.identifier}`}>{item.supersededByWork.identifier}</a></> : null}
+                      {t('graph.context.retractedBy', {
+                        who: item.retractedBy?.handle ? `@${item.retractedBy.handle}` : item.retractedBy?.name ?? t('graph.context.someone'),
+                        when: formatWhen(item.retractedAt),
+                      })}
+                      {item.supersededByWork ? (
+                        <Message
+                          id="graph.context.belongsTo"
+                          values={{
+                            identifier: <a href={`/issue/${item.supersededByWork.identifier}`}>{item.supersededByWork.identifier}</a>,
+                          }}
+                        />
+                      ) : null}
                       {item.retractReason ? ` — ${item.retractReason}` : ''}
                     </span>
                   ) : null}
                   {item.summary ? <MarkdownRenderer content={item.summary} size="sm" className="work-context__summary" /> : null}
                   {item.retractedAt ? null : <EvidenceVerificationStatus evidence={item} />}
                   <RetractEvidence evidence={item} onRetracted={() => void refetch()} />
-                  <span className="observation-card__meta">run {item.runId ?? '—'}</span>
-                  <span className="observation-card__meta">actor {item.actorId ?? '—'}</span>
+                  <span className="observation-card__meta">{t('graph.context.runId', { id: item.runId ?? '—' })}</span>
+                  <span className="observation-card__meta">{t('graph.context.actorId', { id: item.actorId ?? '—' })}</span>
                   <span className="observation-card__meta">{formatWhen(item.createdAt)}</span>
                 </li>
               ))}
@@ -312,16 +357,16 @@ export function WorkContextPage() {
           )}
         </section>
         <section className="work-context__section">
-          <h2>Review decisions</h2>
+          <h2>{t('graph.context.reviewDecisions')}</h2>
           {bundle.reviewDecisions.length === 0 ? (
-            <EmptyState size="inline" title="No review decisions" />
+            <EmptyState size="inline" title={t('graph.context.noReviewDecisions')} />
           ) : (
             <ul className="work-context__timeline">
               {bundle.reviewDecisions.map((decision) => (
                 <li key={decision.id}>
-                  <strong>{decision.decision.toLowerCase()}</strong>
+                  <strong>{decision.decision === 'ACCEPTED' ? t('graph.context.decisionAccepted') : t('graph.context.decisionRejected')}</strong>
                   <span>{decision.reviewer.name ?? decision.reviewer.email ?? decision.reviewer.id}</span>
-                  <span>rev {decision.fromRevision} → {decision.toRevision}</span>
+                  <span>{t('graph.context.revisionRange', { from: decision.fromRevision, to: decision.toRevision })}</span>
                   {decision.run ? <span className="mono">{decision.run.publicId}</span> : null}
                   {decision.reason ? <span>{decision.reason}</span> : null}
                   <span className="observation-card__meta">{formatWhen(decision.createdAt)}</span>
@@ -331,22 +376,22 @@ export function WorkContextPage() {
           )}
         </section>
         <section className="work-context__section">
-          <h2>Requests</h2>
+          <h2>{t('graph.context.requests')}</h2>
           {(bundle.work.agentRequests ?? []).length === 0 ? (
-            <EmptyState size="inline" title="No requests to agents" />
+            <EmptyState size="inline" title={t('graph.context.noRequests')} />
           ) : (
             <ul className="work-context__timeline">
               {[...(bundle.work.agentRequests ?? [])]
                 .sort((a, b) => (a.rootRequestId ?? a.id).localeCompare(b.rootRequestId ?? b.id) || a.hopCount - b.hopCount)
                 .map((request) => (
                   <li key={request.id} id={`request-${request.id}`} className="observation-card">
-                    <span className="mono">{request.hopCount === 0 ? 'asked' : `hop ${request.hopCount}`}</span>
+                    <span className="mono">{request.hopCount === 0 ? t('graph.context.asked') : t('graph.context.hop', { count: request.hopCount })}</span>
                     <span>{request.targetActor.handle ? `@${request.targetActor.handle}` : request.targetActor.name}</span>
                     <span className="mono">{request.state}</span>
                     <span>{request.presence}</span>
-                    {request.handedOffFromId ? <a href={`#request-${request.handedOffFromId}`}>← from previous</a> : null}
+                    {request.handedOffFromId ? <a href={`#request-${request.handedOffFromId}`}>{t('graph.context.fromPrevious')}</a> : null}
                     {request.failureReason ? <span>{request.failureReason}</span> : null}
-                    <span className="observation-card__meta">due {formatWhen(request.deadlineAt)}</span>
+                    <span className="observation-card__meta">{t('graph.context.due', { when: formatWhen(request.deadlineAt) })}</span>
                     {request.body ? <p className="observation-card__body">{request.body}</p> : null}
                     <HandoffCard handoff={request.handoff} />
                     <AgentRequestActions request={request} viewer={viewer} />
@@ -356,32 +401,32 @@ export function WorkContextPage() {
           )}
         </section>
         <section className="work-context__section">
-          <h2>Audits</h2>
+          <h2>{t('graph.context.audits')}</h2>
           {bundle.audits.length === 0 ? (
-            <EmptyState size="inline" title="No audits" />
+            <EmptyState size="inline" title={t('graph.context.noAudits')} />
           ) : (
             <ul className="work-context__timeline">
               {bundle.audits.map((audit) => (
                 <li key={audit.id} id={`audit-${audit.id}`}>
-                  <strong>rev {audit.revision}</strong>
-                  <span>{audit.actorKind.toLowerCase()}</span>
+                  <strong>{t('graph.context.revision', { revision: audit.revision })}</strong>
+                  <span>{t(ACTOR_KIND_MESSAGE[audit.actorKind] ?? 'graph.context.actorKindHuman')}</span>
                   {audit.actor?.name || audit.actor?.email ? (
                     <span>{audit.actor.name ?? audit.actor.email}</span>
                   ) : null}
                   {audit.surface ? <span>{audit.surface}</span> : null}
                   {audit.reason ? <span>{audit.reason}</span> : null}
-                  {audit.claimGeneration != null ? <span>gen {audit.claimGeneration}</span> : null}
+                  {audit.claimGeneration != null ? <span>{t('graph.context.generation', { generation: audit.claimGeneration })}</span> : null}
                   <span className="observation-card__meta">{formatWhen(audit.createdAt)}</span>
                   {audit.receipt ? (
                     <details className="decision-receipt">
                       <summary>
-                        Receipt — claimed by {audit.receipt.actor.handle ? `@${audit.receipt.actor.handle}` : audit.receipt.actor.name}
-                        {audit.receipt.sessionId ? ` in session ${audit.receipt.sessionId}` : ''}
-                        {audit.receipt.runtime ? ` on ${audit.receipt.runtime}` : ''}
-                        {` at ${formatWhen(audit.receipt.createdAt)}`}
+                        {t('graph.context.receiptClaimedBy', { who: audit.receipt.actor.handle ? `@${audit.receipt.actor.handle}` : audit.receipt.actor.name ?? '' })}
+                        {audit.receipt.sessionId ? t('graph.context.receiptSession', { session: audit.receipt.sessionId }) : ''}
+                        {audit.receipt.runtime ? t('graph.context.receiptRuntime', { runtime: audit.receipt.runtime }) : ''}
+                        {t('graph.context.receiptAt', { when: formatWhen(audit.receipt.createdAt) })}
                       </summary>
                       <p className="decision-receipt__reasoning">{audit.receipt.reasoning}</p>
-                      {[['Relied on', audit.receipt.evidence], ['Read', audit.receipt.inputs]].map(([label, refs]) =>
+                      {[[t('graph.context.receiptReliedOn'), audit.receipt.evidence], [t('graph.context.receiptRead'), audit.receipt.inputs]].map(([label, refs]) =>
                         (refs as ReceiptReferenceSummary[]).length > 0 ? (
                           <div key={label as string} className="decision-receipt__refs">
                             <span className="observation-card__meta">{label as string}</span>
@@ -391,8 +436,8 @@ export function WorkContextPage() {
                                   <code>{ref.kind}</code> {ref.ref}
                                   {ref.version ? ` @ ${ref.version}` : ''}
                                   {ref.preserved ? null : (
-                                    <span className="decision-receipt__unpreserved" title="A bare pointer: what was seen at the time cannot be reconstructed from it.">
-                                      {' '}not preserved
+                                    <span className="decision-receipt__unpreserved" title={t('graph.context.notPreservedTitle')}>
+                                      {' '}{t('graph.context.notPreserved')}
                                     </span>
                                   )}
                                   {ref.excerpt ? <blockquote>{ref.excerpt}</blockquote> : null}
@@ -403,7 +448,7 @@ export function WorkContextPage() {
                         ) : null,
                       )}
                       <p className="observation-card__meta">
-                        This is the actor's own statement, saved at the time. It is not a verified account.
+                        {t('graph.context.receiptNote')}
                       </p>
                     </details>
                   ) : null}

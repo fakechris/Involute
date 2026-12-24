@@ -10,6 +10,8 @@ import { settings } from './settings';
 import { shell } from './shell';
 import { shortcuts } from './shortcuts';
 import { sla } from './sla';
+import { graph } from './graph';
+import { projects } from './projects';
 
 /**
  * The English catalog. It is the shape every other language follows: a
@@ -28,4 +30,6 @@ export const en = {
   ...auth,
   ...shortcuts,
   ...settings,
+  ...projects,
+  ...graph,
 };

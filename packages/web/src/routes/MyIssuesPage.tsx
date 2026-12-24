@@ -5,6 +5,7 @@ import { useSearchParams } from 'react-router-dom';
 import { BOARD_PAGE_QUERY } from '../board/queries';
 import type { BoardPageQueryData, BoardPageQueryVariables, IssueSummary, WorkflowStateType } from '../board/types';
 import { readStoredTeamKey } from '../board/utils';
+import { formatDuration, stateLabel, useT } from '../i18n';
 import { Select } from '../components/controls';
 import { PageBody, PageHeader, PageToolbar } from '../components/layout';
 import { IssueRow } from '../components/list';
@@ -15,18 +16,12 @@ import { useWorkFilters, WorkFilterBar, WORK_FILTER_KEYS } from '../components/W
 import { STATE_TYPE_LABEL } from '../components/graph/graph-colors';
 import { matchesProject, matchesWorkFilters, projectsFromCounts, useProjectParam, NO_REPOSITORY_OPTIONS } from './work-filter-match';
 
-function formatTimeAgo(date: string): string {
+function formatTimeAgo(date: string, justNow: string): string {
   const parsed = new Date(date).getTime();
   if (Number.isNaN(parsed)) return '—';
-  const seconds = Math.floor((Date.now() - parsed) / 1000);
-  if (seconds < 60) return 'just now';
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h`;
-  const days = Math.floor(hours / 24);
-  if (days < 30) return `${days}d`;
-  return `${Math.floor(days / 30)}mo`;
+  const elapsed = Date.now() - parsed;
+  if (elapsed < 60_000) return justNow;
+  return formatDuration(elapsed);
 }
 
 // Groups follow the workflow states by type, in the order work moves (INV-2120):
@@ -40,6 +35,7 @@ interface IssueGroup {
 
 export function MyIssuesPage() {
   const teamKey = readStoredTeamKey();
+  const t = useT();
   const [filterStateType, setFilterStateType] = useState<WorkflowStateType | ''>('');
   const [, setParams] = useSearchParams();
   const [project, setProject] = useProjectParam();
@@ -83,7 +79,7 @@ export function MyIssuesPage() {
   }, [allIssues, filterStateType, project, workFilters.filters]);
 
   const groups = useMemo<IssueGroup[]>(
-    () => GROUP_ORDER.map((type) => ({ label: STATE_TYPE_LABEL[type], items: myIssues.filter((issue) => issue.state.type === type) })),
+    () => GROUP_ORDER.map((type) => ({ label: stateLabel({ name: STATE_TYPE_LABEL[type], type }), items: myIssues.filter((issue) => issue.state.type === type) })),
     [myIssues],
   );
 
@@ -102,9 +98,9 @@ export function MyIssuesPage() {
 
   return (
     <div className="observation-page">
-      <PageHeader icon={<Avatar user={viewerUser} size={20} />} title="My Issues" count={loading || error ? undefined : myIssues.length} />
+      <PageHeader icon={<Avatar user={viewerUser} size={20} />} title={t('projects.myIssues.title')} count={loading || error ? undefined : myIssues.length} />
       <PageToolbar
-        aria-label="My issues filters"
+        aria-label={t('projects.myIssues.filters')}
         projects={
           <ProjectFilterCombobox
             projects={projects}
@@ -120,13 +116,13 @@ export function MyIssuesPage() {
             <WorkFilterBar {...workFilters} />
             <Select
               size="sm"
-              aria-label="Filter by state"
+              aria-label={t('projects.myIssues.filterByState')}
               value={filterStateType}
               onChange={(e) => setFilterStateType(e.target.value as WorkflowStateType | '')}
             >
-              <option value="">All states</option>
+              <option value="">{t('projects.myIssues.allStates')}</option>
               {GROUP_ORDER.map((type) => (
-                <option key={type} value={type}>{STATE_TYPE_LABEL[type]}</option>
+                <option key={type} value={type}>{stateLabel({ name: STATE_TYPE_LABEL[type], type })}</option>
               ))}
             </Select>
           </>
@@ -135,16 +131,16 @@ export function MyIssuesPage() {
 
       <PageBody width="full" padding={loading || error || myIssues.length === 0 ? 'default' : 'none'}>
         {loading ? (
-          <LoadingState>Loading issues…</LoadingState>
+          <LoadingState>{t('projects.myIssues.loading')}</LoadingState>
         ) : error ? (
-          <QueryErrorState title="Could not load your issues" onRetry={refetch} />
+          <QueryErrorState title={t('projects.myIssues.loadFailed')} onRetry={refetch} />
         ) : allIssues.length === 0 ? (
-          <EmptyState title="No issues assigned to you" body="Issues assigned to your account will appear here." />
+          <EmptyState title={t('projects.myIssues.emptyTitle')} body={t('projects.myIssues.emptyBody')} />
         ) : myIssues.length === 0 ? (
           <EmptyState
-            title="No issues match your filters"
-            body="Clear your filters to see all your assigned issues in this view."
-            action={<Btn variant="subtle" onClick={clearAllFilters}>Clear all filters</Btn>}
+            title={t('projects.myIssues.noMatchTitle')}
+            body={t('projects.myIssues.noMatchBody')}
+            action={<Btn variant="subtle" onClick={clearAllFilters}>{t('board.page.clearAllFilters')}</Btn>}
           />
         ) : (
           groups.map((g) =>
@@ -161,9 +157,9 @@ export function MyIssuesPage() {
                       issue={issue}
                       variant="divided"
                       open="drawer"
-                      openLabel={`Open issue ${issue.identifier}`}
+                      openLabel={t('projects.myIssues.openIssue', { identifier: issue.identifier })}
                       showState
-                      age={formatTimeAgo(issue.updatedAt)}
+                      age={formatTimeAgo(issue.updatedAt, t('projects.myIssues.justNow'))}
                     />
                   ))}
                 </ul>
