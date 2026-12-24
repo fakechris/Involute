@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { AnnotationModel, blurBlock, normalize, renderAnnotations, toImagePoint } from './annotations';
+import { AnnotationModel, blurBlock, COVER_COLOR, normalize, renderAnnotations, toImagePoint, wrapText } from './annotations';
 
 describe('AnnotationModel', () => {
   it('undoes and redoes, and a new change drops the undone future', () => {
@@ -32,6 +32,15 @@ describe('AnnotationModel', () => {
     model.add({ kind: 'blur', x: 100, y: 100, width: -40, height: -20 });
     expect(model.shapes[0]).toEqual({ kind: 'blur', x: 60, y: 80, width: 40, height: 20 });
     expect(normalize({ kind: 'arrow', x1: 9, y1: 9, x2: 0, y2: 0 })).toEqual({ kind: 'arrow', x1: 9, y1: 9, x2: 0, y2: 0 });
+  });
+
+  it('keeps pen strokes but not taps, and keeps a tap of the cover brush', () => {
+    const model = new AnnotationModel();
+    model.add({ kind: 'pen', points: [5, 5, 6, 6] });
+    expect(model.shapes).toEqual([]);
+    model.add({ kind: 'pen', points: [5, 5, 40, 6], color: '#30a46c' });
+    model.add({ kind: 'cover', points: [9, 9] });
+    expect(model.shapes.map((shape) => shape.kind)).toEqual(['pen', 'cover']);
   });
 
   it('keeps one element box, replaced on a new pick, and undoable', () => {
@@ -76,19 +85,33 @@ describe('geometry and rendering', () => {
         return true;
       },
     });
-    const image = { width: 100, height: 50 } as unknown as HTMLImageElement;
+    const image = { width: 1000, height: 500 } as unknown as HTMLImageElement;
     const pixelate = vi.fn(() => null);
     renderAnnotations(context as never, image, [
       { kind: 'rect', x: 1, y: 2, width: 3, height: 4 },
       { kind: 'blur', x: 5, y: 6, width: 7, height: 8 },
       { kind: 'element', x: 9, y: 9, width: 9, height: 9 },
       { kind: 'text', x: 1, y: 1, text: 'here' },
+      { kind: 'cover', points: [20, 30, 40, 50] },
     ], 2, pixelate);
-    expect(calls[0]).toBe('drawImage(0,0,100,50)');
+    expect(calls[0]).toBe('drawImage(0,0,1000,500)');
     expect(calls).toContain('strokeRect(1,2,3,4)');
     expect(calls).toContain('fillRect(5,6,7,8)');
     expect(calls).toContain('strokeRect(9,9,9,9)');
     expect(calls).toContain('fillText(1,1)');
     expect(pixelate).toHaveBeenCalledOnce();
+    expect(calls).toContain('moveTo(20,30)');
+    expect(calls).toContain('lineTo(40,50)');
+    // The last shape drawn is the cover: solid and thick.
+    expect(context).toMatchObject({ strokeStyle: COVER_COLOR, lineWidth: 64, lineCap: 'round' });
+    expect(COVER_COLOR).toMatch(/^#[0-9a-f]{6}$/); // no alpha
+  });
+
+  it('wraps a note at spaces, inside long words and Chinese, and at line breaks', () => {
+    const measure = (text: string) => text.length;
+    expect(wrapText('total is wrong here', 10, measure)).toEqual(['total is', 'wrong here']);
+    expect(wrapText('abcdefgh', 3, measure)).toEqual(['abc', 'def', 'gh']);
+    expect(wrapText('总价显示错误', 4, measure)).toEqual(['总价显示', '错误']);
+    expect(wrapText('one\ntwo', 10, measure)).toEqual(['one', 'two']);
   });
 });

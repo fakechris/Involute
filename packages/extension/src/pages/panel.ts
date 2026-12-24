@@ -29,8 +29,7 @@ const ui = {
   shotStatus: $<HTMLParagraphElement>('shot-status'),
   undo: $<HTMLButtonElement>('undo'),
   redo: $<HTMLButtonElement>('redo'),
-  textTool: $<HTMLLabelElement>('text-tool'),
-  annotationText: $<HTMLInputElement>('annotation-text'),
+  colors: $<HTMLDivElement>('colors'),
   pick: $<HTMLButtonElement>('pick'),
   retake: $<HTMLButtonElement>('retake'),
   larger: $<HTMLButtonElement>('larger'),
@@ -82,7 +81,7 @@ interface DraftForm {
   location: string;
 }
 
-const editor = new ScreenshotEditor(ui.canvas, () => ui.annotationText.value, () => {
+const editor = new ScreenshotEditor(ui.canvas, () => {
   refreshHistoryButtons();
   void saveDraft();
 });
@@ -439,8 +438,15 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('[data-tool]')
   button.addEventListener('click', () => {
     editor.tool = button.dataset.tool as typeof editor.tool;
     for (const other of document.querySelectorAll<HTMLButtonElement>('[data-tool]')) other.setAttribute('aria-pressed', String(other === button));
-    ui.textTool.hidden = editor.tool !== 'text';
-    if (editor.tool === 'text') ui.annotationText.focus();
+    // Invisible, not gone: the image must not move when the tool changes.
+    ui.colors.style.visibility = editor.tool === 'cover' || editor.tool === 'blur' ? 'hidden' : '';
+  });
+}
+for (const button of ui.colors.querySelectorAll<HTMLButtonElement>('[data-color]')) {
+  button.style.backgroundColor = button.dataset.color!;
+  button.addEventListener('click', () => {
+    editor.color = button.dataset.color!;
+    for (const other of ui.colors.querySelectorAll('[data-color]')) other.setAttribute('aria-pressed', String(other === button));
   });
 }
 ui.undo.addEventListener('click', () => editor.undo());

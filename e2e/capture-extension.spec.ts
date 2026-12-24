@@ -218,6 +218,37 @@ test.describe('Involute Capture extension', () => {
     await expect(panel.getByRole('button', { name: 'Redo' })).toBeEnabled();
     await panel.getByRole('button', { name: 'Redo' }).click();
 
+    // Circle something in green, type a note on the image, and cover the page heading.
+    const at = (x: number, y: number) => [canvas.x + (x / 1280) * canvas.width, canvas.y + (y / 800) * canvas.height] as const;
+    const stroke = async (points: Array<readonly [number, number]>) => {
+      await panel.mouse.move(...at(...points[0]!));
+      await panel.mouse.down();
+      for (const point of points.slice(1)) await panel.mouse.move(...at(...point), { steps: 4 });
+      await panel.mouse.up();
+    };
+    await panel.getByRole('button', { name: 'Pen', exact: true }).click();
+    await panel.getByRole('button', { name: 'Green' }).click();
+    await stroke(Array.from({ length: 13 }, (_, step) => [900 + 80 * Math.cos((step * Math.PI) / 6), 600 + 80 * Math.sin((step * Math.PI) / 6)] as const));
+    await panel.getByRole('button', { name: 'Text', exact: true }).click();
+    await panel.mouse.click(...at(500, 500));
+    await panel.getByLabel('Note text').fill('dropped');
+    await panel.getByLabel('Note text').press('Escape');
+    await panel.mouse.click(...at(500, 500));
+    await panel.getByLabel('Note text').fill('Too close');
+    await panel.getByLabel('Note text').press('Enter');
+    await expect(panel.getByLabel('Note text')).toHaveCount(0);
+    const middle = [box.x + 10, box.y + box.height / 2] as const;
+    await panel.getByRole('button', { name: 'Cover' }).click();
+    await stroke([middle, [middle[0] + 60, middle[1]]]);
+    // A blur over the cover must not bring back what is under it.
+    await panel.getByRole('button', { name: 'Blur' }).click();
+    await stroke([[middle[0] + 20, middle[1] - 6], [middle[0] + 50, middle[1] + 6]]);
+    const kinds = () => panel.evaluate(async () => {
+      const [draft] = Object.values(await chrome.storage.session.get(null)) as Array<{ annotations: { history: Array<Array<{ kind: string; text?: string; color?: string }>>; index: number } }>;
+      return draft!.annotations.history[draft!.annotations.index]!.map((shape) => [shape.kind, shape.text, shape.color].filter(Boolean).join(' '));
+    });
+    await expect.poll(kinds).toEqual(['element', 'rect #e5484d', 'pen #30a46c', 'text Too close #30a46c', 'cover', 'blur']);
+
     // "Open larger" opens the same draft in a tab: the screenshot, the annotations, the steps.
     await panel.getByLabel('Description').fill('The heading sits too close to the toolbar.');
     await panel.getByLabel('Description').blur();
@@ -325,6 +356,22 @@ test.describe('Involute Capture extension', () => {
     expect(png.ok()).toBe(true);
     const bytes = await png.body();
     expect(bytes.readUInt32BE(16)).toBe(issue.capture.viewport.width * issue.capture.viewport.dpr);
+    // Under the cover stroke (and the blur over it) every pixel is the brush's solid color; the circle is green.
+    const pixels = await panel.evaluate(async ({ png: data, x, y }) => {
+      const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+      const context = canvas.getContext('2d')!;
+      context.drawImage(bitmap, 0, 0);
+      const distinct = (sx: number, sy: number, width: number, height: number) => {
+        const { data: rgba } = context.getImageData(sx, sy, width, height);
+        const colors = new Set<string>();
+        for (let index = 0; index < rgba.length; index += 4) colors.add(rgba.slice(index, index + 4).join(','));
+        return [...colors];
+      };
+      return { covered: distinct(Math.round(x), Math.round(y) - 10, 60, 20), circle: distinct(975, 595, 10, 10) };
+    }, { png: bytes.toString('base64'), x: middle[0], y: middle[1] });
+    expect(pixels.covered).toEqual(['17,24,39,255']);
+    expect(pixels.circle).toContain('48,164,108,255');
     expect(issue.capture.element.selector).toBe(selector);
     expect(issue.capture.element.text).toContain('All issues');
     expect(issue.capture.element.box.width).toBeGreaterThan(0);

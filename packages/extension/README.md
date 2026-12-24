@@ -54,8 +54,10 @@ and takes a screenshot of the visible tab. Pressing it again while the panel is
 open retakes the screenshot and keeps the draft; after a report was filed it
 starts a new one.
 
-- **Annotate**: Box, Arrow, Text (type the text, then click where it goes),
-  Blur (pixelates a region), Undo / Redo (also ⌘/Ctrl+Z, ⇧⌘/Ctrl+Shift+Z).
+- **Annotate**: Pen (freehand, for circling things), Box, Arrow, Text (click the
+  image and type; Enter places the note, Shift+Enter starts a new line, Esc
+  cancels) — each in one of five colors; Cover (a thick solid brush: what it
+  hides is not in the uploaded picture), Blur (pixelates a region), Undo / Redo (also ⌘/Ctrl+Z, ⇧⌘/Ctrl+Shift+Z).
   **Open larger** opens the same editor in a tab. The PNG is exported at full
   resolution.
 - **Pick element**: hover the page, click the element (Esc cancels). Its
