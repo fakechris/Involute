@@ -105,11 +105,11 @@ async function collectPeople(
     }
   }
 
-  const unverified = [...people.values()].filter((person) => person.emailUnverified).length;
+  const unverified = [...people.values()].filter((person) => person.unverifiedEmail).length;
 
   if (unverified > 0) {
     warnings.push(
-      `${String(unverified)} person/people in department ${departmentId} have only a contact email, which Feishu does not verify, so they count as having no email. If your organisation controls that address, set FEISHU_TRUST_CONTACT_EMAIL=true.`,
+      `${String(unverified)} person/people in department ${departmentId} have only a contact email, which Feishu does not verify, so that address adds or links nobody. If your organisation controls that address, set FEISHU_TRUST_CONTACT_EMAIL=true.`,
     );
   }
 
@@ -122,5 +122,6 @@ async function collectPeople(
     // engine reports that rather than inventing an id.
     externalId: person.unionId,
     name: person.name,
+    unverifiedEmail: person.unverifiedEmail,
   }));
 }

@@ -285,7 +285,9 @@ invented.
 `--prune` removes the members a complete list no longer names. A reply that is
 cut short stops the sync before anything is written, and somebody who is listed
 but cannot be admitted (no email, or an id and an email that belong to two
-accounts) keeps the access they have.
+accounts) keeps the access they have. A contact address that is not trusted
+adds or links nobody, but `--prune` keeps the member it names. People whose
+Feishu identity is already linked follow their department by that identity.
 
 One workspace follows one Feishu organisation. The root is `0` in every
 organisation, so a mapping of `0` stays bound to its team even if the

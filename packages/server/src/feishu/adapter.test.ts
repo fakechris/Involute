@@ -18,11 +18,11 @@ function person(
     avatarUrl: null,
     departmentIds: [],
     email,
-    emailUnverified: false,
     name,
     openId: `ou-${name}`,
     title: null,
     unionId,
+    unverifiedEmail: null,
   };
 }
 
@@ -79,8 +79,8 @@ describe('the Feishu organisation adapter', () => {
       externalId: 'od-1',
       name: 'Core',
       people: [
-        { avatarUrl: null, email: 'ann@example.com', externalId: 'on-Ann', name: 'Ann' },
-        { avatarUrl: null, email: null, externalId: 'on-Bo', name: 'Bo' },
+        { avatarUrl: null, email: 'ann@example.com', externalId: 'on-Ann', name: 'Ann', unverifiedEmail: null },
+        { avatarUrl: null, email: null, externalId: 'on-Bo', name: 'Bo', unverifiedEmail: null },
       ],
       teamKey: 'CORE',
     });
@@ -118,12 +118,17 @@ describe('the Feishu organisation adapter', () => {
   it('says how many people have only an address Feishu does not verify', async () => {
     const client = fakeClient({
       departments: new Map([['od-1', department('od-1', 'Core')]]),
-      users: new Map([['od-1', [{ ...person('Ann', null), emailUnverified: true }, person('Bo', null)]]]),
+      users: new Map([['od-1', [{ ...person('Ann', null), unverifiedEmail: 'ann@example.com' }, person('Bo', null)]]]),
     });
 
     const { input, warnings } = await collectFeishuOrganization(client, [{ departmentId: 'od-1', teamKey: 'CORE' }]);
 
-    expect(input.groups[0]?.people).toHaveLength(2);
+    // The address goes along, marked as unverified: the engine admits nobody by
+    // it, but does not take the person for somebody who left.
+    expect(input.groups[0]?.people).toMatchObject([
+      { email: null, name: 'Ann', unverifiedEmail: 'ann@example.com' },
+      { email: null, name: 'Bo', unverifiedEmail: null },
+    ]);
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toMatch(/^1 person/);
     expect(warnings[0]).toMatch(/FEISHU_TRUST_CONTACT_EMAIL=true/);
