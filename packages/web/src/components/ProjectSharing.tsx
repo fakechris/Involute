@@ -8,6 +8,7 @@ import {
 } from '../board/queries';
 import { Select, TextInput } from './controls';
 import { Btn } from './Primitives';
+import { useT } from '../i18n';
 
 type ShareRole = 'VIEWER' | 'EDITOR';
 
@@ -33,9 +34,9 @@ interface MutationResult {
   message?: string | null;
 }
 
-const ROLE_COPY: Record<ShareRole, string> = {
-  VIEWER: 'Can view',
-  EDITOR: 'Can edit',
+const ROLE_COPY: Record<ShareRole, 'projects.sharing.roleViewer' | 'projects.sharing.roleEditor'> = {
+  VIEWER: 'projects.sharing.roleViewer',
+  EDITOR: 'projects.sharing.roleEditor',
 };
 
 function displayName(user: ShareUser): string {
@@ -61,6 +62,7 @@ export function ProjectSharing({
   const { data, refetch } = useQuery<ProjectSharesData>(PROJECT_SHARES_QUERY, { variables: { id: projectId } });
   const [runUpsert] = useMutation<{ workShareUpsert: MutationResult }>(WORK_SHARE_UPSERT_MUTATION);
   const [runRemove] = useMutation<{ workShareRemove: MutationResult }>(WORK_SHARE_REMOVE_MUTATION);
+  const t = useT();
 
   const [userId, setUserId] = useState('');
   const [role, setRole] = useState<ShareRole>('VIEWER');
@@ -87,13 +89,13 @@ export function ProjectSharing({
       const result = await action();
       const payload = result.data?.[key];
       if (!payload?.success) {
-        setError(payload?.message ?? 'The server refused the change.');
+        setError(payload?.message ?? t('projects.sharing.refused'));
         return false;
       }
       await refetch();
       return true;
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Could not change the share.');
+      setError(caught instanceof Error ? caught.message : t('projects.sharing.changeFailed'));
       return false;
     } finally {
       setPending(false);
@@ -110,15 +112,14 @@ export function ProjectSharing({
   }
 
   return (
-    <section className="project-sharing" aria-label="Sharing">
-      <h2 className="project-sharing__title">Sharing</h2>
+    <section className="project-sharing" aria-label={t('projects.sharing.aria')}>
+      <h2 className="project-sharing__title">{t('projects.sharing.title')}</h2>
       <p className="project-sharing__hint">
-        People and agents added here see this project, everything it contains and the team&apos;s
-        issues on its repository — nothing else in the team. Editors can also update those issues.
+        {t('projects.sharing.hint')}
       </p>
 
       <div className="project-sharing__link">
-        <TextInput readOnly aria-label="Share link" value={shareUrl} className="control-grow" />
+        <TextInput readOnly aria-label={t('projects.sharing.link')} value={shareUrl} className="control-grow" />
         <Btn
           variant="subtle"
           size="md"
@@ -127,23 +128,23 @@ export function ProjectSharing({
             setCopied(true);
           }}
         >
-          {copied ? 'Copied' : 'Copy link'}
+          {copied ? t('projects.sharing.copied') : t('projects.sharing.copyLink')}
         </Btn>
       </div>
 
       {shares.length === 0 ? (
-        <p className="project-sharing__empty">Not shared with anyone outside the team.</p>
+        <p className="project-sharing__empty">{t('projects.sharing.empty')}</p>
       ) : (
         <ul className="project-sharing__list">
           {shares.map((share) => (
             <li key={share.id} className="project-sharing__row">
               <span className="project-sharing__who">
                 {displayName(share.user)}
-                {share.user.actorKind === 'AGENT' ? <span className="actor-badge__kind"> AGENT</span> : null}
+                {share.user.actorKind === 'AGENT' ? <span className="actor-badge__kind"> {t('projects.sharing.agentBadge')}</span> : null}
               </span>
               <Select
                 size="sm"
-                aria-label={`Role for ${displayName(share.user)}`}
+                aria-label={t('projects.sharing.roleFor', { name: displayName(share.user) })}
                 value={share.role}
                 disabled={pending}
                 onChange={(event) => void run(
@@ -151,8 +152,8 @@ export function ProjectSharing({
                   'workShareUpsert',
                 )}
               >
-                <option value="VIEWER">{ROLE_COPY.VIEWER}</option>
-                <option value="EDITOR">{ROLE_COPY.EDITOR}</option>
+                <option value="VIEWER">{t(ROLE_COPY.VIEWER)}</option>
+                <option value="EDITOR">{t(ROLE_COPY.EDITOR)}</option>
               </Select>
               <Btn
                 variant="ghost"
@@ -163,7 +164,7 @@ export function ProjectSharing({
                   'workShareRemove',
                 )}
               >
-                Remove
+                {t('projects.sharing.remove')}
               </Btn>
             </li>
           ))}
@@ -171,20 +172,20 @@ export function ProjectSharing({
       )}
 
       <div className="project-sharing__add">
-        <Select aria-label="Share with" value={userId} className="control-grow" onChange={(event) => setUserId(event.target.value)}>
-          <option value="">Choose a person or agent</option>
+        <Select aria-label={t('projects.sharing.shareWith')} value={userId} className="control-grow" onChange={(event) => setUserId(event.target.value)}>
+          <option value="">{t('projects.sharing.choosePerson')}</option>
           {candidates.map((user) => (
             <option key={user.id} value={user.id}>
-              {displayName(user)}{user.actorKind === 'AGENT' ? ' · agent' : ''}
+              {displayName(user)}{user.actorKind === 'AGENT' ? t('projects.sharing.agentSuffix') : ''}
             </option>
           ))}
         </Select>
-        <Select aria-label="Share role" value={role} onChange={(event) => setRole(event.target.value as ShareRole)}>
-          <option value="VIEWER">{ROLE_COPY.VIEWER}</option>
-          <option value="EDITOR">{ROLE_COPY.EDITOR}</option>
+        <Select aria-label={t('projects.sharing.shareRole')} value={role} onChange={(event) => setRole(event.target.value as ShareRole)}>
+          <option value="VIEWER">{t(ROLE_COPY.VIEWER)}</option>
+          <option value="EDITOR">{t(ROLE_COPY.EDITOR)}</option>
         </Select>
         <Btn variant="accent" size="md" disabled={!userId || pending} onClick={() => void add()}>
-          Share
+          {t('projects.sharing.share')}
         </Btn>
       </div>
 

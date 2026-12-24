@@ -12,6 +12,7 @@ import {
 
 import { useAuthenticationFailure } from '../lib/apollo';
 import { loadErrorMessage } from '../lib/load-errors';
+import { useT, type Translate } from '../i18n';
 import type { PullRequestLink } from '../board/types';
 import type { WorkEvidenceSummary } from '../work/types';
 import { extraImageHosts } from '../image-hosts';
@@ -88,10 +89,10 @@ function isPrUrl(url: string): boolean {
 }
 
 /** A recognisable name for where an outside link points. */
-export function linkSource(url: string): string {
-  if (url.startsWith('file:')) return 'Local file';
+export function linkSource(url: string, t: Translate): string {
+  if (url.startsWith('file:')) return t('misc.links.localFile');
   const host = hostOf(url);
-  if (!host) return 'Link';
+  if (!host) return t('misc.links.link');
   if (host.includes('sentry')) return 'Sentry';
   if (host.includes('grafana')) return 'Grafana';
   if (host.includes('datadog')) return 'Datadog';
@@ -129,11 +130,12 @@ function runIdentity(repository: string | null, work: LinkWork): CodeHostIdentit
 }
 
 export function WorkLinks({ workId }: { workId: string }) {
+  const t = useT();
   // GitHub adds evidence while the page is open (INV-1703): read again every minute and on every visit.
   // Not while the session has ended (INV-2146): the poll would only be refused.
   const sessionEnded = useAuthenticationFailure();
   const { data, error } = useQuery<WorkLinksData, { id: string }>(WORK_LINKS_QUERY, { variables: { id: workId }, fetchPolicy: 'cache-and-network', pollInterval: sessionEnded ? 0 : 60_000 });
-  if (error) return <p role="alert">{loadErrorMessage(error, `Commits and links could not be loaded: ${error.message}`, 'Commits and links')}</p>;
+  if (error) return <p role="alert">{loadErrorMessage(error, t('misc.links.loadFailed', { message: error.message }), t('misc.links.section'))}</p>;
   const context = data?.workContext;
   if (!context) return null;
 
@@ -151,11 +153,11 @@ export function WorkLinks({ workId }: { workId: string }) {
   const codeEvidence = evidence.filter((item) => isCodeHost(item.url, workHost) && !isPrUrl(item.url));
   const outside = [
     ...evidence.filter((item) => !isCodeHost(item.url, workHost)).map((item) => ({ key: item.id, url: item.url, summary: item.summary, evidence: item })),
-    ...runs.filter((run) => run.externalUrl && !isCodeHost(run.externalUrl, workHost)).map((run) => ({ key: `run-${run.id}`, url: run.externalUrl!, summary: `${run.publicId} external URL`, evidence: null })),
+    ...runs.filter((run) => run.externalUrl && !isCodeHost(run.externalUrl, workHost)).map((run) => ({ key: `run-${run.id}`, url: run.externalUrl!, summary: t('misc.links.externalUrl', { id: run.publicId }), evidence: null })),
   ];
   const groups = new Map<string, typeof outside>();
   for (const link of outside) {
-    const source = linkSource(link.url);
+    const source = linkSource(link.url, t);
     groups.set(source, [...(groups.get(source) ?? []), link]);
   }
   // Every run is a delivery worth showing: a run that recorded no commit is
@@ -165,16 +167,16 @@ export function WorkLinks({ workId }: { workId: string }) {
   const total = pullRequests.length + linkedRuns.length + codeEvidence.length + outside.length;
 
   return (
-    <div className="issue-panel__section" aria-label="Commits & links" role="region">
-      <h2>Commits & links · {total}</h2>
+    <div className="issue-panel__section" aria-label={t('misc.links.regionLabel')} role="region">
+      <h2>{t('misc.links.title', { count: total })}</h2>
       {total === 0 ? (
         <p className="observation-hint">
-          No commit, pull request or link recorded yet{context.work.repository ? ` for ${context.work.repository}` : ''}. Every run and every piece of evidence attached to the work show here.
+          {context.work.repository ? t('misc.links.emptyFor', { repository: context.work.repository }) : t('misc.links.empty')}
         </p>
       ) : null}
       {pullRequests.length ? <PullRequestList pullRequests={pullRequests} repository={work.repository} /> : null}
       {linkedRuns.length || codeEvidence.length ? (
-        <ul className="issue-children" role="list" aria-label="Code">
+        <ul className="issue-children" role="list" aria-label={t('misc.links.codeLabel')}>
           {linkedRuns.map((run) => {
             const repository = run.repository ?? work.repository;
             const identity = runIdentity(repository, work);
@@ -185,20 +187,20 @@ export function WorkLinks({ workId }: { workId: string }) {
                 <span className="observation-card__meta">{run.status.toLowerCase()}</span>
                 {run.commitSha ? (
                   identity ? (
-                    <a className="external-link mono" href={commitUrl(identity, run.commitSha)} target="_blank" rel="noreferrer" title={`Commit ${run.commitSha} on ${product}`}>
+                    <a className="external-link mono" href={commitUrl(identity, run.commitSha)} target="_blank" rel="noreferrer" title={t('misc.links.commitTitle', { sha: run.commitSha, product })}>
                       <IcoCommit size={12} className="external-link__icon" />
-                      commit {run.commitSha.slice(0, 7)}
+                      {t('misc.links.commit', { sha: run.commitSha.slice(0, 7) })}
                       <IcoExternal size={11} className="external-link__arrow" />
                     </a>
                   ) : (
-                    <span className="mono" title={run.commitSha}>commit {run.commitSha.slice(0, 7)}</span>
+                    <span className="mono" title={run.commitSha}>{t('misc.links.commit', { sha: run.commitSha.slice(0, 7) })}</span>
                   )
                 ) : null}
                 {run.externalUrl && isCodeHost(run.externalUrl, workHost) ? <Href url={run.externalUrl} workHost={workHost}>{run.externalUrl}</Href> : null}
                 {!run.commitSha && run.noCommitReason ? (
-                  <span className="observation-card__meta" title={run.noCommitReason}>No commit: {run.noCommitReason}</span>
+                  <span className="observation-card__meta" title={run.noCommitReason}>{t('misc.links.noCommit', { reason: run.noCommitReason })}</span>
                 ) : !run.commitSha && !run.externalUrl ? (
-                  <span className="observation-card__meta" title="This delivery named no commit and no link.">no commit recorded</span>
+                  <span className="observation-card__meta" title={t('misc.links.noCommitTitle')}>{t('misc.links.noCommitRecorded')}</span>
                 ) : null}
               </li>
             );

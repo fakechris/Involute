@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { ISSUE_TIMELINE_QUERY, ISSUE_TIMELINE_STAR_MUTATION, ISSUE_TIMELINE_UNSTAR_MUTATION } from '../board/queries';
 import type { CommentSummary } from '../board/types';
+import { useT } from '../i18n';
 import { IcoLabel } from './Icons';
 import { EmptyState } from './status';
 import { WorkReferenceText } from './WorkReference';
@@ -77,6 +78,7 @@ export function IssueTimeline({
   const [runStar] = useMutation<{ issueTimelineStar: StarPayload }, StarVariables>(ISSUE_TIMELINE_STAR_MUTATION);
   const [runUnstar] = useMutation<{ issueTimelineUnstar: StarPayload }, StarVariables>(ISSUE_TIMELINE_UNSTAR_MUTATION);
   const [starredOnly, setStarredOnly] = useState(false);
+  const t = useT();
   // What this person just starred or unstarred, until the server timeline catches up.
   const [overrides, setOverrides] = useState<Record<string, boolean>>({});
   const [error, setError] = useState<string | null>(null);
@@ -115,13 +117,13 @@ export function IssueTimeline({
         : (await runUnstar({ variables })).data?.issueTimelineUnstar;
       if (!payload?.success) {
         setOverrides((current) => ({ ...current, [key]: !next }));
-        setError(payload?.message ?? 'The star could not be saved.');
+        setError(payload?.message ?? t('graph.activity.saveFailed'));
         return;
       }
       void refetch?.();
     } catch (failure) {
       setOverrides((current) => ({ ...current, [key]: !next }));
-      setError(failure instanceof Error ? failure.message : 'The star could not be saved.');
+      setError(failure instanceof Error ? failure.message : t('graph.activity.saveFailed'));
     }
   }
 
@@ -131,9 +133,9 @@ export function IssueTimeline({
       <button
         type="button"
         className={`issue-timeline__star${starred ? ' issue-timeline__star--on' : ''}`}
-        aria-label={starred ? 'Remove star' : 'Star as key event'}
+        aria-label={starred ? t('graph.activity.removeStar') : t('graph.activity.starAsKeyEvent')}
         aria-pressed={starred}
-        title={starred ? 'Remove star' : 'Star as key event'}
+        title={starred ? t('graph.activity.removeStar') : t('graph.activity.starAsKeyEvent')}
         onClick={() => void toggleStar(key)}
       >
         {starred ? '★' : '☆'}
@@ -144,20 +146,20 @@ export function IssueTimeline({
   return (
     <div className="issue-panel__activity-section">
       <div className="issue-panel__activity-header issue-timeline__header">
-        <span>Activity</span>
+        <span>{t('graph.activity.activity')}</span>
         <button
           type="button"
           className="issue-timeline__filter"
           aria-pressed={starredOnly}
           onClick={() => setStarredOnly((current) => !current)}
         >
-          Key events only
+          {t('graph.activity.keyEventsOnly')}
         </button>
       </div>
       {error ? <div role="alert" className="issue-timeline__error">{error}</div> : null}
-      <div className="issue-activity" aria-label="Issue activity">
+      <div className="issue-activity" aria-label={t('graph.activity.aria')}>
         {visible.length === 0 && starredOnly ? (
-          <EmptyState size="inline" title="No key events yet. Star an entry to mark it." />
+          <EmptyState size="inline" title={t('graph.activity.empty')} />
         ) : null}
         {visible.map((row) =>
           row.type === 'comment' ? (
@@ -180,7 +182,7 @@ export function IssueTimeline({
                 {row.entry.url ? (
                   <>
                     {' '}
-                    <a href={row.entry.url} target="_blank" rel="noreferrer">link</a>
+                    <a href={row.entry.url} target="_blank" rel="noreferrer">{t('graph.activity.link')}</a>
                   </>
                 ) : null}
               </span>
@@ -190,7 +192,7 @@ export function IssueTimeline({
           ),
         )}
       </div>
-      {data?.issueTimeline?.truncated ? <EmptyState size="inline" title="Older entries are not shown." /> : null}
+      {data?.issueTimeline?.truncated ? <EmptyState size="inline" title={t('graph.activity.truncated')} /> : null}
     </div>
   );
 }

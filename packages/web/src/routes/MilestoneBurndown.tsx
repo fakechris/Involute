@@ -3,6 +3,7 @@ import { useApolloClient } from '@apollo/client/react';
 import { useEffect, useMemo, useState } from 'react';
 
 import { loadErrorMessage } from '../lib/load-errors';
+import { Message, useT } from '../i18n';
 import { Field, Select } from '../components/controls';
 import { DataTable } from '../components/DataTable';
 import { Btn } from '../components/Primitives';
@@ -58,6 +59,7 @@ export function burndownWindow(start: string, end: string) {
 }
 
 function Chart({ points }: { points: Point[] }) {
+  const t = useT();
   const max = Math.max(1, ...points.flatMap(point => [point.scope ?? 0, point.remaining ?? 0]));
   const x = (index: number) => points.length === 1 ? 398 : 48 + index * 700 / Math.max(1, points.length - 1);
   const y = (value: number) => 230 - value / max * 200;
@@ -74,7 +76,7 @@ function Chart({ points }: { points: Point[] }) {
     return result;
   }
   return (
-    <svg className="burndown-chart" viewBox="0 0 800 275" role="img" aria-label="Milestone burndown: scope and remaining issue counts. Shaded days are unknown; see daily values below.">
+    <svg className="burndown-chart" viewBox="0 0 800 275" role="img" aria-label={t('projects.burndown.chartAria')}>
       {points.map((point, index) => point.scope === null || point.remaining === null ? (
         <rect key={point.date} className="burndown-chart__gap" x={index === 0 ? 48 : (x(index - 1) + x(index)) / 2} y="30" width={(index === points.length - 1 ? 748 : (x(index) + x(index + 1)) / 2) - (index === 0 ? 48 : (x(index - 1) + x(index)) / 2)} height="200" />
       ) : null)}
@@ -94,32 +96,53 @@ function Chart({ points }: { points: Point[] }) {
 }
 
 function BurndownValues({ data }: { data: BurndownResult }) {
+  const t = useT();
   const unknownDays = data.points.filter(point => point.scope === null || point.remaining === null).length;
+  const coverageStatus = data.coverage.status === 'FULL'
+    ? t('projects.burndown.coverageStatusFull')
+    : data.coverage.status === 'PARTIAL'
+      ? t('projects.burndown.coverageStatusPartial')
+      : t('projects.burndown.coverageStatusNone');
   return (
     <>
-      <p><WorkReference reference={data.milestone.identifier} /> · Definition {data.definitionVersion} · {data.window.from} – {data.window.to} inclusive · {data.window.timeZone}</p>
-      <p>Daily snapshots at the next midnight, end exclusive. Scope counts committed issues, excluding canceled; remaining also excludes completed. Counts are not effort or a forecast.</p>
-      <p><Badge tone={data.coverage.status === 'FULL' ? 'success' : 'warn'}>{data.coverage.status} history coverage</Badge>{' '}
-        {data.coverage.memberCount} candidate members · {data.coverage.unknownWorkCount} with unknown history · {data.coverage.backfilledEventCount} backfilled events
+      <p>
+        <Message
+          id="projects.burndown.summary"
+          values={{
+            reference: <WorkReference reference={data.milestone.identifier} />,
+            version: data.definitionVersion,
+            from: data.window.from,
+            to: data.window.to,
+            timeZone: data.window.timeZone,
+          }}
+        />
+      </p>
+      <p>{t('projects.burndown.method')}</p>
+      <p><Badge tone={data.coverage.status === 'FULL' ? 'success' : 'warn'}>{t('projects.burndown.coverage', { status: coverageStatus })}</Badge>{' '}
+        {t('projects.burndown.coverageMembers', {
+          members: data.coverage.memberCount,
+          unknown: data.coverage.unknownWorkCount,
+          backfilled: data.coverage.backfilledEventCount,
+        })}
       </p>
       {data.coverage.status !== 'FULL' || unknownDays > 0 ? (
-        <p>{unknownDays} unknown days. Shading and breaks mean unknown, not zero. Missing history and snapshots not reached yet are never interpolated.</p>
+        <p>{t('projects.burndown.unknownDays', { count: unknownDays })}</p>
       ) : null}
       {data.coverage.gaps.length ? (
-        <details><summary>History gaps ({data.coverage.gaps.length})</summary>
-          <ul>{data.coverage.gaps.map((gap, index) => <li key={index}>{gap.start ?? 'Unbounded start'} – {gap.end ?? 'Unbounded end'}: {gap.reason}</li>)}</ul>
+        <details><summary>{t('projects.burndown.historyGaps', { count: data.coverage.gaps.length })}</summary>
+          <ul>{data.coverage.gaps.map((gap, index) => <li key={index}>{gap.start ?? t('projects.burndown.unboundedStart')} – {gap.end ?? t('projects.burndown.unboundedEnd')}: {gap.reason}</li>)}</ul>
         </details>
       ) : null}
-      {data.emptyReason === 'NO_MEMBERS' ? <EmptyState size="inline" title="No milestone members in this window" /> : (
+      {data.emptyReason === 'NO_MEMBERS' ? <EmptyState size="inline" title={t('projects.burndown.noMembers')} /> : (
         <>
-          {data.emptyReason === 'NO_HISTORY' ? <EmptyState size="inline" title="No recorded scope history" body="Daily counts remain Unknown until history is available." /> : null}
-          <p className="burndown-legend"><span className="burndown-legend__scope">Scope (dashed)</span> · <span className="burndown-legend__remaining">Remaining (solid)</span> · Shading: Unknown</p>
+          {data.emptyReason === 'NO_HISTORY' ? <EmptyState size="inline" title={t('projects.burndown.noHistory')} body={t('projects.burndown.noHistoryBody')} /> : null}
+          <p className="burndown-legend"><span className="burndown-legend__scope">{t('projects.burndown.legendScope')}</span> · <span className="burndown-legend__remaining">{t('projects.burndown.legendRemaining')}</span> · {t('projects.burndown.legendShading')}</p>
           <Chart points={data.points} />
-          <details><summary>Daily values (text equivalent)</summary>
-            <DataTable label="Burndown daily values" rows={data.points} rowKey={point => point.date} columns={[
-              { key: 'date', header: 'Date (UTC)', render: point => point.date },
-              { key: 'scope', header: 'Scope', render: point => point.scope ?? 'Unknown' },
-              { key: 'remaining', header: 'Remaining', render: point => point.remaining ?? 'Unknown' },
+          <details><summary>{t('projects.burndown.dailyValues')}</summary>
+            <DataTable label={t('projects.burndown.tableLabel')} rows={data.points} rowKey={point => point.date} columns={[
+              { key: 'date', header: t('projects.burndown.columnDate'), render: point => point.date },
+              { key: 'scope', header: t('projects.burndown.columnScope'), render: point => point.scope ?? t('projects.burndown.unknown') },
+              { key: 'remaining', header: t('projects.burndown.columnRemaining'), render: point => point.remaining ?? t('projects.burndown.unknown') },
             ]} />
           </details>
         </>
@@ -130,6 +153,7 @@ function BurndownValues({ data }: { data: BurndownResult }) {
 
 export function MilestoneBurndown({ teamKey, repository, start, end }: { teamKey: string; repository: string; start: string; end: string }) {
   const client = useApolloClient();
+  const t = useT();
   const [milestones, setMilestones] = useState<Milestone[] | null>(null);
   const [listError, setListError] = useState('');
   const [selected, setSelected] = useState('');
@@ -164,7 +188,7 @@ export function MilestoneBurndown({ teamKey, repository, start, end }: { teamKey
           setMilestones(nodes);
           setSelected(previous => nodes.some(node => node.id === previous) ? previous : nodes[0]?.id ?? '');
         }
-      } catch (error) { if (active) setListError(loadErrorMessage(error) ?? 'Could not load milestones.'); }
+      } catch (error) { if (active) setListError(loadErrorMessage(error) ?? t('projects.burndown.milestonesLoadFailed')); }
     }
     void load();
     return () => { active = false; };
@@ -176,7 +200,7 @@ export function MilestoneBurndown({ teamKey, repository, start, end }: { teamKey
       .then(response => {
         if (!response.data) throw new Error('No burndown response.');
         if (active) setResult({ key: requestKey, data: response.data.milestoneBurndown });
-      }).catch((error: unknown) => { if (active) setResult({ key: requestKey, error: loadErrorMessage(error) ?? 'Could not load burndown.' }); });
+      }).catch((error: unknown) => { if (active) setResult({ key: requestKey, error: loadErrorMessage(error) ?? t('projects.burndown.loadFailedShort') }); });
     return () => { active = false; };
   }, [client, selected, variables, requestKey, attempt]);
   const current = result?.key === requestKey ? result : null;
@@ -186,21 +210,21 @@ export function MilestoneBurndown({ teamKey, repository, start, end }: { teamKey
     setAttempt(value => value + 1);
   }
   return (
-    <section aria-label="Burndown">
-      <h2>Burndown</h2>
-      <p>Daily UTC snapshots cover the calendar days touched by the selected latency window; latency above uses exact instants.</p>
-      {!window ? <EmptyState size="inline" title="Choose a valid delivery window" /> : listError ? (
-        <div role="alert"><EmptyState size="inline" title="Could not load burndown" body={listError} action={<Btn variant="subtle" onClick={retry}>Retry burndown</Btn>} /></div>
-      ) : !milestones ? <LoadingState>Loading milestones…</LoadingState> : milestones.length === 0 ? (
-        <EmptyState size="inline" title="No milestones in this project" body="Choose another project to view milestone burndown." />
+    <section aria-label={t('projects.burndown.aria')}>
+      <h2>{t('projects.burndown.title')}</h2>
+      <p>{t('projects.burndown.intro')}</p>
+      {!window ? <EmptyState size="inline" title={t('projects.burndown.windowInvalid')} /> : listError ? (
+        <div role="alert"><EmptyState size="inline" title={t('projects.burndown.loadFailed')} body={listError} action={<Btn variant="subtle" onClick={retry}>{t('projects.burndown.retry')}</Btn>} /></div>
+      ) : !milestones ? <LoadingState>{t('projects.cycles.loadingMilestones')}</LoadingState> : milestones.length === 0 ? (
+        <EmptyState size="inline" title={t('projects.burndown.emptyTitle')} body={t('projects.burndown.emptyBody')} />
       ) : (
         <>
-          <Field label="Burndown milestone"><Select value={selected} onChange={event => setSelected(event.target.value)}>
+          <Field label={t('projects.burndown.milestoneLabel')}><Select value={selected} onChange={event => setSelected(event.target.value)}>
             {milestones.map(milestone => <option key={milestone.id} value={milestone.id}>{milestone.identifier} · {milestone.title}</option>)}
           </Select></Field>
           {current?.error ? (
-            <div role="alert"><EmptyState size="inline" title="Could not load burndown" body={current.error} action={<Btn variant="subtle" onClick={retry}>Retry burndown</Btn>} /></div>
-          ) : current?.data ? <BurndownValues data={current.data} /> : <LoadingState>Loading burndown…</LoadingState>}
+            <div role="alert"><EmptyState size="inline" title={t('projects.burndown.loadFailed')} body={current.error} action={<Btn variant="subtle" onClick={retry}>{t('projects.burndown.retry')}</Btn>} /></div>
+          ) : current?.data ? <BurndownValues data={current.data} /> : <LoadingState>{t('projects.burndown.loading')}</LoadingState>}
         </>
       )}
     </section>

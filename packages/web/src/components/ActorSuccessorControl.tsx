@@ -3,6 +3,7 @@ import { useMutation, useQuery } from '@apollo/client/react';
 
 import { ACTOR_SET_SUCCESSOR_MUTATION, AGENT_OWNER_CANDIDATES_QUERY } from '../board/queries';
 import type { UserSummary } from '../board/types';
+import { useT } from '../i18n';
 import { Select } from './controls';
 import { InlineError } from './status';
 
@@ -23,6 +24,7 @@ export function ActorSuccessorControl({
 }) {
   const [successorId, setSuccessorId] = useState(actor.successorActor?.id ?? '');
   const [error, setError] = useState<string | null>(null);
+  const t = useT();
   const candidates = useQuery<CandidatesData>(AGENT_OWNER_CANDIDATES_QUERY);
   const [runSet, state] = useMutation<
     { actorSetSuccessor: { success: boolean; message?: string | null } },
@@ -39,20 +41,20 @@ export function ActorSuccessorControl({
       if (!result.data?.actorSetSuccessor.success) {
         // Refused: nothing changed, so show what is still set.
         setSuccessorId(previous);
-        setError(result.data?.actorSetSuccessor.message ?? 'Could not set the successor.');
+        setError(result.data?.actorSetSuccessor.message ?? t('admin.successor.failed'));
         return;
       }
       await onChanged?.();
     } catch {
-      setError('Could not set the successor.');
+      setError(t('admin.successor.failed'));
     }
   }
 
   return (
     <label className="field-stack">
-      <span>Successor</span>
-      <Select aria-label="Successor" value={successorId} disabled={state?.loading} onChange={(event) => void save(event.target.value)}>
-        <option value="">None declared</option>
+      <span>{t('admin.successor.label')}</span>
+      <Select aria-label={t('admin.successor.aria')} value={successorId} disabled={state?.loading} onChange={(event) => void save(event.target.value)}>
+        <option value="">{t('admin.successor.none')}</option>
         {options.map((user) => (
           <option key={user.id} value={user.id}>
             {user.name ?? user.email ?? user.id}

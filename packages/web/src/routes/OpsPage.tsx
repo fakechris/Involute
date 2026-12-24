@@ -6,6 +6,7 @@ import { loadErrorMessage } from '../lib/load-errors';
 import { PageBody, PageHeader } from '../components/layout';
 import { Btn } from '../components/Primitives';
 import { EmptyState, InlineError, LoadingState } from '../components/status';
+import { useT, type PlainMessageKey, type Translate } from '../i18n';
 
 import {
   IMPORT_BATCHES_QUERY,
@@ -43,6 +44,7 @@ function when(value: string | null | undefined): string {
  * asks why and lands on the ops audit at the bottom of the page.
  */
 export function OpsPage() {
+  const t = useT();
   // The server decides who is an admin; a refusal is shown as such.
   const { data, loading, error, refetch } = useQuery<OpsOverviewData>(OPS_OVERVIEW_QUERY);
   const forbidden = isForbidden(error);
@@ -56,9 +58,9 @@ export function OpsPage() {
   if (forbidden) {
     return (
       <div className="observation-page">
-        <PageHeader title="Operations" />
+        <PageHeader title={t('shell.nav.operations')} />
         <PageBody width="wide">
-          <EmptyState size="inline" title="Operations is for workspace admins." />
+          <EmptyState size="inline" title={t('ops.forbidden.body')} />
         </PageBody>
       </div>
     );
@@ -66,14 +68,14 @@ export function OpsPage() {
 
   return (
     <div className="observation-page">
-      <PageHeader title="Ops" hint="Sync, inbound queue, outbox, webhooks and traceability · admins only" />
+      <PageHeader title={t('ops.page.title')} hint={t('ops.page.hint')} />
       <PageBody width="wide" className="ops">
         {error ? (
           <div role="alert">
             <EmptyState
-              title="Could not load ops"
+              title={t('ops.error.title')}
               body={loadErrorMessage(error)}
-              action={<Btn variant="subtle" onClick={() => void refetch()}>Retry</Btn>}
+              action={<Btn variant="subtle" onClick={() => void refetch()}>{t('common.retry')}</Btn>}
             />
           </div>
         ) : loading && !overview ? (
@@ -81,12 +83,12 @@ export function OpsPage() {
         ) : overview ? (
           <>
             <section id="sync" className="work-context__section">
-              <h2>GitHub sync</h2>
+              <h2>{t('ops.sync.section')}</h2>
               {overview.watermarks.length === 0 ? (
-                <EmptyState size="inline" title="No repository has synced yet." />
+                <EmptyState size="inline" title={t('ops.sync.empty')} />
               ) : (
-                <table className="ops-table" aria-label="Sync watermarks">
-                  <thead><tr><th>Repository</th><th>Synced up to</th><th>Last run</th></tr></thead>
+                <table className="ops-table" aria-label={t('ops.sync.tableLabel')}>
+                  <thead><tr><th>{t('ops.sync.repository')}</th><th>{t('ops.sync.syncedUpTo')}</th><th>{t('ops.sync.lastRun')}</th></tr></thead>
                   <tbody>
                     {overview.watermarks.map((row) => (
                       <tr key={row.key}><td className="mono">{row.repository}</td><td>{when(row.watermark)}</td><td>{when(row.updatedAt)}</td></tr>
@@ -97,19 +99,19 @@ export function OpsPage() {
             </section>
 
             <section id="sync-dead-letters" className="work-context__section">
-              <h2>PRs that failed to sync</h2>
-              <p className="observation-hint">PRs that failed three times. Clearing one makes the next sync (within 10 minutes) retry it.</p>
+              <h2>{t('ops.deadLetters.section')}</h2>
+              <p className="observation-hint">{t('ops.deadLetters.hint')}</p>
               {overview.syncDeadLetters.length === 0 ? (
-                <EmptyState size="inline" title="None." />
+                <EmptyState size="inline" title={t('ops.empty.none')} />
               ) : (
                 <ul className="work-context__timeline">
                   {overview.syncDeadLetters.map((row) => (
                     <li key={row.id} className="observation-card">
                       <span className="mono">{row.repository} {row.itemRef}</span>
-                      <span>{row.attempts} attempts · last {when(row.lastFailedAt)}</span>
+                      <span>{t('ops.deadLetters.attempts', { count: row.attempts, when: when(row.lastFailedAt) })}</span>
                       <p className="observation-card__body mono">{row.error}</p>
                       <ReasonAction
-                        label="Clear and retry"
+                        labelKey="ops.action.clearAndRetry"
                         mutation={OPS_SYNC_DEAD_LETTER_CLEAR_MUTATION}
                         field="opsSyncDeadLetterClear"
                         variables={{ id: row.id }}
@@ -121,12 +123,12 @@ export function OpsPage() {
             </section>
 
             <section id="inbound" className="work-context__section">
-              <h2>Inbound GitHub deliveries</h2>
-              <p aria-label="Inbound counts">
+              <h2>{t('ops.inbound.section')}</h2>
+              <p aria-label={t('ops.inbound.countsLabel')}>
                 {overview.inbound.counts.length === 0
-                  ? 'No deliveries recorded.'
-                  : overview.inbound.counts.map((row) => `${row.status.toLowerCase()} ${row.count}`).join(' · ')}
-                {overview.inbound.oldestPendingAt ? ` · oldest waiting since ${when(overview.inbound.oldestPendingAt)}` : ''}
+                  ? t('ops.inbound.empty')
+                  : overview.inbound.counts.map((row) => t('ops.inbound.count', { status: row.status.toLowerCase(), count: row.count })).join(' · ')}
+                {overview.inbound.oldestPendingAt ? t('ops.inbound.oldestWaiting', { when: when(overview.inbound.oldestPendingAt) }) : ''}
               </p>
               {overview.inbound.dead.length === 0 ? null : (
                 <ul className="work-context__timeline">
@@ -134,17 +136,17 @@ export function OpsPage() {
                     <li key={row.id} className="observation-card">
                       <span className="mono">{row.repository}</span>
                       <span>{row.eventType} · {row.deliveryId}</span>
-                      <span>{row.attempts} attempts{row.lastErrorCode ? ` · ${row.lastErrorCode}` : ''}</span>
-                      <span className="observation-card__meta">received {when(row.receivedAt)}</span>
+                      <span>{t('ops.inbound.attempts', { count: row.attempts })}{row.lastErrorCode ? t('ops.inbound.errorCode', { code: row.lastErrorCode }) : ''}</span>
+                      <span className="observation-card__meta">{t('ops.inbound.received', { when: when(row.receivedAt) })}</span>
                       {row.replayable ? (
                         <ReasonAction
-                          label="Replay"
+                          labelKey="ops.action.replay"
                           mutation={OPS_INBOUND_REPLAY_MUTATION}
                           field="opsInboundReplay"
                           variables={{ id: row.id, expectedAttempts: row.attempts }}
                         />
                       ) : (
-                        <span className="observation-card__meta">payload compacted; cannot replay</span>
+                        <span className="observation-card__meta">{t('ops.inbound.compacted')}</span>
                       )}
                     </li>
                   ))}
@@ -153,13 +155,13 @@ export function OpsPage() {
             </section>
 
             <section id="outbox" className="work-context__section">
-              <h2>Outbox failures</h2>
-              <p className="observation-hint">Events not yet delivered that failed, newest first.</p>
+              <h2>{t('ops.outbox.section')}</h2>
+              <p className="observation-hint">{t('ops.outbox.hint')}</p>
               {overview.outboxFailures.length === 0 ? (
-                <EmptyState size="inline" title="None." />
+                <EmptyState size="inline" title={t('ops.empty.none')} />
               ) : (
-                <table className="ops-table" aria-label="Outbox failures">
-                  <thead><tr><th>Event</th><th>Attempts</th><th>Last error</th><th>Created</th><th>Stopped retrying</th></tr></thead>
+                <table className="ops-table" aria-label={t('ops.outbox.tableLabel')}>
+                  <thead><tr><th>{t('ops.outbox.event')}</th><th>{t('ops.outbox.attempts')}</th><th>{t('ops.outbox.lastError')}</th><th>{t('ops.outbox.created')}</th><th>{t('ops.outbox.stoppedRetrying')}</th></tr></thead>
                   <tbody>
                     {overview.outboxFailures.map((row) => (
                       <tr key={row.id}>
@@ -176,10 +178,10 @@ export function OpsPage() {
             </section>
 
             <section id="webhooks" className="work-context__section">
-              <h2>Webhooks</h2>
+              <h2>{t('ops.webhooks.section')}</h2>
               <WebhookCreateForm />
               {overview.webhooks.length === 0 ? (
-                <EmptyState size="inline" title="No subscriptions." />
+                <EmptyState size="inline" title={t('ops.webhooks.empty')} />
               ) : (
                 <ul className="work-context__timeline">
                   {overview.webhooks.map((webhook) => <WebhookRow key={webhook.id} webhook={webhook} />)}
@@ -188,27 +190,27 @@ export function OpsPage() {
             </section>
 
             <section id="traceability" className="work-context__section">
-              <h2>Traceability audit</h2>
+              <h2>{t('ops.trace.section')}</h2>
               <TraceabilityAudit />
             </section>
 
             <section id="import-batches" className="work-context__section">
-              <h2>Import batches</h2>
+              <h2>{t('ops.batches.section')}</h2>
               <ImportBatchesSection />
             </section>
 
             <section id="audit" className="work-context__section">
-              <h2>Ops audit</h2>
+              <h2>{t('ops.audit.section')}</h2>
               {overview.audits.length === 0 ? (
-                <EmptyState size="inline" title="No ops actions yet." />
+                <EmptyState size="inline" title={t('ops.audit.empty')} />
               ) : (
-                <ul className="work-context__timeline" aria-label="Ops audit">
+                <ul className="work-context__timeline" aria-label={t('ops.audit.listLabel')}>
                   {overview.audits.map((audit) => (
                     <li key={audit.id}>
                       <span className="mono">{audit.action}</span>
                       <span>{audit.subject}</span>
                       {audit.reason ? <span>“{audit.reason}”</span> : null}
-                      <span className="observation-card__meta">{audit.byActor?.name ?? 'system'} · {when(audit.createdAt)}</span>
+                      <span className="observation-card__meta">{audit.byActor?.name ?? t('ops.audit.system')} · {when(audit.createdAt)}</span>
                     </li>
                   ))}
                 </ul>
@@ -223,33 +225,35 @@ export function OpsPage() {
 
 /** A recovery action that asks why before it runs; the reason goes on the ops audit. */
 function ReasonAction({
-  label,
+  labelKey,
   mutation,
   field,
   variables,
 }: {
-  label: string;
+  labelKey: PlainMessageKey;
   mutation: typeof OPS_SYNC_DEAD_LETTER_CLEAR_MUTATION;
   field: 'opsSyncDeadLetterClear' | 'opsInboundReplay';
   variables: Record<string, unknown>;
 }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [run, state] = useMutation<Record<string, MutationResult>>(mutation, { refetchQueries: REFETCH });
+  const label = t(labelKey);
 
   async function submit() {
     setError(null);
     try {
       const result = (await run({ variables: { ...variables, reason: reason.trim() } })).data?.[field];
       if (!result?.success) {
-        setError(result?.message ?? `Could not ${label.toLowerCase()}.`);
+        setError(result?.message ?? t('ops.action.failed', { action: label.toLowerCase() }));
         return;
       }
       setOpen(false);
       setReason('');
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : `Could not ${label.toLowerCase()}.`);
+      setError(caught instanceof Error ? caught.message : t('ops.action.failed', { action: label.toLowerCase() }));
     }
   }
 
@@ -258,11 +262,11 @@ function ReasonAction({
   }
   return (
     <div className="request-actions">
-      <input aria-label={`Why: ${label}`} placeholder="Why (kept on the ops audit)" value={reason} onChange={(event) => setReason(event.target.value)} />
+      <input aria-label={t('ops.reason.aria', { label })} placeholder={t('ops.reason.placeholder')} value={reason} onChange={(event) => setReason(event.target.value)} />
       <button type="button" className="ui-action ui-action--accent" disabled={!reason.trim() || state?.loading} onClick={() => void submit()}>
         {label}
       </button>
-      <button type="button" className="ui-action" onClick={() => setOpen(false)}>Cancel</button>
+      <button type="button" className="ui-action" onClick={() => setOpen(false)}>{t('common.cancel')}</button>
       {error ? <InlineError>{error}</InlineError> : null}
     </div>
   );
@@ -273,6 +277,7 @@ function parseEventTypes(text: string): string[] {
 }
 
 function WebhookCreateForm() {
+  const t = useT();
   const [url, setUrl] = useState('');
   const [label, setLabel] = useState('');
   const [team, setTeam] = useState('');
@@ -300,7 +305,7 @@ function WebhookCreateForm() {
         })
       ).data?.webhookCreate;
       if (!result?.success) {
-        setError(result?.message ?? 'Could not add the webhook.');
+        setError(result?.message ?? t('ops.webhook.addFailed'));
         return;
       }
       setSecret(result.secret);
@@ -309,24 +314,24 @@ function WebhookCreateForm() {
       setEventTypes('');
       setAgent('');
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Could not add the webhook.');
+      setError(caught instanceof Error ? caught.message : t('ops.webhook.addFailed'));
     }
   }
 
   return (
-    <div className="request-actions" aria-label="Add a webhook">
-      <input aria-label="Webhook URL" placeholder="https://…" value={url} onChange={(event) => setUrl(event.target.value)} />
-      <input aria-label="Webhook label" placeholder="Label" value={label} onChange={(event) => setLabel(event.target.value)} />
-      <input aria-label="Webhook team" placeholder="Team key (blank: all teams)" value={team} onChange={(event) => setTeam(event.target.value)} />
-      <input aria-label="Webhook agent" placeholder="Agent handle (blank: not an agent's push channel)" value={agent} onChange={(event) => setAgent(event.target.value)} />
+    <div className="request-actions" aria-label={t('ops.webhook.formLabel')}>
+      <input aria-label={t('ops.webhook.urlAria')} placeholder={t('ops.webhook.urlPlaceholder')} value={url} onChange={(event) => setUrl(event.target.value)} />
+      <input aria-label={t('ops.webhook.labelAria')} placeholder={t('ops.webhook.labelPlaceholder')} value={label} onChange={(event) => setLabel(event.target.value)} />
+      <input aria-label={t('ops.webhook.teamAria')} placeholder={t('ops.webhook.teamPlaceholder')} value={team} onChange={(event) => setTeam(event.target.value)} />
+      <input aria-label={t('ops.webhook.agentAria')} placeholder={t('ops.webhook.agentPlaceholder')} value={agent} onChange={(event) => setAgent(event.target.value)} />
       <input
-        aria-label="Webhook events"
-        placeholder="Events, comma separated (blank: all)"
+        aria-label={t('ops.webhook.eventsAria')}
+        placeholder={t('ops.webhook.eventsPlaceholder')}
         value={eventTypes}
         onChange={(event) => setEventTypes(event.target.value)}
       />
       <button type="button" className="ui-action ui-action--accent" disabled={!url.trim() || state?.loading} onClick={() => void submit()}>
-        Add webhook
+        {t('ops.webhook.add')}
       </button>
       {secret ? <SecretOnce secret={secret} /> : null}
       {error ? <InlineError>{error}</InlineError> : null}
@@ -335,14 +340,16 @@ function WebhookCreateForm() {
 }
 
 function SecretOnce({ secret }: { secret: string }) {
+  const t = useT();
   return (
     <p role="status" className="ops-secret">
-      Signing secret, shown once — copy it now: <code>{secret}</code>
+      {t('ops.webhook.secret')} <code>{secret}</code>
     </p>
   );
 }
 
 function WebhookRow({ webhook }: { webhook: OpsWebhook }) {
+  const t = useT();
   const [events, setEvents] = useState(webhook.eventTypes.join(', '));
   const [secret, setSecret] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -365,24 +372,28 @@ function WebhookRow({ webhook }: { webhook: OpsWebhook }) {
   }
 
   const update = (input: Record<string, unknown>) =>
-    attempt(async () => (await runUpdate({ variables: { id: webhook.id, input } })).data?.webhookUpdate, 'Could not update the webhook.');
+    attempt(async () => (await runUpdate({ variables: { id: webhook.id, input } })).data?.webhookUpdate, t('ops.webhook.updateFailed'));
 
   return (
-    <li className="observation-card" aria-label={`Webhook ${webhook.label ?? webhook.url}`}>
-      <span>{webhook.label ?? 'Unlabelled'}</span>
+    <li className="observation-card" aria-label={t('ops.webhook.rowLabel', { label: webhook.label ?? webhook.url })}>
+      <span>{webhook.label ?? t('ops.webhook.unlabelled')}</span>
       <span className="mono">{webhook.url}</span>
-      <span>{webhook.teamId ? 'one team' : 'all teams'}</span>
-      {webhook.actorId ? <span>push channel for @{webhook.actorHandle ?? webhook.actorId}</span> : null}
+      <span>{webhook.teamId ? t('ops.webhook.oneTeam') : t('ops.webhook.allTeams')}</span>
+      {webhook.actorId ? <span>{t('ops.webhook.pushChannel', { handle: webhook.actorHandle ?? webhook.actorId })}</span> : null}
       <span className={webhook.enabled ? undefined : 'ops__disabled'}>
-        {webhook.enabled ? 'enabled' : `disabled${webhook.consecutiveFailures ? ` after ${webhook.consecutiveFailures} failures` : ''}`}
+        {webhook.enabled
+          ? t('ops.webhook.enabled')
+          : webhook.consecutiveFailures
+            ? t('ops.webhook.disabledAfter', { count: webhook.consecutiveFailures })
+            : t('ops.webhook.disabled')}
       </span>
       <div className="request-actions">
-        <input aria-label={`Events for ${webhook.url}`} placeholder="All events" value={events} onChange={(event) => setEvents(event.target.value)} />
+        <input aria-label={t('ops.webhook.eventsFor', { url: webhook.url })} placeholder={t('ops.webhook.allEvents')} value={events} onChange={(event) => setEvents(event.target.value)} />
         <button type="button" className="ui-action" disabled={updateState?.loading} onClick={() => void update({ eventTypes: parseEventTypes(events) })}>
-          Save events
+          {t('ops.webhook.saveEvents')}
         </button>
         <button type="button" className="ui-action" onClick={() => void update({ enabled: !webhook.enabled })}>
-          {webhook.enabled ? 'Disable' : 'Re-enable'}
+          {webhook.enabled ? t('ops.webhook.disable') : t('ops.webhook.enable')}
         </button>
         <button
           type="button"
@@ -392,20 +403,20 @@ function WebhookRow({ webhook }: { webhook: OpsWebhook }) {
               const result = (await runRotate({ variables: { id: webhook.id } })).data?.webhookRotateSecret;
               if (result?.success) setSecret(result.secret);
               return result;
-            }, 'Could not rotate the secret.')
+            }, t('ops.webhook.rotateFailed'))
           }
         >
-          Rotate secret
+          {t('ops.webhook.rotateSecret')}
         </button>
         <button
           type="button"
           className="ui-action"
           onClick={() => {
-            if (!window.confirm(`Delete the webhook to ${webhook.url}?`)) return;
-            void attempt(async () => (await runDelete({ variables: { id: webhook.id } })).data?.webhookDelete, 'Could not delete the webhook.');
+            if (!window.confirm(t('ops.webhook.deleteConfirm', { url: webhook.url }))) return;
+            void attempt(async () => (await runDelete({ variables: { id: webhook.id } })).data?.webhookDelete, t('ops.webhook.deleteFailed'));
           }}
         >
-          Delete webhook
+          {t('ops.webhook.delete')}
         </button>
       </div>
       {secret ? <SecretOnce secret={secret} /> : null}
@@ -414,15 +425,16 @@ function WebhookRow({ webhook }: { webhook: OpsWebhook }) {
   );
 }
 
-const ANOMALY_HELP: Record<string, string> = {
-  'no-identifier': 'No work reference: record it as evidence on the right item.',
-  'unknown-identifier': 'The referenced item does not exist: find the real one and record the PR there.',
-  'team-mismatch': 'The item belongs to another team: check the route or the reference.',
-  'project-mismatch': 'The alias claims a project the item is not in.',
-  'no-evidence': 'Merged but never recorded: attach the PR as evidence on the item.',
+const ANOMALY_HELP: Record<string, PlainMessageKey> = {
+  'no-identifier': 'ops.anomaly.noIdentifier',
+  'unknown-identifier': 'ops.anomaly.unknownIdentifier',
+  'team-mismatch': 'ops.anomaly.teamMismatch',
+  'project-mismatch': 'ops.anomaly.projectMismatch',
+  'no-evidence': 'ops.anomaly.noEvidence',
 };
 
 function TraceabilityAudit() {
+  const t = useT();
   const [days, setDays] = useState(7);
   const [runAudit, { data, loading, error }] = useLazyQuery<TraceabilityAuditData, { days: number }>(TRACEABILITY_AUDIT_QUERY, {
     fetchPolicy: 'network-only',
@@ -433,33 +445,33 @@ function TraceabilityAudit() {
     <div>
       <div className="request-actions">
         <label>
-          Merged in the last{' '}
+          {t('ops.trace.mergedInLast')}{' '}
           <input
-            aria-label="Days to audit"
+            aria-label={t('ops.trace.daysAria')}
             type="number"
             min={1}
             max={90}
             value={days}
             onChange={(event) => setDays(Math.min(90, Math.max(1, Number(event.target.value) || 1)))}
           />{' '}
-          days
+          {t('ops.trace.days')}
         </label>
         <button type="button" className="ui-action ui-action--accent" disabled={loading} onClick={() => void runAudit({ variables: { days } })}>
-          Run audit
+          {t('ops.trace.run')}
         </button>
       </div>
       {error ? <InlineError>{loadErrorMessage(error)}</InlineError> : null}
       {audit ? (
         <>
           <p role="status">
-            {audit.scannedPrCount} merged PRs in {audit.days} days · {audit.anomalies.length} to look at
+            {t('ops.trace.summary', { count: audit.scannedPrCount, days: audit.days, anomalies: audit.anomalies.length })}
           </p>
           {audit.repoErrors.map((repoError) => (
             <InlineError key={repoError.repository} role="none">
-              {repoError.repository} not scanned: {repoError.message}
+              {t('ops.trace.repoError', { repository: repoError.repository, message: repoError.message })}
             </InlineError>
           ))}
-          <ul className="work-context__timeline" aria-label="Traceability anomalies">
+          <ul className="work-context__timeline" aria-label={t('ops.trace.anomaliesLabel')}>
             {audit.anomalies.map((anomaly) => (
               <li key={`${anomaly.repository}#${anomaly.prNumber}-${anomaly.reason}`} className="observation-card">
                 <span className="mono">{anomaly.reason}</span>
@@ -468,7 +480,7 @@ function TraceabilityAudit() {
                 </a>
                 <span>{anomaly.prTitle}</span>
                 {anomaly.identifier ? <Link to={`/work/${anomaly.identifier}`}>{anomaly.identifier}</Link> : null}
-                <span className="observation-card__meta">{ANOMALY_HELP[anomaly.reason] ?? ''}</span>
+                <span className="observation-card__meta">{ANOMALY_HELP[anomaly.reason] ? t(ANOMALY_HELP[anomaly.reason]!) : ''}</span>
               </li>
             ))}
           </ul>
@@ -478,28 +490,29 @@ function TraceabilityAudit() {
   );
 }
 
-const BATCH_STATUS_LABEL: Record<string, string> = {
-  PENDING: 'Pending',
-  DRY_RUN: 'Dry run',
-  APPLIED: 'Applied',
-  ROLLED_BACK: 'Rolled back',
-  FAILED: 'Failed',
+const BATCH_STATUS_LABEL: Record<string, PlainMessageKey> = {
+  PENDING: 'ops.batches.status.pending',
+  DRY_RUN: 'ops.batches.status.dryRun',
+  APPLIED: 'ops.batches.status.applied',
+  ROLLED_BACK: 'ops.batches.status.rolledBack',
+  FAILED: 'ops.batches.status.failed',
 };
 
-function formatBatchSummary(summary: Record<string, unknown> | null): string {
+function formatBatchSummary(summary: Record<string, unknown> | null, t: Translate): string {
   if (!summary) return '—';
   const counts = summary.counts as Record<string, unknown> | undefined;
   const created = typeof counts?.issuesCreated === 'number' ? counts.issuesCreated : null;
   const updated = typeof counts?.issuesUpdated === 'number' ? counts.issuesUpdated : null;
   const warnings = Array.isArray(summary.warnings) ? summary.warnings.length : 0;
   const parts: string[] = [];
-  if (created !== null) parts.push(`${created} created`);
-  if (updated !== null && updated > 0) parts.push(`${updated} updated`);
-  if (warnings > 0) parts.push(`${warnings} warnings`);
-  return parts.length > 0 ? parts.join(' · ') : 'Recorded';
+  if (created !== null) parts.push(t('ops.batches.summary.created', { count: created }));
+  if (updated !== null && updated > 0) parts.push(t('ops.batches.summary.updated', { count: updated }));
+  if (warnings > 0) parts.push(t('ops.batches.summary.warnings', { count: warnings }));
+  return parts.length > 0 ? parts.join(' · ') : t('ops.batches.summary.recorded');
 }
 
 function ImportBatchesSection() {
+  const t = useT();
   const { data, loading, error, refetch } = useQuery<ImportBatchesData>(IMPORT_BATCHES_QUERY, {
     variables: { limit: 30 },
     fetchPolicy: 'network-only',
@@ -511,12 +524,12 @@ function ImportBatchesSection() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
 
-  if (loading && !data) return <LoadingState>Loading import batches…</LoadingState>;
+  if (loading && !data) return <LoadingState>{t('ops.batches.loading')}</LoadingState>;
   if (error) return <InlineError>{loadErrorMessage(error)}</InlineError>;
 
   const batches = data?.importBatches ?? [];
   if (batches.length === 0) {
-    return <EmptyState size="inline" title="No import batches yet." />;
+    return <EmptyState size="inline" title={t('ops.batches.empty')} />;
   }
 
   async function handleRollback(batchId: string) {
@@ -525,13 +538,13 @@ function ImportBatchesSection() {
     try {
       const result = (await runRollback({ variables: { batchId } })).data?.importBatchRollback;
       if (result?.success) {
-        setActionMessage(result.message ?? 'Batch rolled back.');
+        setActionMessage(result.message ?? t('ops.batches.rolledBack'));
         await refetch();
       } else {
-        setActionError(result?.message ?? 'Could not roll back batch.');
+        setActionError(result?.message ?? t('ops.batches.rollbackFailed'));
       }
     } catch (err) {
-      setActionError(loadErrorMessage(err) ?? 'Could not roll back batch.');
+      setActionError(loadErrorMessage(err) ?? t('ops.batches.rollbackFailed'));
     }
   }
 
@@ -539,14 +552,14 @@ function ImportBatchesSection() {
     <div>
       {actionError ? <InlineError>{actionError}</InlineError> : null}
       {actionMessage ? <p role="status">{actionMessage}</p> : null}
-      <table className="ops-table" aria-label="Import batches">
+      <table className="ops-table" aria-label={t('ops.batches.tableLabel')}>
         <thead>
           <tr>
-            <th>Source origin</th>
-            <th>Team</th>
-            <th>Status</th>
-            <th>Summary</th>
-            <th>Created</th>
+            <th>{t('ops.batches.sourceOrigin')}</th>
+            <th>{t('ops.batches.team')}</th>
+            <th>{t('ops.batches.status')}</th>
+            <th>{t('ops.batches.summary')}</th>
+            <th>{t('ops.batches.created')}</th>
             <th />
           </tr>
         </thead>
@@ -555,8 +568,8 @@ function ImportBatchesSection() {
             <tr key={batch.id}>
               <td className="mono">{batch.sourceOrigin}</td>
               <td className="mono">{batch.targetTeamKey}</td>
-              <td>{BATCH_STATUS_LABEL[batch.status] ?? batch.status}</td>
-              <td>{formatBatchSummary(batch.summary)}</td>
+              <td>{BATCH_STATUS_LABEL[batch.status] ? t(BATCH_STATUS_LABEL[batch.status]!) : batch.status}</td>
+              <td>{formatBatchSummary(batch.summary, t)}</td>
               <td>{when(batch.createdAt)}</td>
               <td>
                 {batch.status === 'APPLIED' ? (
@@ -566,7 +579,7 @@ function ImportBatchesSection() {
                     disabled={rollingBack}
                     onClick={() => void handleRollback(batch.id)}
                   >
-                    Roll back batch
+                    {t('ops.batches.rollback')}
                   </Btn>
                 ) : null}
               </td>
