@@ -408,8 +408,8 @@ export function ProjectsPage() {
               value={formProvider}
               onChange={(e) => setFormProvider(e.target.value === 'gitlab' ? 'gitlab' : 'github')}
             >
-              <option value="github">GitHub</option>
-              <option value="gitlab">GitLab</option>
+              <option value="github">{t('projects.dialog.providerGithub')}</option>
+              <option value="gitlab">{t('projects.dialog.providerGitlab')}</option>
             </Select>
           </Field>
           <Field
@@ -422,7 +422,9 @@ export function ProjectsPage() {
               aria-label={t('projects.dialog.repositoryHost')}
               value={formHost}
               onChange={(e) => setFormHost(e.target.value)}
-              placeholder={formProvider === 'gitlab' ? 'gitlab.example.com' : 'github.com'}
+              placeholder={formProvider === 'gitlab'
+                ? t('projects.dialog.repositoryHostPlaceholderGitlab')
+                : t('projects.dialog.repositoryHostPlaceholderGithub')}
             />
           </Field>
         </div>
@@ -462,7 +464,7 @@ export function ProjectsPage() {
             className="mono"
             value={formWebOrigins}
             onChange={(e) => setFormWebOrigins(e.target.value)}
-            placeholder="https://app.example.com, http://localhost:5173"
+            placeholder={t('projects.dialog.webOriginsPlaceholder')}
           />
         </Field>
         {dialogMode === 'edit' && selectedProjectId ? (
@@ -814,7 +816,7 @@ function ProjectMigrationFreezePanel({
               aria-label={t('projects.migration.targetUrl')}
               value={origin}
               onChange={(e) => setOrigin(e.target.value)}
-              placeholder="https://internal.example.com"
+              placeholder={t('projects.migration.targetUrlPlaceholder')}
             />
           </Field>
           <Field label={t('projects.migration.targetRoot')}>

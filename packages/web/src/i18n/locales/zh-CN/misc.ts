@@ -123,4 +123,39 @@ export const misc: Record<keyof typeof english, MessageTemplate> = {
 
   // The state a work item is in (components/StatusIcon.tsx).
   'misc.status.label': '状态：{{name}}',
+
+  // 动态铃铛（components/NotificationsBell.tsx）。
+  'misc.bell.activity': '动态',
+  'misc.bell.unreadTitle': '动态 · 未读',
+  'misc.bell.unreadAria': '动态，未读',
+  'misc.bell.open': '打开动态',
+  'misc.bell.markAllRead': '全部标为已读',
+  'misc.bell.empty': '还没有动态。等你决定的事在「需要你」里。',
+
+  // 交接卡（components/HandoffCard.tsx）。
+  'misc.handoff.aria': '交接卡',
+  'misc.handoff.baseCommit': '基准提交',
+  'misc.handoff.inputs': '输入',
+  'misc.handoff.allowed': '允许',
+  'misc.handoff.nothing': '无',
+  'misc.handoff.acceptance': '验收',
+  'misc.handoff.exceeded': '越界',
+  'misc.handoff.exceededNote': ' — 未经允许即上报',
+
+  // 向人请求信息（components/NeedInfoControl.tsx）。
+  'misc.needInfo.open': '请求信息',
+  'misc.needInfo.aria': '请求信息',
+  'misc.needInfo.whoAria': '谁来回答',
+  'misc.needInfo.chooseWho': '选择谁来回答',
+  'misc.needInfo.agentSuffix': '（智能体）',
+  'misc.needInfo.questionAria': '你想知道什么',
+  'misc.needInfo.questionPlaceholder': '你想知道什么？他们在这里的下一条评论就是回答。',
+  'misc.needInfo.ask': '提问',
+  'misc.needInfo.failed': '提问失败。',
+  'misc.needInfo.withdrawPrompt': '你为什么撤回别人的提问？',
+  'misc.needInfo.withdraw': '撤回提问',
+  'misc.needInfo.withdrawFailed': '撤回失败。',
+
+  // 拒绝提示（components/RefusalNotice.tsx）。
+  'misc.refusal.dismiss': '关闭',
 };

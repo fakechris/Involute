@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 
 import type { RefusalNext } from '../board/types';
+import { useT } from '../i18n';
 import { WorkReferenceText } from './WorkReference';
 
 /** A save the server refused, with its reason and the way to do it instead. */
@@ -46,6 +47,7 @@ export function RefusalNotice({
   onDismiss?: (() => void) | undefined;
   placement: 'floating' | 'panel';
 }) {
+  const t = useT();
   const className =
     placement === 'floating' ? 'page-notice page-notice--error page-notice--floating' : 'issue-panel__error';
   return (
@@ -59,7 +61,7 @@ export function RefusalNotice({
         </Link>
       ) : null}
       {onDismiss ? (
-        <button type="button" className="page-notice__dismiss" aria-label="Dismiss" onClick={onDismiss}>
+        <button type="button" className="page-notice__dismiss" aria-label={t('misc.refusal.dismiss')} onClick={onDismiss}>
           ×
         </button>
       ) : null}

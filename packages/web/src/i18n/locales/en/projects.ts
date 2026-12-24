@@ -46,6 +46,12 @@ export const projects = {
   'projects.dialog.repository': 'Repository',
   'projects.dialog.repositoryPlaceholderGitlab': 'group/project or repository URL',
   'projects.dialog.repositoryPlaceholderGithub': 'owner/name',
+  'projects.dialog.providerGithub': 'GitHub',
+  'projects.dialog.providerGitlab': 'GitLab',
+  'projects.dialog.repositoryHostPlaceholderGithub': 'github.com',
+  'projects.dialog.repositoryHostPlaceholderGitlab': 'gitlab.example.com',
+  'projects.dialog.webOriginsPlaceholder': 'https://app.example.com, http://localhost:5173',
+  'projects.migration.targetUrlPlaceholder': 'https://internal.example.com',
   'projects.dialog.alias': 'Reference alias',
   'projects.dialog.aliasPlaceholder': 'e.g. LUM',
   'projects.dialog.aliasHint':

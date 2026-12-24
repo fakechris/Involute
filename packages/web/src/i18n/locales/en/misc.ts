@@ -122,4 +122,39 @@ export const misc = {
 
   // The state a work item is in (components/StatusIcon.tsx).
   'misc.status.label': 'Status: {{name}}',
+
+  // The activity bell (components/NotificationsBell.tsx).
+  'misc.bell.activity': 'Activity',
+  'misc.bell.unreadTitle': 'Activity · unread',
+  'misc.bell.unreadAria': 'Activity, unread',
+  'misc.bell.open': 'Open Activity',
+  'misc.bell.markAllRead': 'Mark all read',
+  'misc.bell.empty': 'No activity yet. Decisions that wait for you are in Needs you.',
+
+  // The hand-off card a delegation carries (components/HandoffCard.tsx).
+  'misc.handoff.aria': 'Hand-off card',
+  'misc.handoff.baseCommit': 'Base commit',
+  'misc.handoff.inputs': 'Inputs',
+  'misc.handoff.allowed': 'Allowed',
+  'misc.handoff.nothing': 'nothing',
+  'misc.handoff.acceptance': 'Acceptance',
+  'misc.handoff.exceeded': 'Went beyond',
+  'misc.handoff.exceededNote': ' — reported without being allowed',
+
+  // Asking a person for information (components/NeedInfoControl.tsx).
+  'misc.needInfo.open': 'Ask for info',
+  'misc.needInfo.aria': 'Ask for info',
+  'misc.needInfo.whoAria': 'Who should answer',
+  'misc.needInfo.chooseWho': 'Choose who should answer',
+  'misc.needInfo.agentSuffix': ' (agent)',
+  'misc.needInfo.questionAria': 'What do you need to know',
+  'misc.needInfo.questionPlaceholder': 'What do you need to know? Their next comment here answers it.',
+  'misc.needInfo.ask': 'Ask',
+  'misc.needInfo.failed': 'Could not ask.',
+  'misc.needInfo.withdrawPrompt': "Why are you withdrawing someone else's question?",
+  'misc.needInfo.withdraw': 'Withdraw question',
+  'misc.needInfo.withdrawFailed': 'Could not withdraw it.',
+
+  // The refusal notice (components/RefusalNotice.tsx).
+  'misc.refusal.dismiss': 'Dismiss',
 } as const satisfies Record<string, MessageTemplate>;
