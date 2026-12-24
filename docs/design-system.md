@@ -144,7 +144,7 @@
     - 中文用全角标点；中文与字母、数字之间留一个空格。每种语言用自己的名字显示（English / 简体中文），当前语言下也找得到。
     - 新组件不写内联英文：`untranslated-baseline.json` 记录各文件现存的内联文本数，只降不升；三元表达式和 `&&` 里的字面量也算（`{busy ? 'Saving…' : 'Save'}` 是两条），浏览器对话框（`window.prompt` / `confirm` / `alert`）的文字也算。迁完一个文件，在同一个改动里用 `UPDATE_I18N_BASELINE=1` 调低基线。第 10 条的用词检查同时查两份语言包。
     - 棘轮看不见事件处理函数里的字面量（`setErrorMessage('Could not save.')`、`return 'Unassigned'`、默认参数 `placeholder = 'Filter…'`）。迁移一个文件时把它们一起找出来过一遍（检查方法：在文件里搜引号之间有两个以上英文单词的字符串），不要因为棘轮报 0 就以为迁完了。
-    - 出错时存消息键，渲染时再取词；不要在出错那一刻就翻译好存起来，否则之后切换语言，这条提示还是旧语言。服务端返回的原话照存。
+    - 出错时存消息键，渲染时再取词；不要在出错那一刻就翻译好存起来，否则之后切换语言，这条提示还是旧语言。服务端返回的原话照存（服务端按 `x-involute-locale` 用请求的语言生成文案，INV-3478；不带该头的调用仍是英文）。
     - `DialogShell` 的关闭按钮和遮罩名称默认取语言包（`common.close` / `common.closeNamed`），各页不必再传；只有在含义不同时才传自己的 `closeLabel`。`BulkActionBar` 的已选数量、「全选」「清除」和分组名同样默认取语言包（`common.selectedCount` / `common.selectAll` / `common.clear` / `common.bulkActions`）。
     - 界面发出的请求都带 `x-involute-locale`（`localeHeaders()`），服务端按它决定生成的文案用什么语言。Web 直接请求、自己应答预检的路由（`/auth/*` 这类）要放行这个头，否则浏览器在预检时就拒绝整个请求。
 

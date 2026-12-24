@@ -41,6 +41,7 @@ import {
   INCIDENT_REVIEW_NEEDS_RESOLVED_MESSAGE,
   INCIDENT_TIMES_NOT_INCIDENT_MESSAGE,
 } from './errors.js';
+import { publicMessage } from './i18n/index.js';
 import { assertActorCan, isAcceptStateType, sanitizeWorkTitle, validateAgentDescription } from './claim-service.js';
 import { assertNoWorkLinkCycle, syncContainsFromParentId } from './link-service.js';
 import { syncCommentMentions } from './mention-service.js';
@@ -458,7 +459,7 @@ export async function updateIssue(
             ? `${existingIssue.identifier} is part of delivery package ${root.identifier}: accept ${root.identifier} from In Review; that accepts every implementation unit together.`
             : `${existingIssue.identifier} is a delivery package: accept it from In Review; that checks every implementation unit together.`,
           // Straight to the package on In Review (INV-1535).
-          { next: { label: 'Go to In Review', path: `/in-review?focus=${encodeURIComponent(packageIdentifier)}` } },
+          { next: { label: publicMessage('next.goToInReview'), path: `/in-review?focus=${encodeURIComponent(packageIdentifier)}` } },
         );
       }
 

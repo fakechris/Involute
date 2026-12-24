@@ -4910,11 +4910,11 @@ const resolvers = {
     ) => {
       const first = args.first ?? 50;
       if (!Number.isInteger(first) || first < 1 || first > 200) throw createValidationError('Choose first between 1 and 200.');
-      const items = await loadAttention(context.prisma, context.viewer, buildReadableIssueWhere(context), { kinds: args.kinds, teamKey: args.teamKey });
+      const items = await loadAttention(context.prisma, context.viewer, buildReadableIssueWhere(context), { kinds: args.kinds, teamKey: args.teamKey }, new Date(), context.locale ?? 'en');
       return pageAttention(items, first, args.after ?? null);
     },
     attentionSummary: async (_parent: unknown, args: { teamKey?: string | null }, context: GraphQLContext) =>
-      summarizeAttention(await loadAttention(context.prisma, context.viewer, buildReadableIssueWhere(context), { teamKey: args.teamKey })),
+      summarizeAttention(await loadAttention(context.prisma, context.viewer, buildReadableIssueWhere(context), { teamKey: args.teamKey }, new Date(), context.locale ?? 'en')),
     workHygiene: async (
       _parent: unknown,
       args: { teamKey: string },

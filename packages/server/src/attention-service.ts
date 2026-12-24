@@ -5,6 +5,7 @@ import { BUG_LABEL_NAME } from './bug-report.js';
 import { currentTriager } from './bug-triage.js';
 import { isAmendmentStale } from './contract-amendment.js';
 import { createValidationError } from './errors.js';
+import { serverTranslate, type ServerLocale } from './i18n/index.js';
 import { WEBHOOK_AUTO_DISABLE_THRESHOLD } from './event-outbox.js';
 import { loadReviewWaits } from './review-wait.js';
 
@@ -103,6 +104,8 @@ type Viewer = Pick<User, 'actorKind' | 'globalRole' | 'id'>;
 export interface Scope {
   now: Date;
   viewer: Viewer;
+  /** The language the reasons are written in (INV-3478); English unless the request says otherwise. */
+  locale: ServerLocale;
   /** Readability (team membership and project shares); undefined = no restriction. */
   readable: Prisma.IssueWhereInput | undefined;
   teamKey: string | null;
@@ -138,7 +141,7 @@ async function scheduleMisses(prisma: DatabaseClient, scope: Scope): Promise<Att
       schedule.id,
       schedule.workId,
       schedule.lastFiredAt ?? schedule.updatedAt,
-      `${schedule.missedRounds} scheduled runs of ${schedule.work.identifier} did not start. Pause the schedule or start the agent.`,
+      serverTranslate(scope.locale, 'attention.scheduleMissed', { count: schedule.missedRounds, identifier: schedule.work.identifier }),
       ['OPEN'],
     ),
   );
@@ -150,10 +153,13 @@ export async function loadAttention(
   readable: Prisma.IssueWhereInput | undefined,
   filter: AttentionFilter = {},
   now = new Date(),
+  // INV-3478: the reasons are written in the language of the request; the daily
+  // digest and every other background job leave it English.
+  locale: ServerLocale = 'en',
 ): Promise<AttentionItem[]> {
   // Only people decide; an agent's decisions reach it through agent_inbox.
   if (!viewer || viewer.actorKind !== 'HUMAN') return [];
-  const scope = await buildScope(prisma, viewer, readable, filter.teamKey ?? null, now);
+  const scope = await buildScope(prisma, viewer, readable, filter.teamKey ?? null, now, locale);
   const wanted = new Set<AttentionKind>(filter.kinds?.length ? filter.kinds : ATTENTION_KINDS);
   const lists = await Promise.all(ATTENTION_KINDS.filter((kind) => wanted.has(kind)).map((kind) => ATTENTION_LOADERS[kind](prisma, scope)));
   const items = lists.flat();
@@ -213,6 +219,7 @@ async function buildScope(
   readable: Prisma.IssueWhereInput | undefined,
   teamKey: string | null,
   now: Date,
+  locale: ServerLocale = 'en',
 ): Promise<Scope> {
   const memberships = await prisma.teamMembership.findMany({
     where: { userId: viewer.id },
@@ -235,6 +242,7 @@ async function buildScope(
   return {
     now,
     readable,
+    locale,
     responsible: {
       OR: [
         { assigneeId: viewer.id },
@@ -287,7 +295,7 @@ async function candidates(prisma: DatabaseClient, scope: Scope): Promise<Attenti
   });
   return rows.map((row) => {
     const isBug = row.labels.some((label) => label.name.toLowerCase() === BUG_LABEL_NAME.toLowerCase());
-    return item('CANDIDATE_COMMIT', row.id, row.id, row.createdAt, isBug ? 'Bug waiting for triage' : 'Candidate waiting to be committed or declined', ['COMMIT', 'REJECT']);
+    return item('CANDIDATE_COMMIT', row.id, row.id, row.createdAt, serverTranslate(scope.locale, isBug ? 'attention.bugTriage' : 'attention.candidate'), ['COMMIT', 'REJECT']);
   });
 }
 
@@ -307,7 +315,7 @@ async function reviews(prisma: DatabaseClient, scope: Scope): Promise<AttentionI
   return rows.flatMap((row) => {
     const wait = waits.get(row.id);
     if (!wait) return [];
-    return [item('WORK_REVIEW', row.id, row.id, wait.since, wait.overdue ? 'Fixed bug waiting too long for review' : 'Finished work waiting for your review', ['ACCEPT', 'RETURN'])];
+    return [item('WORK_REVIEW', row.id, row.id, wait.since, serverTranslate(scope.locale, wait.overdue ? 'attention.reviewOverdue' : 'attention.review'), ['ACCEPT', 'RETURN'])];
   });
 }
 
@@ -321,9 +329,9 @@ async function amendments(prisma: DatabaseClient, scope: Scope): Promise<Attenti
   return rows.map((row) => {
     // The contract moved since the proposal: accepting is refused, declining still closes it.
     if (isAmendmentStale(row, row.work)) {
-      return item('CONTRACT_AMENDMENT', row.id, row.workId, row.createdAt, 'Contract change is out of date: the contract was edited after it was proposed', ['REJECT']);
+      return item('CONTRACT_AMENDMENT', row.id, row.workId, row.createdAt, serverTranslate(scope.locale, 'attention.amendmentStale'), ['REJECT']);
     }
-    return item('CONTRACT_AMENDMENT', row.id, row.workId, row.createdAt, `Contract change proposed: ${row.reason}`, ['ACCEPT', 'REJECT']);
+    return item('CONTRACT_AMENDMENT', row.id, row.workId, row.createdAt, serverTranslate(scope.locale, 'attention.amendmentProposed', { reason: row.reason }), ['ACCEPT', 'REJECT']);
   });
 }
 
@@ -334,7 +342,7 @@ async function deliveryChanges(prisma: DatabaseClient, scope: Scope): Promise<At
     orderBy: { createdAt: 'asc' },
     take: KIND_LIMIT,
   });
-  return rows.map((row) => item('DELIVERY_CHANGE', row.id, row.workId, row.createdAt, `Delivery change proposed: ${row.reason}`, ['APPROVE', 'DECLINE']));
+  return rows.map((row) => item('DELIVERY_CHANGE', row.id, row.workId, row.createdAt, serverTranslate(scope.locale, 'attention.deliveryChangeProposed', { reason: row.reason }), ['APPROVE', 'DECLINE']));
 }
 
 async function agentRequests(prisma: DatabaseClient, scope: Scope): Promise<AttentionItem[]> {
@@ -355,14 +363,14 @@ async function agentRequests(prisma: DatabaseClient, scope: Scope): Promise<Atte
   });
   return rows.map((row) => {
     if (row.state === 'INPUT_REQUIRED') {
-      return item('AGENT_REQUEST', row.id, row.workId, row.updatedAt, row.needInfo ? 'The agent asked your question back. Reply to it.' : 'An agent needs more from you before it can answer', ['REPLY']);
+      return item('AGENT_REQUEST', row.id, row.workId, row.updatedAt, serverTranslate(scope.locale, row.needInfo ? 'attention.agentAskedBack' : 'attention.agentNeedsInfo'), ['REPLY']);
     }
     // A needinfo (INV-1119): any comment of yours on the work answers it too.
     if (row.needInfo) {
       const question = row.body.length > 140 ? `${row.body.slice(0, 139)}…` : row.body;
-      return item('AGENT_REQUEST', row.id, row.workId, row.createdAt, `${row.requestedByActor.name} needs information from you: ${question}`, ['ANSWER']);
+      return item('AGENT_REQUEST', row.id, row.workId, row.createdAt, serverTranslate(scope.locale, 'attention.agentNamedNeedsInfo', { actor: row.requestedByActor.name, question }), ['ANSWER']);
     }
-    return item('AGENT_REQUEST', row.id, row.workId, row.createdAt, 'A question was handed to you to answer', ['ANSWER']);
+    return item('AGENT_REQUEST', row.id, row.workId, row.createdAt, serverTranslate(scope.locale, 'attention.questionHandedToYou'), ['ANSWER']);
   });
 }
 
@@ -410,8 +418,10 @@ async function decisionRequests(prisma: DatabaseClient, scope: Scope): Promise<A
     if (!run || run.workId !== entry.workId) continue;
     const answered = comments.some((comment) => comment.issueId === entry.workId && comment.createdAt > entry.notification.createdAt);
     if (answered) continue;
-    const summary = typeof entry.summary === 'string' && entry.summary.trim() ? `: ${entry.summary.trim()}` : '';
-    items.push(item('DECISION_REQUESTED', run.id, entry.workId, entry.notification.createdAt, `An agent asked for a decision${summary}`, ['RESPOND']));
+    const summary = typeof entry.summary === 'string' && entry.summary.trim() ? entry.summary.trim() : '';
+    items.push(item('DECISION_REQUESTED', run.id, entry.workId, entry.notification.createdAt, summary
+      ? serverTranslate(scope.locale, 'attention.decisionRequestedWithSummary', { summary })
+      : serverTranslate(scope.locale, 'attention.decisionRequested'), ['RESPOND']));
   }
   return items;
 }
@@ -433,7 +443,11 @@ async function githubDisconnections(prisma: DatabaseClient, scope: Scope): Promi
       connection.id,
       null,
       connection.updatedAt,
-      `${connection.team.key} lost its GitHub connection to ${connection.accountLogin}${connection.lastError ? ` (${connection.lastError})` : ''}: reconnect it in Settings → GitHub, or disconnect it.`,
+      serverTranslate(scope.locale, 'attention.githubDisconnected', {
+        team: connection.team.key,
+        account: connection.accountLogin,
+        error: connection.lastError ? ` (${connection.lastError})` : '',
+      }),
       ['OPEN'],
     ),
   );
@@ -457,8 +471,8 @@ async function opsItems(prisma: DatabaseClient, scope: Scope): Promise<Attention
     }),
   ]);
   return [
-    ...webhooks.map((webhook) => item('OPS', webhook.id, null, webhook.updatedAt, `Webhook ${webhook.label ?? webhook.url} was switched off after repeated delivery failures`, ['OPEN'])),
-    ...deadLetters.map((letter) => item('OPS', letter.id, null, letter.createdAt, `GitHub sync stopped retrying ${letter.repository} ${letter.itemRef}`, ['OPEN'])),
+    ...webhooks.map((webhook) => item('OPS', webhook.id, null, webhook.updatedAt, serverTranslate(scope.locale, 'attention.opsWebhookOff', { label: webhook.label ?? webhook.url }), ['OPEN'])),
+    ...deadLetters.map((letter) => item('OPS', letter.id, null, letter.createdAt, serverTranslate(scope.locale, 'attention.opsSyncStopped', { repository: letter.repository, itemRef: letter.itemRef }), ['OPEN'])),
   ];
 }
 
