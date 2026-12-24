@@ -13,10 +13,12 @@ import { ListRow } from '../components/list';
 import { Badge, BulkActionBar, EmptyState, InlineError, LoadingState, SegmentedControl, type BadgeTone } from '../components/status';
 import { RespondToAgent } from '../components/RespondToAgent';
 import { useListKeys } from '../components/useListKeys';
+import { Message, formatDateTime, useLocale, useT, type PlainMessageKey, type Translate } from '../i18n';
 import { fetchSessionState, type SessionViewer } from '../lib/session';
 import { recordCommitGesture, undoStatusGesture } from '../undo/status-undo';
 import { ATTENTION_PAGE_QUERY, CONTRACT_AMENDMENT_REOPEN_MUTATION, WORK_COMMIT_MUTATION, WORK_CONTEXT_PAGE_QUERY, WORK_REVIEW_MUTATION, WORK_UNCOMMIT_MUTATION } from '../work/queries';
 import { ISSUE_UPDATE_MUTATION } from '../board/queries';
+import { SECTIONS, formatWait, packSummary } from '../work/attention-text';
 import type {
   HandledItemNode,
   AttentionItemNode,
@@ -34,35 +36,20 @@ import type {
 import { CandidateCard, COMMIT_CANDIDATE_EVENT, SNOOZE_CANDIDATE_EVENT, commitUndoItem, humanUsers } from './CandidatesPage';
 import { splitLeadingReference } from '../work/work-reference';
 
-/** Section order: the decisions that unblock running work first. */
-const SECTIONS: Array<{ kind: AttentionKind; title: string }> = [
-  { kind: 'CONTRACT_AMENDMENT', title: 'Contract changes to approve' },
-  { kind: 'WORK_REVIEW', title: 'Finished work to review' },
-  { kind: 'CANDIDATE_COMMIT', title: 'Candidates to commit or decline' },
-  { kind: 'DELIVERY_CHANGE', title: 'Delivery changes to approve' },
-  { kind: 'AGENT_REQUEST', title: 'Questions from agents' },
-  { kind: 'DECISION_REQUESTED', title: 'Agents waiting for a decision' },
-  { kind: 'SCHEDULE_MISSED', title: 'Scheduled runs that did not start' },
-  { kind: 'GITHUB_DISCONNECTED', title: 'GitHub connections to fix' },
-  { kind: 'OPS', title: 'System problems to check' },
-];
+// The page's tests read these two as the page's own.
+export { formatWait, packSummary };
 
-const BATCHABLE: Partial<Record<AttentionKind, string>> = {
-  CANDIDATE_COMMIT: 'Commit',
-  CONTRACT_AMENDMENT: 'Approve contract change',
-  WORK_REVIEW: 'Accept',
+/** The kinds the batch bar decides without a reason (INV-1094). */
+const BATCHABLE = new Set<AttentionKind>(['CANDIDATE_COMMIT', 'CONTRACT_AMENDMENT', 'WORK_REVIEW']);
+/** What a pack's suggested decision is, as its confirm list says it. */
+const SUGGESTED_VERB: Partial<Record<AttentionKind, PlainMessageKey>> = {
+  CANDIDATE_COMMIT: 'attention.pack.verb.commit',
+  CONTRACT_AMENDMENT: 'attention.pack.verb.approveContract',
+  DELIVERY_CHANGE: 'attention.pack.verb.approveDelivery',
 };
 
-const MINUTE = 60_000;
 // One empty list, so a render without data does not look like a new list.
 const NO_ITEMS: AttentionItemNode[] = [];
-
-export function formatWait(since: string, now = Date.now()): string {
-  const ms = Math.max(0, now - new Date(since).getTime());
-  if (ms >= 24 * 60 * MINUTE) return `${Math.floor(ms / (24 * 60 * MINUTE))}d`;
-  if (ms >= 60 * MINUTE) return `${Math.floor(ms / (60 * MINUTE))}h`;
-  return `${Math.max(1, Math.floor(ms / MINUTE))}m`;
-}
 
 interface Section {
   key: string;
@@ -79,42 +66,27 @@ interface Section {
 export type AttentionView = 'kind' | 'tree';
 const VIEW_STORAGE_KEY = 'involute.todo.view';
 
-const NOUNS: Record<AttentionKind, [string, string]> = {
-  AGENT_REQUEST: ['agent question', 'agent questions'],
-  CANDIDATE_COMMIT: ['candidate to commit or decline', 'candidates to commit or decline'],
-  CONTRACT_AMENDMENT: ['contract change to approve', 'contract changes to approve'],
-  DECISION_REQUESTED: ['agent waiting for a decision', 'agents waiting for a decision'],
-  DELIVERY_CHANGE: ['delivery change to approve', 'delivery changes to approve'],
-  OPS: ['system problem to check', 'system problems to check'],
-  SCHEDULE_MISSED: ['scheduled run that did not start', 'scheduled runs that did not start'],
-  GITHUB_DISCONNECTED: ['GitHub connection to fix', 'GitHub connections to fix'],
-  WORK_REVIEW: ['finished item to review', 'finished items to review'],
-};
-
 /** Group header kind chip (INV-1385): a project reads as success, a milestone as accent. */
 const KIND_TONE: Partial<Record<WorkKind, BadgeTone>> = {
   PROJECT: 'success',
   MILESTONE: 'accent',
 };
 
-const KIND_LABEL: Partial<Record<WorkKind, string>> = {
-  EPIC: 'Epic',
-  MILESTONE: 'Milestone',
-  PROJECT: 'Project',
+const KIND_LABEL: Partial<Record<WorkKind, PlainMessageKey>> = {
+  EPIC: 'kind.epic',
+  MILESTONE: 'kind.milestone',
+  PROJECT: 'kind.project',
 };
+/** The kind a group heading's label starts with: "Milestone INV-12 Ship it". */
+function kindWord(t: Translate, kind: WorkKind | null): string {
+  const key = kind ? KIND_LABEL[kind] : undefined;
+  return key ? `${t(key)} ` : '';
+}
 
 /** A container heading is its own row: identifier, kind, then the title. A long title wraps inside the list column. */
 export function groupHeading(group: { identifier: string; title: string; kind: WorkKind } | null): { label: string; kind: WorkKind | null } {
   if (!group) return { kind: null, label: '' };
   return { kind: group.kind, label: `${group.identifier} ${group.title}` };
-}
-
-/** "3 candidates to commit, 1 contract change" in section order. */
-export function packSummary(items: AttentionItemNode[]): string {
-  return SECTIONS.flatMap(({ kind }) => {
-    const count = items.filter((item) => item.kind === kind).length;
-    return count ? [`${count} ${NOUNS[kind][count === 1 ? 0 : 1]}`] : [];
-  }).join(', ');
 }
 
 /**
@@ -136,7 +108,7 @@ export function orderPack(items: AttentionItemNode[]): AttentionItemNode[] {
 }
 
 /** One pack per work tree (nearest EPIC/MILESTONE, else PROJECT); packs with anything overdue first, then the oldest. */
-function buildPacks(items: AttentionItemNode[]): Section[] {
+function buildPacks(items: AttentionItemNode[], t: Translate): Section[] {
   const packs = new Map<string, AttentionItemNode[]>();
   for (const item of items) {
     const key = item.groupKey ?? '';
@@ -153,7 +125,7 @@ function buildPacks(items: AttentionItemNode[]): Section[] {
         key: `pack:${key}`,
         oldestSince: oldest,
         summary: packSummary(entries),
-        title: group ? `${group.identifier} ${group.title}` : 'Not placed',
+        title: group ? `${group.identifier} ${group.title}` : t('attention.pack.notPlaced'),
         kind: group?.kind ?? null,
         overdue: entries.some((entry) => entry.overdue),
       };
@@ -174,7 +146,7 @@ export function suggestedDecisions(items: AttentionItemNode[]): AttentionItemNod
 }
 
 /** Sections in fixed order; inside one, items under the same EPIC/MILESTONE sit together, longest wait first. */
-function buildSections(items: AttentionItemNode[]): Section[] {
+function buildSections(items: AttentionItemNode[], t: Translate): Section[] {
   return SECTIONS.flatMap(({ kind, title }) => {
     const ofKind = items.filter((item) => item.kind === kind).sort((a, b) => a.since.localeCompare(b.since));
     if (ofKind.length === 0) return [];
@@ -188,7 +160,7 @@ function buildSections(items: AttentionItemNode[]): Section[] {
       groups.get(key)!.items.push(item);
     }
     // Groups follow their oldest item; Map keeps first-seen order, which is that.
-    return [{ count: ofKind.length, groups: [...groups.values()], key: kind, oldestSince: ofKind[0]!.since, title }];
+    return [{ count: ofKind.length, groups: [...groups.values()], key: kind, oldestSince: ofKind[0]!.since, title: t(title) }];
   });
 }
 
@@ -201,6 +173,8 @@ type Armed = { id: string; action: 'accept' } | null;
  * the same list (INV-1091).
  */
 export function AttentionPage() {
+  const t = useT();
+  const locale = useLocale();
   const navigate = useNavigate();
   const [viewer, setViewer] = useState<SessionViewer | null>(null);
   useEffect(() => {
@@ -220,7 +194,8 @@ export function AttentionPage() {
   useEffect(() => {
     window.localStorage.setItem(VIEW_STORAGE_KEY, view);
   }, [view]);
-  const sections = useMemo(() => (view === 'tree' ? buildPacks(items) : buildSections(items)), [items, view]);
+  // Named in the language shown now, so the names are made again when it changes.
+  const sections = useMemo(() => (view === 'tree' ? buildPacks(items, t) : buildSections(items, t)), [items, view, t, locale]);
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set());
   function toggleGroup(groupKey: string) {
     setCollapsedGroups((current) => {
@@ -278,15 +253,15 @@ export function AttentionPage() {
   // One decision, by key or by the batch bar. Returns why it was refused, or null.
   async function accept(item: AttentionItemNode): Promise<string | null> {
     if (item.kind === 'CONTRACT_AMENDMENT') {
-      if (!item.actions.includes('ACCEPT')) return 'This change is out of date: the contract was edited after it was proposed. Decline it instead.';
+      if (!item.actions.includes('ACCEPT')) return t('attention.accept.outOfDate');
       return amendmentDecisions.accept(item.subjectId);
     }
     if (item.kind === 'WORK_REVIEW' && item.work) {
       try {
         const result = await runReview({ variables: { id: item.work.id, input: { decision: 'ACCEPTED', expectedRevision: item.work.revision } } });
-        return result.data?.workReview.success ? null : result.data?.workReview.message ?? 'Could not accept the work.';
+        return result.data?.workReview.success ? null : result.data?.workReview.message ?? t('attention.accept.workFailed');
       } catch {
-        return 'Could not send the decision. Try again.';
+        return t('attention.accept.sendFailed');
       }
     }
     if (item.kind === 'CANDIDATE_COMMIT' && item.work) {
@@ -302,25 +277,25 @@ export function AttentionPage() {
           },
         });
         const committed = result.data?.workCommit.issue;
-        if (!result.data?.workCommit.success || !committed) return result.data?.workCommit.message ?? 'Could not commit the candidate.';
+        if (!result.data?.workCommit.success || !committed) return result.data?.workCommit.message ?? t('attention.accept.commitFailed');
         if (committed.revision) {
           recordCommitGesture([commitUndoItem(work, committed.revision, { acceptance: work.acceptance ?? '', assigneeId, priority: work.priority ?? null })]);
         }
         return null;
       } catch {
-        return 'Could not send the commit. Try again.';
+        return t('attention.accept.sendCommitFailed');
       }
     }
     if (item.kind === 'DELIVERY_CHANGE') {
       try {
         // No owner chosen: the server keeps the current owner, as the card's default does.
         const result = await runDeliveryDecide({ variables: { approve: true, id: item.subjectId, note: null, ownerId: null } });
-        return result.data?.deliveryChangeDecide.success ? null : result.data?.deliveryChangeDecide.message ?? 'Could not approve the delivery change.';
+        return result.data?.deliveryChangeDecide.success ? null : result.data?.deliveryChangeDecide.message ?? t('attention.accept.deliveryFailed');
       } catch {
-        return 'Could not send the approval. Try again.';
+        return t('attention.accept.sendApprovalFailed');
       }
     }
-    return 'Decide this one on the right.';
+    return t('attention.decision.decideOnRight');
   }
 
   // A pack's suggested decisions, after the person saw the list: stops at the first refusal (INV-1094).
@@ -331,7 +306,7 @@ export function AttentionPage() {
     for (const item of entries) {
       const label = item.work?.identifier ?? item.reason;
       if (stopped) {
-        results.push({ id: item.id, label, message: 'Not done: the batch stopped at the refused item above.' });
+        results.push({ id: item.id, label, message: t('attention.pack.notDone') });
         continue;
       }
       const message = await accept(item);
@@ -351,13 +326,13 @@ export function AttentionPage() {
       return;
     }
     if (item.kind !== 'CONTRACT_AMENDMENT' && item.kind !== 'WORK_REVIEW') {
-      setNotice('Decide this one on the right.');
+      setNotice(t('attention.decision.decideOnRight'));
       return;
     }
     // Accepting a contract change or finished work cannot be undone: the first press asks.
     if (!armed || armed.id !== item.id) {
       setArmed({ action: 'accept', id: item.id });
-      setNotice(`Press A again to accept ${item.work?.identifier ?? 'this'}. It cannot be undone.`);
+      setNotice(t('attention.notice.pressAgain', { identifier: item.work?.identifier ?? t('attention.notice.thisItem') }));
       return;
     }
     setArmed(null);
@@ -413,7 +388,7 @@ export function AttentionPage() {
   }, [focused?.id]);
 
   const selected = ordered.filter((item) => selectedIds.includes(item.id));
-  const batchable = selected.filter((item) => BATCHABLE[item.kind]);
+  const batchable = selected.filter((item) => BATCHABLE.has(item.kind));
   const oneByOne = selected.length - batchable.length;
 
   async function runBatch() {
@@ -431,10 +406,10 @@ export function AttentionPage() {
   if (error && !data) {
     return (
       <div className="observation-page">
-        <PageHeader title="Needs you" />
+        <PageHeader title={t('attention.page.title')} />
         <PageBody>
           <div role="alert">
-            <EmptyState title="Could not load what needs you" action={<Btn variant="subtle" onClick={() => void refetch()}>Retry</Btn>} />
+            <EmptyState title={t('attention.page.loadFailed')} action={<Btn variant="subtle" onClick={() => void refetch()}>{t('common.retry')}</Btn>} />
           </div>
         </PageBody>
       </div>
@@ -444,15 +419,15 @@ export function AttentionPage() {
   return (
     <div className="observation-page attention-page">
       <PageHeader
-        title="Needs you"
-        hint={data ? `${data.attentionSummary.total} waiting on your decision` : undefined}
+        title={t('attention.page.title')}
+        hint={data ? t('attention.page.waiting', { total: data.attentionSummary.total }) : undefined}
         actions={
           <>
-          <span className="page-note">J/K move · A accept, commit or approve · R reason · H snooze · Z undo · X select</span>
+          <span className="page-note">{t('attention.page.keys')}</span>
           <SegmentedControl
-            aria-label="Group by"
+            aria-label={t('attention.page.groupBy')}
             semantics="tabs"
-            options={[{ value: 'kind', label: 'By kind' }, { value: 'tree', label: 'By work tree' }]}
+            options={[{ value: 'kind', label: t('attention.page.byKind') }, { value: 'tree', label: t('attention.page.byTree') }]}
             value={view}
             onChange={setView}
           />
@@ -460,16 +435,16 @@ export function AttentionPage() {
         }
       />
       <PageBody width="full">
-      {loading && !data ? <LoadingState>Loading…</LoadingState> : null}
+      {loading && !data ? <LoadingState>{t('common.loading')}</LoadingState> : null}
       {data && allItems.length === 0 ? (
         <EmptyState
-          title="Nothing is waiting on your decision"
-          body={<>What happened recently is in <Link to="/inbox">Activity</Link>.</>}
+          title={t('attention.page.empty')}
+          body={<Message id="attention.page.emptyBody" values={{ activity: <Link to="/inbox">{t('activity.page.title')}</Link> }} />}
         />
       ) : null}
       {allItems.length > 0 ? (
         <div className="attention-layout">
-          <div className="attention-list" role="region" aria-label="Waiting on your decision" tabIndex={0}>
+          <div className="attention-list" role="region" aria-label={t('attention.page.listLabel')} tabIndex={0}>
             {sections.map((section) => {
               const isSectionParent = view === 'tree';
               const isSectionCollapsed = isSectionParent && collapsedGroups.has(section.key);
@@ -485,20 +460,20 @@ export function AttentionPage() {
                         type="button"
                         className="attention-group__header attention-group__label"
                         aria-expanded={!isSectionCollapsed}
-                        aria-label={`${isSectionCollapsed ? 'Expand' : 'Collapse'} ${section.title}`}
+                        aria-label={t(isSectionCollapsed ? 'attention.group.expand' : 'attention.group.collapse', { title: section.title })}
                         onClick={() => toggleGroup(section.key)}
                       >
                         <span className="attention-group__caret" aria-hidden="true">{isSectionCollapsed ? '▸' : '▾'}</span>
                         <GroupLabel className="attention-section__heading" kind={section.kind ?? null} text={section.title} />
                         <span className="attention-section__count attention-group__count">{section.count}</span>
-                        {section.oldestSince ? <span className="observation-card__meta">oldest {formatWait(section.oldestSince)}</span> : null}
+                        {section.oldestSince ? <span className="observation-card__meta">{t('attention.group.oldest', { wait: formatWait(section.oldestSince) })}</span> : null}
                       </button>
                     </h2>
                   ) : (
                     <h2 className="attention-section__title">
                       <GroupLabel className="attention-section__heading" kind={section.kind ?? null} text={section.title} />
                       <span className="attention-section__count">{section.count}</span>
-                      {section.oldestSince ? <span className="observation-card__meta">oldest {formatWait(section.oldestSince)}</span> : null}
+                      {section.oldestSince ? <span className="observation-card__meta">{t('attention.group.oldest', { wait: formatWait(section.oldestSince) })}</span> : null}
                     </h2>
                   )}
                   {!isSectionCollapsed ? (
@@ -510,24 +485,24 @@ export function AttentionPage() {
                             variant="subtle"
                             onClick={() => setPackConfirm({ items: suggestedDecisions(section.groups[0]!.items), key: section.key, title: section.title })}
                           >
-                            {`Apply the suggested decisions (${suggestedDecisions(section.groups[0]!.items).length})`}
+                            {t('attention.pack.apply', { count: suggestedDecisions(section.groups[0]!.items).length })}
                           </Btn>
                         </div>
                       ) : null}
                       {packConfirm?.key === section.key ? (
-                        <div className="attention-pack-confirm" role="dialog" aria-label={`Confirm decisions for ${section.title}`}>
-                          <p>Each item below gets the decision shown. None of them needs a reason.</p>
+                        <div className="attention-pack-confirm" role="dialog" aria-label={t('attention.pack.confirmLabel', { title: section.title })}>
+                          <p>{t('attention.pack.note')}</p>
                           <ul>
                             {packConfirm.items.map((entry) => (
                               <li key={entry.id}>
-                                <span className="mono">{entry.work?.identifier}</span> {entry.kind === 'CANDIDATE_COMMIT' ? 'commit' : entry.kind === 'CONTRACT_AMENDMENT' ? 'approve the contract change' : 'approve the delivery change'}
+                                <span className="mono">{entry.work?.identifier}</span> {t(SUGGESTED_VERB[entry.kind] ?? 'attention.pack.verb.approveDelivery')}
                               </li>
                             ))}
                           </ul>
                           <Btn variant="accent" disabled={batchPending} onClick={() => void runPack(packConfirm.items)}>
-                            {batchPending ? 'Deciding…' : `Confirm ${packConfirm.items.length} decisions`}
+                            {batchPending ? t('attention.pack.deciding') : t('attention.pack.confirm', { count: packConfirm.items.length })}
                           </Btn>
-                          <Btn variant="ghost" onClick={() => setPackConfirm(null)}>Cancel</Btn>
+                          <Btn variant="ghost" onClick={() => setPackConfirm(null)}>{t('common.cancel')}</Btn>
                         </div>
                       ) : null}
                       {section.groups.map((group) => {
@@ -544,13 +519,13 @@ export function AttentionPage() {
                                 type="button"
                                 className="attention-group__header attention-group__label"
                                 aria-expanded={!isGroupCollapsed}
-                                aria-label={`${isGroupCollapsed ? 'Expand' : 'Collapse'} ${group.kind && KIND_LABEL[group.kind] ? `${KIND_LABEL[group.kind]} ` : ''}${group.label}`}
+                                aria-label={t(isGroupCollapsed ? 'attention.group.expand' : 'attention.group.collapse', { title: `${kindWord(t, group.kind)}${group.label}` })}
                                 onClick={() => toggleGroup(groupCollapseKey)}
                               >
                                 <span className="attention-group__caret" aria-hidden="true">{isGroupCollapsed ? '▸' : '▾'}</span>
                                 <GroupLabel className="attention-group__heading" kind={group.kind} text={group.label} />
                                 <span className="attention-group__count">
-                                  {group.items.length} {group.items.length === 1 ? 'item' : 'items'}
+                                  {t.plural('attention.group.items', group.items.length)}
                                 </span>
                               </button>
                             ) : null}
@@ -567,7 +542,7 @@ export function AttentionPage() {
                                     leading={
                                       <input
                                         type="checkbox"
-                                        aria-label={`Select ${item.work?.identifier ?? item.reason}`}
+                                        aria-label={t('board.card.select', { identifier: item.work?.identifier ?? item.reason })}
                                         checked={selectedIds.includes(item.id)}
                                         onClick={(event) => event.stopPropagation()}
                                         onChange={() => setSelectedIds((current) => (current.includes(item.id) ? current.filter((id) => id !== item.id) : [...current, item.id]))}
@@ -575,15 +550,15 @@ export function AttentionPage() {
                                     }
                                     id={item.work?.identifier}
                                     title={item.work?.title ?? item.reason}
-                                    meta={<span title={new Date(item.since).toLocaleString()}>{formatWait(item.since)}</span>}
+                                    meta={<span title={formatDateTime(item.since)}>{formatWait(item.since)}</span>}
                                     detail={
                                       <>
                                         <span className="list-row__note" title={item.reason}>{item.reason}</span>
-                                        {item.unblocked ? <Badge tone="accent">What blocked it is done</Badge> : null}
+                                        {item.unblocked ? <Badge tone="accent">{t('attention.item.unblocked')}</Badge> : null}
                                         {(item.waitingOn ?? []).length > 0 ? (
-                                          <Badge>Waiting on {(item.waitingOn ?? []).map((blocker) => blocker.identifier).join(', ')}</Badge>
+                                          <Badge>{t('attention.item.waitingOn', { identifiers: (item.waitingOn ?? []).map((blocker) => blocker.identifier).join(', ') })}</Badge>
                                         ) : null}
-                                        {item.overdue ? <Badge tone="danger">Overdue</Badge> : null}
+                                        {item.overdue ? <Badge tone="danger">{t('attention.item.overdue')}</Badge> : null}
                                         {item.wouldBeAutomatic ? <Badge title={item.wouldBeAutomatic}>{item.wouldBeAutomatic}</Badge> : null}
                                       </>
                                     }
@@ -600,7 +575,7 @@ export function AttentionPage() {
               );
             })}
           </div>
-          <div ref={decisionPane} id="attention-decision" className="attention-decision" role="region" aria-label="Decision" tabIndex={0}>
+          <div ref={decisionPane} id="attention-decision" className="attention-decision" role="region" aria-label={t('attention.decision.label')} tabIndex={0}>
             {notice ? <p className="attention-notice" role="status">{notice}</p> : null}
             {focused ? (
               <AttentionDecision
@@ -612,33 +587,33 @@ export function AttentionPage() {
                 refresh={refresh}
               />
             ) : (
-              <EmptyState size="inline" title="Open a group on the left to choose an item." />
+              <EmptyState size="inline" title={t('attention.decision.choose')} />
             )}
           </div>
         </div>
       ) : null}
       <HandledForYou items={data?.handledForYou ?? []} reviewStateFor={(teamId) => statesByTeam.get(teamId)?.find((state) => state.type === 'REVIEW')?.id ?? null} onChanged={refresh} />
       {batchResults.length > 0 ? (
-        <div className="attention-batch-results" role="status" aria-label="Batch results">
+        <div className="attention-batch-results" role="status" aria-label={t('attention.results.label')}>
           <ul>
             {batchResults.map((result) => (
               <li key={result.id}>
-                <span className="mono">{result.label}</span> {result.message ? <InlineError role="none">{result.message}</InlineError> : 'done'}
+                <span className="mono">{result.label}</span> {result.message ? <InlineError role="none">{result.message}</InlineError> : t('attention.results.done')}
               </li>
             ))}
           </ul>
-          <Btn variant="ghost" onClick={() => setBatchResults([])}>Dismiss</Btn>
+          <Btn variant="ghost" onClick={() => setBatchResults([])}>{t('attention.results.dismiss')}</Btn>
         </div>
       ) : null}
       <BulkActionBar
-        aria-label="Batch decisions"
+        aria-label={t('attention.batch.label')}
         count={selected.length}
         onClear={() => setSelectedIds([])}
-        status={oneByOne > 0 ? `Decide ${oneByOne} of these one at a time.` : undefined}
+        status={oneByOne > 0 ? t('attention.batch.oneByOne', { count: oneByOne }) : undefined}
       >
         {batchable.length > 0 ? (
           <Btn variant="accent" disabled={batchPending} onClick={() => void runBatch()}>
-            {batchPending ? 'Deciding…' : `Accept, commit or approve ${batchable.length}`}
+            {batchPending ? t('attention.pack.deciding') : t('attention.batch.accept', { count: batchable.length })}
           </Btn>
         ) : null}
       </BulkActionBar>
@@ -648,17 +623,18 @@ export function AttentionPage() {
 }
 
 function GroupLabel({ className, kind, text }: { className?: string; kind?: WorkKind | null; text: string }) {
+  const t = useT();
   const leading = splitLeadingReference(text);
   const identifier = leading?.reference ?? null;
   const title = leading?.rest ?? text;
-  const kindLabel = kind ? KIND_LABEL[kind] : null;
+  const kindKey = kind ? KIND_LABEL[kind] : undefined;
   // A group heading is a collapsible parent container header, not a body paragraph.
   // The kind is a badge; the title takes the remaining column and wraps there,
   // so a long milestone or epic name cannot paint across the decision pane (INV-1302).
   return (
     <span className={className}>
       {identifier ? <span className="mono attention-group__id">{identifier}</span> : null}
-      {kindLabel && kind ? <Badge tone={KIND_TONE[kind] ?? 'neutral'}>{kindLabel}</Badge> : null}
+      {kindKey && kind ? <Badge tone={KIND_TONE[kind] ?? 'neutral'}>{t(kindKey)}</Badge> : null}
       {identifier ? <span className="attention-group__name">{title}</span> : <span className="attention-group__name">{text}</span>}
     </span>
   );
@@ -677,6 +653,7 @@ function AttentionDecision({
   states: Array<{ id: string; name: string; type: string }>;
   refresh: () => Promise<unknown>;
 }) {
+  const t = useT();
   const header = item.work ? (
     <div className="attention-decision__header">
       <Link className="mono" to={`/work/${item.work.id}`}>{item.work.identifier}</Link>
@@ -705,10 +682,10 @@ function AttentionDecision({
           {item.work.description ? <MarkdownRenderer content={item.work.description} clamp={8} size="sm" className="observation-card__body" /> : null}
           {item.work.acceptance ? (
             <dl className="observation-contract observation-contract--stack">
-              <div className="observation-contract__row"><dt>Acceptance</dt><dd><MarkdownRenderer content={item.work.acceptance} size="sm" /></dd></div>
+              <div className="observation-contract__row"><dt>{t('issue.contract.acceptance')}</dt><dd><MarkdownRenderer content={item.work.acceptance} size="sm" /></dd></div>
             </dl>
           ) : null}
-          <p><Link to={`/work/${item.work.id}`}>Runs and evidence</Link></p>
+          <p><Link to={`/work/${item.work.id}`}>{t('attention.decision.runs')}</Link></p>
           <HumanReviewSection work={item.work} onReviewed={refresh} />
         </>
       ) : null;
@@ -716,7 +693,7 @@ function AttentionDecision({
       return item.work ? (
         <>
           {header}
-          <DeliveryChangeQueue workId={item.work.id} heading="Delivery change" />
+          <DeliveryChangeQueue workId={item.work.id} heading="delivery.change.title" />
         </>
       ) : null;
     case 'CONTRACT_AMENDMENT':
@@ -733,21 +710,21 @@ function AttentionDecision({
         <>
           {header}
           <p>{item.reason}</p>
-          {item.work ? <Link className="ui-action ui-action--accent" to={`/issue/${item.work.id}`}>Open the schedule</Link> : null}
+          {item.work ? <Link className="ui-action ui-action--accent" to={`/issue/${item.work.id}`}>{t('attention.decision.openSchedule')}</Link> : null}
         </>
       );
     case 'GITHUB_DISCONNECTED':
       return (
         <>
           <p>{item.reason}</p>
-          <Link className="ui-action ui-action--accent" to="/settings?tab=github">Open Settings → GitHub</Link>
+          <Link className="ui-action ui-action--accent" to="/settings?tab=github">{t('attention.decision.openGithub')}</Link>
         </>
       );
     case 'OPS':
       return (
         <>
           <p>{item.reason}</p>
-          <Link className="ui-action ui-action--accent" to="/ops">Open operations</Link>
+          <Link className="ui-action ui-action--accent" to="/ops">{t('attention.decision.openOps')}</Link>
         </>
       );
     default:
@@ -767,6 +744,7 @@ function WorkContextDecision({
   viewer: SessionViewer | null;
   refresh: () => Promise<unknown>;
 }) {
+  const t = useT();
   const { data, loading, refetch } = useQuery<WorkContextPageQueryData, WorkContextPageQueryVariables>(WORK_CONTEXT_PAGE_QUERY, {
     variables: { id: workId },
   });
@@ -775,7 +753,7 @@ function WorkContextDecision({
     await refresh();
   });
   const bundle = data?.workContext ?? null;
-  if (loading && !bundle) return <LoadingState>Loading…</LoadingState>;
+  if (loading && !bundle) return <LoadingState>{t('common.loading')}</LoadingState>;
   if (!bundle) return null;
 
   if (item.kind === 'CONTRACT_AMENDMENT') {
@@ -799,7 +777,7 @@ function WorkContextDecision({
   return (
     <>
       {run?.summary ? <MarkdownRenderer content={run.summary} size="sm" className="observation-card__body" /> : null}
-      {agent ? <RespondToAgent workId={workId} agent={agent} /> : <EmptyState size="inline" title="No agent to answer on this work." />}
+      {agent ? <RespondToAgent workId={workId} agent={agent} /> : <EmptyState size="inline" title={t('attention.decision.noAgent')} />}
     </>
   );
 }
@@ -815,22 +793,23 @@ function HandledForYou({ items, reviewStateFor, onChanged }: { items: HandledIte
   const [runReopen] = useMutation<{ contractAmendmentReopen: { success: boolean; message?: string | null } }, { input: { amendmentId: string; reason: string } }>(CONTRACT_AMENDMENT_REOPEN_MUTATION);
   const [notice, setNotice] = useState<{ id: string; text: string; ok: boolean } | null>(null);
   const [reasonFor, setReasonFor] = useState<{ id: string; text: string } | null>(null);
+  const t = useT();
   if (items.length === 0) return null;
 
   async function returnToCandidates(item: HandledItemNode) {
     const result = await runUncommit({ variables: { id: item.work.id, expectedRevision: item.work.revision } });
     const payload = result.data?.workUncommit;
-    setNotice({ id: item.id, ok: Boolean(payload?.success), text: payload?.success ? `${item.work.identifier} is a candidate again; counted as an override of the policy.` : payload?.message ?? 'Could not return it.' });
+    setNotice({ id: item.id, ok: Boolean(payload?.success), text: payload?.success ? t('attention.handled.backToCandidates', { identifier: item.work.identifier }) : payload?.message ?? t('attention.handled.returnFailed') });
     if (payload?.success) await onChanged();
   }
 
   // Return to Review (INV-1492): the same state change the issue page offers; counted as an override.
   async function returnToReview(item: HandledItemNode) {
     const stateId = reviewStateFor(item.work.team.id);
-    if (!stateId) { setNotice({ id: item.id, ok: false, text: 'This team has no Review state.' }); return; }
+    if (!stateId) { setNotice({ id: item.id, ok: false, text: t('attention.handled.noReviewState') }); return; }
     const result = await runReopenWork({ variables: { id: item.work.id, input: { stateId, expectedRevision: item.work.revision } } });
     const payload = result.data?.issueUpdate;
-    setNotice({ id: item.id, ok: Boolean(payload?.success), text: payload?.success ? `${item.work.identifier} is back in Review; counted as an override of the policy.` : payload?.message ?? 'Could not return it.' });
+    setNotice({ id: item.id, ok: Boolean(payload?.success), text: payload?.success ? t('attention.handled.backToReview', { identifier: item.work.identifier }) : payload?.message ?? t('attention.handled.returnFailed') });
     if (payload?.success) await onChanged();
   }
 
@@ -838,38 +817,38 @@ function HandledForYou({ items, reviewStateFor, onChanged }: { items: HandledIte
     if (!item.amendmentId) return;
     const result = await runReopen({ variables: { input: { amendmentId: item.amendmentId, reason } } });
     const payload = result.data?.contractAmendmentReopen;
-    setNotice({ id: item.id, ok: Boolean(payload?.success), text: payload?.success ? `The amendment on ${item.work.identifier} waits for you again; the contract was reverted.` : payload?.message ?? 'Could not return it.' });
+    setNotice({ id: item.id, ok: Boolean(payload?.success), text: payload?.success ? t('attention.handled.amendmentReopened', { identifier: item.work.identifier }) : payload?.message ?? t('attention.handled.returnFailed') });
     setReasonFor(null);
     if (payload?.success) await onChanged();
   }
 
   return (
-    <details className="attention-handled" aria-label="Handled for you">
-      <summary>Handled for you ({items.length}) — automatic decisions this week</summary>
+    <details className="attention-handled" aria-label={t('attention.handled.title')}>
+      <summary>{t('attention.handled.summary', { count: items.length })}</summary>
       <ul className="attention-handled__list">
         {items.map((item) => (
           <li key={item.id} className="attention-handled__row">
             <span className="mono">{item.work.identifier}</span>{' '}
-            <span>{item.gate === 'candidate_commit' ? 'Committed automatically' : item.gate === 'contract_amendment' ? 'Contract change approved automatically' : 'Accepted automatically'}</span>{' '}
-            <span className="list-row__note" title={item.reason}>{item.reason.replace(/^policy\.auto_decision:\s*/, 'Why: ')}</span>{' '}
-            <span title={new Date(item.at).toLocaleString()}>{formatWait(item.at)} ago</span>{' '}
-            {item.undone ? <Badge>Undone</Badge> : item.reversible ? (
+            <span>{item.gate === 'candidate_commit' ? t('attention.handled.committed') : item.gate === 'contract_amendment' ? t('attention.handled.approved') : t('attention.handled.accepted')}</span>{' '}
+            <span className="list-row__note" title={item.reason}>{item.reason.replace(/^policy\.auto_decision:\s*/, t('attention.handled.why'))}</span>{' '}
+            <span title={formatDateTime(item.at)}>{t('attention.handled.ago', { wait: formatWait(item.at) })}</span>{' '}
+            {item.undone ? <Badge>{t('attention.handled.undone')}</Badge> : item.reversible ? (
               item.gate === 'contract_amendment' ? (
                 reasonFor?.id === item.id ? (
                   <span className="inline-form">
-                    <input aria-label={`Reason for undoing the change on ${item.work.identifier}`} value={reasonFor.text} placeholder="Why" onChange={(event) => setReasonFor({ id: item.id, text: event.target.value })} />
-                    <Btn size="sm" variant="accent" disabled={!reasonFor.text.trim()} onClick={() => void returnToMe(item, reasonFor.text.trim())}>Undo change</Btn>
-                    <span className="list-row__note">The contract goes back to its earlier text.</span>
+                    <input aria-label={t('attention.handled.undoReason', { identifier: item.work.identifier })} value={reasonFor.text} placeholder={t('attention.handled.whyPlaceholder')} onChange={(event) => setReasonFor({ id: item.id, text: event.target.value })} />
+                    <Btn size="sm" variant="accent" disabled={!reasonFor.text.trim()} onClick={() => void returnToMe(item, reasonFor.text.trim())}>{t('attention.handled.undo')}</Btn>
+                    <span className="list-row__note">{t('attention.handled.undoNote')}</span>
                   </span>
                 ) : (
-                  <Btn size="sm" variant="ghost" onClick={() => setReasonFor({ id: item.id, text: '' })}>Undo and decide again</Btn>
+                  <Btn size="sm" variant="ghost" onClick={() => setReasonFor({ id: item.id, text: '' })}>{t('attention.handled.undoAndDecide')}</Btn>
                 )
               ) : item.gate === 'review_accept' ? (
-                <Btn size="sm" variant="ghost" onClick={() => void returnToReview(item)}>Move back to In Review</Btn>
+                <Btn size="sm" variant="ghost" onClick={() => void returnToReview(item)}>{t('attention.handled.moveToReview')}</Btn>
               ) : (
-                <Btn size="sm" variant="ghost" onClick={() => void returnToCandidates(item)}>Return to candidates</Btn>
+                <Btn size="sm" variant="ghost" onClick={() => void returnToCandidates(item)}>{t('attention.handled.returnToCandidates')}</Btn>
               )
-            ) : <Badge>Cannot undo: work started</Badge>}
+            ) : <Badge>{t('attention.handled.cannotUndo')}</Badge>}
             {notice?.id === item.id ? <span role={notice.ok ? 'status' : 'alert'} className="list-row__note">{notice.text}</span> : null}
           </li>
         ))}

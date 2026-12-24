@@ -85,4 +85,30 @@ test.describe('the language of the interface', () => {
     await expect(page.getByRole('region', { name: 'Ready column', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Create issue', exact: true })).toBeVisible();
   });
+
+  test('reads Needs you, Candidates, In Review and Activity in Chinese (INV-3477)', async ({ page }) => {
+    // What each page always shows: its name, its views and its standing controls.
+    // Other specs fill this stack, so what waits in it is not asserted here.
+    await page.goto('/todo');
+    await expect(page.getByRole('heading', { name: '需要你', exact: true })).toBeVisible();
+    await expect(page.getByRole('tab', { name: '按类别' })).toBeVisible();
+    await expect(page.getByRole('tab', { name: '按工作树' })).toBeVisible();
+
+    await page.goto('/candidates');
+    await expect(page.getByRole('heading', { name: '候选', exact: true })).toBeVisible();
+    await expect(page.getByText('智能体提议的工作先放在这里，直到有人承诺它。')).toBeVisible();
+    await expect(page.getByRole('button', { name: '已拒绝', exact: true })).toBeVisible();
+
+    await page.goto('/in-review');
+    await expect(page.getByRole('heading', { name: '评审中', exact: true })).toBeVisible();
+    await expect(page.getByText('接受或退回完成的工作。只有人才能把工作移到已完成。')).toBeVisible();
+    await expect(page.getByLabel('评审中筛选查询')).toBeVisible();
+    await expect(page.getByRole('button', { name: '重置为评审中', exact: true })).toBeVisible();
+
+    await page.goto('/inbox');
+    await expect(page.getByRole('heading', { name: '动态', exact: true })).toBeVisible();
+    await expect(page.getByRole('tab', { name: '全部', exact: true })).toBeVisible();
+    await expect(page.getByRole('tab', { name: '未读', exact: true })).toBeVisible();
+    await expect(page.locator('main').getByRole('link', { name: '需要你', exact: true })).toHaveAttribute('href', '/todo');
+  });
 });
