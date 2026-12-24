@@ -9,7 +9,7 @@ import { LOCALE_HEADER } from '@lumenopen/involute-shared';
 import { resolveRequestAuthentication, type GraphQLContextOptions } from './auth.js';
 import { saveProviderCredential } from './auth-provider-credentials.js';
 import { originFromRequest } from './workspace-origin.js';
-import { describeAuthProviders, providerLabel } from './auth-providers/registry.js';
+import { describeAuthProviders, providerLabel, providerName } from './auth-providers/registry.js';
 import { upsertProviderUser } from './auth-providers/identity.js';
 import type { AuthProvider } from './auth-providers/types.js';
 import { LOCALE_HEADER_NAME, resolveServerLocale, serverTranslate, type ServerLocale } from './i18n/index.js';
@@ -169,7 +169,7 @@ async function handleOnboardingState(options: AuthRouteContext): Promise<void> {
     selectedProvider: workspace.authProvider,
     providers: allAuthProviders.map((provider) => ({
       id: provider.id,
-      name: provider.name,
+      name: providerName(provider, locale),
       label: providerLabel(provider, locale),
       configured: provider.isConfigured(),
       enabled: options.authProviders.some((offered) => offered.id === provider.id),
@@ -501,7 +501,7 @@ async function handleProviderStart(
   if (!provider.isConfigured()) {
     respondJson(response, 503, {
       error: serverTranslate(requestLocale(request), 'error.authProviderNotConfigured', {
-        name: providerLabel(provider, requestLocale(request)),
+        name: providerName(provider, requestLocale(request)),
       }),
     });
     return;

@@ -81,6 +81,13 @@ const PROVIDER_LABEL_KEYS: Readonly<Record<string, ServerMessageKey>> = {
   feishu: 'auth.provider.feishu',
 };
 
+/** The short name each account system is known by, by the provider it belongs to. */
+const PROVIDER_NAME_KEYS: Readonly<Record<string, ServerMessageKey>> = {
+  google: 'auth.name.google',
+  dingtalk: 'auth.name.dingtalk',
+  feishu: 'auth.name.feishu',
+};
+
 /**
  * The label the sign-in button shows, in the language the request asks for
  * (INV-3478). A provider the catalog does not know keeps its own label.
@@ -88,6 +95,15 @@ const PROVIDER_LABEL_KEYS: Readonly<Record<string, ServerMessageKey>> = {
 export function providerLabel(provider: AuthProvider, locale: ServerLocale): string {
   const key = PROVIDER_LABEL_KEYS[provider.id];
   return key ? serverTranslate(locale, key) : provider.label;
+}
+
+/**
+ * The short name of the account system, in the language the request asks for:
+ * an English reader knows DingTalk and Feishu by those names.
+ */
+export function providerName(provider: AuthProvider, locale: ServerLocale): string {
+  const key = PROVIDER_NAME_KEYS[provider.id];
+  return key ? serverTranslate(locale, key) : provider.name;
 }
 
 /** The sign-in buttons the web app shows, in order. */
@@ -99,7 +115,7 @@ export function describeAuthProviders(
     .filter((provider) => provider.isConfigured())
     .map((provider) => ({
       id: provider.id,
-      name: provider.name,
+      name: providerName(provider, locale),
       label: providerLabel(provider, locale),
       startUrl: `/auth/${provider.id}/start`,
     }));

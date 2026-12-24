@@ -145,7 +145,7 @@ describe('the first-run guide (INV-3348)', () => {
     expect(feishu).toMatchObject({
       callbackUrl: 'http://localhost:4201/auth/feishu/callback',
       label: 'Sign in with Feishu',
-      name: '飞书',
+      name: 'Feishu',
       startUrl: '/auth/feishu/start',
     });
   });

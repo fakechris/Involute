@@ -280,7 +280,7 @@ describe('expired session query failures', () => {
       (operation, { query }) => operation === 'BoardPage'
         ? query ? graphqlAuthError() : boardResponse()
         : Response.json({ data: null }),
-      { id: 'dingtalk', name: '钉钉', label: '钉钉登录', startUrl: '/auth/dingtalk/start' },
+      { id: 'dingtalk', name: 'DingTalk', label: 'Sign in with DingTalk', startUrl: '/auth/dingtalk/start' },
     );
 
     fireEvent.click(await screen.findByRole('button', { name: 'Filter' }));

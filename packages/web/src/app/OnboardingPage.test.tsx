@@ -43,8 +43,8 @@ const GOOGLE: ProviderView = {
 /** The line a fresh deployment offers but has no details for yet (INV-3372). */
 const DINGTALK: ProviderView = {
   id: 'dingtalk',
-  name: '钉钉',
-  label: '钉钉登录',
+  name: 'DingTalk',
+  label: 'Sign in with DingTalk',
   configured: false,
   enabled: true,
   startUrl: '/auth/dingtalk/start',
@@ -53,8 +53,8 @@ const DINGTALK: ProviderView = {
 
 const FEISHU: ProviderView = {
   id: 'feishu',
-  name: '飞书',
-  label: '飞书登录',
+  name: 'Feishu',
+  label: 'Sign in with Feishu',
   configured: false,
   enabled: true,
   startUrl: '/auth/feishu/start',
@@ -170,9 +170,9 @@ describe('the first-run guide (INV-3348)', () => {
 
     expect(await screen.findByRole('heading', { name: /choose the account system/i })).toBeVisible();
     expect(screen.getByText('Google')).toBeVisible();
-    expect(screen.getByText('钉钉')).toBeVisible();
+    expect(screen.getByText('DingTalk')).toBeVisible();
     expect(screen.getByText('Needs the application details')).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Use 钉钉' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Use DingTalk' })).not.toBeInTheDocument();
   });
 
   it('lists Feishu, and offers no button for it until it has its details', async () => {
@@ -180,9 +180,9 @@ describe('the first-run guide (INV-3348)', () => {
     renderGuide();
 
     expect(await screen.findByRole('heading', { name: /choose the account system/i })).toBeVisible();
-    expect(screen.getByText('飞书')).toBeVisible();
+    expect(screen.getByText('Feishu')).toBeVisible();
     expect(screen.getAllByText('Needs the application details')).toHaveLength(2);
-    expect(screen.queryByRole('button', { name: 'Use 飞书' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Use Feishu' })).not.toBeInTheDocument();
   });
 
   it('saves the Feishu application details and shows its callback address', async () => {
@@ -242,7 +242,7 @@ describe('the first-run guide (INV-3348)', () => {
 
     // The details are in: the line is chosen and the guide asks for the scan.
     expect(await screen.findByRole('button', { name: 'Chosen' })).toBeVisible();
-    expect(screen.getByRole('link', { name: '钉钉登录' })).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Sign in with DingTalk' })).toBeVisible();
   });
 
   it('shows the refusal when the details are not accepted', async () => {

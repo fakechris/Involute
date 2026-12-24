@@ -57,7 +57,7 @@ export interface AuthProvider {
 /** What the web app needs to render a sign-in button. */
 export interface AuthProviderDescriptor {
   id: string;
-  /** The short name of the account system: "Google", "钉钉". */
+  /** The short name of the account system: "Google", "DingTalk", "Feishu". */
   name: string;
   label: string;
   startUrl: string;

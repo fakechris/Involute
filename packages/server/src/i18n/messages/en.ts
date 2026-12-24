@@ -34,6 +34,9 @@ export const en = {
   'auth.provider.google': 'Sign in with Google',
   'auth.provider.dingtalk': 'Sign in with DingTalk',
   'auth.provider.feishu': 'Sign in with Feishu',
+  'auth.name.google': 'Google',
+  'auth.name.dingtalk': 'DingTalk',
+  'auth.name.feishu': 'Feishu',
 
   // The issue timeline (work-activity-timeline.ts).
   'timeline.created': 'Created',
