@@ -2,7 +2,7 @@ import type { Prisma, PrismaClient } from '@prisma/client';
 
 import { ensureAutoAcceptActor } from './auto-accept-gate.js';
 import { lockWorkGraph } from './graph-integrity.js';
-import { hostOfBaseUrl, normalizeCodeHostHost } from '@turnkeyai/involute-shared';
+import { hostOfBaseUrl, normalizeCodeHostHost } from '@lumenopen/involute-shared';
 import { configuredGitHubVerifier, verifyBugFix, type BugFixObservation, type GitHubVerifierOptions } from './github-evidence-verifier.js';
 import { resolveGitLabAccessForRepo } from './gitlab-connections.js';
 import { verifyGitLabBugFix, type GitLabVerifierOptions } from './gitlab-evidence-verifier.js';

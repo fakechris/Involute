@@ -247,7 +247,7 @@ import { APP_ADMIN_ONLY_MESSAGE, githubConfigured, githubWebhookUrl, instanceApp
 import { resolveEffectiveOrigin } from './workspace-origin.js';
 import { connectToken, listConnectionRepositories, startInstall } from './github-connections.js';
 import { connectGitLabToken, gitlabConfigured, gitlabSealingEnv, gitlabWebhookUrl, openGitLabWebhookSecret, removeGitLabConnection } from './gitlab-connections.js';
-import { hostOfBaseUrl, normalizeCodeHostHost, normalizeGitLabBaseUrl } from '@turnkeyai/involute-shared';
+import { hostOfBaseUrl, normalizeCodeHostHost, normalizeGitLabBaseUrl } from '@lumenopen/involute-shared';
 import { effectiveProvider } from './repository-identity.js';
 import { attachmentBatcher } from './attachment-batcher.js';
 import { reviewDeliveryBatcher } from './review-delivery.js';

@@ -1,4 +1,4 @@
-import type { MessageTemplate } from '@turnkeyai/involute-shared/messages';
+import type { MessageTemplate } from '@lumenopen/involute-shared/messages';
 
 /** A bug's time limit and an incident follow-up's deadline, on cards and in tooltips (INV-750, INV-1127). */
 export const sla = {

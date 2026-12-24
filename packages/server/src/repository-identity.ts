@@ -8,7 +8,7 @@ import {
   parseRepositoryLocation,
   type CodeHostIdentity,
   type CodeHostProvider,
-} from '@turnkeyai/involute-shared';
+} from '@lumenopen/involute-shared';
 
 import { createValidationError } from './errors.js';
 

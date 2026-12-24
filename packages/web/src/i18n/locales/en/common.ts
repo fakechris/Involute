@@ -1,4 +1,4 @@
-import type { MessageTemplate } from '@turnkeyai/involute-shared/messages';
+import type { MessageTemplate } from '@lumenopen/involute-shared/messages';
 
 /** Shared words: the app's name for itself and the controls every page has. */
 export const common = {

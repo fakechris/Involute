@@ -1,7 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 
 import type { GitLabConnection, Prisma, PrismaClient } from '@prisma/client';
-import { hostOfBaseUrl, normalizeCodeHostHost, normalizeGitLabBaseUrl } from '@turnkeyai/involute-shared';
+import { hostOfBaseUrl, normalizeCodeHostHost, normalizeGitLabBaseUrl } from '@lumenopen/involute-shared';
 
 import { resolveSealingEnvironment } from './deployment-secrets.js';
 import { createValidationError } from './errors.js';

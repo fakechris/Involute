@@ -1,5 +1,5 @@
 import type { PrismaClient, WorkRun } from '@prisma/client';
-import { parseCodeHostEvidenceUrl, resolveCodeHostIdentity } from '@turnkeyai/involute-shared';
+import { parseCodeHostEvidenceUrl, resolveCodeHostIdentity } from '@lumenopen/involute-shared';
 import { digest, parseAcceptance, snapshotContract, type ContractFields } from './evidence-contract.js';
 import { createSemanticAdvice, createPrismaAdviceJournal, baselineProvider, createJevProvider, type AdviceProvider, type AdviceJournal } from './semantic-advice.js';
 import type { GraphQLContext } from './auth.js';

@@ -1,4 +1,4 @@
-import { commitUrlForPullRequestUrl, parseCodeHostEvidenceUrl } from '@turnkeyai/involute-shared';
+import { commitUrlForPullRequestUrl, parseCodeHostEvidenceUrl } from '@lumenopen/involute-shared';
 
 import type { PullRequestLink } from '../board/types';
 import { IcoCommit, IcoExternal, IcoPullRequest } from './Icons';

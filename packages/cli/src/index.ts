@@ -10,8 +10,8 @@ import { GraphQLClient } from 'graphql-request';
 import {
   type ViewerAssertionSubjectType,
   VIEWER_ASSERTION_HEADER,
-} from '@turnkeyai/involute-shared';
-import { createViewerAssertion } from '@turnkeyai/involute-shared/viewer-assertion';
+} from '@lumenopen/involute-shared';
+import { createViewerAssertion } from '@lumenopen/involute-shared/viewer-assertion';
 import { registerBundleCommand } from './commands/bundle.js';
 import { registerDoctorCommand } from './commands/doctor.js';
 import { registerExportCommand } from './commands/export.js';

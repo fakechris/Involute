@@ -88,7 +88,7 @@ async function resolveReflexActor(): Promise<WriteActor & { label: string; teamI
 
   throw new Error(
     'No agent identity. Set INV_AGENT_TOKEN to the credential of the agent running this session '
-    + '(pnpm --filter @turnkeyai/involute-server agent:create ...), or set '
+    + '(pnpm --filter @lumenopen/involute-server agent:create ...), or set '
     + 'HOTFIX_REFLEX_TRUSTED_SERVICE=true to file as the @hotfix-reflex service in a trusted context.',
   );
 }

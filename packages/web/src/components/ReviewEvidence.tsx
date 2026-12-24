@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation } from '@apollo/client/react';
-import { mergeRequestUrl, resolveCodeHostIdentity } from '@turnkeyai/involute-shared';
+import { mergeRequestUrl, resolveCodeHostIdentity } from '@lumenopen/involute-shared';
 
 import { EVIDENCE_RETRACT_MUTATION } from '../work/queries';
 import type { WorkEvidenceSummary, WorkRunSummary } from '../work/types';

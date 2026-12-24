@@ -1,5 +1,5 @@
 import type { ActorKind, Prisma, PrismaClient, User, WorkTimelineStar } from '@prisma/client';
-import { mergeRequestUrl, resolveCodeHostIdentity } from '@turnkeyai/involute-shared';
+import { mergeRequestUrl, resolveCodeHostIdentity } from '@lumenopen/involute-shared';
 
 import { assertCanReadIssue, assertCanWriteIssue, buildReadableIssueWhere } from './access-control.js';
 import { requireAuthentication, type GraphQLContext } from './auth.js';

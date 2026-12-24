@@ -51,7 +51,7 @@ The App installation needs read access to Actions, pull requests and contents. T
 For a single requested evidence record, a trusted database operator can run:
 
 ```bash
-pnpm --filter @turnkeyai/involute-server evidence:verify <evidence-uuid>
+pnpm --filter @lumenopen/involute-server evidence:verify <evidence-uuid>
 ```
 
 This operator command is not an MCP/GraphQL mutation. It appends observations and cannot accept work. Exit 0 means the source observation is VERIFIED, **not** that the whole work contract is satisfied. Exit 2 means another observation status; exit 1 means invocation or execution failed.
@@ -76,7 +76,7 @@ once unit A's CI evidence is `VERIFIED` — is exercised locally with a fixture
 GitHub instead:
 
 ```bash
-pnpm --filter @turnkeyai/involute-server exec vitest run src/delivery-relay-local.test.ts
+pnpm --filter @lumenopen/involute-server exec vitest run src/delivery-relay-local.test.ts
 ```
 
 The test approves a two-unit package (A with `checks: [{ workflowId: 7, job: 'verify' }]`,
@@ -89,7 +89,7 @@ work / run / evidence / verification ids it created (`[INV-994 relay] …`).
 To run it by hand against a local database and keep the records (never production):
 
 ```bash
-DATABASE_URL=postgresql://…/involute_dev pnpm --filter @turnkeyai/involute-server exec tsx scripts/local-delivery-relay.ts
+DATABASE_URL=postgresql://…/involute_dev pnpm --filter @lumenopen/involute-server exec tsx scripts/local-delivery-relay.ts
 ```
 
 It prints one `[INV-994 relay] …` line per case with the work, run, evidence and

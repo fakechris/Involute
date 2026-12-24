@@ -22,10 +22,10 @@
     "e2e:headed": "playwright test --headed",
     "typecheck": "pnpm -r typecheck",
     "verify:work-graph": "scripts/verify-work-graph.sh",
-    "hotfix:reflex": "pnpm --filter @turnkeyai/involute-server hotfix:reflex",
+    "hotfix:reflex": "pnpm --filter @lumenopen/involute-server hotfix:reflex",
     "sync:skills": "scripts/sync-skills.sh",
     "prepare": "sh scripts/install-hooks.sh || true",
-    "test": "pnpm --filter @turnkeyai/involute-shared test --run && pnpm --filter @turnkeyai/involute-server test --run && pnpm --filter @turnkeyai/involute test --run && pnpm --filter @turnkeyai/involute-extension test --run && pnpm --filter @turnkeyai/involute-web test --run",
+    "test": "pnpm --filter @lumenopen/involute-shared test --run && pnpm --filter @lumenopen/involute-server test --run && pnpm --filter @lumenopen/involute test --run && pnpm --filter @lumenopen/involute-extension test --run && pnpm --filter @lumenopen/involute-web test --run",
     "lint": "pnpm -r lint"
   },
   "devDependencies": {

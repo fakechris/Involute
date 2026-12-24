@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { validateBundlePayload, type InvoluteBundlePayload } from '@turnkeyai/involute-shared/bundle-format';
+import { validateBundlePayload, type InvoluteBundlePayload } from '@lumenopen/involute-shared/bundle-format';
 import { PrismaClient } from '@prisma/client';
 import { loadProjectEnvironment } from '../prisma/env.js';
 import { seedDatabase } from '../prisma/seed-helpers.js';

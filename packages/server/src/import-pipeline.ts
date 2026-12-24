@@ -22,7 +22,7 @@ import type {
   ExportedTeam,
   ExportedUser,
   ExportedWorkflowState,
-} from '@turnkeyai/involute-shared/import-format';
+} from '@lumenopen/involute-shared/import-format';
 import {
   parseExportedComments,
   parseExportedHierarchy,
@@ -31,7 +31,7 @@ import {
   parseExportedTeams,
   parseExportedUsers,
   parseExportedWorkflowStates,
-} from '@turnkeyai/involute-shared/import-format';
+} from '@lumenopen/involute-shared/import-format';
 import { access, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { type Attributes, IMPORTED_EXTRA_KEY, ensureImportedExtraDefinition, mapImportedFields, recordAttributeWrite, resolveDefinitionsFor, typeNameFromLabels } from './field-definitions.js';

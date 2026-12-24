@@ -19,7 +19,7 @@ import {
   type BundleUser,
   type BundleWorkflowState,
   type InvoluteBundlePayload,
-} from '@turnkeyai/involute-shared/bundle-format';
+} from '@lumenopen/involute-shared/bundle-format';
 import { buildReadableIssueWhere } from './access-control.js';
 import { createGraphQLContext, type GraphQLContext } from './auth.js';
 

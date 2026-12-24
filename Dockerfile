@@ -37,7 +37,7 @@ ENV INVOLUTE_BUILD_SHA=$INVOLUTE_BUILD_SHA
 
 FROM base AS server
 
-RUN pnpm --filter @turnkeyai/involute-server build
+RUN pnpm --filter @lumenopen/involute-server build
 # Semantic search (INV-927): the model ships in the image, so the server never
 # downloads at runtime. INVOLUTE_EMBEDDINGS=off in the environment turns it off.
 # Another model is a build argument, so the one baked in and the one the
@@ -56,18 +56,18 @@ ENTRYPOINT ["/app/docker-entrypoint.sh"]
 
 FROM base AS web-dev
 
-RUN pnpm --filter @turnkeyai/involute-shared build
+RUN pnpm --filter @lumenopen/involute-shared build
 
 EXPOSE 4201
 
-CMD ["pnpm", "--filter", "@turnkeyai/involute-web", "exec", "vite", "--host", "0.0.0.0", "--port", "4201"]
+CMD ["pnpm", "--filter", "@lumenopen/involute-web", "exec", "vite", "--host", "0.0.0.0", "--port", "4201"]
 
 FROM base AS web-build
 
 ARG VITE_INVOLUTE_GRAPHQL_URL
 ENV VITE_INVOLUTE_GRAPHQL_URL=${VITE_INVOLUTE_GRAPHQL_URL:-/graphql}
 
-RUN pnpm --filter @turnkeyai/involute-web build
+RUN pnpm --filter @lumenopen/involute-web build
 
 FROM nginx:1.27-alpine AS web
 
@@ -82,7 +82,7 @@ CMD ["nginx", "-g", "daemon off;"]
 
 FROM base AS cli
 
-RUN pnpm --filter @turnkeyai/involute-server build && pnpm --filter @turnkeyai/involute build
+RUN pnpm --filter @lumenopen/involute-server build && pnpm --filter @lumenopen/involute build
 
 ENTRYPOINT ["node", "packages/cli/dist/index.js"]
 CMD ["--help"]
@@ -91,7 +91,7 @@ CMD ["--help"]
 # the API process (INVOLUTE_WEB_DIST). Requires an external Postgres.
 FROM base AS aio
 
-RUN pnpm --filter @turnkeyai/involute-server build && pnpm --filter @turnkeyai/involute-web build
+RUN pnpm --filter @lumenopen/involute-server build && pnpm --filter @lumenopen/involute-web build
 
 ENV INVOLUTE_WEB_DIST=/app/packages/web/dist
 ENV VITE_INVOLUTE_GRAPHQL_URL=/graphql

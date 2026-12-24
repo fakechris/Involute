@@ -33,8 +33,8 @@ while [ "$attempt" -le 30 ]; do
   sleep 2
 done
 
-DATABASE_URL="$DATABASE_URL" pnpm --filter @turnkeyai/involute-server exec prisma migrate reset --force --skip-generate --skip-seed
-DATABASE_URL="$DATABASE_URL" SEED_DEFAULT_ADMIN="true" pnpm --filter @turnkeyai/involute-server exec prisma db seed
+DATABASE_URL="$DATABASE_URL" pnpm --filter @lumenopen/involute-server exec prisma migrate reset --force --skip-generate --skip-seed
+DATABASE_URL="$DATABASE_URL" SEED_DEFAULT_ADMIN="true" pnpm --filter @lumenopen/involute-server exec prisma db seed
 
 # The suite and both browser workers share one bearer. A full run is past
 # the production burst (300), and a 429 body has no GraphQL `data`, so the
@@ -49,4 +49,4 @@ exec env \
   RATE_LIMIT_BURST="${E2E_RATE_LIMIT_BURST:-5000}" \
   RATE_LIMIT_REFILL_PER_MINUTE="${E2E_RATE_LIMIT_REFILL_PER_MINUTE:-5000}" \
   PORT="$SERVER_PORT" \
-  pnpm --filter @turnkeyai/involute-server exec tsx src/index.ts
+  pnpm --filter @lumenopen/involute-server exec tsx src/index.ts

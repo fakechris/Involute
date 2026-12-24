@@ -1,6 +1,8 @@
 name: npm Publish
 
 on:
+  release:
+    types: [published]
   push:
     tags:
       - 'npm-v*'
@@ -16,7 +18,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  RELEASE_VERSION: ${{ inputs.version || github.ref_name }}
+  RELEASE_VERSION: ${{ inputs.version || github.event.release.tag_name || github.ref_name }}
 
 jobs:
   resolve-version:
@@ -55,11 +57,14 @@ jobs:
           cache: pnpm
           registry-url: https://registry.npmjs.org
 
+      - name: Ensure npm >= 11.5 for OIDC Trusted Publishing
+        run: npm install -g npm@latest && npm --version
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
       - name: Build shared package
-        run: pnpm --filter @turnkeyai/involute-shared build
+        run: pnpm --filter @lumenopen/involute-shared build
 
       - name: Prepare shared manifest
         env:
@@ -71,14 +76,22 @@ jobs:
           const pkg = JSON.parse(fs.readFileSync(path, 'utf8'));
           pkg.version = process.env.VERSION;
           pkg.private = false;
-          pkg.publishConfig = { ...(pkg.publishConfig || {}), access: 'public' };
+          pkg.publishConfig = { ...(pkg.publishConfig || {}), access: 'public', registry: 'https://registry.npmjs.org/' };
           fs.writeFileSync(path, JSON.stringify(pkg, null, 2) + '\n');
           NODE
 
       - name: Publish shared package
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: cd packages/shared && npm publish --access public --provenance
+        run: |
+          cd packages/shared
+          if [ -n "$NODE_AUTH_TOKEN" ]; then
+            npm publish --access public --provenance
+          else
+            rm -f ~/.npmrc "$NPM_CONFIG_USERCONFIG"
+            unset NODE_AUTH_TOKEN NPM_CONFIG_USERCONFIG
+            npm publish --access public --provenance --registry=https://registry.npmjs.org/
+          fi
 
   publish-server:
     needs:
@@ -101,13 +114,16 @@ jobs:
           cache: pnpm
           registry-url: https://registry.npmjs.org
 
+      - name: Ensure npm >= 11.5 for OIDC Trusted Publishing
+        run: npm install -g npm@latest && npm --version
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
       - name: Build server package
         env:
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/involute_publish
-        run: pnpm --filter @turnkeyai/involute-server build
+        run: pnpm --filter @lumenopen/involute-server build
 
       - name: Prepare server manifest
         env:
@@ -119,11 +135,11 @@ jobs:
           const pkg = JSON.parse(fs.readFileSync(path, 'utf8'));
           pkg.version = process.env.VERSION;
           pkg.private = false;
-          pkg.publishConfig = { ...(pkg.publishConfig || {}), access: 'public' };
+          pkg.publishConfig = { ...(pkg.publishConfig || {}), access: 'public', registry: 'https://registry.npmjs.org/' };
           for (const field of ['dependencies', 'peerDependencies', 'optionalDependencies']) {
             if (!pkg[field]) continue;
             for (const [name, value] of Object.entries(pkg[field])) {
-              if (value === 'workspace:*' && name === '@turnkeyai/involute-shared') {
+              if (value === 'workspace:*' && name === '@lumenopen/involute-shared') {
                 pkg[field][name] = process.env.VERSION;
               }
             }
@@ -134,7 +150,15 @@ jobs:
       - name: Publish server package
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: cd packages/server && npm publish --access public --provenance
+        run: |
+          cd packages/server
+          if [ -n "$NODE_AUTH_TOKEN" ]; then
+            npm publish --access public --provenance
+          else
+            rm -f ~/.npmrc "$NPM_CONFIG_USERCONFIG"
+            unset NODE_AUTH_TOKEN NPM_CONFIG_USERCONFIG
+            npm publish --access public --provenance --registry=https://registry.npmjs.org/
+          fi
 
   publish-cli:
     needs:
@@ -157,13 +181,16 @@ jobs:
           cache: pnpm
           registry-url: https://registry.npmjs.org
 
+      - name: Ensure npm >= 11.5 for OIDC Trusted Publishing
+        run: npm install -g npm@latest && npm --version
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
       - name: Build CLI package
         env:
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/involute_publish
-        run: pnpm --filter @turnkeyai/involute build
+        run: pnpm --filter @lumenopen/involute build
 
       - name: Prepare CLI manifest
         env:
@@ -175,13 +202,13 @@ jobs:
           const pkg = JSON.parse(fs.readFileSync(path, 'utf8'));
           pkg.version = process.env.VERSION;
           pkg.private = false;
-          pkg.publishConfig = { ...(pkg.publishConfig || {}), access: 'public' };
+          pkg.publishConfig = { ...(pkg.publishConfig || {}), access: 'public', registry: 'https://registry.npmjs.org/' };
           for (const field of ['dependencies', 'peerDependencies', 'optionalDependencies']) {
             if (!pkg[field]) continue;
             for (const [name, value] of Object.entries(pkg[field])) {
               if (
                 value === 'workspace:*' &&
-                (name === '@turnkeyai/involute-shared' || name === '@turnkeyai/involute-server')
+                (name === '@lumenopen/involute-shared' || name === '@lumenopen/involute-server')
               ) {
                 pkg[field][name] = process.env.VERSION;
               }
@@ -193,4 +220,12 @@ jobs:
       - name: Publish CLI package
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: cd packages/cli && npm publish --access public --provenance
+        run: |
+          cd packages/cli
+          if [ -n "$NODE_AUTH_TOKEN" ]; then
+            npm publish --access public --provenance
+          else
+            rm -f ~/.npmrc "$NPM_CONFIG_USERCONFIG"
+            unset NODE_AUTH_TOKEN NPM_CONFIG_USERCONFIG
+            npm publish --access public --provenance --registry=https://registry.npmjs.org/
+          fi

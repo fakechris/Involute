@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PrismaClient } from '@prisma/client';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { InvoluteBundlePayload } from '@turnkeyai/involute-shared/bundle-format';
+import type { InvoluteBundlePayload } from '@lumenopen/involute-shared/bundle-format';
 import { loadProjectEnvironment } from '../prisma/env.js';
 import { seedDatabase } from '../prisma/seed-helpers.js';
 import { importInvoluteBundle, rollbackImportBatch } from './bundle-import.js';

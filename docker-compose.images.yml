@@ -26,12 +26,12 @@ services:
     command:
       - >
         set -e;
-        pnpm --filter @turnkeyai/involute-server exec prisma migrate deploy;
+        pnpm --filter @lumenopen/involute-server exec prisma migrate deploy;
         if [ "${SEED_DATABASE:-true}" = "true" ]; then
-          pnpm --filter @turnkeyai/involute-server exec prisma db seed;
+          pnpm --filter @lumenopen/involute-server exec prisma db seed;
         fi;
         if [ -n "${ADMIN_EMAIL_ALLOWLIST:-}" ]; then
-          pnpm --filter @turnkeyai/involute-server exec tsx prisma/bootstrap-admin.ts;
+          pnpm --filter @lumenopen/involute-server exec tsx prisma/bootstrap-admin.ts;
         fi
     environment:
       ADMIN_EMAIL_ALLOWLIST: ${ADMIN_EMAIL_ALLOWLIST:-}

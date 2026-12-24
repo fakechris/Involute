@@ -1,4 +1,4 @@
-import type { MessageTemplate } from '@turnkeyai/involute-shared/messages';
+import type { MessageTemplate } from '@lumenopen/involute-shared/messages';
 
 /** Closing work without doing it: the reason dialog for one item and for a batch (INV-1118, INV-1930). */
 export const close = {

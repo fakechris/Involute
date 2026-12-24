@@ -23,7 +23,7 @@ Pick the endpoint matching where the agent is running:
 | **Local on Box (oracle_5)** | `http://127.0.0.1:4200/mcp` (or `/mcp/readonly`) | Loopback connection on the host |
 
 - **Auth Header**: `Authorization: Bearer <AGENT_TOKEN>`
-- **Token Format**: `inv_agent_...` minted via Settings → Agents or `pnpm --filter @turnkeyai/involute-server agent:create`.
+- **Token Format**: `inv_agent_...` minted via Settings → Agents or `pnpm --filter @lumenopen/involute-server agent:create`.
 - **Security Rule**: Tokens are stored strictly in agent secret storage. **Never commit tokens or write them to repository files.**
 
 ## 3. Work-Graph Hierarchy & Lifecycle
@@ -118,7 +118,7 @@ The agent acts as an authorized batch executor under direct human delegation. Th
 
 1. **Agent CLI Execution Path**:
    ```bash
-   pnpm --filter @turnkeyai/involute-server candidates:batch-commit [--repo <owner/repo>] [--team <teamKey>]
+   pnpm --filter @lumenopen/involute-server candidates:batch-commit [--repo <owner/repo>] [--team <teamKey>]
    ```
    - Commits all matching candidates on behalf of the human owner.
    - Enqueues `work.committed` events and records an immutable `WorkAudit` trail.

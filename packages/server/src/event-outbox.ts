@@ -2,7 +2,7 @@ import { createHash, createHmac } from 'node:crypto';
 
 import { compileIqlPredicate, parseIqlOrThrow } from './iql-compile.js';
 import { normalizeAttrTerms } from './iql-attr.js';
-import type { IqlQuery } from '@turnkeyai/involute-shared';
+import type { IqlQuery } from '@lumenopen/involute-shared';
 import { emitOpsAlert } from './ops-alerts.js';
 
 import type { Issue, Prisma, PrismaClient, WorkflowStateType } from '@prisma/client';

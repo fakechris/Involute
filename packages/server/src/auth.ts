@@ -3,8 +3,8 @@ import type { RateLimitControl } from './rate-limit.js';
 import type { SemanticIndex } from './embeddings/semantic-index.js';
 
 import type { PrismaClient, User } from '@prisma/client';
-import { VIEWER_ASSERTION_HEADER } from '@turnkeyai/involute-shared';
-import { verifyViewerAssertion } from '@turnkeyai/involute-shared/viewer-assertion';
+import { VIEWER_ASSERTION_HEADER } from '@lumenopen/involute-shared';
+import { verifyViewerAssertion } from '@lumenopen/involute-shared/viewer-assertion';
 import type { Plugin } from 'graphql-yoga';
 
 import { DEFAULT_ADMIN_EMAIL } from './constants.js';

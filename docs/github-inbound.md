@@ -51,8 +51,8 @@ Use the operator shell with the intended instance's `DATABASE_URL` supplied by
 its secret environment. Never put database credentials in issue descriptions.
 
 ```sh
-pnpm --filter @turnkeyai/involute-server github:inbound status
-pnpm --filter @turnkeyai/involute-server github:inbound replay \
+pnpm --filter @lumenopen/involute-server github:inbound status
+pnpm --filter @lumenopen/involute-server github:inbound replay \
   --id <receipt-uuid> --expected-attempts <N> --reason 'configuration repaired'
 ```
 
@@ -94,7 +94,7 @@ Run tests only against a dedicated database whose name ends in `_test`, with
 matching `DATABASE_URL` and `TEST_DATABASE_URL` and `NODE_ENV=test`:
 
 ```sh
-pnpm --filter @turnkeyai/involute-server test \
+pnpm --filter @lumenopen/involute-server test \
   github-inbound.test.ts github-webhook.test.ts github-sync.test.ts
 ```
 

@@ -10,7 +10,7 @@ import { ErrorLink } from '@apollo/client/link/error';
 import { RetryLink } from '@apollo/client/link/retry';
 import type { PropsWithChildren } from 'react';
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
-import { VIEWER_ASSERTION_HEADER } from '@turnkeyai/involute-shared';
+import { VIEWER_ASSERTION_HEADER } from '@lumenopen/involute-shared';
 import { localeHeaders } from '../i18n';
 import { rateLimitRetryAfterSeconds, reportRateLimited } from './rate-limit';
 import { readLocalStorageValue } from './storage';

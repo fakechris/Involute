@@ -11,7 +11,7 @@ ROOT_DIR="${SCRIPT_DIR}/.."
 
 echo "=== Step 1: Build frontend ==="
 cd "$ROOT_DIR"
-VITE_INVOLUTE_GRAPHQL_URL=/graphql pnpm --filter @turnkeyai/involute-web build
+VITE_INVOLUTE_GRAPHQL_URL=/graphql pnpm --filter @lumenopen/involute-web build
 
 echo ""
 echo "=== Step 2: Smoke test (localhost leak check) ==="

@@ -33,7 +33,7 @@ check. These buttons only store feedback; Mark duplicate remains the explicit
 linking action. Only completed (Done) history is a baseline regression hint;
 canceled history remains retrievable but does not imply a regression.
 
-The server package exports `@turnkeyai/involute-server/semantic-advice`. This is the
+The server package exports `@lumenopen/involute-server/semantic-advice`. This is the
 provider/experiment foundation for optional suggestions. It does not register a
 GraphQL/MCP mutation, change issue state, or enable suggestions in the web UI.
 Scenario consumers are separate work. The module is disabled by default.
@@ -49,7 +49,7 @@ constant `true` in a live integration.
 ```ts
 import {
   createSemanticAdvice, createPrismaAdviceJournal, createJevProvider,
-} from '@turnkeyai/involute-server/semantic-advice';
+} from '@lumenopen/involute-server/semantic-advice';
 
 const advice = createSemanticAdvice({
   journal: createPrismaAdviceJournal(prisma),
@@ -181,8 +181,8 @@ live provider or real Chinese judgment accuracy.
 Run in an isolated database ending in `_test`:
 
 ```sh
-pnpm --filter @turnkeyai/involute-server test --run src/semantic-advice.test.ts src/semantic-advice-provider.test.ts
-pnpm --filter @turnkeyai/involute-server typecheck
+pnpm --filter @lumenopen/involute-server test --run src/semantic-advice.test.ts src/semantic-advice-provider.test.ts
+pnpm --filter @lumenopen/involute-server typecheck
 ```
 
 Set `DATABASE_URL` and `TEST_DATABASE_URL` to that same isolated database. Deterministic

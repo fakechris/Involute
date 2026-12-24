@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto';
 import type { PrismaClient } from '@prisma/client';
 import type { ServerResponse, IncomingMessage } from 'node:http';
 
-import { LOCALE_HEADER } from '@turnkeyai/involute-shared';
+import { LOCALE_HEADER } from '@lumenopen/involute-shared';
 
 import { resolveRequestAuthentication, type GraphQLContextOptions } from './auth.js';
 import { saveProviderCredential } from './auth-provider-credentials.js';

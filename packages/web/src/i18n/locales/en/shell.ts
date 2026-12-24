@@ -1,4 +1,4 @@
-import type { MessageTemplate } from '@turnkeyai/involute-shared/messages';
+import type { MessageTemplate } from '@lumenopen/involute-shared/messages';
 
 /** The app shell: sidebar, footer, session, the tweaks panel and the command palette. */
 export const shell = {

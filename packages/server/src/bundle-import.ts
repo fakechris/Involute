@@ -22,7 +22,7 @@ import {
   validateBundlePayload,
   type BundleIssue,
   type InvoluteBundlePayload,
-} from '@turnkeyai/involute-shared/bundle-format';
+} from '@lumenopen/involute-shared/bundle-format';
 import { createGraphQLContext } from './auth.js';
 import { recordAttributeWrite } from './field-definitions.js';
 import { allocateNextIssueIdentifier } from './identifier-alias.js';

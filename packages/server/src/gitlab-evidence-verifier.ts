@@ -1,5 +1,5 @@
 import type { EvidenceVerificationStatus } from '@prisma/client';
-import { hostOfBaseUrl, parseCodeHostEvidenceUrl, isValidRepositoryPath, type CodeHostEvidenceRef } from '@turnkeyai/involute-shared';
+import { hostOfBaseUrl, parseCodeHostEvidenceUrl, isValidRepositoryPath, type CodeHostEvidenceRef } from '@lumenopen/involute-shared';
 
 import { SHA_PATTERN, type AcceptanceContract } from './evidence-contract.js';
 import type {

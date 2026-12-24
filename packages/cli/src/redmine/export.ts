@@ -44,7 +44,7 @@ import type {
   ExportedTeam,
   ExportedUser,
   ExportedWorkflowState,
-} from '@turnkeyai/involute-shared/import-format';
+} from '@lumenopen/involute-shared/import-format';
 
 import { RedmineClient } from './client.js';
 import type {

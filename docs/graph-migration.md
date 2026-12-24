@@ -57,12 +57,12 @@ Do not generate an apply plan until target selection is complete. Unknown fields
 missing fields, invalid IDs, duplicate entries and invalid projected graphs fail.
 
 ```sh
-pnpm --filter @turnkeyai/involute-server graph:migrate preview \
+pnpm --filter @lumenopen/involute-server graph:migrate preview \
   --request request.json --out reviewed-plan.json
-pnpm --filter @turnkeyai/involute-server graph:migrate apply \
+pnpm --filter @lumenopen/involute-server graph:migrate apply \
   --plan reviewed-plan.json --actor-id <human-admin-uuid>
-pnpm --filter @turnkeyai/involute-server graph:migrate status --receipt <receipt-uuid>
-pnpm --filter @turnkeyai/involute-server graph:migrate rollback \
+pnpm --filter @lumenopen/involute-server graph:migrate status --receipt <receipt-uuid>
+pnpm --filter @lumenopen/involute-server graph:migrate rollback \
   --receipt <receipt-uuid> --actor-id <human-admin-uuid>
 ```
 

@@ -1,5 +1,5 @@
 {
-  "name": "@turnkeyai/involute-server",
+  "name": "@lumenopen/involute-server",
   "version": "0.0.0",
   "private": false,
   "repository": {
@@ -62,18 +62,18 @@
     "search:reindex": "pnpm exec tsx prisma/search-reindex.ts",
     "workgraph:export": "pnpm exec tsx prisma/workgraph.ts export",
     "workgraph:import": "pnpm exec tsx prisma/workgraph.ts import",
-    "build": "pnpm --filter @turnkeyai/involute-shared build && pnpm run prisma:generate && pnpm exec tsc -p tsconfig.json",
+    "build": "pnpm --filter @lumenopen/involute-shared build && pnpm run prisma:generate && pnpm exec tsc -p tsconfig.json",
     "prisma:db:push": "pnpm exec prisma db push --skip-generate",
     "prisma:generate": "pnpm exec prisma generate",
     "prisma:migrate:baseline": "pnpm exec prisma migrate resolve --applied 20260405093000_init",
     "prisma:migrate:deploy": "pnpm exec prisma migrate deploy",
     "prisma:migrate:dev": "pnpm exec prisma migrate dev",
     "prisma:migrate:reset": "node scripts/safe-migrate-reset.mjs",
-    "typecheck": "pnpm --filter @turnkeyai/involute-shared build && pnpm run prisma:generate && pnpm exec tsc -p tsconfig.json --noEmit && pnpm exec tsc -p tsconfig.prisma.json",
+    "typecheck": "pnpm --filter @lumenopen/involute-shared build && pnpm run prisma:generate && pnpm exec tsc -p tsconfig.json --noEmit && pnpm exec tsc -p tsconfig.prisma.json",
     "setup:web-ui-validation": "pnpm exec tsx src/validation-data-setup.ts",
     "setup:son-validation": "pnpm exec tsx src/son-validation-restore.ts",
-    "test": "pnpm --filter @turnkeyai/involute-shared build && pnpm run prisma:generate && node scripts/run-vitest.mjs",
-    "lint": "pnpm --filter @turnkeyai/involute-shared build && pnpm run prisma:generate && pnpm exec tsc -p tsconfig.json --noEmit && pnpm exec tsc -p tsconfig.prisma.json",
+    "test": "pnpm --filter @lumenopen/involute-shared build && pnpm run prisma:generate && node scripts/run-vitest.mjs",
+    "lint": "pnpm --filter @lumenopen/involute-shared build && pnpm run prisma:generate && pnpm exec tsc -p tsconfig.json --noEmit && pnpm exec tsc -p tsconfig.prisma.json",
     "graph:migrate": "pnpm exec tsx prisma/graph-migrate.ts",
     "github:inbound": "pnpm exec tsx prisma/github-inbound.ts",
     "evidence:verify": "pnpm exec tsx prisma/evidence-verify.ts"
@@ -82,7 +82,7 @@
     "@graphql-tools/schema": "^10.0.29",
     "@huggingface/transformers": "4.3.0",
     "@prisma/client": "^6.7.0",
-    "@turnkeyai/involute-shared": "workspace:*",
+    "@lumenopen/involute-shared": "workspace:*",
     "dotenv": "^16.6.1",
     "graphql": "^16.11.0",
     "graphql-yoga": "^5.16.0",
@@ -96,5 +96,9 @@
     "tsx": "^4.20.6",
     "typescript": "^5.9.3",
     "vitest": "^4.0.8"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
   }
 }

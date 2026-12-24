@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { useMutation } from '@apollo/client/react';
-import { isRenderableImageUrl } from '@turnkeyai/involute-shared';
+import { isRenderableImageUrl } from '@lumenopen/involute-shared';
 
 import { FILE_UPLOAD_MUTATION } from '../board/queries';
 import type { FileUploadMutationData, FileUploadMutationVariables } from '../board/types';

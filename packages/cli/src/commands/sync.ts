@@ -39,7 +39,7 @@ import { resolve } from 'node:path';
 
 import type { PrismaClient } from '@prisma/client';
 
-import type { OrganizationSyncInput } from '@turnkeyai/involute-server/org-sync/types';
+import type { OrganizationSyncInput } from '@lumenopen/involute-server/org-sync/types';
 
 import { ensureDatabaseUrl, loadEnv } from './shared.js';
 
@@ -171,7 +171,7 @@ export async function runOrganizationSync(
   const mappingPath = resolve(options.mappingFile);
 
   const { PrismaClient } = await import('@prisma/client');
-  const { syncOrganization } = await import('@turnkeyai/involute-server/org-sync/engine');
+  const { syncOrganization } = await import('@lumenopen/involute-server/org-sync/engine');
 
   const prisma = new PrismaClient();
 
@@ -245,7 +245,7 @@ async function collect(
     // this job must read one application and one identity.
     if (!appKey || !appSecret) {
       const { resolveStoredProviderCredential } = await import(
-        '@turnkeyai/involute-server/auth-provider-credentials'
+        '@lumenopen/involute-server/auth-provider-credentials'
       );
       const stored = await resolveStoredProviderCredential(prisma, 'dingtalk');
       appKey = appKey ?? stored?.clientId ?? null;
@@ -259,10 +259,10 @@ async function collect(
     }
 
     const { DingTalkClient } = await import(
-      '@turnkeyai/involute-server/dingtalk/client'
+      '@lumenopen/involute-server/dingtalk/client'
     );
     const { collectDingTalkOrganization } = await import(
-      '@turnkeyai/involute-server/dingtalk/adapter'
+      '@lumenopen/involute-server/dingtalk/adapter'
     );
 
     const mapping = parseDingTalkMapping(

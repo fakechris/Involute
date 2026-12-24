@@ -1,4 +1,4 @@
-import { formatMessage, isPluralForms, type MessageTemplate, type MessageValues, type PluralForms } from '@turnkeyai/involute-shared/messages';
+import { formatMessage, isPluralForms, type MessageTemplate, type MessageValues, type PluralForms } from '@lumenopen/involute-shared/messages';
 
 import { en } from './locales/en';
 import { zhCN } from './locales/zh-CN';

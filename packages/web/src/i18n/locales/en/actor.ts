@@ -1,4 +1,4 @@
-import type { MessageTemplate } from '@turnkeyai/involute-shared/messages';
+import type { MessageTemplate } from '@lumenopen/involute-shared/messages';
 
 /** Who said this: a person, an agent or a service actor, and whether it is around (INV-573). */
 export const actor = {

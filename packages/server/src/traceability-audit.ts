@@ -12,7 +12,7 @@
 // DefaultGitHubApiClient in github-sync.ts.
 
 import type { PrismaClient } from '@prisma/client';
-import { mergeRequestUrl, parseCodeHostEvidenceUrl } from '@turnkeyai/involute-shared';
+import { mergeRequestUrl, parseCodeHostEvidenceUrl } from '@lumenopen/involute-shared';
 
 import type { RepoRoute } from './github-repo-routes.js';
 import { extractGenericIssueIdentifiers, listAllRepoRoutes, resolveCanonicalIssueRef, routeHost, routeProvider } from './github-repo-routes.js';
