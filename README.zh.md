@@ -12,7 +12,7 @@
 > Codex、Claude Code 等 Agent 通过 MCP 连接；用户可以在 Web 界面规划、编辑和验收工作。
 > 支持无头（headless）运行，可自托管，不依赖 LLM。
 
-**状态** 最新发布 [`npm-v0.3.0`](docs/releases/npm-v0.3.0.md)（2026-11-24）· 生产运行于 [involute.lumenopen.com](https://involute.lumenopen.com/) · 工作图内核、自治策略 L0–L3、缺陷与事故流程已交付 · Apache-2.0
+**状态** 最新 npm 发布 **`@lumenopen/involute@0.4.0`**（经 OIDC Trusted Publishing 自动发布；上一版 [`npm-v0.3.0`](docs/releases/npm-v0.3.0.md)）· 生产运行于 [involute.lumenopen.com](https://involute.lumenopen.com/) · 工作图内核、自治策略 L0–L3、缺陷与事故流程已交付 · Apache-2.0
 
 ## 🖥️ 界面预览
 
@@ -635,3 +635,13 @@ Railway 仍是后续可能的托管路径，但不是当前的阻塞里程碑。
 ## License
 
 [Apache-2.0](./LICENSE)
+
+## npm 发版（全自动）
+
+`@lumenopen/involute-shared`、`@lumenopen/involute-server` 与 `@lumenopen/involute` 已通过 `.github/workflows/npm-publish.yml` 接入 **npm OIDC Trusted Publishing**（自动签发 Sigstore Provenance，无需 `NPM_TOKEN` 或手工改 `package.json` 版本号）：
+
+```bash
+gh workflow run npm-publish.yml --repo fakechris/Involute --ref main -f version=X.Y.Z
+```
+
+发布 GitHub Release 或推送 `npm-vX.Y.Z` tag 也会触发同一工作流。
