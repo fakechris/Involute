@@ -15,6 +15,9 @@ import { settings } from './settings';
 import { shell } from './shell';
 import { shortcuts } from './shortcuts';
 import { sla } from './sla';
+import { ops } from './ops';
+import { delivery } from './delivery';
+import { bugs } from './bugs';
 
 /** Simplified Chinese. Typed key for key against the English catalog: a missing message does not compile. */
 export const zhCN = {
@@ -35,4 +38,7 @@ export const zhCN = {
   ...auth,
   ...shortcuts,
   ...settings,
+  ...ops,
+  ...delivery,
+  ...bugs,
 };

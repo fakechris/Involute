@@ -1,0 +1,171 @@
+import type { MessageTemplate } from '@lumenopen/involute-shared/messages';
+
+import { ops as english } from '../en/ops';
+
+export const ops: Record<keyof typeof english, MessageTemplate> = {
+  // 运维页（routes/OpsPage.tsx）。
+  'ops.page.title': '运维',
+  'ops.page.hint': '同步、入站队列、发件箱、Webhook 与溯源审计 · 仅管理员',
+  'ops.forbidden.body': '运维功能只对工作区管理员开放。',
+  'ops.error.title': '无法加载运维数据',
+
+  // GitHub 同步与同步失败的 PR。
+  'ops.sync.section': 'GitHub 同步',
+  'ops.sync.empty': '还没有仓库完成同步。',
+  'ops.sync.tableLabel': '同步水位线',
+  'ops.sync.repository': '仓库',
+  'ops.sync.syncedUpTo': '已同步至',
+  'ops.sync.lastRun': '上次运行',
+  'ops.deadLetters.section': '同步失败的 PR',
+  'ops.deadLetters.hint': '连续失败三次的 PR。清除一条后，下一次同步（10 分钟内）会重试它。',
+  'ops.empty.none': '无。',
+  'ops.deadLetters.attempts': '尝试 {{count}} 次 · 最后一次 {{when}}',
+  'ops.action.clearAndRetry': '清除并重试',
+
+  // 入站队列。
+  'ops.inbound.section': '入站 GitHub 投递',
+  'ops.inbound.countsLabel': '入站计数',
+  'ops.inbound.empty': '没有投递记录。',
+  'ops.inbound.count': '{{status}} {{count}} 条',
+  'ops.inbound.oldestWaiting': ' · 最早一条自 {{when}} 起等待',
+  'ops.inbound.attempts': '尝试 {{count}} 次',
+  'ops.inbound.errorCode': ' · 错误码 {{code}}',
+  'ops.inbound.received': '接收于 {{when}}',
+  'ops.inbound.compacted': '载荷已压缩，无法重放',
+  'ops.action.replay': '重放',
+
+  // 发件箱。
+  'ops.outbox.section': '发件箱失败',
+  'ops.outbox.hint': '尚未投递成功而失败的事件，最新的在前。',
+  'ops.outbox.tableLabel': '发件箱失败',
+  'ops.outbox.event': '事件',
+  'ops.outbox.attempts': '尝试次数',
+  'ops.outbox.lastError': '最近错误',
+  'ops.outbox.created': '创建时间',
+  'ops.outbox.stoppedRetrying': '停止重试时间',
+
+  // Webhook。
+  'ops.webhooks.section': 'Webhook',
+  'ops.webhooks.empty': '还没有订阅。',
+  'ops.webhook.formLabel': '添加 Webhook',
+  'ops.webhook.urlAria': 'Webhook 地址',
+  'ops.webhook.urlPlaceholder': '例如 https://…',
+  'ops.webhook.labelAria': 'Webhook 名称',
+  'ops.webhook.labelPlaceholder': '名称',
+  'ops.webhook.teamAria': 'Webhook 团队',
+  'ops.webhook.teamPlaceholder': '团队标识（留空表示全部团队）',
+  'ops.webhook.agentAria': 'Webhook 智能体',
+  'ops.webhook.agentPlaceholder': '智能体标识（留空表示不是智能体的推送通道）',
+  'ops.webhook.eventsAria': 'Webhook 事件',
+  'ops.webhook.eventsPlaceholder': '事件，用逗号分隔（留空表示全部）',
+  'ops.webhook.add': '添加 Webhook',
+  'ops.webhook.addFailed': '无法添加这个 Webhook。',
+  'ops.webhook.secret': '签名密钥只显示一次 —— 请立刻复制：',
+  'ops.webhook.rowLabel': 'Webhook（{{label}}）',
+  'ops.webhook.unlabelled': '未命名',
+  'ops.webhook.oneTeam': '单个团队',
+  'ops.webhook.allTeams': '全部团队',
+  'ops.webhook.pushChannel': '@{{handle}} 的推送通道',
+  'ops.webhook.enabled': '已启用',
+  'ops.webhook.disabled': '已停用',
+  'ops.webhook.disabledAfter': '连续失败 {{count}} 次后已停用',
+  'ops.webhook.eventsFor': '{{url}} 的事件',
+  'ops.webhook.allEvents': '全部事件',
+  'ops.webhook.saveEvents': '保存事件',
+  'ops.webhook.disable': '停用',
+  'ops.webhook.enable': '重新启用',
+  'ops.webhook.rotateSecret': '轮换密钥',
+  'ops.webhook.rotateFailed': '无法轮换密钥。',
+  'ops.webhook.updateFailed': '无法更新这个 Webhook。',
+  'ops.webhook.delete': '删除 Webhook',
+  'ops.webhook.deleteFailed': '无法删除这个 Webhook。',
+  'ops.webhook.deleteConfirm': '删除指向 {{url}} 的 Webhook？',
+
+  // 恢复动作先问为什么。
+  'ops.reason.aria': '原因：{{label}}',
+  'ops.reason.placeholder': '原因（会记在运维审计里）',
+  'ops.action.failed': '无法{{action}}。',
+
+  // 溯源审计。
+  'ops.trace.section': '溯源审计',
+  'ops.trace.mergedInLast': '最近合并的',
+  'ops.trace.daysAria': '审计天数',
+  'ops.trace.days': '天',
+  'ops.trace.run': '开始审计',
+  'ops.trace.summary': '{{days}} 天内合并 {{count}} 个 PR · {{anomalies}} 处待查',
+  'ops.trace.repoError': '{{repository}} 未扫描：{{message}}',
+  'ops.trace.anomaliesLabel': '溯源异常',
+  'ops.anomaly.noIdentifier': '缺少工作引用：在正确的工单上把它记为证据。',
+  'ops.anomaly.unknownIdentifier': '引用的工单不存在：找到真正的那一个，把 PR 记在那里。',
+  'ops.anomaly.teamMismatch': '这个工单属于另一个团队：检查路由或引用。',
+  'ops.anomaly.projectMismatch': '这个别名指向的项目与工单所属项目不一致。',
+  'ops.anomaly.noEvidence': '已合并且从未记录：把这个 PR 作为证据附到工单上。',
+
+  // 导入批次。
+  'ops.batches.section': '导入批次',
+  'ops.batches.loading': '正在加载导入批次…',
+  'ops.batches.empty': '还没有导入批次。',
+  'ops.batches.tableLabel': '导入批次',
+  'ops.batches.sourceOrigin': '来源',
+  'ops.batches.team': '团队',
+  'ops.batches.status': '状态',
+  'ops.batches.summary': '摘要',
+  'ops.batches.created': '创建时间',
+  'ops.batches.rollback': '回滚批次',
+  'ops.batches.rolledBack': '批次已回滚。',
+  'ops.batches.rollbackFailed': '无法回滚批次。',
+  'ops.batches.status.pending': '待处理',
+  'ops.batches.status.dryRun': '试运行',
+  'ops.batches.status.applied': '已应用',
+  'ops.batches.status.rolledBack': '已回滚',
+  'ops.batches.status.failed': '失败',
+  'ops.batches.summary.created': '新建 {{count}} 项',
+  'ops.batches.summary.updated': '更新 {{count}} 项',
+  'ops.batches.summary.warnings': '{{count}} 条警告',
+  'ops.batches.summary.recorded': '已记录',
+
+  // 运维审计。
+  'ops.audit.section': '运维审计',
+  'ops.audit.listLabel': '运维审计',
+  'ops.audit.empty': '还没有运维操作。',
+  'ops.audit.system': '系统',
+
+  // 工作健康度（routes/HygienePage.tsx）。
+  'ops.hygiene.hint': '团队 {{team}} · 按工作图规范检查已承诺的工作',
+  'ops.hygiene.errorTitle': '无法加载健康度检查',
+  'ops.hygiene.summaryLabel': '概览',
+  'ops.hygiene.stat.unplaced': '不在任何项目树里',
+  'ops.hygiene.stat.unlinkedMentions': '提到但没有建立关系',
+  'ops.hygiene.stat.dependencyWithoutBlocks': '依赖没有记为阻塞关系',
+  'ops.hygiene.stat.researchWithoutDownstream': '调研没有派生出任何工作',
+  'ops.hygiene.stat.researchClosable': '可以关闭的调研',
+  'ops.hygiene.stat.researchWithoutAttachment': '调研没有附件',
+  'ops.hygiene.stat.reviewWithoutDelivery': '评审中却没有提交、PR 或证据',
+  'ops.hygiene.stat.incidentsWithoutDownstream': '事故没有后续事项',
+  'ops.hygiene.stat.incidentsWithoutPostmortem': 'SEV1/SEV2 事故没有附上文件',
+  'ops.hygiene.stat.overdueFollowUps': '逾期的事故后续事项',
+  'ops.hygiene.sectionCount': '{{label}}（{{count}}）',
+  'ops.hygiene.hint.unplaced':
+    '没有任何上级链能到达同一仓库的项目。请给每一项一个上级（也可以直接放在项目下，标为「无里程碑」）。',
+  'ops.hygiene.hint.dependencies': '文字读起来像是一个依赖另一个。如果确实如此就记下来；如果只是举例，就忽略它。',
+  'ops.hygiene.hint.researchDownstream':
+    '完成的调研应该有所产出：把其中可执行的点和「不做」的决定作为派生自它的工作提出来，或者在它的描述里写「无可执行点」。',
+  'ops.hygiene.hint.researchClosable':
+    '由这份调研派生出的工作都已承诺，没有还要等待的。由它的提出者来关闭。智能体可以关闭类型为调研的工单。你也可以打开这个工单，把它移到已完成。',
+  'ops.hygiene.hint.researchAttachment':
+    '完成的调研把报告作为文件留在工单上，方便别人核对：从工单的「文件」里附上（智能体用文件附件接口）。附上文件后它就会离开这个列表。',
+  'ops.hygiene.hint.unlinkedMentions': '这些提到写在自动建立关系之前。新的提到会自动建立关系。',
+  'ops.hygiene.hint.reviewWithoutDelivery':
+    '接受这份工作的人看不到做了什么。把提交和 PR 记到一次运行里，或者附上一个链接。出现之后这个工单就会离开这个列表。',
+  'ops.hygiene.hint.overdueFollowUps':
+    '由事故派生、已承诺的工作超过了期限（紧急 7 天、高 14 天，其余从承诺起 30 天；在评审中时暂停）。做完它，或者写明理由拒绝它。',
+  'ops.hygiene.hint.incidentsWithoutDownstream':
+    '要建立后续事项的关联，打开后续工单，选择 {{relation}}。填入这次事故的工单号，再选 {{add}}。如果不需要后续事项，在把事故移到已完成之前，先在它的描述里写上「无可执行点」。',
+  'ops.hygiene.hint.incidentsWithoutPostmortem':
+    '评审中或已完成的 SEV1、SEV2 事故需要附上复盘报告。任何文件都可以。从事故的「文件」里附上复盘报告。',
+  'ops.hygiene.mentions': '提到了 {{reference}}',
+  'ops.hygiene.recordFailed': '无法记录「{{from}} 被 {{to}} 阻塞」。',
+  'ops.hygiene.recordLink': '{{from}} 被 {{to}} 阻塞',
+  'ops.hygiene.noRepository': '无仓库',
+  'ops.hygiene.noSeverity': '无严重度',
+};
