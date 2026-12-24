@@ -18,6 +18,9 @@ export type PlainMessageKey = { [K in StringMessageKey]: [MessageParams<K>] exte
 /** A message with plural forms (`{ one, other }`), read with `t.plural`. */
 export type PluralMessageKey = { [K in MessageKey]: EnglishMessage<K> extends PluralForms ? K : never }[MessageKey];
 
+/** A plural message with only `{{count}}` to fill in: one a table may name by its key, for any count. */
+export type CountPluralMessageKey = { [K in PluralMessageKey]: [Exclude<MessageParams<K>, 'count'>] extends [never] ? K : never }[PluralMessageKey];
+
 /** The `{{name}}` placeholders of a template, read off its type. */
 type Placeholders<S extends string> = S extends `${string}{{${infer Name}}}${infer Rest}` ? Name | Placeholders<Rest> : never;
 

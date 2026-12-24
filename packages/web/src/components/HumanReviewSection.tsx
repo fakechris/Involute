@@ -5,6 +5,8 @@ import { Btn } from './Primitives';
 import { WORK_REVIEW_MUTATION } from '../work/queries';
 import type { WorkReviewMutationData, WorkReviewMutationVariables } from '../work/types';
 import { InlineError } from './status';
+import { useT } from '../i18n';
+import { failureText, refusal, type Failure } from '../lib/failure';
 
 /**
  * The human gate on finished work: accept it or send it back, with an
@@ -18,8 +20,9 @@ export function HumanReviewSection({
   work: { id: string; revision: number };
   onReviewed: () => unknown;
 }) {
+  const t = useT();
   const [reviewReason, setReviewReason] = useState('');
-  const [reviewError, setReviewError] = useState<string | null>(null);
+  const [reviewError, setReviewError] = useState<Failure | null>(null);
   const [reviewPending, setReviewPending] = useState<'ACCEPTED' | 'REJECTED' | null>(null);
   const [runReview] = useMutation<WorkReviewMutationData, WorkReviewMutationVariables>(WORK_REVIEW_MUTATION);
 
@@ -38,38 +41,38 @@ export function HumanReviewSection({
         },
       });
       if (!result.data?.workReview.success || !result.data.workReview.issue) {
-        setReviewError(result.data?.workReview.message ?? 'The review decision was not accepted. Refresh and check the current revision.');
+        setReviewError(refusal(result.data?.workReview.message, 'review.human.notAccepted'));
         return;
       }
       setReviewReason('');
       await onReviewed();
     } catch {
-      setReviewError('The review request failed. The work state was not assumed to have changed.');
+      setReviewError({ key: 'review.human.requestFailed' });
     } finally {
       setReviewPending(null);
     }
   }
 
   return (
-    <section className="work-context__section" aria-label="Human review">
-      <h2>Human review</h2>
-      <p>Only an explicit human decision can move this work out of review.</p>
+    <section className="work-context__section" aria-label={t('review.human.title')}>
+      <h2>{t('review.human.title')}</h2>
+      <p>{t('review.human.note')}</p>
       <label className="observation-field">
-        <span>Reason</span>
+        <span>{t('review.human.reason')}</span>
         <input
-          aria-label="Review reason"
+          aria-label={t('review.human.reasonLabel')}
           value={reviewReason}
           onChange={(event) => setReviewReason(event.target.value)}
-          placeholder="Optional decision note"
+          placeholder={t('review.human.reasonPlaceholder')}
         />
       </label>
-      {reviewError ? <InlineError>{reviewError}</InlineError> : null}
+      {reviewError ? <InlineError>{failureText(reviewError)}</InlineError> : null}
       <div className="observation-card__actions">
         <Btn variant="accent" disabled={reviewPending !== null} onClick={() => void handleReview('ACCEPTED')}>
-          {reviewPending === 'ACCEPTED' ? 'Accepting…' : 'Accept'}
+          {reviewPending === 'ACCEPTED' ? t('review.action.accepting') : t('review.action.accept')}
         </Btn>
         <Btn variant="subtle" disabled={reviewPending !== null} onClick={() => void handleReview('REJECTED')}>
-          {reviewPending === 'REJECTED' ? 'Returning…' : 'Return to Ready'}
+          {reviewPending === 'REJECTED' ? t('review.action.returning') : t('review.human.returnToReady')}
         </Btn>
       </div>
     </section>

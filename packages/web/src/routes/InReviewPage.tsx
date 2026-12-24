@@ -4,6 +4,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { MarkdownRenderer } from '../components/MarkdownRenderer';
 
 import { readStoredTeamKey } from '../board/utils';
+import { useT, type PlainMessageKey, type Translate } from '../i18n';
 import { IcoCheck, IcoClose, IcoFilter } from '../components/Icons';
 import { TextInput } from '../components/controls';
 import { PageBody, PageHeader, PageToolbar } from '../components/layout';
@@ -13,6 +14,7 @@ import { Badge, BulkActionBar, EmptyState, InlineError, LoadingState } from '../
 import { filtersToIql, joinIql, useWorkFilters, WorkFilterBar } from '../components/WorkFilterBar';
 import { useListKeys } from '../components/useListKeys';
 import { isForbiddenError } from '../lib/apollo';
+import { failureText, refusal, type Failure } from '../lib/failure';
 import { changeErrorMessage, readOnlyTeamMessage } from '../lib/load-errors';
 import { IN_REVIEW_PAGE_QUERY, IN_REVIEW_PROJECTS_QUERY, WORK_REVIEW_MUTATION } from '../work/queries';
 import type {
@@ -27,10 +29,10 @@ const DEFAULT_IQL = 'state:"In Review"';
 /** `?project=` value for work with no repository (same as /candidates). */
 const NO_REPOSITORY = '__none__';
 const IN_REVIEW_VIEW_STORAGE_KEY = 'involute.inReview.iqlQuery';
-const BULK_ACCEPT_ERROR = 'Some selected items could not be accepted. Refresh and retry failed rows.';
-const BULK_REJECT_ERROR = 'Some selected items could not be returned. Refresh and retry failed rows.';
-const ITEM_ACCEPT_ERROR = 'This work could not be accepted. Refresh and try again.';
-const ITEM_REJECT_ERROR = 'This work could not be returned. Refresh and try again.';
+const BULK_ACCEPT_ERROR: PlainMessageKey = 'review.page.bulkAcceptFailed';
+const BULK_REJECT_ERROR: PlainMessageKey = 'review.page.bulkReturnFailed';
+const ITEM_ACCEPT_ERROR: PlainMessageKey = 'review.page.acceptFailed';
+const ITEM_REJECT_ERROR: PlainMessageKey = 'review.page.returnFailed';
 
 /** A team Viewer reads the queue but cannot decide it (docs/permissions.md, INV-2158). */
 function canReview(item: InReviewWork): boolean {
@@ -55,11 +57,11 @@ function writeStoredIql(query: string) {
 }
 
 /** Days waiting in Review, as people say it (INV-1002). */
-function formatWaitDays(waitMs: number): string {
+function formatWaitDays(t: Translate, waitMs: number): string {
   const days = Math.floor(waitMs / 86_400_000);
-  if (days >= 1) return `${days}d`;
+  if (days >= 1) return t.plural('review.wait.days', days);
   const hours = Math.floor(waitMs / 3_600_000);
-  return hours >= 1 ? `${hours}h` : '<1h';
+  return hours >= 1 ? t.plural('review.wait.hours', hours) : t('review.wait.underHour');
 }
 
 function buildFilter(teamKey: string | null, repository: string | null = null): InReviewPageQueryVariables['filter'] {
@@ -74,6 +76,7 @@ function buildFilter(teamKey: string | null, repository: string | null = null): 
 }
 
 export function InReviewPage() {
+  const t = useT();
   const navigate = useNavigate();
   const teamKey = readStoredTeamKey();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -92,11 +95,11 @@ export function InReviewPage() {
     setSelectedIds([]);
   }, [filterIql, selectedProject]);
   const [bulkReason, setBulkReason] = useState('');
-  const [bulkError, setBulkError] = useState<string | null>(null);
+  const [bulkError, setBulkError] = useState<Failure | null>(null);
   const [pendingAction, setPendingAction] = useState<'accept' | 'reject' | null>(null);
   // One item at a time (INV-790): accept or return a single card.
   const [itemPending, setItemPending] = useState<Record<string, 'ACCEPTED' | 'REJECTED'>>({});
-  const [itemErrors, setItemErrors] = useState<Record<string, string>>({});
+  const [itemErrors, setItemErrors] = useState<Record<string, Failure>>({});
   const [loadingMore, setLoadingMore] = useState(false);
   const [paginationError, setPaginationError] = useState(false);
 
@@ -238,14 +241,14 @@ export function InReviewPage() {
       if (!result.data?.workReview.success || !result.data.workReview.issue) {
         setItemErrors((current) => ({
           ...current,
-          [item.id]: result.data?.workReview.message ?? (decision === 'ACCEPTED' ? ITEM_ACCEPT_ERROR : ITEM_REJECT_ERROR),
+          [item.id]: refusal(result.data?.workReview.message, decision === 'ACCEPTED' ? ITEM_ACCEPT_ERROR : ITEM_REJECT_ERROR),
         }));
         return;
       }
       setSelectedIds((current) => current.filter((id) => id !== item.id));
       await refetch();
     } catch (error) {
-      setItemErrors((current) => ({ ...current, [item.id]: changeErrorMessage(error, decision === 'ACCEPTED' ? ITEM_ACCEPT_ERROR : ITEM_REJECT_ERROR) }));
+      setItemErrors((current) => ({ ...current, [item.id]: { text: changeErrorMessage(error, t(decision === 'ACCEPTED' ? ITEM_ACCEPT_ERROR : ITEM_REJECT_ERROR)) } }));
     } finally {
       setItemPending(({ [item.id]: _done, ...rest }) => rest);
     }
@@ -299,7 +302,7 @@ export function InReviewPage() {
     }
 
     if (hadFailure) {
-      setBulkError(forbidden ? readOnlyTeamMessage() : decision === 'ACCEPTED' ? BULK_ACCEPT_ERROR : BULK_REJECT_ERROR);
+      setBulkError(forbidden ? { key: 'common.readOnly.team' } : { key: decision === 'ACCEPTED' ? BULK_ACCEPT_ERROR : BULK_REJECT_ERROR });
     } else {
       setBulkReason('');
     }
@@ -308,13 +311,13 @@ export function InReviewPage() {
   return (
     <div className="observation-page">
       <PageHeader
-        title="In Review"
+        title={t('review.page.title')}
         count={items.length}
-        hint="Accept or return finished work. Only a person can move work to Done."
+        hint={t('review.page.hint')}
       />
 
       <PageToolbar
-        aria-label="In Review filters"
+        aria-label={t('review.page.filtersLabel')}
         projects={
           <ProjectFilterCombobox
             projects={projectOptions}
@@ -322,21 +325,21 @@ export function InReviewPage() {
             totalCount={projectData?.issues?.nodes?.length ?? 0}
             onSelectProject={selectProject}
             showQuickPills
-            extraOptions={noRepoCount > 0 || selectedProject === NO_REPOSITORY ? [{ key: NO_REPOSITORY, label: 'No repository', count: noRepoCount }] : []}
+            extraOptions={noRepoCount > 0 || selectedProject === NO_REPOSITORY ? [{ key: NO_REPOSITORY, label: t('review.page.noRepository'), count: noRepoCount }] : []}
           />
         }
         filters={
           <>
           <WorkFilterBar {...workFilters} />
           {/* The IQL query narrows the list, so it flows with the filters (INV-1311). */}
-          <div className="in-review-filter" role="group" aria-label="In Review filter">
+          <div className="in-review-filter" role="group" aria-label={t('review.page.filterLabel')}>
             <span className="in-review-filter__label">
-              <IcoFilter size={12} /> Filter query / view
+              <IcoFilter size={12} /> {t('review.page.filterQuery')}
             </span>
             <TextInput
               size="sm"
               className="in-review-filter__input"
-              aria-label="In Review filter query"
+              aria-label={t('review.page.filterQueryLabel')}
               value={iqlDraft}
               onChange={(event) => setIqlDraft(event.target.value)}
               onKeyDown={(event) => {
@@ -345,47 +348,47 @@ export function InReviewPage() {
                   applyIqlFilter();
                 }
               }}
-              placeholder='state:"In Review"'
+              placeholder={DEFAULT_IQL}
             />
             <Btn variant="subtle" size="sm" onClick={applyIqlFilter}>
-              Apply filter
+              {t('review.page.applyFilter')}
             </Btn>
             <Btn variant="ghost" size="sm" onClick={resetInReviewFilter}>
-              Reset to In Review
+              {t('review.page.reset')}
             </Btn>
-            <span className="page-note">Active: {activeIql}</span>
+            <span className="page-note">{t('review.page.active', { query: activeIql })}</span>
           </div>
           </>
         }
       />
 
       <PageBody>
-        {bulkError && selectedIds.length === 0 ? <InlineError>{bulkError}</InlineError> : null}
+        {bulkError && selectedIds.length === 0 ? <InlineError>{failureText(bulkError)}</InlineError> : null}
 
         {error ? (
           <div role="alert">
             <EmptyState
-              title="Could not load In Review queue"
-              body="Confirm the API server is running, then retry."
+              title={t('review.page.loadFailedTitle')}
+              body={t('review.page.loadFailedBody')}
               action={
                 <Btn variant="subtle" onClick={() => void refetch()}>
-                  Retry
+                  {t('common.retry')}
                 </Btn>
               }
             />
           </div>
         ) : loading && items.length === 0 ? (
-          <LoadingState>Loading In Review...</LoadingState>
+          <LoadingState>{t('review.page.loading')}</LoadingState>
         ) : items.length === 0 ? (
-          <EmptyState title="No work in review" body="Completed agent runs land here until a human accepts or returns them." />
+          <EmptyState title={t('review.page.emptyTitle')} body={t('review.page.emptyBody')} />
         ) : (
           <div className="in-review-queue">
           <div className="in-review-list-toolbar">
             <Btn variant="ghost" size="sm" onClick={selectAllVisible} disabled={!items.some(canReview)}>
-              Select all visible
+              {t('shortcuts.list.selectAll')}
             </Btn>
           </div>
-          <div className="observation-list" role="list" aria-label="In Review items">
+          <div className="observation-list" role="list" aria-label={t('review.page.listLabel')}>
             {items.map((item) => {
               const checked = selectedIdSet.has(item.id);
               return (
@@ -394,7 +397,7 @@ export function InReviewPage() {
                   className={`observation-card${checked ? ' observation-card--selected' : ''}${listKeys.focusedId === item.id ? ' observation-card--focused' : ''}`}
                   data-list-key-id={item.id}
                   aria-current={listKeys.focusedId === item.id ? 'true' : undefined}
-                  aria-label={`${item.identifier} in review`}
+                  aria-label={t('review.page.itemLabel', { identifier: item.identifier })}
                   role="listitem"
                 >
                   <header className="observation-card__header">
@@ -403,7 +406,7 @@ export function InReviewPage() {
                         type="checkbox"
                         checked={checked}
                         onChange={() => toggleSelection(item)}
-                        aria-label={`Select ${item.identifier}`}
+                        aria-label={t('board.card.select', { identifier: item.identifier })}
                       />
                     </label> : null}
                     <button
@@ -413,26 +416,26 @@ export function InReviewPage() {
                     >
                       {item.identifier}
                     </button>
-                    <Badge tone="accent">In Review</Badge>
+                    <Badge tone="accent">{t('review.page.title')}</Badge>
                     {item.reviewWait ? (
-                      <span className={`observation-card__meta${item.reviewWait.overdue ? ' observation-card__meta--overdue' : ''}`} title={`In Review since ${item.reviewWait.since}`}>
-                        waiting {formatWaitDays(item.reviewWait.waitMs)}{item.reviewWait.overdue ? ' · overdue' : ''}
+                      <span className={`observation-card__meta${item.reviewWait.overdue ? ' observation-card__meta--overdue' : ''}`} title={t('review.page.since', { since: item.reviewWait.since })}>
+                        {t('review.page.waiting', { duration: formatWaitDays(t, item.reviewWait.waitMs) })}{item.reviewWait.overdue ? t('review.page.overdue') : ''}
                       </span>
                     ) : null}
                     {item.autoAccept && !item.autoAccept.accepted ? (
-                      <span className="observation-card__meta" title={`Auto-Accept Gate, ${item.autoAccept.createdAt}`}>
-                        Not accepted automatically: {item.autoAccept.reasons.join('; ')}
+                      <span className="observation-card__meta" title={t('review.page.autoAcceptTitle', { at: item.autoAccept.createdAt })}>
+                        {t('review.page.autoAcceptPending', { reasons: item.autoAccept.reasons.join('; ') })}
                       </span>
                     ) : null}
                     <Badge mono>{item.team.key}</Badge>
-                    <span className="observation-card__meta">rev {item.revision}</span>
+                    <span className="observation-card__meta">{t('review.page.revision', { revision: item.revision })}</span>
                     {item.pendingContractAmendment ? (
                       <Badge
                         tone="warn"
-                        title="An agent proposed a change to this contract; decide it before reviewing against the old one."
+                        title={t('review.page.contractProposedTitle')}
                         onClick={() => navigate(`/issue/${item.id}#contract`)}
                       >
-                        contract change proposed
+                        {t('review.page.contractProposed')}
                       </Badge>
                     ) : null}
                     {item.assignee ? (
@@ -445,25 +448,25 @@ export function InReviewPage() {
                   {item.description ? <MarkdownRenderer content={item.description} clamp={6} size="sm" className="observation-card__body" /> : null}
                   <dl className="observation-contract">
                     <div>
-                      <dt>Acceptance</dt>
+                      <dt>{t('issue.contract.acceptance')}</dt>
                       <dd>{item.acceptance?.trim() ? <MarkdownRenderer content={item.acceptance} size="sm" /> : '-'}</dd>
                     </div>
                     <div>
-                      <dt>Verification</dt>
+                      <dt>{t('issue.contract.verification')}</dt>
                       <dd>{item.verification?.trim() ? <MarkdownRenderer content={item.verification} size="sm" /> : '-'}</dd>
                     </div>
                     <div>
-                      <dt>Outcome</dt>
+                      <dt>{t('issue.contract.outcome')}</dt>
                       <dd>{item.outcome?.trim() ? <MarkdownRenderer content={item.outcome} size="sm" /> : '-'}</dd>
                     </div>
                     <div>
-                      <dt>Repository</dt>
+                      <dt>{t('review.page.repository')}</dt>
                       <dd>{item.repository || '-'}</dd>
                     </div>
                   </dl>
-                  {itemErrors[item.id] ? <InlineError>{itemErrors[item.id]}</InlineError> : null}
+                  {itemErrors[item.id] ? <InlineError>{failureText(itemErrors[item.id])}</InlineError> : null}
                   <div className="observation-card__actions">
-                    {item.deliveryRootId ? <Btn variant="accent" onClick={() => navigate(`/work/${item.deliveryRootId}`)}>Review delivery package</Btn> : item.viewerCanWrite === false ? (
+                    {item.deliveryRootId ? <Btn variant="accent" onClick={() => navigate(`/work/${item.deliveryRootId}`)}>{t('review.page.reviewDelivery')}</Btn> : item.viewerCanWrite === false ? (
                       <p className="page-note page-note--wrap" role="note">{readOnlyTeamMessage()}</p>
                     ) : <>
                     <Btn
@@ -472,7 +475,7 @@ export function InReviewPage() {
                       disabled={Boolean(itemPending[item.id]) || pendingAction !== null}
                       onClick={() => void reviewOne(item, 'ACCEPTED')}
                     >
-                      {itemPending[item.id] === 'ACCEPTED' ? 'Accepting...' : 'Accept'}
+                      {itemPending[item.id] === 'ACCEPTED' ? t('review.action.accepting') : t('review.action.accept')}
                     </Btn>
                     <Btn
                       variant="danger"
@@ -480,11 +483,11 @@ export function InReviewPage() {
                       disabled={Boolean(itemPending[item.id]) || pendingAction !== null}
                       onClick={() => void reviewOne(item, 'REJECTED')}
                     >
-                      {itemPending[item.id] === 'REJECTED' ? 'Returning...' : 'Return'}
+                      {itemPending[item.id] === 'REJECTED' ? t('review.action.returning') : t('review.action.return')}
                     </Btn>
                     </>}
                     <Btn variant="ghost" onClick={() => navigate(`/work/${item.id}`)}>
-                      Open context
+                      {t('review.page.openContext')}
                     </Btn>
                   </div>
                 </article>
@@ -492,14 +495,14 @@ export function InReviewPage() {
             })}
             {paginationError ? (
               <div role="alert">
-                <InlineError role="none">Could not load more In Review items.</InlineError>
+                <InlineError role="none">{t('review.page.loadMoreFailed')}</InlineError>
                 <Btn variant="subtle" disabled={loadingMore} onClick={() => void handleLoadMore()}>
-                  Retry loading more
+                  {t('review.page.retryLoadMore')}
                 </Btn>
               </div>
             ) : pageInfo?.hasNextPage ? (
               <Btn variant="subtle" disabled={loadingMore} onClick={() => void handleLoadMore()}>
-                {loadingMore ? 'Loading...' : 'Load more'}
+                {loadingMore ? t('common.loading') : t('board.loadMore')}
               </Btn>
             ) : null}
           </div>
@@ -507,19 +510,19 @@ export function InReviewPage() {
         )}
 
         <BulkActionBar
-          aria-label="Bulk review actions"
+          aria-label={t('review.page.bulkLabel')}
           count={selectedIds.length}
           onClear={clearSelection}
           status={
-            bulkError ? <InlineError>{bulkError}</InlineError> : <span>Each decision is recorded under your name.</span>
+            bulkError ? <InlineError>{failureText(bulkError)}</InlineError> : <span>{t('review.page.bulkRecorded')}</span>
           }
         >
           <TextInput
             size="sm"
-            aria-label="Bulk review reason"
+            aria-label={t('review.page.bulkReasonLabel')}
             value={bulkReason}
             onChange={(event) => setBulkReason(event.target.value)}
-            placeholder="Reason (optional decision note)"
+            placeholder={t('review.page.bulkReasonPlaceholder')}
           />
           <Btn
             variant="accent"
@@ -527,7 +530,7 @@ export function InReviewPage() {
             disabled={pendingAction !== null}
             onClick={() => void applyBulkReview('ACCEPTED')}
           >
-            {pendingAction === 'accept' ? 'Accepting...' : 'Bulk accept'}
+            {pendingAction === 'accept' ? t('review.action.accepting') : t('review.page.bulkAccept')}
           </Btn>
           <Btn
             variant="danger"
@@ -535,7 +538,7 @@ export function InReviewPage() {
             disabled={pendingAction !== null}
             onClick={() => void applyBulkReview('REJECTED')}
           >
-            {pendingAction === 'reject' ? 'Returning…' : 'Return selected'}
+            {pendingAction === 'reject' ? t('review.action.returning') : t('review.page.returnSelected')}
           </Btn>
         </BulkActionBar>
       </PageBody>

@@ -1,9 +1,1 @@
-{
-  "components/AgentRequestActions.tsx": 11,
-  "components/HumanReviewSection.tsx": 10,
-  "components/RespondToAgent.tsx": 4,
-  "routes/AttentionPage.tsx": 60,
-  "routes/CandidatesPage.tsx": 105,
-  "routes/InReviewPage.tsx": 51,
-  "routes/InboxPage.tsx": 15
-}
+{}

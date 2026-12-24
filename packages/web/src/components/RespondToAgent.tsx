@@ -3,6 +3,7 @@ import { useMutation } from '@apollo/client/react';
 
 import { COMMENT_CREATE_MUTATION } from '../board/queries';
 import type { CommentCreateMutationVariables } from '../board/types';
+import { useT, type PlainMessageKey } from '../i18n';
 import { InlineError } from './status';
 
 /**
@@ -11,8 +12,9 @@ import { InlineError } from './status';
  * same path as an @mention anywhere else, so nothing new to learn or poll.
  */
 export function RespondToAgent({ workId, agent }: { workId: string; agent: { id: string; handle: string | null; name: string | null } }) {
+  const t = useT();
   const [body, setBody] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<PlainMessageKey | null>(null);
   const [sent, setSent] = useState(false);
   const [runComment, state] = useMutation<{ commentCreate: { success: boolean } }, CommentCreateMutationVariables>(COMMENT_CREATE_MUTATION, {
     // A person's word on the work closes the decision request in Needs you (INV-1092).
@@ -26,32 +28,32 @@ export function RespondToAgent({ workId, agent }: { workId: string; agent: { id:
     try {
       const result = await runComment({ variables: { input: { issueId: workId, body: `@${agent.handle} ${body.trim()}` } } });
       if (!result.data?.commentCreate.success) {
-        setError('Could not send the reply.');
+        setError('attention.respond.failed');
         return;
       }
       setBody('');
       setSent(true);
     } catch {
-      setError('Could not send the reply.');
+      setError('attention.respond.failed');
     }
   }
 
   return (
     <div className="request-actions">
       <textarea
-        aria-label={`Respond to @${agent.handle}`}
-        placeholder={`Your decision for @${agent.handle}; it gets a request to act on`}
+        aria-label={t('attention.respond.ariaLabel', { handle: agent.handle })}
+        placeholder={t('attention.respond.placeholder', { handle: agent.handle })}
         rows={2}
         value={body}
         onChange={(event) => setBody(event.target.value)}
       />
       <button type="button" className="ui-action ui-action--accent" disabled={!body.trim() || state?.loading} onClick={() => void send()}>
-        Respond to the agent
+        {t('attention.respond.button')}
       </button>
-      {sent ? <span role="status">Sent to @{agent.handle}.</span> : null}
+      {sent ? <span role="status">{t('attention.respond.sent', { handle: agent.handle })}</span> : null}
       {error ? (
         <InlineError>
-          {error}
+          {error ? t(error) : null}
         </InlineError>
       ) : null}
     </div>
