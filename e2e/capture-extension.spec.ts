@@ -277,6 +277,31 @@ test.describe('Involute Capture extension', () => {
     await expect(panel.getByLabel('Steps to reproduce')).toHaveValue(new RegExp(`^1\\. Open ${webOrigin}/\\?capture-e2e=1\\n2\\. $`));
     await expect(panel.locator('#location')).toHaveValue(project.identifier);
 
+    // The last project chosen on a site wins over the site's own project when the panel is opened again.
+    const other = (await gql<{ issueCreate: { issue: { identifier: string } } }>(
+      request,
+      'mutation($input: IssueCreateInput!) { issueCreate(input: $input) { issue { id identifier } } }',
+      { input: { teamId: team.id, title: 'Capture e2e other app', kind: 'PROJECT', repository: `${repository}-other` } },
+    )).issueCreate.issue;
+    const panelUrl = panel.url();
+    const reopen = async () => {
+      await panel.goto('about:blank');
+      await pressToolbar(); // a fresh capture, so no draft is restored
+      await panel.goto(panelUrl);
+      await expect(panel.locator('#canvas')).toBeVisible({ timeout: 15_000 });
+    };
+    await reopen();
+    await expect(panel.locator('#project')).toHaveValue(project.identifier);
+    await panel.locator('#project').selectOption(other.identifier);
+    await reopen();
+    await expect(panel.locator('#team')).toHaveValue(team.id);
+    await expect(panel.locator('#project')).toHaveValue(other.identifier);
+    // Another site does not get that choice.
+    await target.goto(`http://localhost:${webPort}/`);
+    await reopen();
+    await expect(panel.locator('#steps')).toHaveValue(/Open http:\/\/localhost:/);
+    await expect(panel.locator('#project')).toHaveValue('');
+
     // Read it back as the operator.
     const { issue } = await gql<{
       issue: {

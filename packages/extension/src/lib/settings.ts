@@ -46,3 +46,27 @@ export function connectionStatus(settings: Settings): ConnectionStatus {
     managedOrigins: settings.managedOrigins,
   };
 }
+
+/** The team and project a person last chose for one site; project is '' when only a team was chosen. */
+export interface SitePick {
+  team: string;
+  project: string;
+}
+
+/** One key per site, so choices made on two sites at once cannot overwrite each other. */
+const sitePickKey = (origin: string) => `sitePick:${origin}`;
+
+export async function loadSitePick(url: string | null): Promise<SitePick | null> {
+  const origin = normalizeOrigin(url);
+  if (!origin) return null;
+  const key = sitePickKey(origin);
+  const stored = (await chrome.storage.local.get(key))[key] as Partial<SitePick> | undefined;
+  if (typeof stored?.team !== 'string' || !stored.team) return null;
+  return { team: stored.team, project: typeof stored.project === 'string' ? stored.project : '' };
+}
+
+export async function saveSitePick(url: string | null, pick: SitePick): Promise<void> {
+  const origin = normalizeOrigin(url);
+  if (!origin || !pick.team) return;
+  await chrome.storage.local.set({ [sitePickKey(origin)]: pick });
+}

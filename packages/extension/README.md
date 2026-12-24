@@ -64,8 +64,9 @@ starts a new one.
 - **Form**: title (open bugs with similar titles are listed while you type),
   steps to reproduce (prefilled with the page and the picked element),
   description, priority (required), severity (optional), and where it belongs:
-  the project whose *web origins* include this page is preselected (set them
-  on Involute's Projects page), then No milestone / a milestone / an epic, or
+  the team and project you last chose on this site are preselected (remembered
+  per site, in this browser only); until you choose, the project whose *web
+  origins* include the page is (set them on Involute's Projects page). Then No milestone / a milestone / an epic, or
   **Not sure — send to triage**.
 - **Report bug** uploads the screenshot, files the bug and links to it.
 

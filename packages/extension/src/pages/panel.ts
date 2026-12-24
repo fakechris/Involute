@@ -4,7 +4,7 @@ import { assembleCapture } from '../lib/capture';
 import { normalizeOrigin } from '../lib/connect';
 import { buildBugReportInput, defaultSteps, validateForm, type BugForm, type Location, type Severity } from '../lib/form';
 import { ask, type CaptureResult, type CaptureStartedMessage, type PickerMessage } from '../lib/messages';
-import type { ConnectionStatus } from '../lib/settings';
+import { loadSitePick, saveSitePick, type ConnectionStatus } from '../lib/settings';
 import type { PageInfo, PickedElement, RecorderSnapshot } from '../lib/types';
 import { ScreenshotEditor } from './editor';
 
@@ -65,6 +65,9 @@ const state: {
 /** The report on screen was filed: the next capture starts a new one. */
 let reported = false;
 let submission: Promise<void> = Promise.resolve();
+
+/** The reported tab's address, for when there is no capture to take it from. */
+let tabUrl: string | null = null;
 
 /** The form as kept in the draft. */
 interface DraftForm {
@@ -260,10 +263,18 @@ async function startPicker(): Promise<void> {
 
 // ---- Where the bug goes -----------------------------------------------------
 
+/** The person's last choice on this site wins; without a usable one, the project whose web origins include it. */
 async function preselectProject(url: string): Promise<void> {
   const origin = normalizeOrigin(url);
   if (!origin || !state.connection?.connected) return;
   try {
+    const last = await loadSitePick(url);
+    if (last && state.teams.some((team) => team.id === last.team)) {
+      ui.team.value = last.team;
+      await loadProjects(last.project || null);
+      // A project since closed or no longer shared falls through to the site's own.
+      if (!last.project || ui.project.value === last.project) return;
+    }
     const { projectForOrigin } = await gql('ProjectForOrigin', { origin });
     if (!projectForOrigin) return;
     ui.team.value = projectForOrigin.team.id;
@@ -271,6 +282,10 @@ async function preselectProject(url: string): Promise<void> {
   } catch {
     /* the person chooses by hand */
   }
+}
+
+function rememberPick(): void {
+  void saveSitePick(state.page?.url ?? tabUrl, { team: ui.team.value, project: ui.project.value }).catch(() => undefined);
 }
 
 /** Put a restored draft's team, project and location back; false when it had none. */
@@ -447,8 +462,15 @@ ui.steps.addEventListener('input', () => {
 });
 ui.title.addEventListener('input', scheduleSimilar);
 for (const field of [ui.title, ui.steps, ui.description, ui.priority, ui.severity, ui.location]) field.addEventListener('change', () => void saveDraft());
-ui.team.addEventListener('change', () => void loadProjects().then(scheduleSimilar).then(saveDraft));
-ui.project.addEventListener('change', () => void loadPlacements().then(saveDraft));
+ui.team.addEventListener('change', () => {
+  ui.project.value = ''; // the old team's project does not belong to the new one
+  rememberPick();
+  void loadProjects().then(scheduleSimilar).then(saveDraft);
+});
+ui.project.addEventListener('change', () => {
+  rememberPick();
+  void loadPlacements().then(saveDraft);
+});
 ui.form.addEventListener('submit', (event) => {
   submission = submit(event);
 });
@@ -492,7 +514,7 @@ async function init(): Promise<void> {
   if (!restored) await chrome.storage.session.remove(draftKey).catch(() => undefined);
 
   // The tab's address (readable under activeTab) routes the report even if the screenshot fails.
-  const tabUrl = started?.page.url ?? state.page?.url ?? (await chrome.tabs.get(tabId).catch(() => null))?.url ?? null;
+  tabUrl = started?.page.url ?? state.page?.url ?? (await chrome.tabs.get(tabId).catch(() => null))?.url ?? null;
   if (tabUrl) {
     if (!state.stepsTouched && !ui.steps.value) ui.steps.value = defaultSteps(tabUrl, state.element);
     const placed = restored ? await restorePlacement(restored).catch(() => false) : false;
