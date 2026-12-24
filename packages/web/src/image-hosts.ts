@@ -1,4 +1,4 @@
-import { normalizeImageHostSuffixes } from '@turnkeyai/involute-shared';
+import { normalizeImageHostSuffixes } from '@lumenopen/involute-shared';
 
 let extras: string[] = [];
 

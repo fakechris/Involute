@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { PrismaClient } from '@prisma/client';
 
 import { setConfigValue } from '../index.js';
-import { startServer, type StartedServer } from '@turnkeyai/involute-server';
+import { startServer, type StartedServer } from '@lumenopen/involute-server';
 import { createIssue, updateIssue } from '../../../server/dist/issue-service.js';
 import { createWorkLink } from '../../../server/dist/link-service.js';
 

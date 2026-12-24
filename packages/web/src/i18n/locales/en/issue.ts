@@ -1,4 +1,4 @@
-import type { MessageTemplate } from '@turnkeyai/involute-shared/messages';
+import type { MessageTemplate } from '@lumenopen/involute-shared/messages';
 
 /** The issue page and drawer: relations, claim, contract, schedule, undo toasts. */
 export const issue = {

@@ -111,10 +111,10 @@ jobs:
           node-version: 22
       - run: pnpm install --frozen-lockfile
       - name: Deploy test database migrations
-        run: pnpm --filter @turnkeyai/involute-server prisma:migrate:deploy
+        run: pnpm --filter @lumenopen/involute-server prisma:migrate:deploy
       # Server tests share one database, so each shard gets its own Postgres.
       - name: Server tests (shard ${{ matrix.shard }}/3)
-        run: pnpm --filter @turnkeyai/involute-server test --shard=${{ matrix.shard }}/3
+        run: pnpm --filter @lumenopen/involute-server test --shard=${{ matrix.shard }}/3
 
   other-tests:
     needs: changes
@@ -145,12 +145,12 @@ jobs:
           node-version: 22
       - run: pnpm install --frozen-lockfile
       - name: Deploy test database migrations
-        run: pnpm --filter @turnkeyai/involute-server prisma:migrate:deploy
+        run: pnpm --filter @lumenopen/involute-server prisma:migrate:deploy
       - name: Shared, CLI and extension tests
         run: |
-          pnpm --filter @turnkeyai/involute-shared test --run
-          pnpm --filter @turnkeyai/involute test --run
-          pnpm --filter @turnkeyai/involute-extension test --run
+          pnpm --filter @lumenopen/involute-shared test --run
+          pnpm --filter @lumenopen/involute test --run
+          pnpm --filter @lumenopen/involute-extension test --run
 
   web-tests:
     needs: changes
@@ -170,7 +170,7 @@ jobs:
           cache: pnpm
           node-version: 22
       - run: pnpm install --frozen-lockfile
-      # Same as `pnpm --filter @turnkeyai/involute-web test` (one vitest process
+      # Same as `pnpm --filter @lumenopen/involute-web test` (one vitest process
       # per file, which the suite relies on), with the files split into shards.
       - name: Web tests (shard ${{ matrix.shard }}/3)
         working-directory: packages/web
@@ -178,7 +178,7 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=8192
           SHARD: ${{ matrix.shard }}
         run: |
-          pnpm --filter @turnkeyai/involute-shared build
+          pnpm --filter @lumenopen/involute-shared build
           files=$(find src -type f \( -name "*.test.ts" -o -name "*.test.tsx" \) | sort | awk -v k="$SHARD" 'NR % 3 == k % 3')
           for file in $files; do
             pnpm exec vitest --config vitest.config.ts --reporter=dot --passWithNoTests --run "$file" || exit 1
@@ -204,8 +204,8 @@ jobs:
       # database; they need the shared package built and the Prisma client.
       - name: Build shared package and Prisma client
         run: |
-          pnpm --filter @turnkeyai/involute-shared build
-          pnpm --filter @turnkeyai/involute-server prisma:generate
+          pnpm --filter @lumenopen/involute-shared build
+          pnpm --filter @lumenopen/involute-server prisma:generate
       - name: End-to-end tests
         run: pnpm e2e
 

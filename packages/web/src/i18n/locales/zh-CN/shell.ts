@@ -1,4 +1,4 @@
-import type { MessageTemplate } from '@turnkeyai/involute-shared/messages';
+import type { MessageTemplate } from '@lumenopen/involute-shared/messages';
 
 import { shell as english } from '../en/shell';
 

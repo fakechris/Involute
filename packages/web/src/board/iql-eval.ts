@@ -1,4 +1,4 @@
-import { parseIql, type IqlTerm } from '@turnkeyai/involute-shared/iql';
+import { parseIql, type IqlTerm } from '@lumenopen/involute-shared/iql';
 
 import { isWorkIdentifier } from '../work/work-reference';
 

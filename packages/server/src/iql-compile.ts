@@ -9,7 +9,7 @@ import {
   type IqlComparisonOp,
   type IqlQuery,
   type IqlTerm,
-} from '@turnkeyai/involute-shared';
+} from '@lumenopen/involute-shared';
 
 import { IQL_PARSE_ERROR_PREFIX } from './errors.js';
 import { SEVERITIES } from './severity.js';

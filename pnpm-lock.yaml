@@ -17,10 +17,10 @@ importers:
       '@prisma/client':
         specifier: ^6.7.0
         version: 6.19.3(prisma@6.19.3(typescript@5.9.3))(typescript@5.9.3)
-      '@turnkeyai/involute-server':
+      '@lumenopen/involute-server':
         specifier: workspace:*
         version: link:../server
-      '@turnkeyai/involute-shared':
+      '@lumenopen/involute-shared':
         specifier: workspace:*
         version: link:../shared
       commander:
@@ -78,7 +78,7 @@ importers:
       '@prisma/client':
         specifier: ^6.7.0
         version: 6.19.3(prisma@6.19.3(typescript@5.9.3))(typescript@5.9.3)
-      '@turnkeyai/involute-shared':
+      '@lumenopen/involute-shared':
         specifier: workspace:*
         version: link:../shared
       dotenv:
@@ -148,7 +148,7 @@ importers:
       '@testing-library/react':
         specifier: ^16.3.2
         version: 16.3.2(@testing-library/dom@10.4.1)(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
-      '@turnkeyai/involute-shared':
+      '@lumenopen/involute-shared':
         specifier: workspace:*
         version: link:../shared
       graphql:

@@ -10,7 +10,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
-import { isPluralForms, templatePlaceholders, type MessageTemplate } from '@turnkeyai/involute-shared/messages';
+import { isPluralForms, templatePlaceholders, type MessageTemplate } from '@lumenopen/involute-shared/messages';
 import { describe, expect, it } from 'vitest';
 
 import { BANNED_WORDS, stringLiterals, wordingOffendersIn } from '../styles/guard-text';

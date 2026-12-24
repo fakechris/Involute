@@ -1,4 +1,4 @@
-import type { MessageTemplate } from '@turnkeyai/involute-shared/messages';
+import type { MessageTemplate } from '@lumenopen/involute-shared/messages';
 
 /** The keyboard shortcuts sheet: its own words and one line per shortcut. */
 export const shortcuts = {

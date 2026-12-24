@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { isRenderableImageUrl } from '@turnkeyai/involute-shared';
+import { isRenderableImageUrl } from '@lumenopen/involute-shared';
 
 import { extraImageHosts } from '../image-hosts';
 import { ImageViewer } from './ImageViewer';

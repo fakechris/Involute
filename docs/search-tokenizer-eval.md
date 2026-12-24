@@ -11,9 +11,9 @@ From the repository root, configure `DATABASE_URL` for a migrated local
 PostgreSQL database with a name ending in `_test`, then run:
 
 ```sh
-pnpm --filter @turnkeyai/involute-server prisma:generate
-pnpm --filter @turnkeyai/involute-server prisma:migrate:deploy
-pnpm --filter @turnkeyai/involute-server search:eval
+pnpm --filter @lumenopen/involute-server prisma:generate
+pnpm --filter @lumenopen/involute-server prisma:migrate:deploy
+pnpm --filter @lumenopen/involute-server search:eval
 ```
 
 The runner reads no issue rows and writes no data. It emits aggregate metrics

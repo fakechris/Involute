@@ -22,7 +22,7 @@ import { claimOwnUnattached } from './claim-uploads.js';
 import { parseFoundInSha } from './found-in.js';
 import { BUG_LABEL_NAME, BUG_REPORT_SOURCE } from './bug-constants.js';
 import { completeWorkIdempotency, hashIdempotencyRequest, reserveWorkIdempotency } from './idempotency.js';
-import { mergeRequestUrl, parseCodeHostEvidenceUrl, resolveCodeHostIdentity } from '@turnkeyai/involute-shared';
+import { mergeRequestUrl, parseCodeHostEvidenceUrl, resolveCodeHostIdentity } from '@lumenopen/involute-shared';
 
 type DatabaseClient = PrismaClient | Prisma.TransactionClient;
 

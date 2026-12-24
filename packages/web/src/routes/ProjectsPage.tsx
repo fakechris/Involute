@@ -5,7 +5,7 @@ import {
   normalizeCodeHostHost,
   parseRepositoryLocation,
   type CodeHostProvider,
-} from '@turnkeyai/involute-shared';
+} from '@lumenopen/involute-shared';
 import { MarkdownRenderer } from '../components/MarkdownRenderer';
 
 import { ProjectSharing } from '../components/ProjectSharing';

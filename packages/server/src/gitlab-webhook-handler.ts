@@ -9,7 +9,7 @@
 import { createHash } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { InboundGitHubDelivery, Prisma, PrismaClient, WorkflowStateType } from '@prisma/client';
-import { normalizeCodeHostHost } from '@turnkeyai/involute-shared';
+import { normalizeCodeHostHost } from '@lumenopen/involute-shared';
 
 import { tryAutoAccept } from './auto-accept-gate.js';
 import { enqueueWorkEvent } from './event-outbox.js';

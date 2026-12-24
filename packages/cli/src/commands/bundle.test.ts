@@ -8,7 +8,7 @@ import {
   INVOLUTE_BUNDLE_SCHEMA_VERSION,
   type BundleManifest,
   type InvoluteBundlePayload,
-} from '@turnkeyai/involute-shared/bundle-format';
+} from '@lumenopen/involute-shared/bundle-format';
 import { runBundleExport, runBundleImport, runBundleRollback } from './bundle.js';
 
 describe('involute bundle export (CLI)', () => {

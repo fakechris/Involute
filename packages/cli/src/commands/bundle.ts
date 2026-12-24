@@ -7,7 +7,7 @@ import {
   validateBundlePayload,
   type BundleManifest,
   type InvoluteBundlePayload,
-} from '@turnkeyai/involute-shared/bundle-format';
+} from '@lumenopen/involute-shared/bundle-format';
 
 export interface BundleConfigReader {
   (): Promise<{ 'server-url'?: string; token?: string }>;

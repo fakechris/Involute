@@ -9,7 +9,7 @@
  */
 import { Prisma, type FieldDefinition, type FieldType, type PrismaClient } from '@prisma/client';
 
-import { attrKey, isAttrField, readIqlSort, type IqlQuery, type IqlTerm } from '@turnkeyai/involute-shared';
+import { attrKey, isAttrField, readIqlSort, type IqlQuery, type IqlTerm } from '@lumenopen/involute-shared';
 
 import { compileTerm, iqlParseGraphQLError, type IqlCompileContext } from './iql-compile.js';
 

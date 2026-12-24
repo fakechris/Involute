@@ -1,4 +1,4 @@
-import type { MessageTemplate } from '@turnkeyai/involute-shared/messages';
+import type { MessageTemplate } from '@lumenopen/involute-shared/messages';
 
 /** Where new work goes: the project and the milestone, epic or project itself (INV-718). */
 export const placement = {

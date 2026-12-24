@@ -1,5 +1,5 @@
 import { Fragment, type ReactNode } from 'react';
-import { isPluralForms, pickPluralForm } from '@turnkeyai/involute-shared/messages';
+import { isPluralForms, pickPluralForm } from '@lumenopen/involute-shared/messages';
 
 import { templateFor, type MessageKey, type MessageParams } from './messages';
 import { useLocale } from './use-locale';

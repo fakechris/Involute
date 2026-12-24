@@ -32,7 +32,7 @@ scopes, and copies the one-time token. Equivalent operator/SSH path (scoped
 to exactly one team, optional expiry):
 
 ```bash
-pnpm --filter @turnkeyai/involute-server agent:create -- INV "Grok" grok@agents.involute.local
+pnpm --filter @lumenopen/involute-server agent:create -- INV "Grok" grok@agents.involute.local
 # scoped + expiring: agent:create -- INV "Temp reviewer" temp@example.invalid 2026-10-01T00:00:00Z --scopes read,propose
 ```
 
@@ -41,8 +41,8 @@ file (see §2). It is shown once; only its hash is persisted. Agent tokens work
 on `/mcp` only, never on `/graphql`. List or revoke at any time:
 
 ```bash
-pnpm --filter @turnkeyai/involute-server agent:list
-pnpm --filter @turnkeyai/involute-server agent:revoke -- <credential-id>
+pnpm --filter @lumenopen/involute-server agent:list
+pnpm --filter @lumenopen/involute-server agent:revoke -- <credential-id>
 ```
 
 Start agents on the read-only endpoint until they need to create or claim work:

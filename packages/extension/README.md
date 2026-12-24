@@ -9,7 +9,7 @@ It is not published to the Chrome Web Store; you load it unpacked (INV-1147).
 
 ```sh
 pnpm install
-pnpm --filter @turnkeyai/involute-extension build   # writes packages/extension/dist
+pnpm --filter @lumenopen/involute-extension build   # writes packages/extension/dist
 ```
 
 1. Open `chrome://extensions`, turn on **Developer mode**.
@@ -106,9 +106,9 @@ origins you did not add.
 ## Develop
 
 ```sh
-pnpm --filter @turnkeyai/involute-extension test --run   # unit tests (vitest, jsdom)
-pnpm --filter @turnkeyai/involute-extension lint         # tsc
-pnpm --filter @turnkeyai/involute-extension build        # dist/
+pnpm --filter @lumenopen/involute-extension test --run   # unit tests (vitest, jsdom)
+pnpm --filter @lumenopen/involute-extension lint         # tsc
+pnpm --filter @lumenopen/involute-extension build        # dist/
 pnpm e2e e2e/capture-extension.spec.ts                   # Playwright against the local stack
 ```
 

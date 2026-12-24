@@ -1,7 +1,7 @@
 import { PrismaClient as PrismaClientConstructor } from '@prisma/client';
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { LOCALE_HEADER } from '@turnkeyai/involute-shared';
+import { LOCALE_HEADER } from '@lumenopen/involute-shared';
 
 import { loadProjectEnvironment } from '../prisma/env.ts';
 import { resetAndSeed } from '../prisma/seed-helpers.ts';

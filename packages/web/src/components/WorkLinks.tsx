@@ -8,7 +8,7 @@ import {
   parseCodeHostEvidenceUrl,
   resolveCodeHostIdentity,
   type CodeHostIdentity,
-} from '@turnkeyai/involute-shared';
+} from '@lumenopen/involute-shared';
 
 import { useAuthenticationFailure } from '../lib/apollo';
 import { loadErrorMessage } from '../lib/load-errors';

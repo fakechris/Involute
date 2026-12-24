@@ -1,6 +1,6 @@
 # Involute
 
-[![npm version](https://img.shields.io/npm/v/@turnkeyai/involute?label=npm)](https://www.npmjs.com/package/@turnkeyai/involute)
+[![npm version](https://img.shields.io/npm/v/@lumenopen/involute?label=npm)](https://www.npmjs.com/package/@lumenopen/involute)
 [![CI](https://github.com/fakechris/Involute/actions/workflows/ci.yml/badge.svg)](https://github.com/fakechris/Involute/actions/workflows/ci.yml)
 [![Docker Publish](https://img.shields.io/badge/Docker%20Publish-workflow-blue)](https://github.com/fakechris/Involute/actions/workflows/docker-publish.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](./LICENSE)
@@ -66,7 +66,7 @@ Claude Code、Cursor、Opencode 等客户端的接入、token 与轮换见 [docs
 ### 4. 或者用 CLI
 
 ```bash
-npm install -g @turnkeyai/involute
+npm install -g @lumenopen/involute
 involute config set server-url https://involute.example.com/graphql
 involute config set token YOUR_AUTH_TOKEN
 involute teams list
@@ -301,7 +301,7 @@ pnpm smoke:prod https://involute.example.com
 ```bash
 docker compose --env-file .env.production -f docker-compose.prod.images.yml run --rm \
   --entrypoint /bin/sh server -lc \
-  'pnpm --filter @turnkeyai/involute-server run admin:bootstrap you@example.com'
+  'pnpm --filter @lumenopen/involute-server run admin:bootstrap you@example.com'
 ```
 
 运维要点：
@@ -434,27 +434,27 @@ docker compose run --rm cli import team --token "$SOURCE_API_TOKEN" --team SON -
 启动 API：
 
 ```bash
-DATABASE_URL="postgresql://involute:involute@127.0.0.1:5434/involute?schema=public" AUTH_TOKEN="changeme-set-your-token" VIEWER_ASSERTION_SECRET="compose-viewer-secret" APP_ORIGIN="http://127.0.0.1:4201" GOOGLE_OAUTH_REDIRECT_URI="http://127.0.0.1:4200/auth/google/callback" pnpm --filter @turnkeyai/involute-server exec tsx src/index.ts
+DATABASE_URL="postgresql://involute:involute@127.0.0.1:5434/involute?schema=public" AUTH_TOKEN="changeme-set-your-token" VIEWER_ASSERTION_SECRET="compose-viewer-secret" APP_ORIGIN="http://127.0.0.1:4201" GOOGLE_OAUTH_REDIRECT_URI="http://127.0.0.1:4200/auth/google/callback" pnpm --filter @lumenopen/involute-server exec tsx src/index.ts
 ```
 
 启动 Web 应用：
 
 ```bash
-VITE_INVOLUTE_AUTH_TOKEN="changeme-set-your-token" VITE_INVOLUTE_GRAPHQL_URL="http://127.0.0.1:4200/graphql" pnpm --filter @turnkeyai/involute-web exec vite --host 127.0.0.1 --port 4201
+VITE_INVOLUTE_AUTH_TOKEN="changeme-set-your-token" VITE_INVOLUTE_GRAPHQL_URL="http://127.0.0.1:4200/graphql" pnpm --filter @lumenopen/involute-web exec vite --host 127.0.0.1 --port 4201
 ```
 
 对本地 API 跑 CLI：
 
 ```bash
-pnpm --filter @turnkeyai/involute exec node dist/index.js import team --token "$SOURCE_API_TOKEN" --team SON --keep-export --output .tmp/son-export
+pnpm --filter @lumenopen/involute exec node dist/index.js import team --token "$SOURCE_API_TOKEN" --team SON --keep-export --output .tmp/son-export
 ```
 
 需要 CLI 或 Web UI 以特定用户身份操作时，用可信密钥签发短时效 viewer assertion 并持久化：
 
 ```bash
 export INVOLUTE_VIEWER_ASSERTION_SECRET=compose-viewer-secret
-pnpm --filter @turnkeyai/involute exec node dist/index.js auth viewer-assertion create user@example.com --ttl 3600
-pnpm --filter @turnkeyai/involute exec node dist/index.js config set viewer-assertion SIGNED_ASSERTION_HERE
+pnpm --filter @lumenopen/involute exec node dist/index.js auth viewer-assertion create user@example.com --ttl 3600
+pnpm --filter @lumenopen/involute exec node dist/index.js config set viewer-assertion SIGNED_ASSERTION_HERE
 ```
 
 Web UI 可通过 `VITE_INVOLUTE_VIEWER_ASSERTION` 或 localStorage 键 `involute.viewerAssertion` 使用同一签名 assertion。
@@ -469,7 +469,7 @@ Web UI 可通过 `VITE_INVOLUTE_VIEWER_ASSERTION` 或 localStorage 键 `involute
 
 - 浏览器认证支持 Google OAuth + 会话 cookie；登录仅限受邀者与批准域名，工作区角色为 Admin / Member / Guest（[docs/permissions.md](docs/permissions.md)）。
 - `AUTH_TOKEN` 与 viewer assertion 仍可用于可信的 CLI/开发流程。
-- 系统管理员可通过 `ADMIN_EMAIL_ALLOWLIST` 或 `pnpm --filter @turnkeyai/involute-server admin:bootstrap user@example.com` 引导。
+- 系统管理员可通过 `ADMIN_EMAIL_ALLOWLIST` 或 `pnpm --filter @lumenopen/involute-server admin:bootstrap user@example.com` 引导。
 - 团队有 `PUBLIC` / `PRIVATE` 可见性。
 - 团队编辑按成员角色门控：Editor（`EDITOR`）或 Owner。
 - 团队访问可在团队的 Members 和 Settings 页面（`/teams/<KEY>/members`、`/teams/<KEY>/settings`）管理，也可通过 GraphQL mutations：`teamUpdateAccess`、`teamMembershipUpsert`、`teamMembershipRemove`。
@@ -479,17 +479,17 @@ Web UI 可通过 `VITE_INVOLUTE_VIEWER_ASSERTION` 或 localStorage 键 `involute
 默认 schema 工作流用 Prisma migrations：
 
 ```bash
-pnpm --filter @turnkeyai/involute-server prisma:migrate:dev -- --name your_change
-pnpm --filter @turnkeyai/involute-server prisma:migrate:deploy
+pnpm --filter @lumenopen/involute-server prisma:migrate:dev -- --name your_change
+pnpm --filter @lumenopen/involute-server prisma:migrate:deploy
 ```
 
 逃生口 / 管理命令：
 
 ```bash
-pnpm --filter @turnkeyai/involute-server admin:bootstrap you@example.com
-pnpm --filter @turnkeyai/involute-server prisma:migrate:baseline
-pnpm --filter @turnkeyai/involute-server prisma:migrate:reset
-pnpm --filter @turnkeyai/involute-server prisma:db:push
+pnpm --filter @lumenopen/involute-server admin:bootstrap you@example.com
+pnpm --filter @lumenopen/involute-server prisma:migrate:baseline
+pnpm --filter @lumenopen/involute-server prisma:migrate:reset
+pnpm --filter @lumenopen/involute-server prisma:db:push
 ```
 
 守则：
@@ -547,9 +547,9 @@ git push origin npm-v<version>
 
 该 workflow 以版本 lockstep 发布当前包集合：
 
-- `@turnkeyai/involute-shared`
-- `@turnkeyai/involute-server`
-- `@turnkeyai/involute`
+- `@lumenopen/involute-shared`
+- `@lumenopen/involute-server`
+- `@lumenopen/involute`
 
 仓库内 package manifest 故意停在 `0.0.0`；workflow 从发布 tag 推导发布版本，并在隔离的发布 checkout 里重写 workspace 依赖。
 
@@ -613,14 +613,14 @@ Docker Hub 发布 workflow 需要这些 secrets：
 ## 常用 CLI 命令
 
 ```bash
-pnpm --filter @turnkeyai/involute exec node dist/index.js teams list
-pnpm --filter @turnkeyai/involute exec node dist/index.js issues list --team SON
-pnpm --filter @turnkeyai/involute exec node dist/index.js issues create --team SON --title "My issue"
-pnpm --filter @turnkeyai/involute exec node dist/index.js comments add SON-1 --body "Hello from Involute"
-pnpm --filter @turnkeyai/involute exec node dist/index.js export --token "$SOURCE_API_TOKEN" --team SON --output .tmp/son-export
-pnpm --filter @turnkeyai/involute exec node dist/index.js import --file .tmp/son-export
-pnpm --filter @turnkeyai/involute exec node dist/index.js import verify --file .tmp/son-export
-pnpm --filter @turnkeyai/involute exec node dist/index.js import team --token "$SOURCE_API_TOKEN" --team SON
+pnpm --filter @lumenopen/involute exec node dist/index.js teams list
+pnpm --filter @lumenopen/involute exec node dist/index.js issues list --team SON
+pnpm --filter @lumenopen/involute exec node dist/index.js issues create --team SON --title "My issue"
+pnpm --filter @lumenopen/involute exec node dist/index.js comments add SON-1 --body "Hello from Involute"
+pnpm --filter @lumenopen/involute exec node dist/index.js export --token "$SOURCE_API_TOKEN" --team SON --output .tmp/son-export
+pnpm --filter @lumenopen/involute exec node dist/index.js import --file .tmp/son-export
+pnpm --filter @lumenopen/involute exec node dist/index.js import verify --file .tmp/son-export
+pnpm --filter @lumenopen/involute exec node dist/index.js import team --token "$SOURCE_API_TOKEN" --team SON
 ```
 
 ## 当前重点

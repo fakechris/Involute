@@ -1,6 +1,6 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
 
-import { normalizeCodeHostHost, normalizeCodeHostProvider } from '@turnkeyai/involute-shared';
+import { normalizeCodeHostHost, normalizeCodeHostProvider } from '@lumenopen/involute-shared';
 
 import { instanceAppTokenSource } from './github-app.js';
 import { resolveGitHubToken } from './github-credentials.js';

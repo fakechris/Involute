@@ -1,4 +1,4 @@
-import type { MessageTemplate } from '@turnkeyai/involute-shared/messages';
+import type { MessageTemplate } from '@lumenopen/involute-shared/messages';
 
 /** The board: columns, cards, the filter bar, the create dialog, sorting and grouping. */
 export const board = {

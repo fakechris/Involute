@@ -6,7 +6,7 @@
  * The first language follows the browser unless the person chose one; a choice
  * is kept in localStorage next to the theme and density.
  */
-import { LOCALE_HEADER } from '@turnkeyai/involute-shared/messages';
+import { LOCALE_HEADER } from '@lumenopen/involute-shared/messages';
 
 export const LOCALES = ['en', 'zh-CN'] as const;
 

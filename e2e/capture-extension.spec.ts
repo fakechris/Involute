@@ -65,7 +65,7 @@ test.describe('Involute Capture extension', () => {
   let userDataDir: string;
 
   test.beforeAll(async () => {
-    execFileSync('pnpm', ['--filter', '@turnkeyai/involute-extension', 'build:e2e'], { cwd: root, stdio: 'inherit' });
+    execFileSync('pnpm', ['--filter', '@lumenopen/involute-extension', 'build:e2e'], { cwd: root, stdio: 'inherit' });
     userDataDir = mkdtempSync(join(tmpdir(), 'involute-capture-'));
     // channel 'chromium' is Chromium's new headless mode, which loads extensions.
     context = await chromium.launchPersistentContext(userDataDir, {

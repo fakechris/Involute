@@ -1,6 +1,6 @@
 # Involute
 
-[![npm version](https://img.shields.io/npm/v/@turnkeyai/involute?label=npm)](https://www.npmjs.com/package/@turnkeyai/involute)
+[![npm version](https://img.shields.io/npm/v/@lumenopen/involute?label=npm)](https://www.npmjs.com/package/@lumenopen/involute)
 [![CI](https://github.com/fakechris/Involute/actions/workflows/ci.yml/badge.svg)](https://github.com/fakechris/Involute/actions/workflows/ci.yml)
 [![Docker Publish](https://github.com/fakechris/Involute/actions/workflows/docker-publish.yml/badge.svg)](https://github.com/fakechris/Involute/actions/workflows/docker-publish.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](./LICENSE)
@@ -72,7 +72,7 @@ Claude Code, Cursor, Opencode, and other clients, tokens, and rotation are cover
 ### 4. Or drive it from the CLI
 
 ```bash
-npm install -g @turnkeyai/involute
+npm install -g @lumenopen/involute
 involute config set server-url https://involute.example.com/graphql
 involute config set token YOUR_AUTH_TOKEN
 involute teams list
@@ -307,7 +307,7 @@ pnpm smoke:prod https://involute.example.com
 ```bash
 docker compose --env-file .env.production -f docker-compose.prod.images.yml run --rm \
   --entrypoint /bin/sh server -lc \
-  'pnpm --filter @turnkeyai/involute-server run admin:bootstrap you@example.com'
+  'pnpm --filter @lumenopen/involute-server run admin:bootstrap you@example.com'
 ```
 
 Operational notes:
@@ -440,27 +440,27 @@ Recommended acceptance checks:
 Start the API:
 
 ```bash
-DATABASE_URL="postgresql://involute:involute@127.0.0.1:5434/involute?schema=public" AUTH_TOKEN="changeme-set-your-token" VIEWER_ASSERTION_SECRET="compose-viewer-secret" APP_ORIGIN="http://127.0.0.1:4201" GOOGLE_OAUTH_REDIRECT_URI="http://127.0.0.1:4200/auth/google/callback" pnpm --filter @turnkeyai/involute-server exec tsx src/index.ts
+DATABASE_URL="postgresql://involute:involute@127.0.0.1:5434/involute?schema=public" AUTH_TOKEN="changeme-set-your-token" VIEWER_ASSERTION_SECRET="compose-viewer-secret" APP_ORIGIN="http://127.0.0.1:4201" GOOGLE_OAUTH_REDIRECT_URI="http://127.0.0.1:4200/auth/google/callback" pnpm --filter @lumenopen/involute-server exec tsx src/index.ts
 ```
 
 Start the web app:
 
 ```bash
-VITE_INVOLUTE_AUTH_TOKEN="changeme-set-your-token" VITE_INVOLUTE_GRAPHQL_URL="http://127.0.0.1:4200/graphql" pnpm --filter @turnkeyai/involute-web exec vite --host 127.0.0.1 --port 4201
+VITE_INVOLUTE_AUTH_TOKEN="changeme-set-your-token" VITE_INVOLUTE_GRAPHQL_URL="http://127.0.0.1:4200/graphql" pnpm --filter @lumenopen/involute-web exec vite --host 127.0.0.1 --port 4201
 ```
 
 Run the CLI against that local API:
 
 ```bash
-pnpm --filter @turnkeyai/involute exec node dist/index.js import team --token "$SOURCE_API_TOKEN" --team SON --keep-export --output .tmp/son-export
+pnpm --filter @lumenopen/involute exec node dist/index.js import team --token "$SOURCE_API_TOKEN" --team SON --keep-export --output .tmp/son-export
 ```
 
 If you need the CLI or web UI to act as a specific user, mint a short-lived viewer assertion with a trusted secret and persist it:
 
 ```bash
 export INVOLUTE_VIEWER_ASSERTION_SECRET=compose-viewer-secret
-pnpm --filter @turnkeyai/involute exec node dist/index.js auth viewer-assertion create user@example.com --ttl 3600
-pnpm --filter @turnkeyai/involute exec node dist/index.js config set viewer-assertion SIGNED_ASSERTION_HERE
+pnpm --filter @lumenopen/involute exec node dist/index.js auth viewer-assertion create user@example.com --ttl 3600
+pnpm --filter @lumenopen/involute exec node dist/index.js config set viewer-assertion SIGNED_ASSERTION_HERE
 ```
 
 The web UI can use the same signed assertion via `VITE_INVOLUTE_VIEWER_ASSERTION` or localStorage key `involute.viewerAssertion`.
@@ -483,7 +483,7 @@ still works and still wins: it names the administrators before they ever sign in
 
 - Browser auth supports Google OAuth plus session cookies; sign-in is invite-only plus approved domains, with workspace roles Admin / Member / Guest ([docs/permissions.md](docs/permissions.md)).
 - `AUTH_TOKEN` and viewer assertions remain available for trusted CLI/dev flows.
-- System admins can be bootstrapped through `ADMIN_EMAIL_ALLOWLIST` or `pnpm --filter @turnkeyai/involute-server admin:bootstrap user@example.com`.
+- System admins can be bootstrapped through `ADMIN_EMAIL_ALLOWLIST` or `pnpm --filter @lumenopen/involute-server admin:bootstrap user@example.com`.
 - Teams now have `PUBLIC` / `PRIVATE` visibility.
 - Team edits are gated by membership role: Editor (`EDITOR`) or Owner.
 - Team access is managed in the team's Members and Settings pages (`/teams/<KEY>/members` and `/teams/<KEY>/settings`) or through GraphQL mutations: `teamUpdateAccess`, `teamMembershipUpsert`, and `teamMembershipRemove`.
@@ -493,17 +493,17 @@ still works and still wins: it names the administrators before they ever sign in
 Use Prisma migrations as the default schema workflow:
 
 ```bash
-pnpm --filter @turnkeyai/involute-server prisma:migrate:dev -- --name your_change
-pnpm --filter @turnkeyai/involute-server prisma:migrate:deploy
+pnpm --filter @lumenopen/involute-server prisma:migrate:dev -- --name your_change
+pnpm --filter @lumenopen/involute-server prisma:migrate:deploy
 ```
 
 Escape hatches / admin commands:
 
 ```bash
-pnpm --filter @turnkeyai/involute-server admin:bootstrap you@example.com
-pnpm --filter @turnkeyai/involute-server prisma:migrate:baseline
-pnpm --filter @turnkeyai/involute-server prisma:migrate:reset
-pnpm --filter @turnkeyai/involute-server prisma:db:push
+pnpm --filter @lumenopen/involute-server admin:bootstrap you@example.com
+pnpm --filter @lumenopen/involute-server prisma:migrate:baseline
+pnpm --filter @lumenopen/involute-server prisma:migrate:reset
+pnpm --filter @lumenopen/involute-server prisma:db:push
 ```
 
 Guidance:
@@ -561,9 +561,9 @@ git push origin npm-v<version>
 
 That workflow publishes the current package set in version lockstep:
 
-- `@turnkeyai/involute-shared`
-- `@turnkeyai/involute-server`
-- `@turnkeyai/involute`
+- `@lumenopen/involute-shared`
+- `@lumenopen/involute-server`
+- `@lumenopen/involute`
 
 The checked-in package manifests intentionally stay at `0.0.0`; the workflow derives the published version from the release tag and rewrites workspace dependencies in its isolated publish checkout.
 
@@ -627,14 +627,14 @@ The published `involute-web` image is a static production build. It bakes `VITE_
 ## Common CLI commands
 
 ```bash
-pnpm --filter @turnkeyai/involute exec node dist/index.js teams list
-pnpm --filter @turnkeyai/involute exec node dist/index.js issues list --team SON
-pnpm --filter @turnkeyai/involute exec node dist/index.js issues create --team SON --parent SON-1 --title "My issue"
-pnpm --filter @turnkeyai/involute exec node dist/index.js comments add SON-1 --body "Hello from Involute"
-pnpm --filter @turnkeyai/involute exec node dist/index.js export --token "$SOURCE_API_TOKEN" --team SON --output .tmp/son-export
-pnpm --filter @turnkeyai/involute exec node dist/index.js import --file .tmp/son-export
-pnpm --filter @turnkeyai/involute exec node dist/index.js import verify --file .tmp/son-export
-pnpm --filter @turnkeyai/involute exec node dist/index.js import team --token "$SOURCE_API_TOKEN" --team SON
+pnpm --filter @lumenopen/involute exec node dist/index.js teams list
+pnpm --filter @lumenopen/involute exec node dist/index.js issues list --team SON
+pnpm --filter @lumenopen/involute exec node dist/index.js issues create --team SON --parent SON-1 --title "My issue"
+pnpm --filter @lumenopen/involute exec node dist/index.js comments add SON-1 --body "Hello from Involute"
+pnpm --filter @lumenopen/involute exec node dist/index.js export --token "$SOURCE_API_TOKEN" --team SON --output .tmp/son-export
+pnpm --filter @lumenopen/involute exec node dist/index.js import --file .tmp/son-export
+pnpm --filter @lumenopen/involute exec node dist/index.js import verify --file .tmp/son-export
+pnpm --filter @lumenopen/involute exec node dist/index.js import team --token "$SOURCE_API_TOKEN" --team SON
 ```
 
 ## Current focus

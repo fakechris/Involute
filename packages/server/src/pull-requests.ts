@@ -4,7 +4,7 @@ import {
   parseCodeHostEvidenceUrl,
   resolveCodeHostIdentity,
   type CodeHostProvider,
-} from '@turnkeyai/involute-shared';
+} from '@lumenopen/involute-shared';
 
 type DatabaseClient = PrismaClient | Prisma.TransactionClient;
 

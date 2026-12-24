@@ -116,7 +116,7 @@ export async function runImport(options: ImportOptions): Promise<void> {
   log('');
 
   const { PrismaClient } = await import('@prisma/client');
-  const { runImportPipeline } = await import('@turnkeyai/involute-server/import-pipeline');
+  const { runImportPipeline } = await import('@lumenopen/involute-server/import-pipeline');
 
   const prisma = new PrismaClient();
 

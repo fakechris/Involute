@@ -10,7 +10,7 @@
 // remains as fallback for repos without a PROJECT node.
 
 import type { PrismaClient } from '@prisma/client';
-import { DEFAULT_GITHUB_HOST, normalizeCodeHostHost, normalizeCodeHostProvider, type CodeHostProvider } from '@turnkeyai/involute-shared';
+import { DEFAULT_GITHUB_HOST, normalizeCodeHostHost, normalizeCodeHostProvider, type CodeHostProvider } from '@lumenopen/involute-shared';
 
 export interface RepoRoute {
   repository: string;        // e.g. "fakechris/Involute" | "caiwu/cangkuyi"

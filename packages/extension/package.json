@@ -1,5 +1,5 @@
 {
-  "name": "@turnkeyai/involute-extension",
+  "name": "@lumenopen/involute-extension",
   "version": "0.1.0",
   "private": true,
   "description": "Involute Capture: a Chrome MV3 extension that files Involute bugs from any page (INV-1147).",

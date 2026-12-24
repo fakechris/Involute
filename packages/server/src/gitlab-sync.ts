@@ -6,7 +6,7 @@
 // MRs move to SyncDeadLetter after max attempts.
 
 import type { PrismaClient } from '@prisma/client';
-import { mergeRequestUrl, normalizeCodeHostHost } from '@turnkeyai/involute-shared';
+import { mergeRequestUrl, normalizeCodeHostHost } from '@lumenopen/involute-shared';
 
 import {
   listAllRepoRoutes,

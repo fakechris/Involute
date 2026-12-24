@@ -91,8 +91,8 @@ Or GitHub Actions `Deploy` with `profile=production`. Keep `INVOLUTE_DEPLOY_ON_M
 Take the data with you, or move it to another instance:
 
 ```bash
-pnpm --filter @turnkeyai/involute-server workgraph:export ./workgraph-2026-10-08
-pnpm --filter @turnkeyai/involute-server workgraph:import ./workgraph-2026-10-08   # on the target
+pnpm --filter @lumenopen/involute-server workgraph:export ./workgraph-2026-10-08
+pnpm --filter @lumenopen/involute-server workgraph:import ./workgraph-2026-10-08   # on the target
 ```
 
 One JSON file per table plus `manifest.json`: work items, relations, comments,
@@ -265,7 +265,7 @@ selected team and prints the plaintext token once:
 cd /opt/involute
 docker compose --env-file .env.production -f docker-compose.prod.images.yml run --rm \
   --entrypoint /bin/sh server -lc \
-  'pnpm --filter @turnkeyai/involute-server agent:create -- INV "Codex production" codex-production@example.invalid'
+  'pnpm --filter @lumenopen/involute-server agent:create -- INV "Codex production" codex-production@example.invalid'
 ```
 
 Store the returned `inv_agent_...` value in the Agent's secret store. List credential metadata or revoke a leaked credential by ID:
@@ -273,11 +273,11 @@ Store the returned `inv_agent_...` value in the Agent's secret store. List crede
 ```bash
 docker compose --env-file .env.production -f docker-compose.prod.images.yml run --rm \
   --entrypoint /bin/sh server -lc \
-  'pnpm --filter @turnkeyai/involute-server agent:list'
+  'pnpm --filter @lumenopen/involute-server agent:list'
 
 docker compose --env-file .env.production -f docker-compose.prod.images.yml run --rm \
   --entrypoint /bin/sh server -lc \
-  'pnpm --filter @turnkeyai/involute-server agent:revoke -- <credential-id>'
+  'pnpm --filter @lumenopen/involute-server agent:revoke -- <credential-id>'
 ```
 
 Use a short-lived credential for production smoke when practical. Revocation takes effect on the next MCP request.
@@ -332,5 +332,5 @@ re-assert one explicitly:
 ```bash
 docker compose --env-file .env.production -f docker-compose.prod.images.yml run --rm \
   --entrypoint /bin/sh server -lc \
-  'pnpm --filter @turnkeyai/involute-server run admin:bootstrap you@example.com'
+  'pnpm --filter @lumenopen/involute-server run admin:bootstrap you@example.com'
 ```
