@@ -33,6 +33,7 @@ import { ensureDeploymentSecrets, sealingEnvironment } from './deployment-secret
 import { FALLBACK_ORIGIN, originFromRequest, readWorkspaceOrigin, writeWorkspaceOrigin } from './workspace-origin.js';
 import { handleDocsRoutes } from './docs-routes.js';
 import { getExposedError } from './errors.js';
+import { LOCALE_HEADER_NAME, resolveServerLocale, runWithServerLocale } from './i18n/index.js';
 import type { GoogleOAuthConfiguration } from './google-oauth.js';
 import { collectOutboundWebhookTargets, flushEventOutbox } from './event-outbox.js';
 import {
@@ -230,6 +231,8 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
         authToken,
         semanticIndex,
         viewerAssertionSecret,
+        // INV-3478: the browser sends the language it shows; MCP and the CLI send none and read English.
+        locale: resolveServerLocale(request.headers.get(LOCALE_HEADER_NAME)),
       });
       // Name the identity for the diagnosis page (INV-2406): its counts are keyed on a hash.
       if (context.viewer) {
@@ -602,7 +605,12 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
           return;
         }
 
-        yoga(request, response);
+        // INV-3478: the language travels with the request, so the error-masking
+        // hook (which runs outside the GraphQL context) can render a refusal in it.
+        const requestedLocale = request.headers[LOCALE_HEADER_NAME];
+        runWithServerLocale(resolveServerLocale(Array.isArray(requestedLocale) ? requestedLocale[0] : requestedLocale), () => {
+          void yoga(request, response);
+        });
       });
     }).catch((error: unknown) => {
       const exposedError = getExposedError(error);

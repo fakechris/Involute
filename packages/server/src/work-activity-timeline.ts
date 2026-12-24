@@ -11,6 +11,7 @@ import {
   TIMELINE_ENTRY_KEY_REQUIRED_MESSAGE,
   TIMELINE_ENTRY_NOT_FOUND_MESSAGE,
 } from './errors.js';
+import { serverTranslate, type ServerMessageKey, type ServerLocale } from './i18n/index.js';
 
 export { TIMELINE_ENTRY_KEY_REQUIRED_MESSAGE, TIMELINE_ENTRY_NOT_FOUND_MESSAGE };
 
@@ -88,11 +89,20 @@ export interface WorkTimeline {
 
 export const TIMELINE_SOURCE_LIMIT = 1000;
 
-const PRIORITY_NAMES: Record<number, string> = { 0: 'No priority', 1: 'Urgent', 2: 'High', 3: 'Medium', 4: 'Low' };
+const PRIORITY_MESSAGES: Record<number, ServerMessageKey> = { 0: 'priority.none', 1: 'priority.urgent', 2: 'priority.high', 3: 'priority.medium', 4: 'priority.low' };
 // INV-1115: impact, apart from priority.
-const SEVERITY_NAMES: Record<string, string> = { SEV1: 'SEV1 Critical', SEV2: 'SEV2 Major', SEV3: 'SEV3 Minor' };
+const SEVERITY_MESSAGES: Record<string, ServerMessageKey> = { SEV1: 'severity.sev1', SEV2: 'severity.sev2', SEV3: 'severity.sev3' };
 // INV-1122: how often a bug reproduces.
-const REPRODUCIBILITY_NAMES: Record<string, string> = { ALWAYS: 'Always', SOMETIMES: 'Sometimes', ONCE: 'Once' };
+const REPRODUCIBILITY_MESSAGES: Record<string, ServerMessageKey> = { ALWAYS: 'reproducibility.always', SOMETIMES: 'reproducibility.sometimes', ONCE: 'reproducibility.once' };
+/** The state names the server gives by default; a team that renamed its state keeps its own name. */
+const STATE_MESSAGES: Record<string, ServerMessageKey> = {
+  BACKLOG: 'state.backlog',
+  UNSTARTED: 'state.ready',
+  STARTED: 'state.inProgress',
+  REVIEW: 'state.inReview',
+  COMPLETED: 'state.done',
+  CANCELED: 'state.canceled',
+};
 const LONG_TEXT_FIELDS = new Set(['description', 'acceptance', 'scope', 'verification', 'outcome', 'constraints']);
 // Audit snapshot fields the timeline reports, in the order changes are listed.
 const REPORTED_FIELDS = [
@@ -120,20 +130,38 @@ const REPORTED_FIELDS = [
   'acceptance',
   'verification',
 ] as const;
-const FIELD_LABELS: Record<string, string> = {
-  stateId: 'state',
-  commitmentStatus: 'commitment',
-  assigneeId: 'assignee',
-  parentId: 'parent',
-  cycleId: 'cycle',
-  supersededById: 'superseded by',
-  foundInSha: 'found in',
+const FIELD_MESSAGES: Record<string, ServerMessageKey> = {
+  stateId: 'timeline.field.state',
+  commitmentStatus: 'timeline.field.commitment',
+  assigneeId: 'timeline.field.assignee',
+  parentId: 'timeline.field.parent',
+  cycleId: 'timeline.field.cycle',
+  supersededById: 'timeline.field.supersededBy',
+  foundInSha: 'timeline.field.foundIn',
   // INV-1125: incident impact timestamps.
-  impactStartedAt: 'impact started',
-  detectedAt: 'detected',
-  mitigatedAt: 'mitigated',
-  resolvedAt: 'resolved',
+  impactStartedAt: 'timeline.field.impactStarted',
+  detectedAt: 'timeline.field.detected',
+  mitigatedAt: 'timeline.field.mitigated',
+  resolvedAt: 'timeline.field.resolved',
+  title: 'timeline.field.title',
+  description: 'timeline.field.description',
+  kind: 'timeline.field.kind',
+  repository: 'timeline.field.repository',
+  priority: 'timeline.field.priority',
+  severity: 'timeline.field.severity',
+  reproducibility: 'timeline.field.reproducibility',
+  acceptance: 'timeline.field.acceptance',
+  scope: 'timeline.field.scope',
+  verification: 'timeline.field.verification',
+  outcome: 'timeline.field.outcome',
+  constraints: 'timeline.field.constraints',
 };
+
+/** The name a field has in the language of the request; the raw name when the catalog has none. */
+function fieldLabel(field: string, locale: ServerLocale): string {
+  const key = FIELD_MESSAGES[field];
+  return key ? serverTranslate(locale, key) : field;
+}
 const TIME_FIELDS = new Set(['impactStartedAt', 'detectedAt', 'mitigatedAt', 'resolvedAt']);
 
 /** "2026-10-09 14:30 UTC": audit snapshots keep these as ISO strings. */
@@ -145,7 +173,7 @@ function displayTime(value: string): string {
 type Snapshot = Record<string, unknown>;
 
 interface Lookups {
-  states: Map<string, string>;
+  states: Map<string, { name: string; type: string }>;
   users: Map<string, User>;
   /** Parent / superseding work the reader may see: id → identifier. */
   readableWork: Map<string, string>;
@@ -156,71 +184,114 @@ function asSnapshot(value: unknown): Snapshot | null {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as Snapshot) : null;
 }
 
-function display(field: string, value: unknown, lookups: Lookups): string | null {
+/**
+ * A workflow state as a person reads it (INV-3478): the name the server gives
+ * by default reads in the language of the request, a name the team wrote
+ * reads as the team wrote it.
+ */
+function stateLabel(state: { name: string; type: string }, locale: ServerLocale): string {
+  const key = STATE_MESSAGES[state.type];
+  if (!key) return state.name;
+  return state.name === serverTranslate('en', key) ? serverTranslate(locale, key) : state.name;
+}
+
+function display(field: string, value: unknown, lookups: Lookups, locale: ServerLocale): string | null {
   if (value === null || value === undefined || value === '') return null;
   if (LONG_TEXT_FIELDS.has(field)) return null;
   const text = String(value);
   if (TIME_FIELDS.has(field)) return displayTime(text);
   switch (field) {
-    case 'stateId':
-      return lookups.states.get(text) ?? 'an unknown state';
+    case 'stateId': {
+      const state = lookups.states.get(text);
+      return state ? stateLabel(state, locale) : serverTranslate(locale, 'timeline.value.unknownState');
+    }
     case 'assigneeId': {
       const user = lookups.users.get(text);
-      return user ? (user.name ?? user.email ?? 'someone') : 'someone';
+      return user ? (user.name ?? user.email ?? serverTranslate(locale, 'timeline.value.someone')) : serverTranslate(locale, 'timeline.value.someone');
     }
-    case 'priority':
-      return PRIORITY_NAMES[Number(value)] ?? text;
-    case 'severity':
-      return SEVERITY_NAMES[text] ?? text;
-    case 'reproducibility':
-      return REPRODUCIBILITY_NAMES[text] ?? text;
+    case 'priority': {
+      const key = PRIORITY_MESSAGES[Number(value)];
+      return key ? serverTranslate(locale, key) : text;
+    }
+    case 'severity': {
+      const key = SEVERITY_MESSAGES[text];
+      return key ? serverTranslate(locale, key) : text;
+    }
+    case 'reproducibility': {
+      const key = REPRODUCIBILITY_MESSAGES[text];
+      return key ? serverTranslate(locale, key) : text;
+    }
     case 'foundInSha':
       // INV-1121: a deploy SHA, shown as its image-tag length.
       return text.slice(0, 12);
     case 'parentId':
     case 'supersededById':
       // Never name work the reader cannot read.
-      return lookups.readableWork.get(text) ?? 'a work item you cannot see';
+      return lookups.readableWork.get(text) ?? serverTranslate(locale, 'timeline.value.hiddenWork');
     case 'cycleId':
-      return lookups.cycles.get(text) ?? 'a cycle';
+      return lookups.cycles.get(text) ?? serverTranslate(locale, 'timeline.value.cycle');
     default:
       return text;
   }
 }
 
-function changePhrase(change: TimelineChange, rawFrom: unknown, rawTo: unknown): string {
-  switch (change.field) {
-    case 'state':
-      return change.from ? `Moved from ${change.from} to ${change.to ?? 'no state'}` : `Moved to ${change.to ?? 'no state'}`;
-    case 'commitment':
-      if (rawTo === 'COMMITTED') return 'Committed';
-      if (rawTo === 'REJECTED') return 'Declined';
-      if (rawTo === 'CANDIDATE') return 'Returned to candidates';
-      return `Commitment changed to ${change.to ?? 'none'}`;
-    case 'assignee':
-      return change.to ? `Assigned to ${change.to}` : 'Unassigned';
+/**
+ * One change, in one sentence, in the language of the request (INV-3478). The
+ * field decides the sentence; the catalog holds the wording.
+ */
+function changePhrase(field: string, change: TimelineChange, rawFrom: unknown, rawTo: unknown, locale: ServerLocale): string {
+  const label = fieldLabel(field, locale);
+  switch (field) {
+    case 'stateId': {
+      const to = change.to ?? serverTranslate(locale, 'timeline.value.noState');
+      return change.from
+        ? serverTranslate(locale, 'timeline.change.movedFromTo', { from: change.from, to })
+        : serverTranslate(locale, 'timeline.change.movedTo', { to });
+    }
+    case 'commitmentStatus':
+      if (rawTo === 'COMMITTED') return serverTranslate(locale, 'timeline.change.committed');
+      if (rawTo === 'REJECTED') return serverTranslate(locale, 'timeline.change.declined');
+      if (rawTo === 'CANDIDATE') return serverTranslate(locale, 'timeline.change.returnedToCandidates');
+      return serverTranslate(locale, 'timeline.change.commitmentChangedTo', { to: change.to ?? serverTranslate(locale, 'timeline.value.none') });
+    case 'assigneeId':
+      return change.to ? serverTranslate(locale, 'timeline.change.assignedTo', { to: change.to }) : serverTranslate(locale, 'timeline.change.unassigned');
     case 'priority':
-      return `Priority ${change.from ?? 'No priority'} → ${change.to ?? 'No priority'}`;
+      return serverTranslate(locale, 'timeline.change.priority', {
+        from: change.from ?? serverTranslate(locale, 'priority.none'),
+        to: change.to ?? serverTranslate(locale, 'priority.none'),
+      });
     case 'severity':
-      if (!change.to) return 'Severity cleared';
-      return change.from ? `Severity ${change.from} → ${change.to}` : `Severity set to ${change.to}`;
+      if (!change.to) return serverTranslate(locale, 'timeline.change.severityCleared');
+      return change.from
+        ? serverTranslate(locale, 'timeline.change.severityFromTo', { from: change.from, to: change.to })
+        : serverTranslate(locale, 'timeline.change.severitySetTo', { to: change.to });
     case 'reproducibility':
-      if (!change.to) return 'Reproducibility cleared';
-      return change.from ? `Reproducibility ${change.from} → ${change.to}` : `Reproduces: ${change.to}`;
-    case 'found in':
-      if (!change.to) return 'Found-in cleared';
-      return change.from ? `Found in ${change.from} → ${change.to}` : `Found in ${change.to}`;
-    case 'parent':
-      return change.to ? `Moved under ${change.to}` : 'Removed from its parent';
-    case 'impact started':
-    case 'detected':
-    case 'mitigated':
-    case 'resolved':
-      if (!change.to) return `Cleared ${change.field} time`;
-      return change.from ? `${capitalize(change.field)} ${change.from} → ${change.to}` : `${capitalize(change.field)} at ${change.to}`;
+      if (!change.to) return serverTranslate(locale, 'timeline.change.reproducibilityCleared');
+      return change.from
+        ? serverTranslate(locale, 'timeline.change.reproducibilityFromTo', { from: change.from, to: change.to })
+        : serverTranslate(locale, 'timeline.change.reproduces', { to: change.to });
+    case 'foundInSha':
+      if (!change.to) return serverTranslate(locale, 'timeline.change.foundInCleared');
+      return change.from
+        ? serverTranslate(locale, 'timeline.change.foundInFromTo', { from: change.from, to: change.to })
+        : serverTranslate(locale, 'timeline.change.foundIn', { to: change.to });
+    case 'parentId':
+      return change.to ? serverTranslate(locale, 'timeline.change.movedUnder', { to: change.to }) : serverTranslate(locale, 'timeline.change.removedFromParent');
+    case 'impactStartedAt':
+    case 'detectedAt':
+    case 'mitigatedAt':
+    case 'resolvedAt':
+      if (!change.to) return serverTranslate(locale, 'timeline.change.clearedTime', { field: label });
+      return change.from
+        ? serverTranslate(locale, 'timeline.change.timeFromTo', { field: capitalize(label), from: change.from, to: change.to })
+        : serverTranslate(locale, 'timeline.change.timeAt', { field: capitalize(label), to: change.to });
     default:
-      if (LONG_TEXT_FIELDS.has(change.field)) return rawFrom ? `Edited ${change.field}` : `Set ${change.field}`;
-      return change.to ? `${capitalize(change.field)} set to ${change.to}` : `Cleared ${change.field}`;
+      if (LONG_TEXT_FIELDS.has(field)) {
+        return rawFrom ? serverTranslate(locale, 'timeline.change.edited', { field: label }) : serverTranslate(locale, 'timeline.change.set', { field: label });
+      }
+      return change.to
+        ? serverTranslate(locale, 'timeline.change.fieldSetTo', { field: capitalize(label), to: change.to })
+        : serverTranslate(locale, 'timeline.change.fieldCleared', { field: label });
   }
 }
 
@@ -241,6 +312,7 @@ const KIND_FOR_FIELD: Record<string, TimelineEntryKind> = {
 export function auditEntry(
   audit: { id: string; createdAt: Date; revision: number; actorKind: ActorKind; actor: User | null; reason: string | null; before: unknown; after: unknown },
   lookups: Lookups,
+  locale: ServerLocale = 'en',
 ): Omit<TimelineEntry, 'star'> | null {
   const before = asSnapshot(audit.before);
   const after = asSnapshot(audit.after) ?? {};
@@ -255,12 +327,19 @@ export function auditEntry(
     sourceId: audit.id,
   };
   if (!before) {
-    const state = display('stateId', after.stateId, lookups);
+    const state = display('stateId', after.stateId, lookups, locale);
     const candidate = after.commitmentStatus === 'CANDIDATE';
+    const summary = candidate
+      ? state
+        ? serverTranslate(locale, 'timeline.createdCandidateInState', { state })
+        : serverTranslate(locale, 'timeline.createdAsCandidate')
+      : state
+        ? serverTranslate(locale, 'timeline.createdInState', { state })
+        : serverTranslate(locale, 'timeline.created');
     return {
       ...base,
       kind: 'CREATED',
-      summary: `Created${candidate ? ' as a candidate' : ''}${state ? ` in ${state}` : ''}`,
+      summary,
       changes: [],
     };
   }
@@ -271,22 +350,33 @@ export function auditEntry(
     const rawFrom = before[field] ?? null;
     const rawTo = after[field] ?? null;
     if (JSON.stringify(rawFrom) === JSON.stringify(rawTo)) continue;
-    const change: TimelineChange = { field: FIELD_LABELS[field] ?? field, from: display(field, rawFrom, lookups), to: display(field, rawTo, lookups) };
+    const change: TimelineChange = { field: fieldLabel(field, locale), from: display(field, rawFrom, lookups, locale), to: display(field, rawTo, lookups, locale) };
     changes.push(change);
-    phrases.push(changePhrase(change, rawFrom, rawTo));
+    phrases.push(changePhrase(field, change, rawFrom, rawTo, locale));
     kind ??= KIND_FOR_FIELD[field] ?? null;
   }
   if (changes.length === 0) return null;
   return { ...base, kind: kind ?? 'FIELDS', summary: phrases.join('; '), changes };
 }
 
-const NEEDINFO_CLOSED: Record<string, string> = {
-  COMPLETED: '{target} answered the needinfo',
-  CANCELED: 'Needinfo for {target} withdrawn',
-  FAILED: 'Needinfo for {target} lapsed without an answer',
+/** How a request for information closed; null when it is still open. */
+const NEEDINFO_CLOSED: Record<string, ServerMessageKey> = {
+  COMPLETED: 'timeline.needinfo.answered',
+  CANCELED: 'timeline.needinfo.withdrawn',
+  FAILED: 'timeline.needinfo.lapsed',
 };
 
-const RUN_ENDED_WORDS: Record<string, string> = { COMPLETED: 'completed', FAILED: 'failed', BLOCKED: 'blocked', RUNNING: 'stopped', QUEUED: 'stopped' };
+/** How a run ended, in the language of the request. */
+function needinfoClosed(state: string, locale: ServerLocale): ServerMessageKey | null {
+  return NEEDINFO_CLOSED[state] ?? null;
+}
+
+const RUN_ENDED_MESSAGES: Record<string, ServerMessageKey> = { COMPLETED: 'timeline.run.status.completed', FAILED: 'timeline.run.status.failed', BLOCKED: 'timeline.run.status.blocked', RUNNING: 'timeline.run.status.stopped', QUEUED: 'timeline.run.status.stopped' };
+
+function runEndedWord(status: string, locale: ServerLocale): string {
+  const key = RUN_ENDED_MESSAGES[status];
+  return key ? serverTranslate(locale, key) : status.toLowerCase();
+}
 
 /**
  * The repository a delivery on this work item belongs to: the item's own, or
@@ -342,8 +432,10 @@ export async function resolveEffectiveRepository(
 export async function loadWorkTimeline(
   prisma: DatabaseClient,
   workId: string,
-  options: { starredOnly?: boolean; readable?: Prisma.IssueWhereInput } = {},
+  options: { starredOnly?: boolean; readable?: Prisma.IssueWhereInput; locale?: ServerLocale } = {},
 ): Promise<WorkTimeline> {
+  // INV-3478: the wording of the entries follows the language of the request.
+  const locale = options.locale ?? 'en';
   const work = await prisma.issue.findUnique({
     where: { id: workId },
     select: { id: true, identifier: true, teamId: true, parentId: true, repository: true, repositoryProvider: true, repositoryHost: true },
@@ -377,7 +469,7 @@ export async function loadWorkTimeline(
   const lookups = await buildLookups(prisma, audits.map((audit) => [asSnapshot(audit.before), asSnapshot(audit.after)]).flat(), options.readable);
   const entries: Array<Omit<TimelineEntry, 'star'>> = [];
   for (const audit of audits) {
-    const entry = auditEntry(audit, lookups);
+    const entry = auditEntry(audit, lookups, locale);
     if (entry) entries.push(entry);
   }
   for (const run of runs) {
@@ -387,7 +479,7 @@ export async function loadWorkTimeline(
       at: run.startedAt,
       actor: run.actor,
       actorKind: run.actor?.actorKind ?? null,
-      summary: `Run ${run.publicId} started`,
+      summary: serverTranslate(locale, 'timeline.run.started', { run: run.publicId }),
       detail: null,
       url: null,
       changes: [],
@@ -400,9 +492,9 @@ export async function loadWorkTimeline(
       // work page did not (INV-3501).
       const missingCommit = run.status === 'COMPLETED' && Boolean(workIdentity) && !run.commitSha;
       const commitNote = run.noCommitReason
-        ? `No commit: ${run.noCommitReason}`
+        ? serverTranslate(locale, 'timeline.run.noCommit', { reason: run.noCommitReason })
         : missingCommit
-          ? 'No commit was recorded for this delivery.'
+          ? serverTranslate(locale, 'timeline.run.noCommitRecorded')
           : null;
       entries.push({
         key: `run:${run.id}:ended`,
@@ -410,7 +502,9 @@ export async function loadWorkTimeline(
         at: run.endedAt,
         actor: run.actor,
         actorKind: run.actor?.actorKind ?? null,
-        summary: `Run ${run.publicId} ${RUN_ENDED_WORDS[run.status] ?? run.status.toLowerCase()}${run.phase ? ` (${run.phase})` : ''}`,
+        summary: run.phase
+          ? serverTranslate(locale, 'timeline.run.endedWithPhase', { run: run.publicId, status: runEndedWord(run.status, locale), phase: run.phase })
+          : serverTranslate(locale, 'timeline.run.ended', { run: run.publicId, status: runEndedWord(run.status, locale) }),
         detail: [run.summary, commitNote].filter(Boolean).join(' ') || null,
         url: run.externalUrl ?? (run.pullRequestNumber && workIdentity ? mergeRequestUrl({ ...workIdentity, path: run.repository ?? effectiveRepository?.repository ?? '' }, run.pullRequestNumber) : null),
         changes: [],
@@ -426,7 +520,7 @@ export async function loadWorkTimeline(
       at: item.createdAt,
       actor: item.actor,
       actorKind: item.actor?.actorKind ?? null,
-      summary: `Attached ${item.kind.toLowerCase()} evidence`,
+      summary: serverTranslate(locale, 'timeline.evidence.attached', { kind: item.kind.toLowerCase() }),
       detail: item.summary,
       url: item.url,
       changes: [],
@@ -440,7 +534,7 @@ export async function loadWorkTimeline(
         at: item.retractedAt,
         actor: item.retractedBy,
         actorKind: item.retractedBy?.actorKind ?? null,
-        summary: `Retracted ${item.kind.toLowerCase()} evidence`,
+        summary: serverTranslate(locale, 'timeline.evidence.retracted', { kind: item.kind.toLowerCase() }),
         detail: item.retractReason,
         url: item.url,
         changes: [],
@@ -457,14 +551,14 @@ export async function loadWorkTimeline(
       at: request.createdAt,
       actor: request.requestedByActor,
       actorKind: request.requestedByActor.actorKind,
-      summary: `Asked ${target} for information`,
+      summary: serverTranslate(locale, 'timeline.needinfo.asked', { target }),
       detail: request.body,
       url: null,
       changes: [],
       revision: null,
       sourceId: request.id,
     });
-    const closed = NEEDINFO_CLOSED[request.state];
+    const closed = needinfoClosed(request.state, locale);
     if (closed) {
       // A closed request is not written again, so updatedAt is when it closed.
       const byTarget = request.state === 'COMPLETED' || request.state === 'FAILED';
@@ -475,7 +569,7 @@ export async function loadWorkTimeline(
         at: request.canceledAt ?? request.updatedAt,
         actor,
         actorKind: actor?.actorKind ?? null,
-        summary: closed.replace('{target}', target),
+        summary: serverTranslate(locale, closed, { target }),
         detail: request.state === 'FAILED' ? request.failureReason : null,
         url: null,
         changes: [],
@@ -491,7 +585,7 @@ export async function loadWorkTimeline(
       at: comment.createdAt,
       actor: comment.user,
       actorKind: comment.user.actorKind,
-      summary: comment.parentCommentId ? 'Replied' : 'Commented',
+      summary: serverTranslate(locale, comment.parentCommentId ? 'timeline.comment.replied' : 'timeline.comment.commented'),
       detail: comment.body,
       url: null,
       changes: [],
@@ -528,13 +622,13 @@ async function buildLookups(prisma: DatabaseClient, snapshots: Array<Snapshot | 
   const ids = (field: string) => [...new Set(snapshots.map((snapshot) => snapshot?.[field]).filter((value): value is string => typeof value === 'string' && value.length > 0))];
   const workIds = [...new Set([...ids('parentId'), ...ids('supersededById')])];
   const [states, users, work, cycles] = await Promise.all([
-    prisma.workflowState.findMany({ where: { id: { in: ids('stateId') } }, select: { id: true, name: true } }),
+    prisma.workflowState.findMany({ where: { id: { in: ids('stateId') } }, select: { id: true, name: true, type: true } }),
     prisma.user.findMany({ where: { id: { in: ids('assigneeId') } } }),
     prisma.issue.findMany({ where: { AND: [{ id: { in: workIds } }, readable ?? {}] }, select: { id: true, identifier: true } }),
     prisma.cycle.findMany({ where: { id: { in: ids('cycleId') } }, select: { id: true, name: true, number: true } }),
   ]);
   return {
-    states: new Map(states.map((state) => [state.id, state.name])),
+    states: new Map(states.map((state) => [state.id, { name: state.name, type: state.type }])),
     users: new Map(users.map((user) => [user.id, user])),
     readableWork: new Map(work.map((item) => [item.id, item.identifier])),
     cycles: new Map(cycles.map((cycle) => [cycle.id, cycle.name || `Cycle ${cycle.number}`])),
@@ -553,7 +647,7 @@ async function readableWorkFor(context: GraphQLContext, idOrIdentifier: string) 
 export async function workTimelineFor(context: GraphQLContext, idOrIdentifier: string, options: { starredOnly?: boolean } = {}): Promise<WorkTimeline> {
   const work = await readableWorkFor(context, idOrIdentifier);
   const readable = buildReadableIssueWhere(context);
-  return loadWorkTimeline(context.prisma, work.id, { ...options, ...(readable ? { readable } : {}) });
+  return loadWorkTimeline(context.prisma, work.id, { ...options, ...(readable ? { readable } : {}), locale: context.locale ?? 'en' });
 }
 
 async function writableEntry(context: GraphQLContext, idOrIdentifier: string, entryKey: string, requireEntry: boolean) {

@@ -8,6 +8,7 @@ import { verifyViewerAssertion } from '@lumenopen/involute-shared/viewer-asserti
 import type { Plugin } from 'graphql-yoga';
 
 import { DEFAULT_ADMIN_EMAIL } from './constants.js';
+import { DEFAULT_SERVER_LOCALE, type ServerLocale } from './i18n/index.js';
 import { createNotAuthenticatedError, NOT_AUTHENTICATED_MESSAGE } from './errors.js';
 import { getSessionRecord, readCookieValue, SESSION_COOKIE_NAME } from './session.js';
 import { resolveAgentPrincipal, touchLastSeen } from './agent-credentials.js';
@@ -30,12 +31,16 @@ export interface GraphQLContext {
   semanticIndex?: SemanticIndex | null;
   /** What the viewer may reach through project shares (INV-832); resolved once per request. */
   shareScope?: ShareScope;
+  /** The language the request asks for (INV-3478); English unless the request says otherwise. */
+  locale?: ServerLocale;
   viewer: User | null;
 }
 
 export interface GraphQLContextOptions {
   allowAdminFallback?: boolean;
   request: Request;
+  /** The language the request asks for (INV-3478). Set by the browser surface; MCP and the CLI keep English. */
+  locale?: ServerLocale;
   prisma: PrismaClient;
   authToken: string;
   semanticIndex?: SemanticIndex | null;
@@ -94,6 +99,7 @@ export async function createGraphQLContext({
   authToken,
   semanticIndex,
   viewerAssertionSecret,
+  locale,
 }: GraphQLContextOptions): Promise<GraphQLContext> {
   const authentication = await resolveRequestAuthentication({
     allowAdminFallback,
@@ -119,6 +125,7 @@ export async function createGraphQLContext({
     prisma,
     semanticIndex: semanticIndex ?? null,
     shareScope,
+    locale: locale ?? DEFAULT_SERVER_LOCALE,
     viewer: authentication.viewer,
   };
 }
