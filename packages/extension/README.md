@@ -65,7 +65,8 @@ starts a new one.
   steps to reproduce (prefilled with the page and the picked element),
   description, priority (required), severity (optional), and where it belongs:
   the team and project you last chose on this site are preselected (remembered
-  per site, in this browser only); until you choose, the project whose *web
+  per site, in this browser only; on localhost, 127.0.0.1 and the like, a port
+  you have not chosen on yet takes your last choice on any local address); until you choose, the project whose *web
   origins* include the page is (set them on Involute's Projects page). Then No milestone / a milestone / an epic, or
   **Not sure — send to triage**.
 - **Report bug** uploads the screenshot, files the bug and links to it.

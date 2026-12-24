@@ -296,11 +296,11 @@ test.describe('Involute Capture extension', () => {
     await reopen();
     await expect(panel.locator('#team')).toHaveValue(team.id);
     await expect(panel.locator('#project')).toHaveValue(other.identifier);
-    // Another site does not get that choice.
+    // A local address with no choice of its own takes the last local one: dev ports change.
     await target.goto(`http://localhost:${webPort}/`);
     await reopen();
     await expect(panel.locator('#steps')).toHaveValue(/Open http:\/\/localhost:/);
-    await expect(panel.locator('#project')).toHaveValue('');
+    await expect(panel.locator('#project')).toHaveValue(other.identifier);
 
     // Read it back as the operator.
     const { issue } = await gql<{

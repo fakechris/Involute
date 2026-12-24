@@ -4,7 +4,7 @@ import { assembleCapture } from '../lib/capture';
 import { normalizeOrigin } from '../lib/connect';
 import { buildBugReportInput, defaultSteps, validateForm, type BugForm, type Location, type Severity } from '../lib/form';
 import { ask, type CaptureResult, type CaptureStartedMessage, type PickerMessage } from '../lib/messages';
-import { loadSitePick, saveSitePick, type ConnectionStatus } from '../lib/settings';
+import { loadSitePicks, saveSitePick, type ConnectionStatus } from '../lib/settings';
 import type { PageInfo, PickedElement, RecorderSnapshot } from '../lib/types';
 import { ScreenshotEditor } from './editor';
 
@@ -268,11 +268,11 @@ async function preselectProject(url: string): Promise<void> {
   const origin = normalizeOrigin(url);
   if (!origin || !state.connection?.connected) return;
   try {
-    const last = await loadSitePick(url);
-    if (last && state.teams.some((team) => team.id === last.team)) {
+    for (const last of await loadSitePicks(url)) {
+      if (!state.teams.some((team) => team.id === last.team)) continue;
       ui.team.value = last.team;
       await loadProjects(last.project || null);
-      // A project since closed or no longer shared falls through to the site's own.
+      // A project since closed or no longer shared falls through to the next choice.
       if (!last.project || ui.project.value === last.project) return;
     }
     const { projectForOrigin } = await gql('ProjectForOrigin', { origin });
