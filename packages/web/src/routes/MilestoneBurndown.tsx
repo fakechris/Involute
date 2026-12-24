@@ -2,7 +2,7 @@ import { gql } from '@apollo/client';
 import { useApolloClient } from '@apollo/client/react';
 import { useEffect, useMemo, useState } from 'react';
 
-import { loadErrorMessage } from '../lib/apollo';
+import { loadErrorMessage } from '../lib/load-errors';
 import { Field, Select } from '../components/controls';
 import { DataTable } from '../components/DataTable';
 import { Btn } from '../components/Primitives';

@@ -12,7 +12,7 @@ import type { PropsWithChildren } from 'react';
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { VIEWER_ASSERTION_HEADER } from '@turnkeyai/involute-shared';
 import { localeHeaders } from '../i18n';
-import { rateLimitRetryAfterSeconds, reportRateLimited, saveFailureMessage } from './rate-limit';
+import { rateLimitRetryAfterSeconds, reportRateLimited } from './rate-limit';
 import { readLocalStorageValue } from './storage';
 
 const DEFAULT_GRAPHQL_URL = import.meta.env.DEV
@@ -132,26 +132,9 @@ export function isAuthenticationError(error: unknown): boolean {
   return error instanceof Error && missingSession(error.message);
 }
 
-/**
- * `section` names the part of a page that failed, so several failed parts of one
- * drawer are told apart and the session notice above them is not repeated (INV-2141).
- */
-export function loadErrorMessage(error: unknown, fallback?: string, section?: string): string | undefined {
-  if (isAuthenticationError(error)) return section ? `${section} did not load. Sign in again to see it.` : 'Your session ended.';
-  return fallback ?? (error instanceof Error ? error.message : undefined);
-}
-
 /** The server refused a change because the viewer may only read this work (docs/permissions.md). */
 export function isForbiddenError(error: unknown): boolean {
   return CombinedGraphQLErrors.is(error) && error.errors.some(({ extensions }) => extensions?.code === 'FORBIDDEN');
-}
-
-/** What a person without edit access reads instead of "refresh and try again" (INV-2158..2161). */
-export const READ_ONLY_TEAM_MESSAGE = 'You can view this work but not change it. Ask a team owner for edit access.';
-
-/** The message for a failed change: no edit access, or the page's own fallback. */
-export function changeErrorMessage(error: unknown, fallback: string): string {
-  return isForbiddenError(error) ? READ_ONLY_TEAM_MESSAGE : saveFailureMessage(error, fallback);
 }
 
 /**
@@ -254,69 +237,6 @@ export function createApolloClient(onAuthenticationError?: () => void) {
       watchQuery: { fetchPolicy: 'cache-and-network', nextFetchPolicy: 'cache-first' },
     },
   });
-}
-
-export interface BoardBootstrapErrorState {
-  title: string;
-  description: string;
-  /** A way forward the visitor can click, when one exists (today: sign in). */
-  action?: { label: string; href: string };
-}
-
-export function getBoardBootstrapErrorMessage(error: Error): BoardBootstrapErrorState {
-  const message = error.message.toLowerCase();
-  const { source } = getAuthTokenDetails();
-
-  if (message.includes('not authenticated') || message.includes('unauthenticated')) {
-    if (source === 'missing') {
-      // Production visitors never set tokens by hand; the only thing they
-      // can do is sign in, so say that and hand them the link. The token
-      // hints stay for local development, where they are the real fix.
-      // The sign-in callback says why it refused (docs/permissions.md §1).
-      const refusal = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('authError');
-      if (refusal === 'not_invited') {
-        return {
-          title: 'This workspace is invite-only',
-          description: 'The Google account you used has not been invited. Ask an admin to invite it, or sign in with the account you were invited with.',
-          action: { label: 'Sign in with another account', href: `${getServerBaseUrl()}/auth/google/start` },
-        };
-      }
-      if (refusal === 'suspended') {
-        return {
-          title: 'This account is suspended',
-          description: 'An admin has suspended this account. Ask them to reactivate it.',
-        };
-      }
-      if (!import.meta.env.DEV) {
-        return {
-          title: 'Sign in to continue',
-          description: 'This workspace is private. Sign in with your Google account to see the board.',
-          action: { label: 'Sign in with Google', href: `${getServerBaseUrl()}/auth/google/start` },
-        };
-      }
-
-      return {
-        title: 'Authentication required',
-        description:
-          'Sign in with Google to use the board, or set `VITE_INVOLUTE_AUTH_TOKEN` / localStorage `involute.authToken` for trusted local development.',
-        action: { label: 'Sign in with Google', href: `${getServerBaseUrl()}/auth/google/start` },
-      };
-    }
-
-    return {
-      title: 'Authentication failed',
-      description:
-        source === 'dev-default'
-          ? 'The board used the default development token, but the API rejected it. Set `VITE_INVOLUTE_AUTH_TOKEN` or store a valid token in localStorage under `involute.authToken`, then reload.'
-          : 'The board sent a runtime auth token, but the API rejected it. Confirm the configured token matches the server and reload.',
-    };
-  }
-
-  return {
-    title: 'Board unavailable',
-    description:
-      'We could not load the board right now. Please confirm the API server is running and try again.',
-  };
 }
 
 export function getServerBaseUrl(): string {

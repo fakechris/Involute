@@ -1,6 +1,8 @@
 import { ServerError } from '@apollo/client/errors';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 
+import { t } from '../i18n';
+
 /**
  * The server refused this browser's requests because it sent too many in a
  * short time (HTTP 429, INV-2406). A refused save used to say only "We could
@@ -21,8 +23,7 @@ export function isRateLimitError(error: unknown): boolean {
 
 /** What a refused save says instead of the page's general failure. */
 export function rateLimitedMessage(seconds: number): string {
-  const wait = seconds <= 1 ? 'a second' : `${seconds} seconds`;
-  return `Not saved: this browser sent too many requests, so the server refuses them for now. Try again in ${wait}.`;
+  return t.plural('common.rateLimit.saveRefused', seconds, { count: seconds });
 }
 
 /** The rate-limit message for a failed save, or the page's own fallback. */

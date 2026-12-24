@@ -2,7 +2,7 @@ import { useQuery } from '@apollo/client/react';
 import { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 
-import { loadErrorMessage } from '../../lib/apollo';
+import { loadErrorMessage } from '../../lib/load-errors';
 import { ISSUE_GRAPH_QUERY } from '../../work/queries';
 import type {
   IssueGraphOmittedCounts,

@@ -1,3 +1,4 @@
+import { useT } from '../i18n';
 import { useRateLimitSecondsLeft } from '../lib/rate-limit';
 
 /**
@@ -6,13 +7,12 @@ import { useRateLimitSecondsLeft } from '../lib/rate-limit';
  * save reads as "wait", not as a broken page.
  */
 export function RateLimitNotice() {
+  const t = useT();
   const secondsLeft = useRateLimitSecondsLeft();
   if (secondsLeft <= 0) return null;
   return (
     <div className="page-notice page-notice--floating page-notice--rate-limited" role="status">
-      <p className="page-notice__text">
-        This browser sent too many requests. The server refuses them for {secondsLeft} more {secondsLeft === 1 ? 'second' : 'seconds'}. Changes you make now are not saved.
-      </p>
+      <p className="page-notice__text">{t.plural('common.rateLimit.notice', secondsLeft, { count: secondsLeft })}</p>
     </div>
   );
 }

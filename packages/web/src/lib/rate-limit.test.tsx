@@ -1,9 +1,10 @@
 import { ServerError } from '@apollo/client/errors';
 import { act, cleanup, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { RateLimitNotice } from '../components/RateLimitNotice';
-import { changeErrorMessage } from './apollo';
+import { resetLocaleForTests, setLocale } from '../i18n';
+import { changeErrorMessage } from './load-errors';
 import { rateLimitRetryAfterSeconds, reportRateLimited, resetRateLimited, saveFailureMessage } from './rate-limit';
 
 // INV-2406: a save the server refused for too many requests said only "We
@@ -21,6 +22,12 @@ afterEach(() => {
   cleanup();
   resetRateLimited();
   vi.useRealTimers();
+  resetLocaleForTests();
+});
+
+beforeEach(() => {
+  resetLocaleForTests();
+  setLocale('en');
 });
 
 describe('a request refused for too many requests (INV-2406)', () => {
@@ -46,5 +53,21 @@ describe('a request refused for too many requests (INV-2406)', () => {
     expect(screen.getByRole('status')).toHaveTextContent('for 2 more seconds');
     act(() => vi.advanceTimersByTime(2_100));
     expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('says it in Chinese when the app shows Chinese (INV-3524)', () => {
+    setLocale('zh-CN');
+    const general = 'We could not save the issue changes. Please try again.';
+    expect(saveFailureMessage(tooManyRequests('7'), general)).toBe(
+      '未保存：此浏览器发送了过多请求，服务端暂时拒绝这些请求。请在 7 秒后重试。',
+    );
+    expect(changeErrorMessage(tooManyRequests('1'), general)).toBe(
+      '未保存：此浏览器发送了过多请求，服务端暂时拒绝这些请求。请在 1 秒后重试。',
+    );
+
+    vi.useFakeTimers();
+    render(<RateLimitNotice />);
+    act(() => reportRateLimited(3));
+    expect(screen.getByRole('status')).toHaveTextContent('此浏览器发送了过多请求。服务端将在 3 秒内继续拒绝这些请求。此时的更改不会被保存。');
   });
 });

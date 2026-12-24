@@ -23,4 +23,17 @@ export const common: Record<keyof typeof english, MessageTemplate> = {
   'common.selectedCount': { other: '已选 {{count}} 项' },
   'common.selectedCountNamed': '已选 {{count}} {{noun}}',
   'common.cancel': '取消',
+
+  // 几个页面共用的失败提示（lib/load-errors.ts）。
+  'common.load.sessionEnded': '会话已结束。',
+  'common.load.sectionFailed': '{{section}}未加载。请重新登录后再看。',
+  'common.readOnly.team': '你可以查看这份工作，但不能修改。请向团队负责人申请编辑权限。',
+
+  // 服务端因请求过多而拒绝（lib/rate-limit.ts）。
+  'common.rateLimit.saveRefused': {
+    other: '未保存：此浏览器发送了过多请求，服务端暂时拒绝这些请求。请在 {{count}} 秒后重试。',
+  },
+  'common.rateLimit.notice': {
+    other: '此浏览器发送了过多请求。服务端将在 {{count}} 秒内继续拒绝这些请求。此时的更改不会被保存。',
+  },
 };

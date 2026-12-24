@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useQuery } from '@apollo/client/react';
 import { CombinedGraphQLErrors } from '@apollo/client/errors';
 
-import { READ_ONLY_TEAM_MESSAGE } from '../lib/apollo';
+import { readOnlyTeamMessage } from '../lib/load-errors';
 import { CyclesPage } from './CyclesPage';
 
 const mockRunIssueCreate = vi.fn();
@@ -257,7 +257,7 @@ describe('CyclesPage access and load failures', () => {
       expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
       expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
       expect(screen.queryByRole('button', { name: 'New milestone' })).toBeNull();
-      expect(screen.getByRole('note')).toHaveTextContent(READ_ONLY_TEAM_MESSAGE);
+      expect(screen.getByRole('note')).toHaveTextContent(readOnlyTeamMessage());
     } finally {
       restore();
     }
@@ -269,7 +269,7 @@ describe('CyclesPage access and load failures', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Configure' })[0]!);
     const form = screen.getByRole('dialog', { name: 'Edit milestone' });
     fireEvent.click(within(form).getByRole('button', { name: 'Save', hidden: true }));
-    expect(await within(form).findByRole('alert', { hidden: true })).toHaveTextContent(READ_ONLY_TEAM_MESSAGE);
+    expect(await within(form).findByRole('alert', { hidden: true })).toHaveTextContent(readOnlyTeamMessage());
   });
 
   it('shows a load failure with Retry, not "No milestones configured", when the milestones cannot be read (INV-2162)', async () => {

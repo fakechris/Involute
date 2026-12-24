@@ -233,4 +233,21 @@ export const board = {
   'board.page.saveViewDefault': '{{team}} board view',
   'board.page.saveViewDefaultPlain': 'Board view',
   'board.page.viewNamePrompt': 'View name',
+
+  // The board could not start (lib/load-errors.ts).
+  'board.bootstrap.inviteOnlyTitle': 'This workspace is invite-only',
+  'board.bootstrap.inviteOnlyDescription':
+    'The Google account you used has not been invited. Ask an admin to invite it, or sign in with the account you were invited with.',
+  'board.bootstrap.inviteOnlyAction': 'Sign in with another account',
+  'board.bootstrap.suspendedTitle': 'This account is suspended',
+  'board.bootstrap.suspendedDescription': 'An admin has suspended this account. Ask them to reactivate it.',
+  'board.bootstrap.signInTitle': 'Sign in to continue',
+  'board.bootstrap.signInDescription': 'This workspace is private. Sign in with your Google account to see the board.',
+  'board.bootstrap.signInAction': 'Sign in with Google',
+  'board.bootstrap.authFailedTitle': 'Authentication failed',
+  'board.bootstrap.authFailedDescription':
+    'The board sent a runtime auth token, but the API rejected it. Confirm the configured token matches the server and reload.',
+  'board.bootstrap.unavailableTitle': 'Board unavailable',
+  'board.bootstrap.unavailableDescription':
+    'We could not load the board right now. Please confirm the API server is running and try again.',
 } as const satisfies Record<string, MessageTemplate>;

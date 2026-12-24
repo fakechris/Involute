@@ -3,7 +3,7 @@ import { useApolloClient, useQuery } from '@apollo/client/react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 
-import { loadErrorMessage } from '../lib/apollo';
+import { loadErrorMessage } from '../lib/load-errors';
 import { SHELL_TEAMS_QUERY } from '../board/queries';
 import type { TeamSummary } from '../board/types';
 import { readStoredTeamKey, writeStoredTeamKey } from '../board/utils';

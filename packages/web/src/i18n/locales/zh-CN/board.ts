@@ -232,4 +232,18 @@ export const board: Record<keyof typeof english, MessageTemplate> = {
   'board.page.saveViewDefault': '{{team}} 看板视图',
   'board.page.saveViewDefaultPlain': '看板视图',
   'board.page.viewNamePrompt': '视图名称',
+
+  // 看板没能启动（lib/load-errors.ts）。
+  'board.bootstrap.inviteOnlyTitle': '此工作区仅限受邀成员加入',
+  'board.bootstrap.inviteOnlyDescription': '你使用的 Google 账号尚未被邀请。请让管理员邀请该账号，或改用受邀账号登录。',
+  'board.bootstrap.inviteOnlyAction': '换个账号登录',
+  'board.bootstrap.suspendedTitle': '此账号已被停用',
+  'board.bootstrap.suspendedDescription': '管理员已停用此账号。请联系管理员恢复。',
+  'board.bootstrap.signInTitle': '请先登录',
+  'board.bootstrap.signInDescription': '此工作区是私有的。请用 Google 账号登录后查看看板。',
+  'board.bootstrap.signInAction': '用 Google 登录',
+  'board.bootstrap.authFailedTitle': '登录失败',
+  'board.bootstrap.authFailedDescription': '看板发送的运行时认证令牌被服务端拒绝。请确认配置的令牌与服务端一致后重新加载。',
+  'board.bootstrap.unavailableTitle': '看板不可用',
+  'board.bootstrap.unavailableDescription': '现在无法加载看板。请确认服务端正在运行后重试。',
 };

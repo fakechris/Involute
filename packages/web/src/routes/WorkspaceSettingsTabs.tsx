@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery } from '@apollo/client/react';
 
-import { loadErrorMessage } from '../lib/apollo';
+import { loadErrorMessage } from '../lib/load-errors';
 import { readStoredTeamKey } from '../board/utils';
 import { Checkbox, Field, Select, TextInput } from '../components/controls';
 import { DataTable } from '../components/DataTable';

@@ -2,7 +2,7 @@ import { useQuery } from '@apollo/client/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 
-import { loadErrorMessage } from '../lib/apollo';
+import { loadErrorMessage } from '../lib/load-errors';
 import { readStoredTeamKey } from '../board/utils';
 import { highlight } from '../components/highlight';
 import { ProjectFilterCombobox, type AvailableProject } from '../components/ProjectFilterCombobox';

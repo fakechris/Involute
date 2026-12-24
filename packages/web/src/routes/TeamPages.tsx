@@ -12,7 +12,7 @@ import {
   TEAM_UNARCHIVE_MUTATION,
   TEAM_UPDATE_MUTATION,
 } from '../board/queries';
-import { loadErrorMessage } from '../lib/apollo';
+import { loadErrorMessage } from '../lib/load-errors';
 import { writeStoredTeamKey } from '../board/utils';
 import { AgentsTab } from './AgentsTab';
 import { TeamAutonomySection } from './AutonomyTab';

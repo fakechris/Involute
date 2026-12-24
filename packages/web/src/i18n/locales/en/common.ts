@@ -22,4 +22,19 @@ export const common = {
   'common.bulkActions': 'Bulk actions',
   'common.selectedCount': { one: '{{count}} selected', other: '{{count}} selected' },
   'common.selectedCountNamed': '{{count}} {{noun}}',
+
+  // The failures several pages share (lib/load-errors.ts).
+  'common.load.sessionEnded': 'Your session ended.',
+  'common.load.sectionFailed': '{{section}} did not load. Sign in again to see it.',
+  'common.readOnly.team': 'You can view this work but not change it. Ask a team owner for edit access.',
+
+  // The server refused this browser's requests for sending too many (lib/rate-limit.ts).
+  'common.rateLimit.saveRefused': {
+    one: 'Not saved: this browser sent too many requests, so the server refuses them for now. Try again in a second.',
+    other: 'Not saved: this browser sent too many requests, so the server refuses them for now. Try again in {{count}} seconds.',
+  },
+  'common.rateLimit.notice': {
+    one: 'This browser sent too many requests. The server refuses them for {{count}} more second. Changes you make now are not saved.',
+    other: 'This browser sent too many requests. The server refuses them for {{count}} more seconds. Changes you make now are not saved.',
+  },
 } as const satisfies Record<string, MessageTemplate>;

@@ -28,7 +28,6 @@
   "components/NotificationsBell.tsx": 10,
   "components/ProjectSharing.tsx": 14,
   "components/PullRequestLinks.tsx": 5,
-  "components/RateLimitNotice.tsx": 5,
   "components/RefusalNotice.tsx": 1,
   "components/ReportBugDialog.tsx": 37,
   "components/ReportIncidentDialog.tsx": 17,

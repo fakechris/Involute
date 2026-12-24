@@ -18,7 +18,7 @@ import {
   WORKSPACE_SECURITY_QUERY,
   WORKSPACE_SETTINGS_UPDATE_MUTATION,
 } from '../board/queries';
-import { loadErrorMessage } from '../lib/apollo';
+import { loadErrorMessage } from '../lib/load-errors';
 import { USER_SET_GLOBAL_ROLE_MUTATION, type Refusable } from './settings-queries';
 import { NoticeLine, attempt, type Notice } from './WorkspaceSettingsTabs';
 import { Checkbox, Field, Select, TextArea, TextInput } from '../components/controls';

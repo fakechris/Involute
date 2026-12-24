@@ -129,7 +129,8 @@ import {
 import { BootstrapErrorNotice } from '../components/BootstrapErrorNotice';
 import { SessionEndedContext } from '../components/SessionEndedNotice';
 import type { ContractValues } from '../components/ContractSection';
-import { getBoardBootstrapErrorMessage, isAuthenticationError } from '../lib/apollo';
+import { isAuthenticationError } from '../lib/apollo';
+import { getBoardBootstrapErrorMessage } from '../lib/load-errors';
 import { saveFailureMessage } from '../lib/rate-limit';
 import { useDebouncedValue } from '../lib/use-debounced-value';
 import { writeStoredShellIssues, writeStoredShellTeams } from '../lib/app-shell-state';

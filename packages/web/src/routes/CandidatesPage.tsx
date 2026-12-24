@@ -16,7 +16,8 @@ import { ProjectFilterCombobox, type AvailableProject } from '../components/Proj
 import { Badge, BulkActionBar, EmptyState, InlineError, LoadingState } from '../components/status';
 import { filtersToIql, useWorkFilters, WorkFilterBar } from '../components/WorkFilterBar';
 import { useListKeys } from '../components/useListKeys';
-import { changeErrorMessage, isForbiddenError, READ_ONLY_TEAM_MESSAGE } from '../lib/apollo';
+import { isForbiddenError } from '../lib/apollo';
+import { changeErrorMessage, readOnlyTeamMessage } from '../lib/load-errors';
 
 export const COMMIT_CANDIDATE_EVENT = 'involute:commit-candidate';
 /** H on a focused candidate in Needs you snoozes it for a week, the card's shortest Snooze (INV-1092). */
@@ -798,7 +799,7 @@ export function CandidateCard({
           />
         </label>
       </fieldset>
-      {readOnly ? <p className="page-note page-note--wrap" role="note">{READ_ONLY_TEAM_MESSAGE}</p> : null}
+      {readOnly ? <p className="page-note page-note--wrap" role="note">{readOnlyTeamMessage()}</p> : null}
       {unfixable.map((blocker) => (
         <InlineError key={blocker.code}>{blocker.message}</InlineError>
       ))}
@@ -1216,7 +1217,7 @@ export function CandidatesPage() {
         }
       } catch (err) {
         failCount++;
-        failures.push({ identifier: candidate.identifier, reason: isForbiddenError(err) ? READ_ONLY_TEAM_MESSAGE : err instanceof Error ? err.message : 'failed' });
+        failures.push({ identifier: candidate.identifier, reason: isForbiddenError(err) ? readOnlyTeamMessage() : err instanceof Error ? err.message : 'failed' });
       }
       setBulkProgress({ done: i + 1, total: toCommit.length });
     }
@@ -1264,7 +1265,7 @@ export function CandidatesPage() {
         successCount++;
       } catch (err) {
         failCount++;
-        rejectFailures.push({ identifier: candidate.identifier, reason: isForbiddenError(err) ? READ_ONLY_TEAM_MESSAGE : err instanceof Error ? err.message : 'failed' });
+        rejectFailures.push({ identifier: candidate.identifier, reason: isForbiddenError(err) ? readOnlyTeamMessage() : err instanceof Error ? err.message : 'failed' });
       }
       setBulkProgress({ done: i + 1, total: toReject.length });
     }
