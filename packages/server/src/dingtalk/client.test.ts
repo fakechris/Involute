@@ -189,10 +189,10 @@ describe('the DingTalk client (INV-1288)', () => {
       avatarUrl: 'https://img/u1',
       departmentIds: [1],
       email: 'ann@example.com',
-      emailUnverified: false,
       name: 'Ann Li',
       title: 'Engineer',
       unionId: 'union-u1',
+      unverifiedEmail: null,
       userId: 'u1',
     });
   });
@@ -215,10 +215,10 @@ describe('the DingTalk client (INV-1288)', () => {
       return (await client.listDepartmentUsers(1))[0];
     };
 
-    expect(await list({})).toMatchObject({ email: null, emailUnverified: true });
+    expect(await list({})).toMatchObject({ email: null, unverifiedEmail: 'ann@example.com' });
     expect(await list({ trustDirectoryEmail: true })).toMatchObject({
       email: 'ann@example.com',
-      emailUnverified: false,
+      unverifiedEmail: null,
     });
   });
 

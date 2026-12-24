@@ -18,7 +18,7 @@ function person(
     avatarUrl: null,
     departmentIds: [],
     email,
-    emailUnverified: false,
+    unverifiedEmail: null,
     name,
     title: null,
     unionId,
@@ -83,8 +83,8 @@ describe('the DingTalk organisation adapter (INV-1288)', () => {
       externalId: '1',
       name: 'Core',
       people: [
-        { avatarUrl: null, email: 'ann@example.com', externalId: 'union-u1', name: 'Ann Li' },
-        { avatarUrl: null, email: null, externalId: 'union-u2', name: 'Bo Wang' },
+        { avatarUrl: null, email: 'ann@example.com', externalId: 'union-u1', name: 'Ann Li', unverifiedEmail: null },
+        { avatarUrl: null, email: null, externalId: 'union-u2', name: 'Bo Wang', unverifiedEmail: null },
       ],
       role: undefined,
       teamKey: 'CORE',
@@ -118,12 +118,13 @@ describe('the DingTalk organisation adapter (INV-1288)', () => {
   it('says when people have only a directory email', async () => {
     const client = fakeClient({
       departments: new Map([[1, department(1, 'Core')]]),
-      users: new Map([[1, [{ ...person('u1', 'Ann', null), emailUnverified: true }, person('u2', 'Bo', null)]]]),
+      users: new Map([[1, [{ ...person('u1', 'Ann', null), unverifiedEmail: 'ann@example.com' }, person('u2', 'Bo', null)]]]),
     });
 
     const { input, warnings } = await collectDingTalkOrganization(client, [{ deptId: 1, teamKey: 'CORE' }]);
 
     expect(input.groups[0]?.people.map((entry) => entry.email)).toEqual([null, null]);
+    expect(input.groups[0]?.people.map((entry) => entry.unverifiedEmail)).toEqual(['ann@example.com', null]);
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toMatch(/^1 person/);
     expect(warnings[0]).toMatch(/DINGTALK_TRUST_DIRECTORY_EMAIL=true/);

@@ -32,8 +32,9 @@ that does not use DingTalk mailboxes can set
 then decides which not yet linked account a person opens. Turn it on only when
 that is acceptable. The personal email never counts for a first sign-in. The
 setting covers sign-in and the organisation sync, so give it to both; without
-it the sync reports people who have only a directory `email` and does not add
-them.
+it the sync reports people who have only a directory `email`, and that address
+adds or links nobody. People whose DingTalk identity is already linked still
+follow their department, and `--prune` keeps the members such an address names.
 
 The email a Feishu sign-in uses is the organisation's mailbox
 (`enterprise_email`), from `authen/v1/user_info` or, when the profile does not

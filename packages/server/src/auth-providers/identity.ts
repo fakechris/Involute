@@ -80,20 +80,27 @@ export async function upsertProviderUser(
   }
 
   const existing = existingBySubject?.user ?? existingByEmail;
-  const user = await admitUser(prisma, profile, existing, adminEmails, {
-    ...options,
-    emailUnverified: emailUnverified && !existingBySubject,
-    providerId: provider.id,
-  });
+  // One transaction: an account without its identity could not be reached again
+  // by somebody whose address is not vouched for, and the first administrator's
+  // sign-in also closes the setup.
+  const user = await prisma.$transaction(async (tx) => {
+    const admitted = await admitUser(tx, profile, existing, adminEmails, {
+      ...options,
+      emailUnverified: emailUnverified && !existingBySubject,
+      providerId: provider.id,
+    });
 
-  // The identity is the provider's record of this person; the policy above has
-  // already decided whether the person may be here.
-  await prisma.userIdentity.upsert({
-    where: { provider_subject: { provider: provider.id, subject: provider.subject } },
-    create: { provider: provider.id, subject: provider.subject, userId: user.id },
-    update: { userId: user.id },
+    // The identity is the provider's record of this person; the policy above has
+    // already decided whether the person may be here.
+    await tx.userIdentity.upsert({
+      where: { provider_subject: { provider: provider.id, subject: provider.subject } },
+      create: { provider: provider.id, subject: provider.subject, userId: admitted.id },
+      update: { userId: admitted.id },
+    });
+    await linkLegacyIdentity(tx, provider.id, admitted.id, provider.subject);
+
+    return admitted;
   });
-  await linkLegacyIdentity(prisma, provider.id, user.id, provider.subject);
 
   return { email: user.email, id: user.id, name: user.name };
 }

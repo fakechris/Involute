@@ -1,5 +1,5 @@
 import { PrismaClient as PrismaClientConstructor } from '@prisma/client';
-import type { User } from '@prisma/client';
+import type { PrismaClient, User } from '@prisma/client';
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -398,6 +398,28 @@ describe('admitting a person from any provider (INV-1288)', () => {
       });
 
       await expect(signIn('first@elsewhere.com', 'union-first')).rejects.toMatchObject({ reason: 'setup_required' });
+
+      // When the identity cannot be written, nothing is: the setup stays open.
+      const failing = prisma.$extends({
+        query: {
+          userIdentity: {
+            upsert: async () => {
+              throw new Error('the database went away');
+            },
+          },
+        },
+      }) as unknown as PrismaClient;
+      await expect(
+        upsertProviderUser(
+          failing,
+          unverified('first@elsewhere.com', 'union-first'),
+          { id: 'dingtalk', subject: 'union-first' },
+          [],
+          { firstAdminAuthorized: true },
+        ),
+      ).rejects.toThrow('the database went away');
+      expect(await prisma.user.count({ where: { email: 'first@elsewhere.com' } })).toBe(0);
+
       const first = await signIn('first@elsewhere.com', 'union-first', [], { firstAdminAuthorized: true });
 
       expect((await prisma.user.findUniqueOrThrow({ where: { id: first.id } })).globalRole).toBe('ADMIN');

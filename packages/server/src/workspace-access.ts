@@ -173,6 +173,8 @@ export async function activeAdminCount(prisma: DatabaseClient): Promise<number> 
  * workspace that never had an administrator is still new, so onboarding
  * decides who comes in (INV-3348). The first person who signs in with the
  * setup code becomes that administrator; everybody else is still refused.
+ *
+ * It writes several rows, so the caller passes a transaction.
  */
 export interface AdmitUserOptions {
   /**
@@ -190,7 +192,7 @@ export interface AdmitUserOptions {
 }
 
 export async function admitUser(
-  prisma: PrismaClient,
+  prisma: DatabaseClient,
   profile: SignInProfile,
   existing: User | null,
   adminEmails: readonly string[],
@@ -248,29 +250,27 @@ export async function admitUser(
 
   const becomesAdmin = allowlisted || onboardingAuthorized;
 
-  return prisma.$transaction(async (tx) => {
-    const created = await tx.user.create({
-      data: {
-        avatarUrl: profile.picture,
-        email: profile.email,
-        globalRole: becomesAdmin ? 'ADMIN' : 'USER',
-        name: profile.name,
-      },
-    });
-    // People who join by domain land in the default teams as Members.
-    if (!becomesAdmin && settings.defaultTeamIds.length > 0) {
-      const teams = await tx.team.findMany({ where: { id: { in: settings.defaultTeamIds } }, select: { id: true } });
-      await tx.teamMembership.createMany({
-        data: teams.map((team) => ({ role: 'EDITOR' as const, teamId: team.id, userId: created.id })),
-        skipDuplicates: true,
-      });
-    }
-    // The first administrator ends the guide, whoever they came in as.
-    if (becomesAdmin && workspaceIsNew) {
-      await markWorkspaceOnboarded(tx, { authProvider: onboarding.authProvider ?? options.providerId });
-    }
-    return created;
+  const created = await prisma.user.create({
+    data: {
+      avatarUrl: profile.picture,
+      email: profile.email,
+      globalRole: becomesAdmin ? 'ADMIN' : 'USER',
+      name: profile.name,
+    },
   });
+  // People who join by domain land in the default teams as Members.
+  if (!becomesAdmin && settings.defaultTeamIds.length > 0) {
+    const teams = await prisma.team.findMany({ where: { id: { in: settings.defaultTeamIds } }, select: { id: true } });
+    await prisma.teamMembership.createMany({
+      data: teams.map((team) => ({ role: 'EDITOR' as const, teamId: team.id, userId: created.id })),
+      skipDuplicates: true,
+    });
+  }
+  // The first administrator ends the guide, whoever they came in as.
+  if (becomesAdmin && workspaceIsNew) {
+    await markWorkspaceOnboarded(prisma, { authProvider: onboarding.authProvider ?? options.providerId });
+  }
+  return created;
 }
 
 // --- Invitations -----------------------------------------------------------

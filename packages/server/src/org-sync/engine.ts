@@ -363,8 +363,22 @@ async function admitPerson(
     : null;
 
   if (!email) {
+    const unverifiedEmail = person.unverifiedEmail?.trim().toLowerCase();
+
+    if (identity && unverifiedEmail) {
+      // Their id says who they are, as it does at sign-in, so the address
+      // is not needed.
+      return { listedUserIds: [identity.userId], userId: identity.userId };
+    }
+
     summary.peopleWithoutEmail.push(person.name);
-    return { listedUserIds: identity ? [identity.userId] : [], userId: null };
+    const listed = identity
+      ? { id: identity.userId }
+      : unverifiedEmail
+        ? await prisma.user.findUnique({ where: { email: unverifiedEmail }, select: { id: true } })
+        : null;
+
+    return { listedUserIds: listed ? [listed.id] : [], userId: null };
   }
 
   const existing = await prisma.user.findUnique({ where: { email } });

@@ -52,8 +52,8 @@ export interface DingTalkDirectoryUser {
   unionId: string | null;
   name: string;
   email: string | null;
-  /** The record has only a directory `email`, and this deployment does not trust it. */
-  emailUnverified: boolean;
+  /** The directory `email`, when it is the only address and this deployment does not trust it. */
+  unverifiedEmail: string | null;
   avatarUrl: string | null;
   title: string | null;
   active: boolean;
@@ -245,10 +245,10 @@ export class DingTalkClient {
           avatarUrl: user.avatar ?? null,
           departmentIds: user.dept_id_list ?? [],
           email,
-          emailUnverified: !email && Boolean(user.email?.trim()),
           name: user.name?.trim() || user.userid,
           title: user.title?.trim() || null,
           unionId: user.unionid?.trim() || null,
+          unverifiedEmail: email ? null : pickDingTalkEmail(user, true),
           userId: user.userid,
         });
       }
