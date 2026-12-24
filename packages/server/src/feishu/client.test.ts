@@ -208,11 +208,11 @@ describe('the Feishu client', () => {
       avatarUrl: 'https://img/240',
       departmentIds: ['od-1'],
       email: 'ann@example.com',
-      emailUnverified: false,
       name: 'Ann Li',
       openId: 'ou-1',
       title: 'Engineer',
       unionId: 'on-1',
+      unverifiedEmail: null,
     });
     expect(users[1]).toMatchObject({ name: 'No Id', openId: null, unionId: null, active: true });
     expect(users[2]?.active).toBe(false);
@@ -304,9 +304,9 @@ describe('the Feishu client', () => {
     expect(pickFeishuEmail({ email: 'P@x.com', enterprise_email: '' }, true)).toBe('p@x.com');
     expect(pickFeishuEmail({}, true)).toBeNull();
 
-    expect(toDirectoryUser({ email: 'P@x.com' })).toMatchObject({ email: null, emailUnverified: true });
-    expect(toDirectoryUser({ email: 'P@x.com' }, true)).toMatchObject({ email: 'p@x.com', emailUnverified: false });
-    expect(toDirectoryUser({})).toMatchObject({ email: null, emailUnverified: false });
+    expect(toDirectoryUser({ email: 'P@x.com' })).toMatchObject({ email: null, unverifiedEmail: 'p@x.com' });
+    expect(toDirectoryUser({ email: 'P@x.com' }, true)).toMatchObject({ email: 'p@x.com', unverifiedEmail: null });
+    expect(toDirectoryUser({})).toMatchObject({ email: null, unverifiedEmail: null });
   });
 
   it('trusts the contact address only when told so in as many words', () => {

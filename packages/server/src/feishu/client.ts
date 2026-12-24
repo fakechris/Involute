@@ -64,8 +64,8 @@ export interface FeishuDirectoryUser {
   unionId: string | null;
   name: string;
   email: string | null;
-  /** The record has only a contact address, and this deployment does not trust it. */
-  emailUnverified: boolean;
+  /** The contact address, when it is the only one and this deployment does not trust it. */
+  unverifiedEmail: string | null;
   avatarUrl: string | null;
   title: string | null;
   /** False once the person has resigned or left the organisation. */
@@ -443,11 +443,11 @@ export function toDirectoryUser(raw: FeishuRawUser, trustContactEmail = false): 
     avatarUrl: raw.avatar?.avatar_240 ?? raw.avatar?.avatar_72 ?? raw.avatar?.avatar_origin ?? null,
     departmentIds: raw.department_ids ?? [],
     email,
-    emailUnverified: !email && Boolean(raw.email?.trim()),
     name: raw.name?.trim() || unionId || openId || 'Unnamed',
     openId,
     title: raw.job_title?.trim() || null,
     unionId,
+    unverifiedEmail: email ? null : pickFeishuEmail(raw, true),
   };
 }
 
