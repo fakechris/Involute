@@ -18,7 +18,8 @@ pnpm --filter @lumenopen/involute-extension build   # writes packages/extension/
    carries a fixed public key, so every unpacked install has this ID, and
    Involute's connect page only hands a token to it.
 4. Optional: pin it, and check the shortcut at `chrome://extensions/shortcuts`
-   (suggested **Alt+Shift+B**).
+   (suggested **Alt+Shift+K**; an install that had no shortcut may need it set there
+   once).
 
 After pulling changes, run the build again and press the reload button on the
 extension's card.
@@ -49,7 +50,9 @@ serve `/graphql` from the web app's origin (the e2e setup does this).
 ## Report a bug
 
 Click the toolbar button (or the shortcut) on the page. The side panel opens
-and takes a screenshot of the visible tab.
+and takes a screenshot of the visible tab. Pressing it again while the panel is
+open retakes the screenshot and keeps the draft; after a report was filed it
+starts a new one.
 
 - **Annotate**: Box, Arrow, Text (type the text, then click where it goes),
   Blur (pixelates a region), Undo / Redo (also ⌘/Ctrl+Z, ⇧⌘/Ctrl+Shift+Z).

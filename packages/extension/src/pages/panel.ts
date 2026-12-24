@@ -3,7 +3,7 @@ import { AnnotationModel } from '../lib/annotations';
 import { assembleCapture } from '../lib/capture';
 import { normalizeOrigin } from '../lib/connect';
 import { buildBugReportInput, defaultSteps, validateForm, type BugForm, type Location, type Severity } from '../lib/form';
-import { ask, type CaptureResult, type PickerMessage } from '../lib/messages';
+import { ask, type CaptureResult, type CaptureStartedMessage, type PickerMessage } from '../lib/messages';
 import type { ConnectionStatus } from '../lib/settings';
 import type { PageInfo, PickedElement, RecorderSnapshot } from '../lib/types';
 import { ScreenshotEditor } from './editor';
@@ -18,6 +18,7 @@ import { ScreenshotEditor } from './editor';
 const TRIAGE = '__triage';
 const params = new URLSearchParams(location.search);
 const tabId = Number(params.get('tab'));
+const wide = params.get('wide') === '1';
 const draftKey = `draft:${tabId}`;
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -61,6 +62,23 @@ const state: {
   placements: PlacementNode[];
 } = { connection: null, page: null, recorder: null, screenshot: null, element: null, stepsTouched: false, teams: [], projects: [], placements: [] };
 
+/** The report on screen was filed: the next capture starts a new one. */
+let reported = false;
+let submission: Promise<void> = Promise.resolve();
+
+/** The form as kept in the draft. */
+interface DraftForm {
+  title: string;
+  steps: string;
+  description: string;
+  stepsTouched: boolean;
+  priority: string;
+  severity: string;
+  team: string;
+  project: string;
+  location: string;
+}
+
 const editor = new ScreenshotEditor(ui.canvas, () => ui.annotationText.value, () => {
   refreshHistoryButtons();
   void saveDraft();
@@ -98,7 +116,17 @@ async function saveDraft(): Promise<void> {
         recorder: state.recorder,
         element: state.element,
         annotations: editor.model.toJSON(),
-        form: { title: ui.title.value, steps: ui.steps.value, description: ui.description.value, stepsTouched: state.stepsTouched },
+        form: {
+          title: ui.title.value,
+          steps: ui.steps.value,
+          description: ui.description.value,
+          stepsTouched: state.stepsTouched,
+          priority: ui.priority.value,
+          severity: ui.severity.value,
+          team: ui.team.value,
+          project: ui.project.value,
+          location: ui.location.value,
+        } satisfies DraftForm,
       },
     });
   } catch {
@@ -106,11 +134,12 @@ async function saveDraft(): Promise<void> {
   }
 }
 
-async function loadDraft(): Promise<boolean> {
+/** Restores the draft and returns its form (the placement needs the lists loaded), or null without one. */
+async function loadDraft(): Promise<Partial<DraftForm> | null> {
   const stored = ((await chrome.storage.session.get(draftKey).catch(() => ({}))) as Record<string, unknown>)[draftKey] as
-    | { screenshot: string | null; page: PageInfo | null; recorder: RecorderSnapshot | null; element: PickedElement | null; annotations: unknown; form: { title: string; steps: string; description: string; stepsTouched: boolean } }
+    | { screenshot: string | null; page: PageInfo | null; recorder: RecorderSnapshot | null; element: PickedElement | null; annotations: unknown; form?: Partial<DraftForm> }
     | undefined;
-  if (!stored?.screenshot || !stored.page) return false;
+  if (!stored?.screenshot || !stored.page) return null;
   state.page = stored.page;
   state.recorder = stored.recorder;
   state.element = stored.element;
@@ -118,11 +147,13 @@ async function loadDraft(): Promise<boolean> {
   ui.steps.value = stored.form?.steps ?? '';
   ui.description.value = stored.form?.description ?? '';
   state.stepsTouched = Boolean(stored.form?.stepsTouched);
+  ui.priority.value = stored.form?.priority ?? '';
+  ui.severity.value = stored.form?.severity ?? '';
   await showScreenshot(stored.screenshot, stored.page);
   editor.setModel(AnnotationModel.fromJSON(stored.annotations as { history?: unknown; index?: unknown }));
   refreshHistoryButtons();
   describePicked();
-  return true;
+  return stored.form ?? {};
 }
 
 // ---- Screenshot -------------------------------------------------------------
@@ -148,6 +179,43 @@ async function retake(): Promise<void> {
     await applyCapture(await ask<CaptureResult>({ type: 'capture.take', tabId }));
   } catch (error) {
     show(ui.shotStatus, editor.hasImage ? null : 'No screenshot.');
+    show(ui.notice, (error as Error).message);
+  }
+}
+
+/** The report was filed: clear it, so the next capture starts a new one. */
+function startNewReport(): void {
+  reported = false;
+  state.element = null;
+  state.recorder = null;
+  state.stepsTouched = false;
+  ui.form.reset();
+  ui.similar.hidden = true;
+  editor.setModel(new AnnotationModel());
+  refreshHistoryButtons();
+  describePicked();
+  show(ui.formError, null);
+  show(ui.result, null);
+  ui.form.hidden = false;
+}
+
+/** The toolbar button or shortcut was pressed while this panel was open. */
+async function collectStartedCapture(): Promise<void> {
+  try {
+    const started = await ask<CaptureResult | null>({ type: 'capture.get', tabId });
+    if (!started) return; // init already took it
+    show(ui.notice, null);
+    if (!reported) {
+      await applyCapture(started);
+      return;
+    }
+    startNewReport();
+    await applyCapture(started);
+    await loadTeams();
+    await loadProjects();
+    await preselectProject(started.page.url);
+    await saveDraft();
+  } catch (error) {
     show(ui.notice, (error as Error).message);
   }
 }
@@ -203,6 +271,15 @@ async function preselectProject(url: string): Promise<void> {
   } catch {
     /* the person chooses by hand */
   }
+}
+
+/** Put a restored draft's team, project and location back; false when it had none. */
+async function restorePlacement(form: Partial<DraftForm>): Promise<boolean> {
+  if (!form.team || !state.teams.some((team) => team.id === form.team)) return false;
+  ui.team.value = form.team;
+  await loadProjects(form.project || null);
+  if ([...ui.location.options].some((entry) => entry.value === form.location)) ui.location.value = form.location!;
+  return true;
 }
 
 async function loadTeams(): Promise<void> {
@@ -331,6 +408,7 @@ async function submit(event: SubmitEvent): Promise<void> {
     ui.result.replaceChildren(document.createTextNode('Reported '), link, document.createTextNode(`: ${report.issue.title}`));
     ui.result.hidden = false;
     ui.form.hidden = true;
+    reported = true;
     await chrome.storage.session.remove(draftKey).catch(() => undefined);
   } catch (error) {
     show(ui.formError, (error as Error).message);
@@ -368,10 +446,12 @@ ui.steps.addEventListener('input', () => {
   state.stepsTouched = true;
 });
 ui.title.addEventListener('input', scheduleSimilar);
-for (const field of [ui.title, ui.steps, ui.description]) field.addEventListener('change', () => void saveDraft());
-ui.team.addEventListener('change', () => void loadProjects().then(scheduleSimilar));
-ui.project.addEventListener('change', () => void loadPlacements());
-ui.form.addEventListener('submit', (event) => void submit(event));
+for (const field of [ui.title, ui.steps, ui.description, ui.priority, ui.severity, ui.location]) field.addEventListener('change', () => void saveDraft());
+ui.team.addEventListener('change', () => void loadProjects().then(scheduleSimilar).then(saveDraft));
+ui.project.addEventListener('change', () => void loadPlacements().then(saveDraft));
+ui.form.addEventListener('submit', (event) => {
+  submission = submit(event);
+});
 
 async function init(): Promise<void> {
   if (!Number.isInteger(tabId) || tabId <= 0) {
@@ -379,7 +459,7 @@ async function init(): Promise<void> {
     show(ui.shotStatus, null);
     return;
   }
-  if (params.get('wide') === '1') {
+  if (wide) {
     ui.larger.hidden = true;
     document.body.classList.add('wide');
   }
@@ -403,18 +483,20 @@ async function init(): Promise<void> {
   let started: CaptureResult | null = null;
   let captureError: string | null = null;
   try {
-    started = await ask<CaptureResult | null>({ type: 'capture.get', tabId });
+    // "Open larger" continues the draft; a waiting capture belongs to the panel.
+    if (!wide) started = await ask<CaptureResult | null>({ type: 'capture.get', tabId });
   } catch (error) {
     captureError = (error as Error).message;
   }
-  const restored = started || captureError ? false : await loadDraft();
+  const restored = started || captureError ? null : await loadDraft();
   if (!restored) await chrome.storage.session.remove(draftKey).catch(() => undefined);
 
   // The tab's address (readable under activeTab) routes the report even if the screenshot fails.
   const tabUrl = started?.page.url ?? state.page?.url ?? (await chrome.tabs.get(tabId).catch(() => null))?.url ?? null;
   if (tabUrl) {
     if (!state.stepsTouched && !ui.steps.value) ui.steps.value = defaultSteps(tabUrl, state.element);
-    await preselectProject(tabUrl);
+    const placed = restored ? await restorePlacement(restored).catch(() => false) : false;
+    if (!placed) await preselectProject(tabUrl);
   }
   if (restored) return;
   try {
@@ -427,4 +509,9 @@ async function init(): Promise<void> {
   }
 }
 
-void init();
+const ready = init();
+chrome.runtime.onMessage.addListener((message: CaptureStartedMessage) => {
+  if (wide || message.type !== 'capture.started' || message.tabId !== tabId) return;
+  // After init and any submission under way, so neither sees the page change beneath it.
+  void ready.catch(() => undefined).then(() => submission).then(collectStartedCapture);
+});

@@ -32,3 +32,9 @@ export async function ask<T>(request: PanelRequest): Promise<T> {
   if (!reply.ok) throw new Error(reply.error);
   return reply.value;
 }
+
+/** From the background to a panel already open for the tab: the button or shortcut took a new capture. */
+export interface CaptureStartedMessage {
+  type: 'capture.started';
+  tabId: number;
+}

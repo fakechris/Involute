@@ -17,7 +17,8 @@ import { join, resolve } from 'node:path';
  *   page still calls chrome.permissions.request, which then resolves at once.
  * - Playwright cannot open or drive the side panel, so the panel page is
  *   opened in its own window with the same ?tab=<id> the background gives it.
- *   The toolbar button and shortcut (sidePanel.open) are not exercised.
+ *   The toolbar press is dispatched to the background (action.onClicked); the
+ *   native button and sidePanel.open are not exercised.
  */
 const EXTENSION_ID = 'gggpgjhcjmonhaipcmeeaejlncgihbge';
 const serverPort = process.env.E2E_SERVER_PORT ?? '4300';
@@ -86,6 +87,8 @@ test.describe('Involute Capture extension', () => {
     test.setTimeout(120_000);
     // The fixed key gives the unpacked build the ID the connect page trusts.
     expect(new URL(worker.url()).host).toBe(EXTENSION_ID);
+    // Chrome drops a suggested key it reserves for itself, silently.
+    await expect.poll(() => worker.evaluate(async () => (await chrome.commands.getAll()).find((command) => command.name === 'capture-bug')?.shortcut)).toBeTruthy();
 
     // A project that says the web app is served from this origin.
     const repository = `e2e/capture-${Date.now().toString(36)}`;
@@ -106,6 +109,12 @@ test.describe('Involute Capture extension', () => {
       { id: project.id, input: { webOrigins: [webOrigin] } },
     );
     expect(updated.issueUpdate).toMatchObject({ success: true });
+
+    const milestone = (await gql<{ issueCreate: { issue: { identifier: string } } }>(
+      request,
+      'mutation($input: IssueCreateInput!) { issueCreate(input: $input) { issue { id identifier } } }',
+      { input: { teamId: team.id, title: 'Capture e2e milestone', kind: 'MILESTONE', repository, parentId: project.id } },
+    )).issueCreate.issue;
 
     // A person may hold 10 live connections; earlier runs used some.
     const tokens = await gql<{ extensionTokens: Array<{ id: string; revokedAt: string | null }> }>(request, '{ extensionTokens { id revokedAt } }');
@@ -212,6 +221,24 @@ test.describe('Involute Capture extension', () => {
     // "Open larger" opens the same draft in a tab: the screenshot, the annotations, the steps.
     await panel.getByLabel('Description').fill('The heading sits too close to the toolbar.');
     await panel.getByLabel('Description').blur();
+    await panel.getByLabel('Priority').selectOption('2');
+    await panel.getByLabel('Severity').selectOption('SEV2');
+    await panel.getByLabel('Location').selectOption(milestone.identifier);
+
+    // The toolbar button while the panel is open: a new screenshot, the same draft.
+    const pressToolbar = () => worker.evaluate(async (id) => {
+      const tab = await chrome.tabs.get(id!);
+      (chrome.action.onClicked as unknown as { dispatch: (tab: chrome.tabs.Tab) => void }).dispatch(tab);
+    }, tabId);
+    const canvasData = () => panel.locator('#canvas').evaluate((element) => (element as HTMLCanvasElement).toDataURL());
+    const beforePress = await canvasData();
+    await target.evaluate(() => { document.body.style.filter = 'invert(1)'; });
+    await pressToolbar();
+    await expect.poll(canvasData).not.toBe(beforePress);
+    await target.evaluate(() => { document.body.style.filter = ''; });
+    await expect(panel.getByLabel('Description')).toHaveValue('The heading sits too close to the toolbar.');
+    await expect(panel.getByRole('button', { name: 'Undo' })).toBeEnabled();
+
     const largerOpened = context.waitForEvent('page');
     await panel.getByRole('button', { name: 'Open larger' }).click();
     const larger = await largerOpened;
@@ -221,11 +248,15 @@ test.describe('Involute Capture extension', () => {
     await expect(larger.getByRole('button', { name: 'Undo' })).toBeEnabled();
     await expect(larger.getByLabel('Description')).toHaveValue('The heading sits too close to the toolbar.');
     await expect(larger.locator('#picked')).toContainText('All issues');
+    await expect(larger.getByLabel('Location')).toHaveValue(milestone.identifier);
+    await expect(larger.getByLabel('Priority')).toHaveValue('2');
+    await expect(larger.getByLabel('Severity')).toHaveValue('SEV2');
     await larger.close();
 
     // Fill in and submit.
     const title = `Heading misaligned ${Date.now().toString(36)}`;
     await panel.getByLabel('Title').fill(title);
+    await panel.getByLabel('Priority').selectOption('');
     await panel.getByRole('button', { name: 'Report bug' }).click();
     await expect(panel.locator('#form-error')).toHaveText('Choose a priority (1 Urgent – 4 Low).');
     await panel.getByLabel('Priority').selectOption('2');
@@ -234,6 +265,17 @@ test.describe('Involute Capture extension', () => {
     const link = panel.locator('#result a');
     const identifier = (await link.textContent())!;
     await expect(link).toHaveAttribute('href', `${webOrigin}/issue/${identifier}`);
+
+    // The button after a report starts a new, empty one, placed by the page again.
+    await pressToolbar();
+    await expect(panel.locator('#form')).toBeVisible();
+    await expect(panel.locator('#result')).toBeHidden();
+    await expect(panel.locator('#picked')).toBeHidden();
+    await expect(panel.getByLabel('Title')).toHaveValue('');
+    await expect(panel.getByLabel('Priority')).toHaveValue('');
+    await expect(panel.getByRole('button', { name: 'Undo' })).toBeDisabled();
+    await expect(panel.getByLabel('Steps to reproduce')).toHaveValue(new RegExp(`^1\\. Open ${webOrigin}/\\?capture-e2e=1\\n2\\. $`));
+    await expect(panel.locator('#location')).toHaveValue(project.identifier);
 
     // Read it back as the operator.
     const { issue } = await gql<{
@@ -245,7 +287,7 @@ test.describe('Involute Capture extension', () => {
     }>(request, 'query($id: String!) { issue(id: $id) { title description priority capture parent { identifier } attachments { id mimeType size url } labels { nodes { name } } } }', { id: identifier });
     expect(issue.title).toBe(title);
     expect(issue.priority).toBe(2);
-    expect(issue.parent?.identifier).toBe(project.identifier);
+    expect(issue.parent?.identifier).toBe(milestone.identifier);
     expect(issue.labels.nodes.map((label) => label.name)).toContain('Bug');
     expect(issue.attachments).toHaveLength(1);
     expect(issue.attachments[0]).toMatchObject({ mimeType: 'image/png' });
