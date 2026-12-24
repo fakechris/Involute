@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 
+import { useT } from '../i18n';
 import { Btn } from './Primitives';
 import { SessionEndedNotice } from './SessionEndedNotice';
 
@@ -17,6 +18,7 @@ function clampZoom(index: number): number {
  * this dialog stays open.
  */
 export function ImageViewer({ src, alt, onClose }: { src: string; alt: string; onClose: () => void }) {
+  const t = useT();
   const [zoomIndex, setZoomIndex] = useState(ZOOMS.indexOf(100));
   const [turn, setTurn] = useState(0);
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -136,19 +138,19 @@ export function ImageViewer({ src, alt, onClose }: { src: string; alt: string; o
   }
 
   const zoom = ZOOMS[zoomIndex] ?? 100;
-  const label = alt || 'Image';
+  const label = alt || t('misc.image.fallback');
 
   return createPortal(
     <div className="image-viewer" role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} ref={dialogRef}>
-      <button type="button" className="image-viewer__backdrop" aria-label="Close image" tabIndex={-1} onClick={() => onCloseRef.current()} />
+      <button type="button" className="image-viewer__backdrop" aria-label={t('misc.image.close')} tabIndex={-1} onClick={() => onCloseRef.current()} />
       <div className="image-viewer__bar">
         <SessionEndedNotice />
-        <Btn onClick={() => turnBy(-1)}>Rotate left</Btn>
-        <Btn onClick={() => turnBy(1)}>Rotate right</Btn>
-        <Btn disabled={zoomIndex === 0} onClick={() => stepZoom(-1)}>Zoom out</Btn>
+        <Btn onClick={() => turnBy(-1)}>{t('misc.image.rotateLeft')}</Btn>
+        <Btn onClick={() => turnBy(1)}>{t('misc.image.rotateRight')}</Btn>
+        <Btn disabled={zoomIndex === 0} onClick={() => stepZoom(-1)}>{t('misc.image.zoomOut')}</Btn>
         <span className="image-viewer__zoom">{zoom}%</span>
-        <Btn disabled={zoomIndex === ZOOMS.length - 1} onClick={() => stepZoom(1)}>Zoom in</Btn>
-        <Btn onClick={() => onCloseRef.current()}>Close</Btn>
+        <Btn disabled={zoomIndex === ZOOMS.length - 1} onClick={() => stepZoom(1)}>{t('misc.image.zoomIn')}</Btn>
+        <Btn onClick={() => onCloseRef.current()}>{t('common.close')}</Btn>
       </div>
       <div className="image-viewer__stage">
         <img

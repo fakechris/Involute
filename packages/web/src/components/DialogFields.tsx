@@ -7,6 +7,7 @@
 import { gql } from '@apollo/client';
 import { useQuery } from '@apollo/client/react';
 
+import { useT } from '../i18n';
 import type { FieldDefinitionSummary, FieldValue } from '../board/types';
 import { IssueFieldsPanel } from './IssueFieldsPanel';
 
@@ -67,12 +68,13 @@ export function DialogFields({
   disabled?: boolean | undefined;
   people?: Array<{ id: string; name: string | null; email?: string | null }> | undefined;
 }) {
+  const t = useT();
   if (!definitions.length) return null;
   const missing = missingRequiredFields(definitions, values);
   const defaulted = definitions.filter((definition) => definition.required && hasDefault(definition) && (values[definition.key] === undefined || values[definition.key] === '')).map((definition) => definition.label);
   return (
     <div className="field">
-      <span className="field__label">Fields</span>
+      <span className="field__label">{t('issue.field.fields')}</span>
       <IssueFieldsPanel
         definitions={definitions}
         attributes={values}
@@ -87,8 +89,8 @@ export function DialogFields({
           onChange(next);
         }}
       />
-      {missing.length ? <span className="field__hint" role="note">Required before it is committed: {missing.join(', ')}.</span> : null}
-      {defaulted.length ? <span className="field__hint">Left empty, these take their default: {defaulted.join(', ')}.</span> : null}
+      {missing.length ? <span className="field__hint" role="note">{t('misc.fields.requiredBeforeCommit', { fields: missing.join(', ') })}</span> : null}
+      {defaulted.length ? <span className="field__hint">{t('misc.fields.defaultWhenEmpty', { fields: defaulted.join(', ') })}</span> : null}
     </div>
   );
 }

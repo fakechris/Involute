@@ -3,6 +3,7 @@ import { useMutation } from '@apollo/client/react';
 
 import { FILE_UPLOAD_MUTATION } from '../board/queries';
 import type { FileUploadMutationData, FileUploadMutationVariables, UserSummary } from '../board/types';
+import { useT } from '../i18n';
 import { applyMention, findMentionQuery, useMentionSuggest } from './useMentionSuggest';
 import { IcoClip, IcoLink } from './Icons';
 import { Btn, Kbd } from './Primitives';
@@ -90,8 +91,8 @@ export function RichTextEditor({
   value,
   onChange,
   onSubmit,
-  placeholder = 'Leave a comment…',
-  submitLabel = 'Comment',
+  placeholder,
+  submitLabel,
   disabled = false,
   ariaLabel,
   mentionables = [],
@@ -100,6 +101,9 @@ export function RichTextEditor({
   id,
   onUploaded,
 }: RichTextEditorProps) {
+  const t = useT();
+  const placeholderText = placeholder ?? t('issue.action.leaveComment');
+  const submitText = submitLabel ?? t('issue.action.comment');
   const mention = useMentionSuggest(mentionables);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -119,7 +123,7 @@ export function RichTextEditor({
       if (!textarea) return;
 
       setUploadingCount((c) => c + 1);
-      const uploadPlaceholder = `[Uploading ${file.name}…]`;
+      const uploadPlaceholder = t('misc.richText.uploadingFile', { name: file.name });
       onChange(insertAtCursor(textarea, uploadPlaceholder));
 
       try {
@@ -159,14 +163,14 @@ export function RichTextEditor({
           const ta = textareaRef.current;
           if (!ta) return;
           const currentVal = ta.value;
-          const updated = currentVal.replace(uploadPlaceholder, `[Upload failed: ${file.name}]`);
+          const updated = currentVal.replace(uploadPlaceholder, t('misc.richText.uploadFailed', { name: file.name }));
           onChange(updated);
         });
       } finally {
         setUploadingCount((c) => c - 1);
       }
     },
-    [onChange, onUploaded, runFileUpload],
+    [onChange, onUploaded, runFileUpload, t],
   );
 
   const handleFiles = useCallback(
@@ -181,13 +185,13 @@ export function RichTextEditor({
   function handleBold() {
     const textarea = textareaRef.current;
     if (!textarea) return;
-    onChange(wrapSelection(textarea, '**', '**', 'bold text'));
+    onChange(wrapSelection(textarea, '**', '**', t('misc.richText.boldPlaceholder')));
   }
 
   function handleItalic() {
     const textarea = textareaRef.current;
     if (!textarea) return;
-    onChange(wrapSelection(textarea, '*', '*', 'italic text'));
+    onChange(wrapSelection(textarea, '*', '*', t('misc.richText.italicPlaceholder')));
   }
 
   function handleCode() {
@@ -198,9 +202,9 @@ export function RichTextEditor({
     const isMultiline = selected.includes('\n');
 
     if (isMultiline) {
-      onChange(wrapSelection(textarea, '```\n', '\n```', 'code'));
+      onChange(wrapSelection(textarea, '```\n', '\n```', t('misc.richText.codePlaceholder')));
     } else {
-      onChange(wrapSelection(textarea, '`', '`', 'code'));
+      onChange(wrapSelection(textarea, '`', '`', t('misc.richText.codePlaceholder')));
     }
   }
 
@@ -212,7 +216,7 @@ export function RichTextEditor({
 
     const { selectionStart, selectionEnd, value: val } = textarea;
     const selected = val.slice(selectionStart, selectionEnd);
-    const text = selected || 'link text';
+    const text = selected || t('misc.richText.linkTextPlaceholder');
     const markdown = `[${text}](${url})`;
     const newValue = val.slice(0, selectionStart) + markdown + val.slice(selectionEnd);
     onChange(newValue);
@@ -332,9 +336,9 @@ export function RichTextEditor({
         ref={textareaRef}
         id={id}
         className="rich-text-textarea"
-        aria-label={ariaLabel ?? placeholder}
+        aria-label={ariaLabel ?? placeholderText}
         value={value}
-        placeholder={placeholder}
+        placeholder={placeholderText}
         disabled={disabled}
         onChange={(e) => {
           onChange(e.target.value);
@@ -350,7 +354,7 @@ export function RichTextEditor({
       <div className="rich-text-toolbar">
         <button
           type="button"
-          title="Bold (**text**)"
+          title={t('misc.richText.bold')}
           disabled={disabled}
           onClick={handleBold}
           style={{ fontWeight: 700 }}
@@ -359,7 +363,7 @@ export function RichTextEditor({
         </button>
         <button
           type="button"
-          title="Italic (*text*)"
+          title={t('misc.richText.italic')}
           disabled={disabled}
           onClick={handleItalic}
           style={{ fontStyle: 'italic' }}
@@ -368,7 +372,7 @@ export function RichTextEditor({
         </button>
         <button
           type="button"
-          title="Code (`code`)"
+          title={t('misc.richText.code')}
           disabled={disabled}
           onClick={handleCode}
           style={{ fontFamily: 'var(--font-mono)', fontSize: 14 }}
@@ -378,7 +382,7 @@ export function RichTextEditor({
         <span style={{ position: 'relative' }}>
           <button
             type="button"
-            title="Insert link"
+            title={t('misc.richText.insertLink')}
             disabled={disabled}
             onClick={() => {
               setLinkPopoverOpen(!linkPopoverOpen);
@@ -392,7 +396,7 @@ export function RichTextEditor({
               <input
                 ref={linkInputRef}
                 type="url"
-                placeholder="https://…"
+                placeholder={t('misc.richText.urlPlaceholder')}
                 value={linkUrl}
                 onChange={(e) => setLinkUrl(e.target.value)}
                 onKeyDown={(e) => {
@@ -408,15 +412,15 @@ export function RichTextEditor({
                 }}
               />
               <Btn variant="subtle" size="sm" onClick={handleLinkInsert}>
-                Insert
+                {t('misc.richText.insert')}
               </Btn>
             </div>
           ) : null}
         </span>
         <button
           type="button"
-          title="Attach file"
-          aria-label="Attach file"
+          title={t('misc.richText.attachFile')}
+          aria-label={t('misc.richText.attachFile')}
           disabled={disabled}
           onClick={() => fileInputRef.current?.click()}
         >
@@ -438,13 +442,13 @@ export function RichTextEditor({
         <div className="rich-text__trail">
         {uploadingCount > 0 ? (
           <span className="upload-indicator">
-            ↑ Uploading {uploadingCount} file{uploadingCount > 1 ? 's' : ''}…
+            {t.plural('misc.richText.uploading', uploadingCount)}
           </span>
         ) : null}
 {hideSubmit ? null : (
           <>
         <span className="rich-text__hint">
-          <Kbd keys={['⌘', '↵']} /> to submit
+          <Kbd keys={['⌘', '↵']} /> {t('misc.richText.toSubmit')}
         </span>
         <button
           type="button"
@@ -462,7 +466,7 @@ export function RichTextEditor({
             ...(disabled || !value.trim() ? { opacity: 0.5, cursor: 'not-allowed' } : {}),
           }}
         >
-          {submitLabel}
+          {submitText}
         </button>
           </>
         )}
@@ -470,7 +474,7 @@ export function RichTextEditor({
       </div>
     </div>
       {mention.query !== null && mention.matches.length > 0 ? (
-        <ul className="mention-suggest__list" role="listbox" aria-label="Mention an agent">
+        <ul className="mention-suggest__list" role="listbox" aria-label={t('misc.richText.mentionAria')}>
           {mention.matches.map((agent, index) => (
             <li key={agent.id}>
               <button

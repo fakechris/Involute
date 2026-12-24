@@ -10,6 +10,7 @@ import { settings } from './settings';
 import { shell } from './shell';
 import { shortcuts } from './shortcuts';
 import { sla } from './sla';
+import { misc } from './misc';
 
 /** Simplified Chinese. Typed key for key against the English catalog: a missing message does not compile. */
 export const zhCN = {
@@ -25,4 +26,5 @@ export const zhCN = {
   ...auth,
   ...shortcuts,
   ...settings,
+  ...misc,
 };

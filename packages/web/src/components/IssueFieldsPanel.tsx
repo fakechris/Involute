@@ -7,6 +7,7 @@
 import { useEffect, useState } from 'react';
 
 import type { FieldDefinitionSummary, FieldValue } from '../board/types';
+import { useT } from '../i18n';
 import { Checkbox, Select, TextInput } from './controls';
 
 export type FieldsUpdate = { attributes: Record<string, FieldValue | null> };
@@ -41,6 +42,7 @@ function DraftInput({
 function FieldControl({
   definition, value, people, disabled, onSave,
 }: { definition: FieldDefinitionSummary; value: FieldValue | undefined; people: Person[]; disabled?: boolean | undefined; onSave: (next: FieldValue | null) => void }) {
+  const t = useT();
   const label = definition.label;
   switch (definition.type) {
     case 'BOOLEAN':
@@ -76,7 +78,7 @@ function FieldControl({
     case 'USER_REF':
       return (
         <Select aria-label={label} value={typeof value === 'string' ? value : ''} disabled={disabled} onChange={(event) => onSave(event.target.value || null)}>
-          <option value="">Nobody</option>
+          <option value="">{t('misc.fields.nobody')}</option>
           {people.map((person) => <option key={person.id} value={person.id}>{person.name ?? person.email ?? person.id}</option>)}
         </Select>
       );
@@ -100,14 +102,14 @@ function FieldControl({
       return (
         <span className="issue-fields__ref">
           <DraftInput label={label} type="text" disabled={disabled} value={typeof value === 'string' ? value : ''} onSave={(next) => onSave(next.trim() || null)} />
-          {typeof value === 'string' && value ? <a href={`/issue/${encodeURIComponent(value)}`}>Open</a> : null}
+          {typeof value === 'string' && value ? <a href={`/issue/${encodeURIComponent(value)}`}>{t('misc.fields.open')}</a> : null}
         </span>
       );
     case 'URL':
       return (
         <span className="issue-fields__ref">
           <DraftInput label={label} type="url" disabled={disabled} value={typeof value === 'string' ? value : ''} onSave={(next) => onSave(next.trim() || null)} />
-          {typeof value === 'string' && value ? <a href={value} target="_blank" rel="noreferrer">Open</a> : null}
+          {typeof value === 'string' && value ? <a href={value} target="_blank" rel="noreferrer">{t('misc.fields.open')}</a> : null}
         </span>
       );
     default:
@@ -124,17 +126,18 @@ export function IssueFieldsPanel({
   disabled?: boolean | undefined;
   onUpdate: (update: FieldsUpdate) => void;
 }) {
+  const t = useT();
   if (!definitions.length) return null;
   const values = attributes ?? {};
   return (
-    <div className="issue-fields" aria-label="Fields">
+    <div className="issue-fields" aria-label={t('issue.field.fields')}>
       {definitions.map((definition) => {
         const missing = definition.required && isEmpty(values[definition.key]);
         return (
           <div key={definition.key} className="issue-fields__row" title={definition.description ?? undefined}>
             <span className="issue-fields__label">
               {definition.label}
-              {definition.required ? <span className={missing ? 'issue-fields__required issue-fields__required--missing' : 'issue-fields__required'} aria-label="required"> *</span> : null}
+              {definition.required ? <span className={missing ? 'issue-fields__required issue-fields__required--missing' : 'issue-fields__required'} aria-label={t('misc.fields.required')}> *</span> : null}
             </span>
             <FieldControl
               definition={definition}

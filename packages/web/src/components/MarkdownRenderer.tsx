@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 
+import { useT } from '../i18n';
 import { findWorkReferences } from '../work/work-reference';
 import { Btn } from './Primitives';
 import { SafeImage } from './SafeImage';
@@ -302,14 +303,18 @@ function collectList(lines: string[], start: number): { block: ListBlock; next: 
   return { block, next: index };
 }
 
+/** A task list item's box: read-only, and named in the language the app shows. */
+function TaskCheckbox({ checked }: { checked: boolean }) {
+  const t = useT();
+  return <input type="checkbox" checked={checked} disabled readOnly aria-label={checked ? t('state.done') : t('misc.markdown.notDone')} />;
+}
+
 function renderList(block: ListBlock, key: string): ReactNode {
   const items = block.items.map((item, index) => {
     const itemKey = `${key}-${index}`;
     return (
       <li key={itemKey} className={item.checked === null ? undefined : 'markdown-content__task'}>
-        {item.checked === null ? null : (
-          <input type="checkbox" checked={item.checked} disabled readOnly aria-label={item.checked ? 'Done' : 'Not done'} />
-        )}
+        {item.checked === null ? null : <TaskCheckbox checked={item.checked} />}
         {inlineLines(item.text, itemKey)}
         {item.children ? renderList(item.children, `${itemKey}-sub`) : null}
       </li>
@@ -457,6 +462,7 @@ function estimatedLines(source: string): number {
 }
 
 export function MarkdownRenderer({ content, className, clamp, size = 'md' }: MarkdownRendererProps) {
+  const t = useT();
   const bodyRef = useRef<HTMLDivElement>(null);
   const [expanded, setExpanded] = useState(false);
   const [overflows, setOverflows] = useState(false);
@@ -490,7 +496,7 @@ export function MarkdownRenderer({ content, className, clamp, size = 'md' }: Mar
       </div>
       {overflows || expanded ? (
         <Btn variant="ghost" className="markdown-content__toggle" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}>
-          {expanded ? 'Show less' : 'Show more'}
+          {expanded ? t('misc.markdown.showLess') : t('misc.markdown.showMore')}
         </Btn>
       ) : null}
     </div>
