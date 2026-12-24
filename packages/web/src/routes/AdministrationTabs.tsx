@@ -621,7 +621,7 @@ function SecurityForm({ data, onSaved }: { data: SecurityData; onSaved: () => vo
     void attempt(
       () => runUpdate({ variables: { input: { approvedDomains, defaultTeamIds, membersCanCreateTeams, membersCanInvite } } }),
       (d) => d.workspaceSettingsUpdate,
-      t('admin.adminSecurity.save'),
+      t('admin.adminSecurity.saved'),
       setNotice,
     ).then((ok) => { if (ok) onSaved(); });
   }

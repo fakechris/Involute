@@ -148,6 +148,8 @@ export const delivery = {
 
   // The external executor (components/ExecutorPanel.tsx).
   'delivery.executor.section': 'External execution',
+  // What the failed load is about, in the words the error always used.
+  'delivery.executor.statusTitle': 'Executor status',
   'delivery.executor.hint': 'Receipts are reported by the executor. CI verification and final human acceptance are separate.',
   'delivery.executor.dispatch': 'Dispatch approved executor',
   'delivery.executor.implementation': 'Implementation',

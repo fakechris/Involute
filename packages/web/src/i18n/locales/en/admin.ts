@@ -204,6 +204,7 @@ export const admin = {
   'admin.adminSecurity.membersCanInvite': 'Members can invite people (as Members or Guests)',
   'admin.adminSecurity.membersCanCreateTeams': 'Members can create teams',
   'admin.adminSecurity.save': 'Save security settings',
+  'admin.adminSecurity.saved': 'Security settings saved.',
   'admin.adminSecurity.loadError': 'Could not load security settings: {{message}}',
 
   // --- Fields ---------------------------------------------------------------

@@ -5,7 +5,7 @@ import { useNavigate } from 'react-router-dom';
 import { formatMessage, type MessageTemplate } from '@lumenopen/involute-shared/messages';
 
 import { loadErrorMessage } from '../../lib/load-errors';
-import { formatList, Message, useLocale, useT } from '../../i18n';
+import { formatList, Message, useLocale, useT, type Locale } from '../../i18n';
 import { graph as english } from '../../i18n/locales/en/graph';
 import { ISSUE_GRAPH_QUERY } from '../../work/queries';
 import type {
@@ -158,6 +158,16 @@ const OMISSION_MESSAGES = {
   rollups: 'graph.neighbourhood.omittedRollups',
 } as const satisfies Record<keyof IssueGraphOmittedCounts, keyof typeof english>;
 
+/**
+ * The omitted kinds, joined the way the sentence has always joined them in
+ * English: "a, b and c". Chinese reads with its own punctuation.
+ */
+function joinParts(parts: string[], locale: Locale): string {
+  if (parts.length <= 1) return parts[0] ?? '';
+  if (locale.toLowerCase().startsWith('zh')) return formatList(parts, locale);
+  return `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+}
+
 /** The sentence in English, for a caller that has no language of its own. */
 function englishSentence(omitted: IssueGraphOmittedCounts): string | null {
   const parts = (Object.keys(OMISSION_MESSAGES) as Array<keyof IssueGraphOmittedCounts>).flatMap((key) => {
@@ -169,7 +179,7 @@ function englishSentence(omitted: IssueGraphOmittedCounts): string | null {
   if (parts.length === 0) return null;
   return formatMessage(
     english['graph.neighbourhood.omitted'] as MessageTemplate,
-    { parts: formatList(parts, 'en') },
+    { parts: joinParts(parts, 'en') },
     'en',
   );
 }
@@ -202,7 +212,7 @@ export function NeighbourhoodOmissionNote({
   if (parts.length === 0) return null;
   return (
     <p className={className} role="status">
-      <Message id="graph.neighbourhood.omitted" values={{ parts: formatList(parts, locale) }} />
+      <Message id="graph.neighbourhood.omitted" values={{ parts: joinParts(parts, locale) }} />
     </p>
   );
 }

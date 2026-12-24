@@ -145,6 +145,7 @@ export const delivery: Record<keyof typeof english, MessageTemplate> = {
 
   // 外部执行者（components/ExecutorPanel.tsx）。
   'delivery.executor.section': '外部执行',
+  'delivery.executor.statusTitle': '执行器状态',
   'delivery.executor.hint': '回执由执行者上报。持续集成验证和最终的人工接受是分开的事。',
   'delivery.executor.dispatch': '派发已批准的执行者',
   'delivery.executor.implementation': '实施',

@@ -22,7 +22,7 @@ const KINDS = ['ISSUE', 'EPIC', 'MILESTONE', 'PROJECT', 'DECISION'] as const;
 const STATE_TYPES = [
   ['BACKLOG', 'state.backlog'],
   ['UNSTARTED', 'state.ready'],
-  ['STARTED', 'state.inProgress'],
+  ['STARTED', 'projects.search.stateInProgress'],
   ['COMPLETED', 'state.done'],
   ['CANCELED', 'state.canceled'],
 ] as const;

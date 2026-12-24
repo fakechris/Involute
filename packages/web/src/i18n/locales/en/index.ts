@@ -2,6 +2,7 @@ import { actor } from './actor';
 import { admin } from './admin';
 import { auth } from './auth';
 import { board } from './board';
+import { bugs } from './bugs';
 import { close } from './close';
 import { common } from './common';
 import { delivery } from './delivery';
@@ -11,13 +12,11 @@ import { labels } from './labels';
 import { misc } from './misc';
 import { ops } from './ops';
 import { placement } from './placement';
+import { projects } from './projects';
 import { settings } from './settings';
 import { shell } from './shell';
 import { shortcuts } from './shortcuts';
 import { sla } from './sla';
-import { ops } from './ops';
-import { delivery } from './delivery';
-import { bugs } from './bugs';
 
 /**
  * The English catalog. It is the shape every other language follows: a
@@ -29,6 +28,7 @@ export const en = {
   ...actor,
   ...admin,
   ...board,
+  ...bugs,
   ...close,
   ...delivery,
   ...graph,
@@ -36,12 +36,10 @@ export const en = {
   ...misc,
   ...ops,
   ...placement,
+  ...projects,
   ...sla,
   ...shell,
   ...auth,
   ...shortcuts,
   ...settings,
-  ...ops,
-  ...delivery,
-  ...bugs,
 };

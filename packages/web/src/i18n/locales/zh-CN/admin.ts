@@ -203,6 +203,7 @@ export const admin: Record<keyof typeof english, MessageTemplate> = {
   'admin.adminSecurity.membersCanInvite': '成员可以邀请他人（身份为成员或访客）',
   'admin.adminSecurity.membersCanCreateTeams': '成员可以创建团队',
   'admin.adminSecurity.save': '保存安全设置',
+  'admin.adminSecurity.saved': '安全设置已保存。',
   'admin.adminSecurity.loadError': '无法加载安全设置：{{message}}',
 
   // --- 字段 -----------------------------------------------------------------

@@ -211,6 +211,7 @@ export const projects: Record<keyof typeof english, MessageTemplate> = {
   'projects.search.anyKind': '所有种类',
   'projects.search.state': '状态',
   'projects.search.anyState': '所有状态',
+  'projects.search.stateInProgress': '进行中',
   'projects.search.label': '标签',
   'projects.search.anyLabel': '所有标签',
   'projects.search.filterQuery': '筛选表达式',

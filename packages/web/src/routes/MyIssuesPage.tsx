@@ -5,7 +5,7 @@ import { useSearchParams } from 'react-router-dom';
 import { BOARD_PAGE_QUERY } from '../board/queries';
 import type { BoardPageQueryData, BoardPageQueryVariables, IssueSummary, WorkflowStateType } from '../board/types';
 import { readStoredTeamKey } from '../board/utils';
-import { formatDuration, stateLabel, useT } from '../i18n';
+import { formatRowAge, stateLabel, useLocale, useT, type Locale } from '../i18n';
 import { Select } from '../components/controls';
 import { PageBody, PageHeader, PageToolbar } from '../components/layout';
 import { IssueRow } from '../components/list';
@@ -16,12 +16,14 @@ import { useWorkFilters, WorkFilterBar, WORK_FILTER_KEYS } from '../components/W
 import { STATE_TYPE_LABEL } from '../components/graph/graph-colors';
 import { matchesProject, matchesWorkFilters, projectsFromCounts, useProjectParam, NO_REPOSITORY_OPTIONS } from './work-filter-match';
 
-function formatTimeAgo(date: string, justNow: string): string {
+/**
+ * How long ago a row changed: "just now", "45m", "3h", "2d", "1mo" — the
+ * units the row has always used.
+ */
+function formatTimeAgo(date: string, justNow: string, locale: Locale): string {
   const parsed = new Date(date).getTime();
   if (Number.isNaN(parsed)) return '—';
-  const elapsed = Date.now() - parsed;
-  if (elapsed < 60_000) return justNow;
-  return formatDuration(elapsed);
+  return formatRowAge(Date.now() - parsed, justNow, locale);
 }
 
 // Groups follow the workflow states by type, in the order work moves (INV-2120):
@@ -36,6 +38,7 @@ interface IssueGroup {
 export function MyIssuesPage() {
   const teamKey = readStoredTeamKey();
   const t = useT();
+  const locale = useLocale();
   const [filterStateType, setFilterStateType] = useState<WorkflowStateType | ''>('');
   const [, setParams] = useSearchParams();
   const [project, setProject] = useProjectParam();
@@ -159,7 +162,7 @@ export function MyIssuesPage() {
                       open="drawer"
                       openLabel={t('projects.myIssues.openIssue', { identifier: issue.identifier })}
                       showState
-                      age={formatTimeAgo(issue.updatedAt, t('projects.myIssues.justNow'))}
+                      age={formatTimeAgo(issue.updatedAt, t('projects.myIssues.justNow'), locale)}
                     />
                   ))}
                 </ul>

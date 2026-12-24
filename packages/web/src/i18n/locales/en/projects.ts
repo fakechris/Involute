@@ -228,6 +228,8 @@ export const projects = {
   'projects.search.anyKind': 'Any kind',
   'projects.search.state': 'State',
   'projects.search.anyState': 'Any state',
+  // The filter spelled the running state in lower case, as the search box does.
+  'projects.search.stateInProgress': 'In progress',
   'projects.search.label': 'Label',
   'projects.search.anyLabel': 'Any label',
   'projects.search.filterQuery': 'Filter query',
