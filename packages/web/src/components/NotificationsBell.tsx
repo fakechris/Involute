@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router-dom';
 
 import { useT } from '../i18n';
 import { formatNotificationType } from '../work/notification-labels';
+import { notificationSummary } from '../work/notification-text';
 import { IcoBell } from './Icons';
 
 const UNREAD_COUNT_QUERY = gql`
@@ -185,7 +186,8 @@ export function NotificationsBell({ authenticated }: { authenticated: boolean })
                         [{item.work.identifier}] {item.work.title}
                       </span>
                     ) : (
-                      <span className="notif-bell__item-title">{formatNotificationType(item.type)}</span>
+                      // No work item to name (an operations alert, a claim that ran out): say what happened.
+                      <span className="notif-bell__item-title">{notificationSummary(item) ?? formatNotificationType(item.type)}</span>
                     )}
                   </button>
                 </li>
