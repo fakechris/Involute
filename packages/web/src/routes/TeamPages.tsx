@@ -19,19 +19,26 @@ import { TeamAutonomySection } from './AutonomyTab';
 import { TeamFieldsSection } from './FieldsTab';
 import { BugTriageTab } from './BugTriageTab';
 import type { Refusable } from './settings-queries';
-import { NoticeLine, WorkflowStatesTab, attempt, type Notice } from './WorkspaceSettingsTabs';
+import { NoticeLine, WorkflowStatesTab, useAttempt, type Notice } from './WorkspaceSettingsTabs';
 import { Field, Select, TextInput } from '../components/controls';
 import { DataTable } from '../components/DataTable';
 import { Btn } from '../components/Primitives';
 import { SettingsSectionHeader, SettingsShell } from '../components/SettingsShell';
 import { PageBody, PageHeader } from '../components/layout';
 import { EmptyState, InlineError, LoadingState } from '../components/status';
+import { Message, useT, type Translate } from '../i18n';
 
 // A team's own pages (INV-850, docs/permissions.md §7): its roster and its
 // settings live under the team, not scattered across the workspace.
 
 type TeamRole = 'VIEWER' | 'EDITOR' | 'OWNER';
-const TEAM_ROLE_LABEL: Record<TeamRole, string> = { VIEWER: 'Viewer', EDITOR: 'Editor', OWNER: 'Owner' };
+const TEAM_ROLE_KEYS: Record<TeamRole, 'admin.common.teamRoleViewer' | 'admin.common.teamRoleEditor' | 'admin.common.teamRoleOwner'> = {
+  VIEWER: 'admin.common.teamRoleViewer', EDITOR: 'admin.common.teamRoleEditor', OWNER: 'admin.common.teamRoleOwner',
+};
+
+function teamRoleLabel(role: TeamRole, t: Translate): string {
+  return t(TEAM_ROLE_KEYS[role]);
+}
 
 interface TeamPageTeam {
   id: string;
@@ -67,16 +74,17 @@ function useTeamPage() {
   return { key: key.toUpperCase(), query, team, viewerId: query.data?.viewer?.id ?? null };
 }
 function TeamHeader({ team, current }: { team: TeamPageTeam; current: 'members' | 'settings' }) {
+  const t = useT();
   return (
     <PageHeader
       back={<span className="mono team-page__key">{team.key}</span>}
       title={team.name}
-      hint={`${team.visibility === 'PUBLIC' ? 'Public team' : 'Private team'}${team.archivedAt ? ' · archived, read-only' : ''}`}
+      hint={`${t(team.visibility === 'PUBLIC' ? 'admin.team.publicTeam' : 'admin.team.privateTeam')}${team.archivedAt ? t('admin.team.archivedReadOnly') : ''}`}
       actions={(
-        <nav aria-label="Team pages" className="team-page__nav">
-          {current === 'members' ? <strong>Members</strong> : <Link to={`/teams/${team.key}/members`}>Members</Link>}
+        <nav aria-label={t('admin.team.teamPages')} className="team-page__nav">
+          {current === 'members' ? <strong>{t('settings.tab.members')}</strong> : <Link to={`/teams/${team.key}/members`}>{t('settings.tab.members')}</Link>}
           {team.viewerCanManage
-            ? (current === 'settings' ? <strong>Settings</strong> : <Link to={`/teams/${team.key}/settings`}>Settings</Link>)
+            ? (current === 'settings' ? <strong>{t('shell.nav.settings')}</strong> : <Link to={`/teams/${team.key}/settings`}>{t('shell.nav.settings')}</Link>)
             : null}
         </nav>
       )}
@@ -94,9 +102,10 @@ function TeamPageState({ children }: { children: ReactNode }) {
 }
 
 function NotFound({ teamKey }: { teamKey: string }) {
+  const t = useT();
   return (
     <TeamPageState>
-      <EmptyState size="inline" title={`No team ${teamKey} that you can see.`} />
+      <EmptyState size="inline" title={t('admin.team.notFound', { team: teamKey })} />
     </TeamPageState>
   );
 }
@@ -104,6 +113,8 @@ function NotFound({ teamKey }: { teamKey: string }) {
 // --- Members ---------------------------------------------------------------
 
 export function TeamMembersPage() {
+  const t = useT();
+  const attempt = useAttempt();
   const { key, query, team, viewerId } = useTeamPage();
   const [runUpsert] = useMutation<{ teamMembershipUpsert: Refusable<object> }>(TEAM_MEMBERSHIP_UPSERT_MUTATION);
   const [runRemove] = useMutation<{ teamMembershipRemove: Refusable<object> }>(TEAM_MEMBERSHIP_REMOVE_MUTATION);
@@ -113,7 +124,7 @@ export function TeamMembersPage() {
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<TeamRole>('EDITOR');
 
-  if (query.error) return <TeamPageState><InlineError>{loadErrorMessage(query.error, `Could not load the team: ${query.error.message}`)}</InlineError></TeamPageState>;
+  if (query.error) return <TeamPageState><InlineError>{loadErrorMessage(query.error, t('admin.team.loadError', { message: query.error.message }))}</InlineError></TeamPageState>;
   if (query.loading && !query.data) return <TeamPageState><LoadingState /></TeamPageState>;
   if (!team) return <NotFound teamKey={key} />;
 
@@ -127,7 +138,7 @@ export function TeamMembersPage() {
     void attempt(
       () => runUpsert({ variables: { input: { teamId: team!.id, email: address, role } } }),
       (d) => d.teamMembershipUpsert,
-      `${address} is on ${team!.key} as ${TEAM_ROLE_LABEL[role]}. If they have never signed in, no email was sent: send them ${window.location.origin} and ask them to sign in with Google as ${address}.`,
+      t('admin.team.addedNotice', { email: address, team: team!.key, role: teamRoleLabel(role, t), origin: window.location.origin }),
       setNotice,
     ).then((ok) => {
       if (!ok) return;
@@ -141,54 +152,53 @@ export function TeamMembersPage() {
       <TeamHeader team={team} current="members" />
       <PageBody width="default">
         <p className="team-page__lead">
-          Roles are per team: a Viewer reads the team&apos;s work, a Member also creates and edits it, an Owner also
-          manages members, settings and agents. To give someone one project instead, share it from the Projects page.
+          {t('admin.team.membersLead')}
         </p>
         <NoticeLine notice={notice} />
 
         {team.viewerCanJoin ? (
           <p>
-            <Btn variant="accent" size="md" onClick={() => void attempt(() => runJoin({ variables: { teamId: team.id } }), (d) => d.teamJoin, `You joined ${team.key}.`, setNotice).then(refreshOn)}>
-              Join {team.key}
+            <Btn variant="accent" size="md" onClick={() => void attempt(() => runJoin({ variables: { teamId: team.id } }), (d) => d.teamJoin, t('admin.team.joinedNotice', { team: team.key }), setNotice).then(refreshOn)}>
+              {t('admin.team.join', { team: team.key })}
             </Btn>
           </p>
         ) : null}
 
         {canManage ? (
-          <div className="inline-form" role="group" aria-label="Add member">
-            <Field label="Email">
-              <TextInput aria-label="Member email" type="email" placeholder="name@company.com" value={email} onChange={(e) => setEmail(e.target.value)} />
+          <div className="inline-form" role="group" aria-label={t('admin.team.addMember')}>
+            <Field label={t('admin.team.email')}>
+              <TextInput aria-label={t('admin.team.memberEmail')} type="email" placeholder={t('admin.common.emailPlaceholder')} value={email} onChange={(e) => setEmail(e.target.value)} />
             </Field>
-            <Field label="Role" className="inline-form__narrow">
-              <Select aria-label="New member role" value={role} onChange={(e) => setRole(e.target.value as TeamRole)}>
-                <option value="VIEWER">Viewer</option>
-                <option value="EDITOR">Member</option>
-                <option value="OWNER">Owner</option>
+            <Field label={t('admin.team.role')} className="inline-form__narrow">
+              <Select aria-label={t('admin.team.newMemberRole')} value={role} onChange={(e) => setRole(e.target.value as TeamRole)}>
+                <option value="VIEWER">{t('admin.common.teamRoleViewer')}</option>
+                <option value="EDITOR">{t('admin.common.teamRoleMemberOption')}</option>
+                <option value="OWNER">{t('admin.common.teamRoleOwner')}</option>
               </Select>
             </Field>
-            <Btn variant="accent" size="md" disabled={!email.trim()} onClick={add}>Add to team</Btn>
+            <Btn variant="accent" size="md" disabled={!email.trim()} onClick={add}>{t('admin.team.addToTeam')}</Btn>
           </div>
         ) : null}
 
         <DataTable
-          label="Team members"
+          label={t('admin.team.memberList')}
           rows={roster}
           rowKey={(membership) => membership.id}
-          empty="Nobody is on this team yet."
+          empty={t('admin.team.nobodyYet')}
           columns={[
             {
               key: 'person',
-              header: 'Person',
+              header: t('admin.common.person'),
               render: (membership) => {
                 const person = membership.user;
                 return (
                   <span className="data-table__primary">
-                    <span>{person.name ?? person.email ?? 'Someone'}{person.id === viewerId ? ' (you)' : ''}</span>
+                    <span>{person.name ?? person.email ?? t('admin.team.someone')}{person.id === viewerId ? t('admin.team.you') : ''}</span>
                     <span className="data-table__secondary">
                       {person.email}
-                      {person.globalRole === 'GUEST' ? ' · guest' : ''}
-                      {person.accessStatus === 'PENDING' ? ' · invited, not signed in yet' : ''}
-                      {person.accessStatus === 'SUSPENDED' ? ' · suspended' : ''}
+                      {person.globalRole === 'GUEST' ? t('admin.team.guest') : ''}
+                      {person.accessStatus === 'PENDING' ? t('admin.team.invitedNotSignedIn') : ''}
+                      {person.accessStatus === 'SUSPENDED' ? t('admin.team.suspended') : ''}
                     </span>
                   </span>
                 );
@@ -196,29 +206,29 @@ export function TeamMembersPage() {
             },
             {
               key: 'role',
-              header: 'Role',
+              header: t('admin.team.role'),
               width: '120px',
               render: (membership) => {
                 const person = membership.user;
-                const name = person.name ?? person.email ?? 'Someone';
+                const name = person.name ?? person.email ?? t('admin.team.someone');
                 return canManage ? (
                   <Select
                     size="sm"
-                    aria-label={`Team role for ${name}`}
+                    aria-label={t('admin.team.teamRoleFor', { name })}
                     value={membership.role}
                     onChange={(e) => void attempt(
                       () => runUpsert({ variables: { input: { teamId: team.id, email: person.email ?? '', role: e.target.value as TeamRole } } }),
                       (d) => d.teamMembershipUpsert,
-                      `${name} is now ${TEAM_ROLE_LABEL[e.target.value as TeamRole]}.`,
+                      t('admin.team.roleChanged', { name, role: teamRoleLabel(e.target.value as TeamRole, t) }),
                       setNotice,
                     ).then(refreshOn)}
                   >
-                    <option value="VIEWER">Viewer</option>
-                    <option value="EDITOR">Member</option>
-                    {person.globalRole !== 'GUEST' ? <option value="OWNER">Owner</option> : null}
+                    <option value="VIEWER">{t('admin.common.teamRoleViewer')}</option>
+                    <option value="EDITOR">{t('admin.common.teamRoleMemberOption')}</option>
+                    {person.globalRole !== 'GUEST' ? <option value="OWNER">{t('admin.common.teamRoleOwner')}</option> : null}
                   </Select>
                 ) : (
-                  <span className="data-table__secondary">{TEAM_ROLE_LABEL[membership.role]}</span>
+                  <span className="data-table__secondary">{teamRoleLabel(membership.role, t)}</span>
                 );
               },
             },
@@ -228,31 +238,31 @@ export function TeamMembersPage() {
               align: 'end',
               render: (membership) => {
                 const person = membership.user;
-                const name = person.name ?? person.email ?? 'Someone';
+                const name = person.name ?? person.email ?? t('admin.team.someone');
                 if (person.id === viewerId) {
                   return (
                     <Btn
                       variant="subtle"
                       onClick={() => {
-                        if (!window.confirm(`Leave ${team.key}?`)) return;
-                        void attempt(() => runLeave({ variables: { teamId: team.id } }), (d) => d.teamLeave, `You left ${team.key}.`, setNotice).then(refreshOn);
+                        if (!window.confirm(t('admin.team.leavePrompt', { team: team.key }))) return;
+                        void attempt(() => runLeave({ variables: { teamId: team.id } }), (d) => d.teamLeave, t('admin.team.leftNotice', { team: team.key }), setNotice).then(refreshOn);
                       }}
-                    >Leave</Btn>
+                    >{t('admin.team.leave')}</Btn>
                   );
                 }
                 return canManage ? (
                   <Btn
                     variant="danger"
                     onClick={() => {
-                      if (!window.confirm(`Remove ${name} from ${team.key}?`)) return;
+                      if (!window.confirm(t('admin.team.removePrompt', { name, team: team.key }))) return;
                       void attempt(
                         () => runRemove({ variables: { input: { teamId: team.id, userId: person.id } } }),
                         (d) => d.teamMembershipRemove,
-                        `${name} is no longer on ${team.key}.`,
+                        t('admin.team.removedNotice', { name, team: team.key }),
                         setNotice,
                       ).then(refreshOn);
                     }}
-                  >Remove</Btn>
+                  >{t('admin.team.remove')}</Btn>
                 ) : null;
               },
             },
@@ -266,21 +276,24 @@ export function TeamMembersPage() {
 // --- Settings --------------------------------------------------------------
 
 type SettingsSection = 'general' | 'states' | 'triage' | 'autonomy' | 'fields' | 'agents';
-const SECTIONS: Array<{ id: SettingsSection; label: string }> = [
-  { id: 'general', label: 'General' },
-  { id: 'states', label: 'Workflow states' },
-  { id: 'triage', label: 'Bug triage' },
-  { id: 'autonomy', label: 'Autonomy' },
-  { id: 'fields', label: 'Fields' },
-  { id: 'agents', label: 'Agent credentials' },
+type SectionLabelKey = 'admin.team.section.general' | 'admin.workspace.states' | 'admin.team.section.triage' | 'settings.tab.autonomy' | 'settings.tab.fields' | 'settings.agents.title';
+
+const SECTIONS: Array<{ id: SettingsSection; label: SectionLabelKey }> = [
+  { id: 'general', label: 'admin.team.section.general' },
+  { id: 'states', label: 'admin.workspace.states' },
+  { id: 'triage', label: 'admin.team.section.triage' },
+  { id: 'autonomy', label: 'settings.tab.autonomy' },
+  { id: 'fields', label: 'settings.tab.fields' },
+  { id: 'agents', label: 'settings.agents.title' },
 ];
 
 export function TeamSettingsPage() {
+  const t = useT();
   const { key, query, team } = useTeamPage();
   const [searchParams, setSearchParams] = useSearchParams();
   const section = (SECTIONS.find((s) => s.id === searchParams.get('section'))?.id ?? 'general');
 
-  if (query.error) return <TeamPageState><InlineError>{loadErrorMessage(query.error, `Could not load the team: ${query.error.message}`)}</InlineError></TeamPageState>;
+  if (query.error) return <TeamPageState><InlineError>{loadErrorMessage(query.error, t('admin.team.loadError', { message: query.error.message }))}</InlineError></TeamPageState>;
   if (query.loading && !query.data) return <TeamPageState><LoadingState /></TeamPageState>;
   if (!team) return <NotFound teamKey={key} />;
   if (!team.viewerCanManage) {
@@ -288,7 +301,7 @@ export function TeamSettingsPage() {
       <div className="observation-page">
         <TeamHeader team={team} current="settings" />
         <PageBody width="default">
-          <p className="team-page__lead">Only this team&apos;s owners and workspace admins change its settings.</p>
+          <p className="team-page__lead">{t('admin.team.onlyOwners')}</p>
         </PageBody>
       </div>
     );
@@ -298,8 +311,8 @@ export function TeamSettingsPage() {
     <div className="observation-page">
       <TeamHeader team={team} current="settings" />
       <SettingsShell
-        navLabel="Team settings sections"
-        groups={[{ items: SECTIONS }]}
+        navLabel={t('admin.team.settingsSections')}
+        groups={[{ items: SECTIONS.map((entry) => ({ id: entry.id, label: t(entry.label) })) }]}
         active={section}
         onSelect={(id) => setSearchParams(id === 'general' ? {} : { section: id }, { replace: true })}
       >
@@ -315,6 +328,8 @@ export function TeamSettingsPage() {
 }
 
 function TeamGeneral({ team, onSaved }: { team: TeamPageTeam; onSaved: () => void }) {
+  const t = useT();
+  const attempt = useAttempt();
   const [runUpdate] = useMutation<{ teamUpdate: Refusable<object> }>(TEAM_UPDATE_MUTATION);
   const [runArchive] = useMutation<{ teamArchive: Refusable<object> }>(TEAM_ARCHIVE_MUTATION);
   const [runUnarchive] = useMutation<{ teamUnarchive: Refusable<object> }>(TEAM_UNARCHIVE_MUTATION);
@@ -324,17 +339,17 @@ function TeamGeneral({ team, onSaved }: { team: TeamPageTeam; onSaved: () => voi
   const refreshOn = (ok: boolean) => { if (ok) onSaved(); };
 
   return (
-    <section aria-label="General">
-      <SettingsSectionHeader title="General" />
+    <section aria-label={t('admin.team.general')}>
+      <SettingsSectionHeader title={t('admin.team.general')} />
       <NoticeLine notice={notice} />
       <div className="form-stack">
-        <Field label="Name" hint={<>Key <span className="mono">{team.key}</span> is the prefix of every identifier and cannot change.</>}>
-          <TextInput aria-label="Team name" value={name} onChange={(e) => setName(e.target.value)} />
+        <Field label={t('admin.team.name')} hint={<Message id="admin.team.nameHint" values={{ key: <span className="mono">{team.key}</span> }} />}>
+          <TextInput aria-label={t('admin.team.teamName')} value={name} onChange={(e) => setName(e.target.value)} />
         </Field>
-        <Field label="Visibility">
-          <Select aria-label="Team visibility" value={visibility} onChange={(e) => setVisibility(e.target.value as 'PRIVATE' | 'PUBLIC')}>
-            <option value="PRIVATE">Private — only members and admins see it</option>
-            <option value="PUBLIC">Public — every workspace member sees it and can join</option>
+        <Field label={t('admin.team.visibility')}>
+          <Select aria-label={t('admin.team.teamVisibility')} value={visibility} onChange={(e) => setVisibility(e.target.value as 'PRIVATE' | 'PUBLIC')}>
+            <option value="PRIVATE">{t('admin.team.privateVisibility')}</option>
+            <option value="PUBLIC">{t('admin.team.publicVisibility')}</option>
           </Select>
         </Field>
         <div>
@@ -344,28 +359,28 @@ function TeamGeneral({ team, onSaved }: { team: TeamPageTeam; onSaved: () => voi
             onClick={() => void attempt(
               () => runUpdate({ variables: { input: { teamId: team.id, name: name.trim(), visibility } } }),
               (d) => d.teamUpdate,
-              'Team settings saved.',
+              t('admin.team.settingsSaved'),
               setNotice,
             ).then(refreshOn)}
-          >Save team settings</Btn>
+          >{t('admin.team.saveSettings')}</Btn>
         </div>
       </div>
 
-      <h3 className="settings-section__title settings-section__title--sub">Archive</h3>
+      <h3 className="settings-section__title settings-section__title--sub">{t('admin.team.archive')}</h3>
       <p className="settings-section__sub">
-        An archived team is read-only and leaves the sidebar. Nothing is deleted; identifiers keep resolving.
+        {t('admin.team.archiveHint')}
       </p>
       {team.archivedAt ? (
-        <Btn variant="subtle" size="md" onClick={() => void attempt(() => runUnarchive({ variables: { teamId: team.id } }), (d) => d.teamUnarchive, `${team.key} is active again.`, setNotice).then(refreshOn)}>Unarchive team</Btn>
+        <Btn variant="subtle" size="md" onClick={() => void attempt(() => runUnarchive({ variables: { teamId: team.id } }), (d) => d.teamUnarchive, t('admin.team.activeAgain', { team: team.key }), setNotice).then(refreshOn)}>{t('admin.team.unarchiveTeam')}</Btn>
       ) : (
         <Btn
           variant="danger"
           size="md"
           onClick={() => {
-            if (!window.confirm(`Archive ${team.key}? It becomes read-only for everyone.`)) return;
-            void attempt(() => runArchive({ variables: { teamId: team.id } }), (d) => d.teamArchive, `${team.key} is archived.`, setNotice).then(refreshOn);
+            if (!window.confirm(t('admin.team.archivePrompt', { team: team.key }))) return;
+            void attempt(() => runArchive({ variables: { teamId: team.id } }), (d) => d.teamArchive, t('admin.team.archivedNotice', { team: team.key }), setNotice).then(refreshOn);
           }}
-        >Archive team</Btn>
+        >{t('admin.team.archiveTeam')}</Btn>
       )}
     </section>
   );
