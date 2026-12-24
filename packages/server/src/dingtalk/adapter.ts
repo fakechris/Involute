@@ -54,7 +54,7 @@ export async function collectDingTalkOrganization(
       continue;
     }
 
-    const people = await collectPeople(client, mapping, department.deptId);
+    const people = await collectPeople(client, mapping, department.deptId, warnings);
 
     const group: OrganizationGroup = {
       externalId: String(mapping.deptId),
@@ -78,6 +78,7 @@ async function collectPeople(
   client: DingTalkClient,
   mapping: DingTalkDepartmentMapping,
   departmentId: number,
+  warnings: string[],
 ): Promise<OrganizationPerson[]> {
   const people = new Map<string, DingTalkDirectoryUser>();
 
@@ -91,6 +92,14 @@ async function collectPeople(
     }
   }
 
+  const unverified = [...people.values()].filter((person) => person.unverifiedEmail).length;
+
+  if (unverified > 0) {
+    warnings.push(
+      `${String(unverified)} person/people in department ${String(departmentId)} have no company mailbox, only a directory email, which DingTalk does not say is verified, so that address adds or links nobody. If your organisation controls that address, set DINGTALK_TRUST_DIRECTORY_EMAIL=true.`,
+    );
+  }
+
   return [...people.values()].map((person) => ({
     avatarUrl: person.avatarUrl,
     email: person.email,
@@ -100,5 +109,6 @@ async function collectPeople(
     // engine reports that rather than inventing an id.
     externalId: person.unionId,
     name: person.name,
+    unverifiedEmail: person.unverifiedEmail,
   }));
 }

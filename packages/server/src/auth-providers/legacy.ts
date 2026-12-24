@@ -30,7 +30,7 @@ const LEGACY_IDENTITY_COLUMNS: Readonly<Record<string, LegacyIdentityColumn>> = 
  * nothing: its identity lives in the identity table alone.
  */
 export async function linkLegacyIdentity(
-  prisma: PrismaClient,
+  prisma: DatabaseClient,
   providerId: string,
   userId: string,
   subject: string,

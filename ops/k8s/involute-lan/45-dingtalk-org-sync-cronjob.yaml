@@ -105,6 +105,9 @@ spec:
                   value: ""
                 - name: DINGTALK_APP_SECRET
                   value: ""
+                # The same value as the server.
+                - name: DINGTALK_TRUST_DIRECTORY_EMAIL
+                  value: "false"
                 - name: INVOLUTE_CONFIG_PATH
                   value: "/tmp/involute-config.json"
               resources:

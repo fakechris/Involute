@@ -168,6 +168,10 @@ spec:
                   key: redirectUri
             - name: DINGTALK_SCOPES
               value: "corpid"
+            # "true" lets the directory `email` sign a person in for the first
+            # time (docs/permissions.md §1). Give the organisation sync the same.
+            - name: DINGTALK_TRUST_DIRECTORY_EMAIL
+              value: "false"
             - name: SESSION_TTL_SECONDS
               value: "2592000"
             - name: INVOLUTE_UPLOADS_DIR

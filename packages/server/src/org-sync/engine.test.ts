@@ -323,6 +323,58 @@ describe('the organisation import engine (INV-1288)', () => {
     expect(left.map((membership) => membership.user.email)).toEqual(['ann@example.com']);
   });
 
+  describe('an address the source does not vouch for', () => {
+    const unverified = (externalId: string | null, name: string, email: string) => ({
+      ...person(externalId, name, null),
+      unverifiedEmail: email,
+    });
+
+    it('adds and links nobody, but keeps the membership of the account it names', async () => {
+      await syncOrganization({
+        input: input([group('g1', 'CORE', [person('p1', 'Ann Li', 'ann@example.com')])]),
+        prisma,
+      });
+      const team = await prisma.team.findUniqueOrThrow({ where: { key: 'CORE' } });
+      // Bo was invited to the team by hand and has never signed in.
+      const bo = await prisma.user.create({ data: { email: 'bo@example.com', name: 'Bo Wang' } });
+      await prisma.teamMembership.create({ data: { role: 'EDITOR', teamId: team.id, userId: bo.id } });
+
+      const summary = await syncOrganization({
+        input: input([
+          group('g1', 'CORE', [
+            person('p1', 'Ann Li', 'ann@example.com'),
+            unverified('p2', 'Bo Wang', 'Bo@Example.com'),
+            unverified('p3', 'Cy Xu', 'cy@example.com'),
+          ]),
+        ]),
+        prune: true,
+        prisma,
+      });
+
+      expect(summary).toMatchObject({ membersAdded: 0, membersRemoved: 0, peopleCreated: 0, peopleLinked: 0 });
+      expect(summary.peopleWithoutEmail).toEqual(['Bo Wang', 'Cy Xu']);
+      expect(await prisma.teamMembership.count({ where: { teamId: team.id } })).toBe(2);
+      expect(await prisma.userIdentity.count({ where: { userId: bo.id } })).toBe(0);
+    });
+
+    it('does not matter for somebody who is linked: they follow their group by id', async () => {
+      await syncOrganization({
+        input: input([group('g1', 'CORE', [person('p1', 'Ann Li', 'ann@example.com')], { role: 'OWNER' })]),
+        prisma,
+      });
+
+      const summary = await syncOrganization({
+        input: input([group('g1', 'CORE', [unverified('p1', 'Ann Li', 'bo@example.com')])]),
+        prune: true,
+        prisma,
+      });
+
+      expect(summary).toMatchObject({ membersRemoved: 0, peopleCreated: 0, peopleWithoutEmail: [] });
+      const ann = await prisma.user.findUniqueOrThrow({ where: { email: 'ann@example.com' } });
+      expect((await prisma.teamMembership.findFirstOrThrow({ where: { userId: ann.id } })).role).toBe('EDITOR');
+    });
+  });
+
   it('prunes nobody when no listed person can be matched to an account', async () => {
     await syncOrganization({
       input: input([group('g1', 'CORE', [person('p1', 'Ann Li', 'ann@example.com')])]),

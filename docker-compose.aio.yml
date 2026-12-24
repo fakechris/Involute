@@ -32,6 +32,7 @@ services:
       VIEWER_ASSERTION_SECRET: ${VIEWER_ASSERTION_SECRET:-}
       # The account systems the first-run guide offers: google, dingtalk, feishu.
       AUTH_PROVIDERS: ${AUTH_PROVIDERS:-google}
+      DINGTALK_TRUST_DIRECTORY_EMAIL: ${DINGTALK_TRUST_DIRECTORY_EMAIL:-false}
       FEISHU_APP_ID: ${FEISHU_APP_ID:-}
       FEISHU_APP_SECRET: ${FEISHU_APP_SECRET:-}
       FEISHU_DOMAIN: ${FEISHU_DOMAIN:-}

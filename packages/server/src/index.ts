@@ -295,6 +295,7 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
       appSecret: environment.dingTalkAppSecret ?? credentials.get('dingtalk')?.clientSecret ?? null,
       redirectUri: environment.dingTalkRedirectUri ?? credentials.get('dingtalk')?.redirectUri ?? null,
       scopes: environment.dingTalkScopes,
+      trustDirectoryEmail: environment.dingTalkTrustDirectoryEmail,
       ...options.dingTalk,
     };
     const feishu = {
