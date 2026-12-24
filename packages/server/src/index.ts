@@ -1037,39 +1037,53 @@ async function handleUploadDownload(options: {
   // trusted token bearers (CLI/server-to-server, full API access already) may
   // fetch any recorded upload, while session/agent viewers must be the
   // uploader, an admin, or a reader of the linked issue/comment team.
-  const attachment = await options.auth.prisma.attachment.findFirst({
+  const attachments = await options.auth.prisma.attachment.findMany({
     where: { url: `/uploads/${filename}` },
-    include: { comment: { select: { issueId: true } },
-      issue: { select: { teamId: true } } },
+    include: {
+      comment: { select: { issueId: true } },
+      issue: { select: { teamId: true } },
+    },
   });
-  if (!attachment) {
+  if (attachments.length === 0) {
     response.statusCode = 404;
     response.end('Not found');
     return;
   }
   const viewer = context.viewer;
-  const isOwner = viewer && attachment.uploaderId === viewer.id;
+  const isOwner = Boolean(viewer && attachments.some((row) => row.uploaderId === viewer.id));
   const isAdmin = viewer?.globalRole === 'ADMIN';
   if (context.authMode !== 'token' && !isOwner && !isAdmin) {
-    const issueId = attachment.issueId ?? attachment.comment?.issueId ?? null;
-    if (!issueId) {
+    const linkedIssueIds = [...new Set(
+      attachments
+        .map((row) => row.issueId ?? row.comment?.issueId ?? null)
+        .filter((id): id is string => Boolean(id)),
+    )];
+    if (linkedIssueIds.length === 0) {
       response.statusCode = 403;
       response.end('Forbidden');
       return;
     }
-    const issue = await options.auth.prisma.issue.findUnique({
-      where: { id: issueId },
-      select: { id: true, teamId: true },
+    const existingIssues = await options.auth.prisma.issue.findMany({
+      where: { id: { in: linkedIssueIds } },
+      select: { id: true },
     });
-    if (!issue) {
+    if (existingIssues.length === 0) {
       response.statusCode = 404;
       response.end('Not found');
       return;
     }
-    try {
-      const { assertCanReadIssue } = await import('./access-control.js');
-      await assertCanReadIssue(options.auth.prisma, context, issue.id);
-    } catch {
+    const { assertCanReadIssue } = await import('./access-control.js');
+    let allowed = false;
+    for (const issue of existingIssues) {
+      try {
+        await assertCanReadIssue(options.auth.prisma, context, issue.id);
+        allowed = true;
+        break;
+      } catch {
+        // Try remaining linked issues sharing this deduplicated backing file.
+      }
+    }
+    if (!allowed) {
       response.statusCode = 403;
       response.end('Forbidden');
       return;

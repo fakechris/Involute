@@ -796,6 +796,8 @@ model Attachment {
   mimeType   String
   size       Int
   url        String
+  sha256     String?
+  teamId     String?  @db.Uuid
   issueId    String?  @db.Uuid
   issue      Issue?   @relation(fields: [issueId], references: [id], onDelete: SetNull)
   commentId  String?  @db.Uuid
@@ -811,6 +813,8 @@ model Attachment {
   @@index([issueId])
   @@index([commentId])
   @@index([uploaderId])
+  @@index([teamId, sha256])
+  @@index([url])
   @@index([searchVector], map: "Attachment_searchVector_idx", type: Gin)
 }
 
