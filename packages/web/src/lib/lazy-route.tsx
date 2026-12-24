@@ -3,6 +3,7 @@ import { Component, lazy, type ComponentType, type ErrorInfo, type ReactNode } f
 import { PageBody } from '../components/layout';
 import { Btn } from '../components/Primitives';
 import { EmptyState } from '../components/status';
+import { useT } from '../i18n';
 
 const RELOAD_KEY = 'involute.chunkReloadAt';
 const RELOAD_GUARD_MS = 30_000;
@@ -64,6 +65,17 @@ interface RouteErrorBoundaryProps {
   resetKey: string;
 }
 
+/** What a failed route says, in the language the app shows. */
+function RouteErrorState({ stale }: { stale: boolean }) {
+  const t = useT();
+  return (
+    <EmptyState
+      title={<span role="alert">{stale ? t('misc.route.newVersion') : t('misc.route.loadFailed')}</span>}
+      action={<Btn variant="accent" onClick={() => window.location.reload()}>{t('misc.route.reload')}</Btn>}
+    />
+  );
+}
+
 /** Keeps a failing view from blanking the whole app; offers a reload instead. */
 export class RouteErrorBoundary extends Component<RouteErrorBoundaryProps, { error: Error | null; resetKey: string }> {
   state = { error: null as Error | null, resetKey: this.props.resetKey };
@@ -86,10 +98,7 @@ export class RouteErrorBoundary extends Component<RouteErrorBoundaryProps, { err
     return (
       <main className="board-page board-page--state">
         <PageBody>
-          <EmptyState
-            title={<span role="alert">{stale ? 'A new version of Involute is available.' : 'This page failed to load.'}</span>}
-            action={<Btn variant="accent" onClick={() => window.location.reload()}>Reload</Btn>}
-          />
+          <RouteErrorState stale={stale} />
         </PageBody>
       </main>
     );

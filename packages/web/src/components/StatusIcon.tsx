@@ -1,3 +1,5 @@
+import { stateLabel, useT } from '../i18n';
+
 export type StatusKind = 'backlog' | 'unstarted' | 'started' | 'review' | 'completed' | 'canceled';
 
 export function getStatusKind(stateName: string): StatusKind {
@@ -71,6 +73,7 @@ interface StatusIconProps {
 }
 
 export function StatusIcon({ stateName, stateType, size = 14 }: StatusIconProps) {
+  const t = useT();
   const kind = stateType ? statusKindForStateType(stateType) : getStatusKind(stateName);
   const color = getStatusColorVar(kind);
   const radius = 5.5;
@@ -85,7 +88,7 @@ export function StatusIcon({ stateName, stateType, size = 14 }: StatusIconProps)
       viewBox="0 0 14 14"
       fill="none"
       role="img"
-      aria-label={`Status: ${stateName}`}
+      aria-label={t('misc.status.label', { name: stateLabel({ name: stateName, type: stateType }) })}
       style={{ flexShrink: 0 }}
     >
       {kind === 'backlog' ? (
