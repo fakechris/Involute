@@ -3,20 +3,17 @@ import { useState } from 'react';
 
 import { CONTRACT_AMENDMENT_ACCEPT_MUTATION, CONTRACT_AMENDMENT_REJECT_MUTATION } from '../board/queries';
 import type { ContractAmendmentSummary } from '../board/types';
+import { useT, type PlainMessageKey } from '../i18n';
 
 type AmendedField = ContractAmendmentSummary['changes'][number]['field'];
 
-const FIELD_LABELS: Record<AmendedField, string> = {
-  acceptance: 'Acceptance',
-  constraints: 'Constraints',
-  outcome: 'Outcome',
-  scope: 'Scope',
-  verification: 'Verification',
+const FIELD_LABEL_KEYS: Record<AmendedField, PlainMessageKey> = {
+  acceptance: 'issue.contract.acceptance',
+  constraints: 'issue.contract.constraints',
+  outcome: 'issue.contract.outcome',
+  scope: 'issue.contract.scope',
+  verification: 'issue.contract.verification',
 };
-
-function labelOf(field: AmendedField): string {
-  return FIELD_LABELS[field] ?? field;
-}
 
 type Decision = { success: boolean; message?: string | null };
 
@@ -25,6 +22,7 @@ type Decision = { success: boolean; message?: string | null };
  * returns why the server refused, or null after it succeeded and `refresh` ran.
  */
 export function useContractAmendmentDecisions(refresh: () => Promise<unknown>) {
+  const t = useT();
   const [runAccept] = useMutation<{ contractAmendmentAccept: Decision }, { input: { amendmentId: string; note?: string | null } }>(
     CONTRACT_AMENDMENT_ACCEPT_MUTATION,
   );
@@ -35,11 +33,11 @@ export function useContractAmendmentDecisions(refresh: () => Promise<unknown>) {
   async function decide(run: () => Promise<Decision | undefined>): Promise<string | null> {
     try {
       const result = await run();
-      if (!result?.success) return result?.message ?? 'Could not save the decision.';
+      if (!result?.success) return result?.message ?? t('issue.amendment.decisionFailed');
       await refresh();
       return null;
     } catch {
-      return 'Could not save the decision.';
+      return t('issue.amendment.decisionFailed');
     }
   }
 
@@ -66,11 +64,16 @@ export function ContractAmendmentPanel({
   onAccept: (id: string) => Promise<string | null>;
   onReject: (id: string, note: string) => Promise<string | null>;
 }) {
+  const t = useT();
   const [busy, setBusy] = useState(false);
   const [rejecting, setRejecting] = useState(false);
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const proposer = amendment.proposedBy.name ?? amendment.proposedBy.email ?? 'An agent';
+  const proposer = amendment.proposedBy.name ?? amendment.proposedBy.email ?? t('issue.amendment.anAgent');
+  const labelOf = (field: AmendedField): string => {
+    const key = FIELD_LABEL_KEYS[field];
+    return key ? t(key) : field;
+  };
 
   async function decide(run: () => Promise<string | null>) {
     setBusy(true);
@@ -81,15 +84,15 @@ export function ContractAmendmentPanel({
   }
 
   return (
-    <div role="region" aria-label="Proposed contract change" className="contract-amendment" style={{ marginTop: 8, padding: 10, border: '1px solid var(--border)', borderRadius: 'var(--r-2)', background: 'var(--bg-hover)' }}>
-      <p style={{ margin: 0, fontWeight: 600 }}>{proposer} proposes a change to this contract</p>
+    <div role="region" aria-label={t('issue.amendment.region')} className="contract-amendment" style={{ marginTop: 8, padding: 10, border: '1px solid var(--border)', borderRadius: 'var(--r-2)', background: 'var(--bg-hover)' }}>
+      <p style={{ margin: 0, fontWeight: 600 }}>{t('issue.amendment.proposal', { proposer })}</p>
       {amendment.proposedByClaimant ? (
         <p className="issue-panel__inline-hint" style={{ margin: '4px 0 0' }}>
-          {proposer} holds the claim on this work, so this changes the terms its own work will be judged by.
+          {t('issue.amendment.claimant', { proposer })}
         </p>
       ) : null}
       <p style={{ margin: '6px 0 0', whiteSpace: 'pre-wrap' }}>
-        <span style={{ color: 'var(--fg-muted)' }}>Reason: </span>
+        <span style={{ color: 'var(--fg-muted)' }}>{t('issue.amendment.reasonLabel')}</span>
         {amendment.reason}
       </p>
       <dl className="observation-contract observation-contract--stack" style={{ margin: '8px 0 0' }}>
@@ -97,17 +100,16 @@ export function ContractAmendmentPanel({
           <div key={change.field} className="observation-contract__item">
             <dt>{labelOf(change.field)}</dt>
             <dd style={{ whiteSpace: 'pre-wrap' }}>
-              <del aria-label={`${labelOf(change.field)} now`}>{change.before ?? '—'}</del>
+              <del aria-label={t('issue.amendment.beforeAria', { field: labelOf(change.field) })}>{change.before ?? '—'}</del>
               <br />
-              <ins aria-label={`${labelOf(change.field)} proposed`}>{change.after ?? '— (cleared)'}</ins>
+              <ins aria-label={t('issue.amendment.afterAria', { field: labelOf(change.field) })}>{change.after ?? t('issue.amendment.cleared')}</ins>
             </dd>
           </div>
         ))}
       </dl>
       {amendment.stale ? (
         <p role="status" className="issue-panel__inline-hint" style={{ margin: '6px 0 0' }}>
-          The contract changed after this was proposed. Decline this change, or open the work and edit the contract
-          yourself.
+          {t('issue.amendment.stale')}
         </p>
       ) : null}
       {error ? (
@@ -118,8 +120,8 @@ export function ContractAmendmentPanel({
       {rejecting ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8 }}>
           <label className="observation-field">
-            <span>Reason for declining (the agent sees this)</span>
-            <textarea aria-label="Rejection note" rows={2} value={note} disabled={busy} onChange={(event) => setNote(event.target.value)} />
+            <span>{t('issue.amendment.rejectReason')}</span>
+            <textarea aria-label={t('issue.amendment.rejectNoteAria')} rows={2} value={note} disabled={busy} onChange={(event) => setNote(event.target.value)} />
           </label>
           <div style={{ display: 'flex', gap: 6 }}>
             <button
@@ -128,10 +130,10 @@ export function ContractAmendmentPanel({
               disabled={busy || !note.trim()}
               onClick={() => void decide(() => onReject(amendment.id, note.trim()))}
             >
-              Decline change
+              {t('issue.amendment.declineChange')}
             </button>
             <button type="button" className="ui-action ui-action--subtle" disabled={busy} onClick={() => setRejecting(false)}>
-              Cancel
+              {t('common.cancel')}
             </button>
           </div>
         </div>
@@ -143,10 +145,10 @@ export function ContractAmendmentPanel({
             disabled={busy || amendment.stale}
             onClick={() => void decide(() => onAccept(amendment.id))}
           >
-            Approve change
+            {t('issue.amendment.approveChange')}
           </button>
           <button type="button" className="ui-action ui-action--subtle" disabled={busy} onClick={() => setRejecting(true)}>
-            Decline…
+            {t('issue.amendment.decline')}
           </button>
         </div>
       )}

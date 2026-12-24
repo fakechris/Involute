@@ -5,6 +5,7 @@ import { Badge } from './status';
 
 import { ContractSection, type ContractValues } from './ContractSection';
 import type { CommentSummary, ContractAmendmentSummary, FieldDefinitionSummary, FieldValue, IssueSummary, RefusalNext, TeamSummary, UserSummary } from '../board/types';
+import { Message, useT } from '../i18n';
 import { IssueFieldsPanel } from './IssueFieldsPanel';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { ActorBadge } from './ActorBadge';
@@ -94,6 +95,7 @@ export function IssueDetailDrawer({
   onPreviousIssue,
   previousIssue = null,
 }: IssueDetailDrawerProps) {
+  const t = useT();
   const navigate = useNavigate();
   const [selectedStateId, setSelectedStateId] = useState<string>('');
   const [title, setTitle] = useState('');
@@ -254,7 +256,7 @@ export function IssueDetailDrawer({
 
   const parentSummary = activeIssue.parent
     ? `${activeIssue.parent.identifier} — ${activeIssue.parent.title}`
-    : 'No parent issue.';
+    : t('issue.detail.noParent');
 
   function formatCommentTimestamp(createdAt: string) {
     return new Intl.DateTimeFormat(undefined, {
@@ -264,11 +266,11 @@ export function IssueDetailDrawer({
   }
 
   function confirmIssueDelete(): boolean {
-    return window.confirm(`Delete ${activeIssue.identifier}? You can undo this with ⌘Z until you reload the page.`);
+    return window.confirm(t('issue.confirm.deleteIssue', { identifier: activeIssue.identifier }));
   }
 
   function confirmCommentDelete(): boolean {
-    return window.confirm('Delete this comment? You can undo this with ⌘Z until you reload the page; it comes back as a new comment.');
+    return window.confirm(t('issue.confirm.deleteComment'));
   }
 
   function cancelDescription() {
@@ -304,7 +306,7 @@ export function IssueDetailDrawer({
   return (
     <aside
       className={`issue-panel${layout === 'page' ? ' issue-panel--page' : ''}`}
-      aria-label={layout === 'page' ? 'Issue detail page' : 'Issue detail drawer'}
+      aria-label={layout === 'page' ? t('issue.detail.pageLabel') : t('issue.detail.drawerLabel')}
       aria-modal={layout === 'drawer' ? 'true' : undefined}
       role={layout === 'drawer' ? 'dialog' : undefined}
       onKeyDown={layout === 'drawer' ? handleDrawerKeyDown : undefined}
@@ -313,7 +315,7 @@ export function IssueDetailDrawer({
         <button
           type="button"
           className="issue-panel__backdrop"
-          aria-label="Close issue detail drawer"
+          aria-label={t('issue.detail.closeDrawer')}
           tabIndex={-1}
           onClick={onClose}
         />
@@ -327,63 +329,66 @@ export function IssueDetailDrawer({
             <ProjectBadge
               repository={activeIssue.repository}
               name={!activeIssue.repository && activeIssue.parent?.kind === 'PROJECT' ? activeIssue.parent.title : null}
-              emptyLabel="No project"
+              emptyLabel={t('project.none')}
               data-testid="issue-panel-project"
             />
             <span className="mono issue-panel__identifier">{activeIssue.identifier}</span>
             {activeIssue.provenance ? (
               <span className="issue-panel__provenance">
                 {activeIssue.provenance.actor ? (
-                  <>
-                    proposed by{' '}
-                    <ActorBadge
-                      actor={activeIssue.provenance.actor}
-                      onSelect={(picked) => navigate(`/agents/${picked}`)}
-                    />
-                  </>
+                  <Message
+                    id="issue.detail.proposedBy"
+                    values={{
+                      actor: (
+                        <ActorBadge
+                          actor={activeIssue.provenance.actor}
+                          onSelect={(picked) => navigate(`/agents/${picked}`)}
+                        />
+                      ),
+                    }}
+                  />
                 ) : (
                   // No actor was recorded (internal/service writes). Say what
                   // did happen rather than showing nothing, which reads as a bug.
-                  <>
-                    proposed via{' '}
-                    {[
+                  t('issue.detail.proposedVia', {
+                    path: [
                       activeIssue.provenance.source,
                       activeIssue.provenance.surface,
                       activeIssue.provenance.actorKind?.toLowerCase(),
                     ]
                       .filter(Boolean)
-                      .join(' · ') || 'an unidentified path'}
-                  </>
+                      .join(' · ') || t('issue.detail.unidentifiedPath'),
+                  })
                 )}
               </span>
             ) : null}
           </div>
           <div className="issue-panel__header-actions">
             {layout === 'drawer' && (previousIssue || nextIssue) ? (
-              <div className="issue-panel__nav-actions" aria-label="Issue navigation">
+              <div className="issue-panel__nav-actions" aria-label={t('issue.detail.navigation')}>
                 <button
                   type="button"
                   className="ui-action ui-action--subtle"
-                  aria-label="Previous issue"
+                  aria-label={t('issue.detail.previousIssue')}
                   disabled={!previousIssue || savingState}
                   onClick={onPreviousIssue}
                 >
-                  Prev
+                  {t('issue.detail.prev')}
                 </button>
                 <button
                   type="button"
                   className="ui-action ui-action--subtle"
-                  aria-label="Next issue"
+                  aria-label={t('issue.detail.nextIssue')}
                   disabled={!nextIssue || savingState}
                   onClick={onNextIssue}
                 >
-                  Next
+                  {t('issue.detail.next')}
                 </button>
               </div>
             ) : null}
             {layout === 'drawer' ? (
               <Link className="ui-action ui-action--subtle" to={`/issue/${encodeURIComponent(activeIssue.identifier)}`}>
-                Open full page
+                {t('issue.detail.openFullPage')}
               </Link>
             ) : null}
             <button
@@ -398,10 +403,10 @@ export function IssueDetailDrawer({
                 void onIssueDelete(activeIssue).catch(() => undefined);
               }}
             >
-              Delete issue
+              {t('issue.action.deleteIssue')}
             </button>
             <button ref={closeButtonRef} type="button" className="issue-panel__close" onClick={onClose}>
-              Close
+              {t('common.close')}
             </button>
           </div>
         </div>
@@ -420,7 +425,7 @@ export function IssueDetailDrawer({
             <div className="issue-panel__title-autogrow" data-title={title}>
             <textarea
               ref={titleTextareaRef}
-              aria-label="Issue title"
+              aria-label={t('issue.field.title')}
               className="issue-panel__title-input"
               value={title}
               rows={1}
@@ -448,17 +453,17 @@ export function IssueDetailDrawer({
             />
             </div>
             <span className="issue-panel__inline-hint" aria-live="polite">
-              {isEditingTitle ? 'Press Enter or blur to save' : 'Editable title'}
+              {isEditingTitle ? t('issue.detail.titleHintEdit') : t('issue.detail.titleHintEditable')}
             </span>
 
             <div className="issue-panel__section">
-              <label className="issue-panel__label">Description</label>
+              <label className="issue-panel__label">{t('issue.field.description')}</label>
               {isEditingDescription ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }} onKeyDown={(event) => {
                   if (event.key !== 'Escape' || event.defaultPrevented || layout !== 'drawer') return;
                   event.preventDefault();
                   // A changed description is not thrown away on one key press (INV-2144).
-                  if (descriptionDirtyRef.current && !window.confirm('Discard your changes to the description?')) return;
+                  if (descriptionDirtyRef.current && !window.confirm(t('issue.detail.discardDescription'))) return;
                   cancelDescription();
                   closeButtonRef.current?.focus();
                 }}>
@@ -468,10 +473,10 @@ export function IssueDetailDrawer({
                       descriptionDirtyRef.current = true;
                       setDescription(value);
                     }}
-                    placeholder="Add a description…"
-                    submitLabel="Save"
+                    placeholder={t('issue.field.descriptionPlaceholder')}
+                    submitLabel={t('issue.action.save')}
                     disabled={savingState}
-                    ariaLabel="Issue description"
+                    ariaLabel={t('issue.field.descriptionAria')}
                     onSubmit={() => {
                       setIsEditingDescription(false);
                       void commitDescription().catch(() => undefined);
@@ -482,7 +487,7 @@ export function IssueDetailDrawer({
                       type="button"
                       className="ui-action ui-action--subtle"
                       onClick={cancelDescription}
-                    >Cancel</button>
+                    >{t('common.cancel')}</button>
                   </div>
                 </div>
               ) : (
@@ -491,7 +496,7 @@ export function IssueDetailDrawer({
                   onClick={() => setIsEditingDescription(true)}
                   role="button"
                   tabIndex={0}
-                  aria-label="Edit description"
+                  aria-label={t('issue.field.editDescription')}
                   onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') setIsEditingDescription(true); }}
                 >
                   {description ? (
@@ -501,7 +506,7 @@ export function IssueDetailDrawer({
                       {/* The body is on its way: the board list does not carry it
                           (INV-1470). Do not invite a description that may
                           already be there. */}
-                      {descriptionPending ? 'Loading description…' : 'Add a description…'}
+                      {descriptionPending ? t('issue.detail.loadingDescription') : t('issue.field.descriptionPlaceholder')}
                     </span>
                   )}
                 </div>
@@ -538,13 +543,13 @@ export function IssueDetailDrawer({
                   type="button"
                   className="ui-action ui-action--subtle"
                   onClick={() => navigate(`/issue/${activeIssue.id}#contract`)}
-                >Contract</button>
+                >{t('issue.contract.title')}</button>
               )}
               <button
                 type="button"
                 className="ui-action ui-action--subtle"
                 onClick={() => navigate(`/work/${activeIssue.id}`)}
-              >Work context</button>
+              >{t('issue.action.workContext')}</button>
             </div>
 
             {/*
@@ -563,7 +568,7 @@ export function IssueDetailDrawer({
 
             {activeIssue.children.nodes.length > 0 ? (
               <div className="issue-panel__section">
-                <h2>Sub-issues · {activeIssue.children.nodes.length}</h2>
+                <h2>{t('issue.section.subIssuesCount', { count: activeIssue.children.nodes.length })}</h2>
                 <div className="issue-children" role="list">
                   {activeIssue.children.nodes.map((child) => (
                     <button
@@ -602,9 +607,9 @@ export function IssueDetailDrawer({
             />
 
             <div className="issue-panel__section">
-              <span className="issue-panel__label">Comments</span>
+              <span className="issue-panel__label">{t('issue.section.comments')}</span>
               {comments.length > 0 ? (
-                <ol className="discussion-list" aria-label="Issue comments">
+                <ol className="discussion-list" aria-label={t('issue.section.commentsAria')}>
                   {comments.map((comment) => (
                     <li key={comment.id} className="discussion-entry">
                       <div className="discussion-entry__meta">
@@ -619,7 +624,7 @@ export function IssueDetailDrawer({
                           <button
                             type="button"
                             className="discussion-entry__delete"
-                            aria-label="Delete comment"
+                            aria-label={t('issue.action.deleteComment')}
                             disabled={savingState}
                             onClick={() => {
                               if (!confirmCommentDelete()) {
@@ -629,7 +634,7 @@ export function IssueDetailDrawer({
                               void onCommentDelete(activeIssue, comment.id).catch(() => undefined);
                             }}
                           >
-                            Delete comment
+                            {t('issue.action.deleteComment')}
                           </button>
                         </div>
                       </div>
@@ -638,7 +643,7 @@ export function IssueDetailDrawer({
                   ))}
                 </ol>
               ) : (
-                <p className="discussion-empty">No comments yet. Start the discussion below.</p>
+                <p className="discussion-empty">{t('issue.section.noComments')}</p>
               )}
 
               <RichTextEditor
@@ -646,9 +651,9 @@ export function IssueDetailDrawer({
                 onChange={setCommentBody}
                 mentionables={mentionables}
                 onMentionStart={() => setWantsMentions(true)}
-                placeholder="Add a comment… use @ to ask an agent"
-                ariaLabel="Comment body"
-                submitLabel="Add comment"
+                placeholder={t('issue.action.commentPlaceholder')}
+                ariaLabel={t('issue.action.commentBody')}
+                submitLabel={t('issue.action.addComment')}
                 disabled={savingState}
                 onSubmit={() => {
                   const nextBody = commentBody.trim();
@@ -659,13 +664,13 @@ export function IssueDetailDrawer({
             </div>
           </div>
 
-          <aside className="issue-panel__rail" aria-label="Issue properties">
+          <aside className="issue-panel__rail" aria-label={t('issue.field.propertiesAria')}>
             <div className="issue-panel__properties">
               <div className="issue-panel__property-group">
                 <label className="field-stack">
-                  <span>State</span>
+                  <span>{t('issue.field.state')}</span>
                   <Select
-                    aria-label="Issue state"
+                    aria-label={t('issue.field.stateAria')}
                     value={selectedStateId}
                     disabled={savingState}
                     onChange={(event) => {
@@ -685,16 +690,16 @@ export function IssueDetailDrawer({
 
               {activeIssue.kind === 'ISSUE' || (activeIssue.pullRequests ?? []).length > 0 ? (
                 <div className="issue-panel__property-group">
-                  <span className="issue-panel__label">Pull requests</span>
+                  <span className="issue-panel__label">{t('issue.section.pullRequests')}</span>
                   <PullRequestList pullRequests={activeIssue.pullRequests} repository={activeIssue.repository} />
                 </div>
               ) : null}
 
               <div className="issue-panel__property-group">
                 <label className="field-stack">
-                  <span>Assignee</span>
+                  <span>{t('assignee.label')}</span>
                   <Select
-                    aria-label="Issue assignee"
+                    aria-label={t('issue.field.assigneeAria')}
                     value={selectedAssigneeId}
                     disabled={savingState}
                     onChange={(event) => {
@@ -703,7 +708,7 @@ export function IssueDetailDrawer({
                       void onAssigneeChange(activeIssue, nextAssigneeId || null).catch(() => undefined);
                     }}
                   >
-                    <option value="">Unassigned</option>
+                    <option value="">{t('assignee.unassigned')}</option>
                     {users.map((user) => (
                       <option key={user.id} value={user.id}>
                         {user.name ?? user.email ?? user.id}
@@ -714,10 +719,10 @@ export function IssueDetailDrawer({
               </div>
 
               <div className="issue-panel__property-group">
-                <span className="issue-panel__label">Labels</span>
-                <div className="issue-panel__chips" aria-label="Issue labels">
+                <span className="issue-panel__label">{t('issue.field.labels')}</span>
+                <div className="issue-panel__chips" aria-label={t('issue.field.labelsAria')}>
                   {labels.length === 0 && (
-                    <p className="issue-panel__empty-hint">No labels available</p>
+                    <p className="issue-panel__empty-hint">{t('issue.field.noLabels')}</p>
                   )}
                   {labels.map((label) => {
                     const checked = selectedLabelIds.includes(label.id);
@@ -744,13 +749,13 @@ export function IssueDetailDrawer({
               </div>
 
               <div className="issue-panel__property-group">
-                <span className="issue-panel__label">Parent</span>
+                <span className="issue-panel__label">{t('issue.field.parent')}</span>
                 <p>{parentSummary}</p>
               </div>
 
               {onStructureChange ? (
                 <div className="issue-panel__property-group">
-                  <span className="issue-panel__label">Structure</span>
+                  <span className="issue-panel__label">{t('issue.field.structure')}</span>
                   <WorkStructureEditor
                     work={activeIssue}
                     disabled={savingState}
@@ -762,7 +767,7 @@ export function IssueDetailDrawer({
               {/* Field definitions for this Kind × Type (INV-1514); the board list carries the values, the open-issue query the definitions. */}
               {onFieldsChange && detailIssue?.id === activeIssue.id && detailIssue.fieldDefinitions?.length ? (
                 <div className="issue-panel__property-group">
-                  <span className="issue-panel__label">Fields</span>
+                  <span className="issue-panel__label">{t('issue.field.fields')}</span>
                   <IssueFieldsPanel
                     definitions={detailIssue.fieldDefinitions}
                     attributes={activeIssue.attributes ?? detailIssue.attributes}
@@ -774,7 +779,7 @@ export function IssueDetailDrawer({
               ) : null}
 
               <div className="issue-panel__property-group">
-                <span className="issue-panel__label">Claim</span>
+                <span className="issue-panel__label">{t('issue.section.claim')}</span>
                 <p>
                   <ClaimControl workId={activeIssue.id} claim={activeIssue.claim} />
                 </p>
@@ -782,7 +787,7 @@ export function IssueDetailDrawer({
 
               {activeIssue.bugSla ? (
                 <div className="issue-panel__property-group">
-                  <span className="issue-panel__label">Bug SLA</span>
+                  <span className="issue-panel__label">{t('issue.section.bugSla')}</span>
                   <p>
                     <BugSlaBadge sla={activeIssue.bugSla} showMet />
                   </p>
@@ -791,7 +796,7 @@ export function IssueDetailDrawer({
 
               {activeIssue.followUpDeadline ? (
                 <div className="issue-panel__property-group">
-                  <span className="issue-panel__label">Follow-up deadline</span>
+                  <span className="issue-panel__label">{t('issue.section.followUpDeadline')}</span>
                   <p>
                     <FollowUpDeadlineBadge deadline={activeIssue.followUpDeadline} showMet />
                   </p>
@@ -799,11 +804,11 @@ export function IssueDetailDrawer({
               ) : null}
 
               <div className="issue-panel__property-group">
-                <span className="issue-panel__label">Sub-issues</span>
+                <span className="issue-panel__label">{t('issue.section.subIssues')}</span>
                 <p>
                   {activeIssue.children.nodes.length > 0
-                    ? `${activeIssue.children.nodes.length} child${activeIssue.children.nodes.length === 1 ? '' : 'ren'}`
-                    : 'No child issues.'}
+                    ? t.plural('issue.section.childCount', activeIssue.children.nodes.length)
+                    : t('issue.section.noChildren')}
                 </p>
                 <AddSubIssueButton issue={activeIssue} />
               </div>

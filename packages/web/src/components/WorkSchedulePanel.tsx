@@ -2,6 +2,7 @@ import { useMutation } from '@apollo/client/react';
 import { useState } from 'react';
 
 import type { WorkScheduleSummary } from '../board/types';
+import { useT } from '../i18n';
 import { WORK_SCHEDULE_CLEAR_MUTATION, WORK_SCHEDULE_SET_MUTATION } from '../work/queries';
 import { Btn } from './Primitives';
 import { Field, TextInput } from './controls';
@@ -36,6 +37,7 @@ export function WorkSchedulePanel({
   canEdit: boolean;
   onChanged: () => void;
 }) {
+  const t = useT();
   const [editing, setEditing] = useState(false);
   const [cron, setCron] = useState(schedule?.cron ?? '0 9 * * 1-5');
   const [timezone, setTimezone] = useState(schedule?.timezone ?? DEFAULT_ZONE);
@@ -52,7 +54,7 @@ export function WorkSchedulePanel({
       const result = await runSet({ variables: { input: { workId, cron: cron.trim(), timezone: timezone.trim(), agent: agent.trim(), ...(active === undefined ? {} : { active }) } } });
       const payload = result.data?.workScheduleSet;
       if (!payload?.success) {
-        setError(payload?.message ?? 'The schedule was not saved.');
+        setError(payload?.message ?? t('issue.schedule.saveFailed'));
         return;
       }
       setEditing(false);
@@ -63,14 +65,14 @@ export function WorkSchedulePanel({
   }
 
   async function remove() {
-    if (!window.confirm('Remove this schedule? Its rounds stay as runs; nothing more fires.')) return;
+    if (!window.confirm(t('issue.schedule.removeConfirm'))) return;
     setSaving(true);
     setError(null);
     try {
       const result = await runClear({ variables: { workId } });
       const payload = result.data?.workScheduleClear;
       if (!payload?.success) {
-        setError(payload?.message ?? 'The schedule was not removed.');
+        setError(payload?.message ?? t('issue.schedule.removeFailed'));
         return;
       }
       onChanged();
@@ -85,25 +87,26 @@ export function WorkSchedulePanel({
     <div className="work-schedule" data-testid="work-schedule">
       {schedule ? (
         <dl className="work-schedule__facts">
-          <dt>Clock</dt>
-          <dd className="mono">{schedule.cron} · {schedule.timezone}{schedule.active ? '' : ' · paused'}</dd>
-          <dt>Runs by</dt>
+          <dt>{t('issue.schedule.clock')}</dt>
+          <dd className="mono">{schedule.cron} · {schedule.timezone}{schedule.active ? '' : t('issue.schedule.pausedSuffix')}</dd>
+          <dt>{t('issue.schedule.runsBy')}</dt>
           <dd>{schedule.agent.handle ? `@${schedule.agent.handle}` : schedule.agent.name ?? schedule.agent.id}</dd>
-          <dt>Rounds</dt>
+          <dt>{t('issue.schedule.rounds')}</dt>
           <dd>
-            {schedule.round} fired{schedule.missedRounds > 0 ? <span className="work-schedule__missed"> · {schedule.missedRounds} in a row with no run</span> : null}
+            {t('issue.schedule.roundFired', { count: schedule.round })}
+            {schedule.missedRounds > 0 ? <span className="work-schedule__missed">{t('issue.schedule.missedRounds', { count: schedule.missedRounds })}</span> : null}
           </dd>
-          <dt>Next</dt>
-          <dd>{schedule.active ? when(schedule.nextRunAt) : 'paused'}</dd>
+          <dt>{t('issue.schedule.next')}</dt>
+          <dd>{schedule.active ? when(schedule.nextRunAt) : t('issue.schedule.paused')}</dd>
         </dl>
       ) : (
-        <p className="work-schedule__none">No schedule. The item runs once; a schedule makes it run in rounds.</p>
+        <p className="work-schedule__none">{t('issue.schedule.none')}</p>
       )}
       {canEdit && !editing ? (
         <div className="work-schedule__actions">
-          <Btn size="sm" variant="subtle" onClick={() => setEditing(true)}>{schedule ? 'Edit schedule' : 'Add schedule'}</Btn>
-          {schedule ? <Btn size="sm" variant="subtle" onClick={() => void save(!schedule.active)} disabled={saving}>{schedule.active ? 'Pause' : 'Resume'}</Btn> : null}
-          {schedule ? <Btn size="sm" variant="danger" onClick={() => void remove()} disabled={saving}>Remove schedule</Btn> : null}
+          <Btn size="sm" variant="subtle" onClick={() => setEditing(true)}>{schedule ? t('issue.schedule.edit') : t('issue.schedule.add')}</Btn>
+          {schedule ? <Btn size="sm" variant="subtle" onClick={() => void save(!schedule.active)} disabled={saving}>{schedule.active ? t('issue.schedule.pause') : t('issue.schedule.resume')}</Btn> : null}
+          {schedule ? <Btn size="sm" variant="danger" onClick={() => void remove()} disabled={saving}>{t('issue.schedule.remove')}</Btn> : null}
         </div>
       ) : null}
       {canEdit && editing ? (
@@ -114,19 +117,19 @@ export function WorkSchedulePanel({
             void save();
           }}
         >
-          <Field label="Cron (minute hour day month weekday)" hint='e.g. "0 9 * * 1-5" — 09:00 on weekdays'>
-            <TextInput value={cron} onChange={(event) => setCron(event.target.value)} aria-label="Cron" />
+          <Field label={t('issue.schedule.cronLabel')} hint={t('issue.schedule.cronHint')}>
+            <TextInput value={cron} onChange={(event) => setCron(event.target.value)} aria-label={t('issue.schedule.cronAria')} />
           </Field>
-          <Field label="Time zone">
-            <TextInput value={timezone} onChange={(event) => setTimezone(event.target.value)} aria-label="Time zone" />
+          <Field label={t('issue.schedule.timezone')}>
+            <TextInput value={timezone} onChange={(event) => setTimezone(event.target.value)} aria-label={t('issue.schedule.timezone')} />
           </Field>
-          <Field label="Agent" hint="@handle of the agent that runs each round; it must hold a credential on this team">
-            <TextInput value={agent} onChange={(event) => setAgent(event.target.value)} aria-label="Agent" />
+          <Field label={t('common.agent')} hint={t('issue.schedule.agentHint')}>
+            <TextInput value={agent} onChange={(event) => setAgent(event.target.value)} aria-label={t('common.agent')} />
           </Field>
           {error ? <p className="work-schedule__error" role="alert">{error}</p> : null}
           <div className="work-schedule__actions">
-            <Btn size="sm" variant="accent" type="submit" disabled={saving || !cron.trim() || !timezone.trim() || !agent.trim()}>Save schedule</Btn>
-            <Btn size="sm" variant="subtle" type="button" onClick={() => { setEditing(false); setError(null); }}>Cancel</Btn>
+            <Btn size="sm" variant="accent" type="submit" disabled={saving || !cron.trim() || !timezone.trim() || !agent.trim()}>{t('issue.schedule.save')}</Btn>
+            <Btn size="sm" variant="subtle" type="button" onClick={() => { setEditing(false); setError(null); }}>{t('common.cancel')}</Btn>
           </div>
         </form>
       ) : null}

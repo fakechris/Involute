@@ -287,7 +287,10 @@ describe('human surface registry (INV-795)', () => {
         expect(workPage.includes(`<${name}`), `${type}: work page renders ${name}`).toBe(true);
       }
       const source = landing.component ? (web.get(landing.component) ?? '') : workPage;
-      expect(source.includes(landing.action), `${type}: "${landing.action}"`).toBe(true);
+      // The action is spelled out in the component, or shown through an
+      // English message that reads the same (INV-3475).
+      const keys = englishMessageKeys(landing.action, englishCatalogs).flatMap((key) => [`'${key}'`, `"${key}"`]);
+      expect(source.includes(landing.action) || keys.some((key) => source.includes(key)), `${type}: "${landing.action}"`).toBe(true);
     }
   });
 
@@ -357,8 +360,7 @@ describe('human surface registry (INV-795)', () => {
 
     it('accepts a label a component shows through the English message catalogs (INV-3475)', () => {
       const entry = MUTATION_SURFACES.workClaimRelease as Extract<HumanSurface, { kind: 'web' }>;
-      const catalogs = new Map(englishCatalogs);
-      catalogs.set('i18n/locales/en/x.ts', "export const x = {\n  'x.release.why': 'Why release this claim',\n};\n");
+      const catalogs = new Map([['i18n/locales/en/x.ts', "export const x = {\n  'x.release.why': 'Why release this claim',\n};\n"]]);
       expect(englishMessageKeys('Why release this claim', catalogs)).toEqual(['x.release.why']);
       const files = new Map(web);
       files.set(entry.components[0]!, "export function ClaimControl() { return <p>{t('x.release.why')}</p>; }");
