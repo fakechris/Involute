@@ -1,3 +1,4 @@
+import { admin } from './admin';
 import { actor } from './actor';
 import { auth } from './auth';
 import { board } from './board';
@@ -28,4 +29,5 @@ export const en = {
   ...auth,
   ...shortcuts,
   ...settings,
+  ...admin,
 };
