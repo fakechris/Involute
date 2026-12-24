@@ -3,6 +3,7 @@ import { gql } from '@apollo/client';
 import { useMutation, useQuery } from '@apollo/client/react';
 import { useNavigate } from 'react-router-dom';
 
+import { useT } from '../i18n';
 import { formatNotificationType } from '../work/notification-labels';
 import { IcoBell } from './Icons';
 
@@ -63,6 +64,7 @@ export function NotificationsBell({ authenticated }: { authenticated: boolean })
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
+  const t = useT();
 
   useEffect(() => {
     if (!isOpen) return;
@@ -124,8 +126,8 @@ export function NotificationsBell({ authenticated }: { authenticated: boolean })
       <button
         type="button"
         className="app-shell__footer-settings"
-        title={unreadCount > 0 ? 'Activity · unread' : 'Activity'}
-        aria-label={unreadCount > 0 ? 'Activity, unread' : 'Activity'}
+        title={unreadCount > 0 ? t('activity.bell.titleUnread') : t('activity.page.title')}
+        aria-label={unreadCount > 0 ? t('activity.bell.labelUnread') : t('activity.page.title')}
         aria-haspopup="dialog"
         aria-expanded={isOpen}
         data-testid="notifications-bell"
@@ -137,9 +139,9 @@ export function NotificationsBell({ authenticated }: { authenticated: boolean })
       </button>
 
       {isOpen ? (
-        <div className="notif-bell__panel" role="dialog" aria-label="Activity" data-testid="notifications-panel">
+        <div className="notif-bell__panel" role="dialog" aria-label={t('activity.page.title')} data-testid="notifications-panel">
           <div className="notif-bell__panel-head">
-            <strong>Activity</strong>
+            <strong>{t('activity.page.title')}</strong>
             <button
               type="button"
               className="notif-bell__link"
@@ -148,7 +150,7 @@ export function NotificationsBell({ authenticated }: { authenticated: boolean })
                 navigate('/inbox');
               }}
             >
-              Open Activity
+              {t('activity.bell.open')}
             </button>
             {unreadCount > 0 ? (
               <button
@@ -160,14 +162,14 @@ export function NotificationsBell({ authenticated }: { authenticated: boolean })
                   });
                 }}
               >
-                Mark all read
+                {t('activity.page.markAllRead')}
               </button>
             ) : null}
           </div>
           {listQuery.loading && items.length === 0 ? (
-            <div className="notif-bell__empty">Loading…</div>
+            <div className="notif-bell__empty">{t('common.loading')}</div>
           ) : items.length === 0 ? (
-            <div className="notif-bell__empty">No activity yet. Decisions that wait for you are in Needs you.</div>
+            <div className="notif-bell__empty">{t('activity.bell.empty')}</div>
           ) : (
             <ul className="notif-bell__list">
               {items.map((item) => (

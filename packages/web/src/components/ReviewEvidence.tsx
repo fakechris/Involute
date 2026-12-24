@@ -5,6 +5,8 @@ import { mergeRequestUrl, resolveCodeHostIdentity } from '@lumenopen/involute-sh
 import { EVIDENCE_RETRACT_MUTATION } from '../work/queries';
 import type { WorkEvidenceSummary, WorkRunSummary } from '../work/types';
 import { InlineError } from './status';
+import { formatDateTime, useT, type PlainMessageKey } from '../i18n';
+import { failureText, refusal, type Failure } from '../lib/failure';
 
 /**
  * What a reviewer needs before accepting (INV-790): what each run was bound to
@@ -23,39 +25,44 @@ export function RunBinding({
   repositoryProvider?: string | null | undefined;
   repositoryHost?: string | null | undefined;
 }) {
+  const t = useT();
   const identity = run.repository
     ? resolveCodeHostIdentity({ repository: run.repository, repositoryProvider, repositoryHost })
     : null;
   const prUrl = identity && run.pullRequestNumber ? mergeRequestUrl(identity, run.pullRequestNumber) : null;
-  const prLabel = identity?.provider === 'gitlab' ? `MR !${run.pullRequestNumber}` : `PR #${run.pullRequestNumber}`;
+  const prLabel = identity && run.pullRequestNumber
+    ? identity.provider === 'gitlab'
+      ? t('review.binding.mr', { number: run.pullRequestNumber })
+      : t('review.binding.pr', { number: run.pullRequestNumber })
+    : null;
   const stale = Boolean(run.contractRevision && contractDigest && run.contractRevision !== contractDigest);
   return (
     <span className="review-binding">
-      {run.executionId ? <span className="mono">execution {run.executionId}</span> : null}
-      {run.executionRevokedAt ? <span>execution ended or superseded</span> : null}
+      {run.executionId ? <span className="mono">{t('review.binding.execution', { id: run.executionId })}</span> : null}
+      {run.executionRevokedAt ? <span>{t('review.binding.executionEnded')}</span> : null}
       {run.commitSha ? (
         <span className="mono" title={run.commitSha}>
-          commit {run.commitSha.slice(0, 7)}
+          {t('review.binding.commit', { sha: run.commitSha.slice(0, 7) })}
         </span>
       ) : run.noCommitReason ? (
         <span className="observation-card__meta" title={run.noCommitReason}>
-          No commit: {run.noCommitReason}
+          {t('review.binding.noCommit', { reason: run.noCommitReason })}
         </span>
       ) : (
-        <span className="observation-card__meta">no commit bound</span>
+        <span className="observation-card__meta">{t('review.binding.noCommitBound')}</span>
       )}
-      {prUrl ? (
+      {prUrl && prLabel ? (
         <a href={prUrl} target="_blank" rel="noreferrer">
           {prLabel}
         </a>
       ) : null}
       {run.contractRevision ? (
         stale ? (
-          <span className="review-binding__stale" title="The scope, constraints, repository or acceptance changed after this run started.">
-            contract changed since this run
+          <span className="review-binding__stale" title={t('review.binding.staleTitle')}>
+            {t('review.binding.stale')}
           </span>
         ) : (
-          <span className="observation-card__meta">current contract</span>
+          <span className="observation-card__meta">{t('review.binding.current')}</span>
         )
       ) : null}
     </span>
@@ -68,26 +75,36 @@ const STATUS_CLASS: Record<string, string> = {
   STALE: 'review-verification--warn',
 };
 
+const STATUS_MESSAGE: Record<string, PlainMessageKey> = {
+  VERIFIED: 'review.verification.verified',
+  FAILED: 'review.verification.failed',
+  STALE: 'review.verification.stale',
+};
+
 export function EvidenceVerificationStatus({ evidence }: { evidence: WorkEvidenceSummary }) {
+  const t = useT();
   // The server lists verifications newest first.
   const latest = (evidence.verifications ?? [])[0];
-  if (!latest) return <span className="observation-card__meta">not verified</span>;
+  if (!latest) return <span className="observation-card__meta">{t('review.verification.notVerified')}</span>;
+  const statusKey = STATUS_MESSAGE[latest.status];
+  const checked = t('review.verification.checked', { date: formatDateTime(latest.observedAt) });
   return (
     <span
       className={`review-verification ${STATUS_CLASS[latest.status] ?? ''}`}
-      title={`Checked ${new Date(latest.observedAt).toLocaleString()}${latest.failureCode ? ` — ${latest.failureCode}` : ''}`}
+      title={`${checked}${latest.failureCode ? ` — ${latest.failureCode}` : ''}`}
     >
-      {latest.status.toLowerCase()}
-      {latest.failureCode ? ` · ${latest.failureCode}` : ''} · checked {new Date(latest.observedAt).toLocaleString()}
+      {statusKey ? t(statusKey) : latest.status.toLowerCase()}
+      {latest.failureCode ? ` · ${latest.failureCode}` : ''} · {checked}
     </span>
   );
 }
 
 /** A person marks evidence as wrongly attached, with a reason (evidenceRetract, INV-598). */
 export function RetractEvidence({ evidence, onRetracted }: { evidence: WorkEvidenceSummary; onRetracted: () => void }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Failure | null>(null);
   const [runRetract, state] = useMutation<
     { evidenceRetract: { success: boolean; message?: string | null } },
     { input: { evidenceId: string; reason: string } }
@@ -96,8 +113,8 @@ export function RetractEvidence({ evidence, onRetracted }: { evidence: WorkEvide
   if (evidence.retractedAt) return null;
   if (!open) {
     return (
-      <button type="button" className="ui-action" aria-label={`Retract evidence ${evidence.url}`} onClick={() => setOpen(true)}>
-        Retract
+      <button type="button" className="ui-action" aria-label={`${t('review.retract.evidence')} ${evidence.url}`} onClick={() => setOpen(true)}>
+        {t('review.retract.action')}
       </button>
     );
   }
@@ -107,11 +124,11 @@ export function RetractEvidence({ evidence, onRetracted }: { evidence: WorkEvide
     try {
       const result = await runRetract({ variables: { input: { evidenceId: evidence.id, reason: reason.trim() } } });
       if (!result.data?.evidenceRetract.success) {
-        setError(result.data?.evidenceRetract.message ?? 'Could not retract this evidence.');
+        setError(refusal(result.data?.evidenceRetract.message, 'review.retract.failed'));
         return;
       }
     } catch {
-      setError('Could not retract this evidence.');
+      setError({ key: 'review.retract.failed' });
       return;
     }
     setOpen(false);
@@ -121,20 +138,20 @@ export function RetractEvidence({ evidence, onRetracted }: { evidence: WorkEvide
   return (
     <span className="review-retract">
       <input
-        aria-label={`Why retract ${evidence.url}`}
-        placeholder="Why is this evidence wrong?"
+        aria-label={t('review.retract.reasonLabel', { url: evidence.url })}
+        placeholder={t('review.retract.placeholder')}
         value={reason}
         onChange={(event) => setReason(event.target.value)}
       />
       <button type="button" className="ui-action ui-action--accent" disabled={!reason.trim() || state?.loading} onClick={() => void submit()}>
-        Confirm retract
+        {t('review.retract.confirm')}
       </button>
       <button type="button" className="ui-action" onClick={() => setOpen(false)}>
-        Cancel
+        {t('common.cancel')}
       </button>
       {error ? (
         <InlineError>
-          {error}
+          {failureText(error)}
         </InlineError>
       ) : null}
     </span>

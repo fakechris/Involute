@@ -17,6 +17,7 @@ export {
   templateFor,
   translate,
   translatePlural,
+  type CountPluralMessageKey,
   type MessageKey,
   type MessageParams,
   type PlainMessageKey,

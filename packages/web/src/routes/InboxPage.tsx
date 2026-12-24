@@ -20,50 +20,14 @@ import { Btn } from '../components/Primitives';
 import { ListRow } from '../components/list';
 import { PageBody, PageHeader } from '../components/layout';
 import { EmptyState, LoadingState, QueryErrorState, SegmentedControl } from '../components/status';
+import { formatCompactRelativeTime, useT } from '../i18n';
 import { formatNotificationType } from '../work/notification-labels';
+import { notificationSummary, resolutionText } from '../work/notification-text';
+
+export { resolutionText };
 import { WorkReferenceText } from '../components/WorkReference';
 
 type InboxFilter = 'all' | 'unread';
-
-function formatRelative(iso: string): string {
-  const ts = new Date(iso).getTime();
-  if (Number.isNaN(ts)) {
-    return '';
-  }
-
-  const diff = Date.now() - ts;
-  const minute = 60_000;
-  const hour = 60 * minute;
-  const day = 24 * hour;
-
-  if (diff < hour) {
-    return `${Math.max(1, Math.round(diff / minute))}m`;
-  }
-  if (diff < day) {
-    return `${Math.round(diff / hour)}h`;
-  }
-  if (diff < 7 * day) {
-    return `${Math.round(diff / day)}d`;
-  }
-  return `${Math.round(diff / (7 * day))}w`;
-}
-
-
-// A review decision in words, not its enum value.
-const DECISION_WORDS: Record<string, string> = { ACCEPTED: 'Accepted', REJECTED: 'Returned, no reason given' };
-
-function getPayloadSummary(payload: Record<string, unknown> | null): string | null {
-  if (!payload) return null;
-  if (Array.isArray(payload.items)) {
-    const identifiers = (payload.items as Array<{ identifier?: unknown }>).map((entry) => entry.identifier).filter((value): value is string => typeof value === 'string');
-    return `${identifiers.length} proposed: ${identifiers.slice(0, 5).join(', ')}${identifiers.length > 5 ? '…' : ''}`;
-  }
-  if (typeof payload.summary === 'string' && payload.summary) return payload.summary;
-  if (typeof payload.message === 'string' && payload.message) return payload.message;
-  if (typeof payload.reason === 'string' && payload.reason) return payload.reason;
-  if (typeof payload.decision === 'string' && payload.decision) return DECISION_WORDS[payload.decision] ?? `Decision: ${payload.decision.toLowerCase()}`;
-  return null;
-}
 
 export interface ActivityRow {
   item: NotificationRecordItem;
@@ -93,15 +57,8 @@ export function groupActivity(items: NotificationRecordItem[]): ActivityRow[] {
   return rows;
 }
 
-/** What became of a notification that asked for a decision. */
-export function resolutionText(item: NotificationRecordItem): string | null {
-  if (!item.actionable || !item.resolvedAt) return null;
-  const how = item.resolution ? item.resolution.charAt(0).toUpperCase() + item.resolution.slice(1) : 'Decided';
-  const who = item.resolvedBy?.name ?? item.resolvedBy?.email;
-  return who ? `${how} by ${who}` : how;
-}
-
 export function InboxPage() {
+  const t = useT();
   const navigate = useNavigate();
   const [filter, setFilter] = useState<InboxFilter>('all');
 
@@ -165,12 +122,12 @@ export function InboxPage() {
   };
 
   return (
-    <main className="inbox-page" aria-label="Activity">
+    <main className="inbox-page" aria-label={t('activity.page.title')}>
       <PageHeader
         icon={<IcoInbox size={14} />}
-        title="Activity"
+        title={t('activity.page.title')}
         /* No number here: what waits on you is counted once, in Needs you (INV-1093). */
-        hint={<Link className="inbox-page__todo-link" to="/todo">What needs you</Link>}
+        hint={<Link className="inbox-page__todo-link" to="/todo">{t('activity.page.whatNeedsYou')}</Link>}
         actions={
           <>
             {!error && unreadCount > 0 && (
@@ -180,17 +137,17 @@ export function InboxPage() {
                 disabled={markingAll}
                 onClick={() => void handleMarkAllRead()}
               >
-                Mark all read
+                {t('activity.page.markAllRead')}
               </Btn>
             )}
             <SegmentedControl
-              aria-label="Activity filter"
+              aria-label={t('activity.page.filterLabel')}
               semantics="tabs"
               value={filter}
               onChange={setFilter}
               options={[
-                { value: 'all', label: 'all' },
-                { value: 'unread', label: 'unread' },
+                { value: 'all', label: t('activity.page.filterAll') },
+                { value: 'unread', label: t('activity.page.filterUnread') },
               ]}
             />
           </>
@@ -199,16 +156,16 @@ export function InboxPage() {
 
       <PageBody width="full" padding="none">
         {loading && notifications.length === 0 ? (
-          <LoadingState>Loading activity…</LoadingState>
+          <LoadingState>{t('activity.page.loading')}</LoadingState>
         ) : error ? (
-          <QueryErrorState title="Could not load activity" onRetry={refetch} />
+          <QueryErrorState title={t('activity.page.loadFailed')} onRetry={refetch} />
         ) : notifications.length === 0 ? (
-          <EmptyState title={filter === 'unread' ? 'Nothing unread.' : 'No activity yet.'} />
+          <EmptyState title={filter === 'unread' ? t('activity.page.nothingUnread') : t('activity.page.noActivity')} />
         ) : (
           groupActivity(notifications).map(({ item, more }) => {
             const group = [item, ...more];
             const isUnread = group.some((entry) => !entry.readAt);
-            const summary = getPayloadSummary(item.payload);
+            const summary = notificationSummary(item);
             const resolved = resolutionText(item);
 
             return (
@@ -248,17 +205,17 @@ export function InboxPage() {
                           <span className="inbox-item__resolution">{resolved}</span>
                         ) : (
                           <Link className="inbox-item__ops-link" to="/todo" onClick={(event) => event.stopPropagation()}>
-                            Waiting on you · Needs you
+                            {t('activity.page.waitingOnYou')}
                           </Link>
                         )
                       ) : null}
                       {more.length > 0 ? (
-                        <span className="inbox-item__more">+{more.length} more on this item</span>
+                        <span className="inbox-item__more">{t.plural('activity.page.moreOnItem', more.length)}</span>
                       ) : null}
                       {!item.work ? <NotificationDetails payload={item.payload} /> : null}
                       {!item.work && OPS_SECTION[item.type] ? (
                         <Link className="inbox-item__ops-link" to={`/ops#${OPS_SECTION[item.type]}`} onClick={(event) => event.stopPropagation()}>
-                          Open in Ops
+                          {t('activity.page.openInOps')}
                         </Link>
                       ) : null}
                       {summary && (
@@ -269,13 +226,13 @@ export function InboxPage() {
                 }
                 trailing={
                   <>
-                    <span className="inbox-item__time">{formatRelative(item.createdAt)}</span>
+                    <span className="inbox-item__time">{formatCompactRelativeTime(item.createdAt)}</span>
                     {isUnread && (
                       <button
                         type="button"
                         className="inbox-item__mark-read"
-                        title="Mark as read"
-                        aria-label="Mark as read"
+                        title={t('activity.page.markAsRead')}
+                        aria-label={t('activity.page.markAsRead')}
                         onClick={(e) => handleMarkGroupRead(e, group)}
                       >
                         <IcoCheck size={12} />
@@ -308,13 +265,14 @@ const OPS_SECTION: Record<string, string> = {
  * nothing, so its details and links are shown in the row itself (INV-794).
  */
 function NotificationDetails({ payload }: { payload: Record<string, unknown> | null }) {
+  const t = useT();
   if (!payload) return null;
   const entries = Object.entries(payload).filter(
     ([key, value]) => key !== 'summary' && (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'),
   );
   if (entries.length === 0) return null;
   return (
-    <dl className="inbox-item__details" aria-label="Notification details" onClick={(event) => event.stopPropagation()}>
+    <dl className="inbox-item__details" aria-label={t('activity.page.detailsLabel')} onClick={(event) => event.stopPropagation()}>
       {entries.map(([key, value]) => {
         const text = String(value);
         return (

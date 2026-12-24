@@ -33,6 +33,7 @@ const UNTRANSLATED_ALLOWLIST = new Map<string, string>([
   ['common.appName', 'the product\'s name'],
   ['settings.agents.mcpPath', 'a path on the server'],
   ['settings.agents.form.emailPlaceholder', 'an example address'],
+  ['review.binding.pr', 'a pull request, as GitHub names it'],
 ]);
 
 /** A message's text in one language, for comparing: the `other` form of a plural. */

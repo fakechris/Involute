@@ -16,13 +16,16 @@ import { ProjectFilterCombobox, type AvailableProject } from '../components/Proj
 import { Badge, BulkActionBar, EmptyState, InlineError, LoadingState } from '../components/status';
 import { filtersToIql, useWorkFilters, WorkFilterBar } from '../components/WorkFilterBar';
 import { useListKeys } from '../components/useListKeys';
+import { kindLabel, priorityLabel, stateLabel, useT, type PlainMessageKey } from '../i18n';
 import { isForbiddenError } from '../lib/apollo';
+import { failureText, refusal, type Failure } from '../lib/failure';
 import { changeErrorMessage, readOnlyTeamMessage } from '../lib/load-errors';
 
 export const COMMIT_CANDIDATE_EVENT = 'involute:commit-candidate';
 /** H on a focused candidate in Needs you snoozes it for a week, the card's shortest Snooze (INV-1092). */
 export const SNOOZE_CANDIDATE_EVENT = 'involute:snooze-candidate';
 import { PlacementPicker } from '../components/PlacementPicker';
+import { commitBlockerText } from '../work/commit-blockers';
 import { placementProjects, type CreatePlacement } from '../work/placement';
 import { WorkReferenceText } from '../components/WorkReference';
 import { DialogFields, missingRequiredFields, type FieldValues } from '../components/DialogFields';
@@ -54,7 +57,7 @@ import type {
 import { Select } from '../components/controls';
 import { DialogShell } from '../components/DialogShell';
 
-const COMMIT_ERROR_MESSAGE = 'We could not commit this candidate. Check acceptance, owner, and revision.';
+const COMMIT_ERROR_MESSAGE: PlainMessageKey = 'candidates.card.commitFailed';
 
 export function commitUndoItem(
   candidate: CandidateWork,
@@ -71,7 +74,7 @@ export function commitUndoItem(
     revision,
   };
 }
-const REJECT_ERROR_MESSAGE = 'We could not reject this candidate. Please try again.';
+const REJECT_ERROR_MESSAGE: PlainMessageKey = 'candidates.card.declineFailed';
 
 export function humanUsers(users: WorkUserSummary[]): WorkUserSummary[] {
   return users.filter((user) => user.actorKind !== 'AGENT' && user.actorKind !== 'SERVICE');
@@ -104,18 +107,18 @@ function isSnoozed(candidate: CandidateWork): boolean {
 // states are commit targets; BACKLOG only survives commit when the candidate
 // was explicitly parked (initial_state=BACKLOG marker), otherwise commit
 // corrects it to Ready.
-function targetStateBadge(candidate: CandidateWork): { label: string; title: string } | null {
+function targetStateBadge(candidate: CandidateWork): { label: PlainMessageKey; title: PlainMessageKey } | null {
   const type = candidate.state?.type;
   if (type === 'REVIEW') {
-    return { label: 'Target: In Review', title: 'State after commit: In Review' };
+    return { label: 'candidates.card.target.review', title: 'candidates.card.targetState.review' };
   }
   if (type === 'STARTED') {
-    return { label: 'Target: In Progress', title: 'State after commit: In Progress' };
+    return { label: 'candidates.card.target.started', title: 'candidates.card.targetState.started' };
   }
   if (type === 'BACKLOG') {
     return candidate.source?.includes('initial_state=BACKLOG')
-      ? { label: 'Target: Backlog', title: 'State after commit: stays parked in Backlog' }
-      : { label: 'Target: Ready', title: 'State after commit: Ready (moved out of Backlog)' };
+      ? { label: 'candidates.card.target.backlog', title: 'candidates.card.targetState.backlog' }
+      : { label: 'candidates.card.target.ready', title: 'candidates.card.targetState.ready' };
   }
   return null;
 }
@@ -132,6 +135,7 @@ function CommitGlanceDialog({
   glance: CommitGlanceState;
   onClose: () => void;
 }) {
+  const t = useT();
   const teamKey = glance.committed[0]?.team.key ?? null;
   const groups = useMemo(() => {
     const byRepository = new Map<string | null, number>();
@@ -147,23 +151,23 @@ function CommitGlanceDialog({
   return (
     <DialogShell
       variant="modal"
-      ariaLabel="Batch commit summary"
-      backdropLabel="Close commit summary"
-      eyebrow="Involute"
-      title={`Committed ${successCount} work item${successCount === 1 ? '' : 's'}`}
+      ariaLabel={t('candidates.glance.label')}
+      backdropLabel={t('candidates.glance.close')}
+      eyebrow={t('common.appName')}
+      title={t.plural('candidates.glance.title', successCount)}
       onClose={onClose}
       footer={
         <Link className="ui-action ui-action--accent" to={`/?team=${teamKey ?? ''}`} onClick={onClose}>
-          View all on board
+          {t('candidates.glance.viewAll')}
         </Link>
       }
     >
       {glance.failCount > 0 ? (
-        <InlineError>{glance.failCount} failed — they remain in the queue.</InlineError>
+        <InlineError>{t('candidates.glance.failed', { count: glance.failCount })}</InlineError>
       ) : null}
       <ul className="commit-glance__list">
         {groups.map(([repository, count]) => {
-          const shortName = repository ? repository.split('/').pop() || repository : 'No project';
+          const shortName = repository ? repository.split('/').pop() || repository : t('project.none');
           const target = repository
             ? `/?team=${teamKey ?? ''}&project=${encodeURIComponent(repository)}`
             : `/?team=${teamKey ?? ''}&project=__none__`;
@@ -226,6 +230,7 @@ function ParentField({
   value: string;
   onChange: (parentId: string) => void;
 }) {
+  const t = useT();
   const missing = needsParent(candidate);
   const { data, loading } = useQuery<PlacementOptionsQueryData, { repository: string }>(PLACEMENT_OPTIONS_QUERY, {
     variables: { repository: candidate.repository ?? '' },
@@ -236,10 +241,10 @@ function ParentField({
   if (candidate.parent) {
     return (
       <p className="observation-field observation-parent">
-        <span>Parent</span>
+        <span>{t('issue.field.parent')}</span>
         <span>
           <span className="mono">{candidate.parent.identifier}</span> {candidate.parent.title}{' '}
-          <span className="observation-card__meta">{candidate.parent.kind}</span>
+          <span className="observation-card__meta">{kindLabel(candidate.parent.kind)}</span>
         </span>
       </p>
     );
@@ -255,18 +260,18 @@ function ParentField({
     .sort((left, right) => legal.indexOf(left.kind) - legal.indexOf(right.kind) || left.identifier.localeCompare(right.identifier, undefined, { numeric: true }));
   return (
     <label className="observation-field observation-parent observation-parent--missing">
-      <span>Parent (required to commit)</span>
+      <span>{t('candidates.card.parentRequired')}</span>
       <Select
         size="sm"
-        aria-label={`Parent for ${candidate.identifier}`}
+        aria-label={t('candidates.card.parentFor', { identifier: candidate.identifier })}
         value={value}
         onChange={(event) => onChange(event.target.value)}
         disabled={loading}
       >
-        <option value="">{loading ? 'Loading…' : options.length ? 'Choose where this belongs' : 'No committed container in this repository'}</option>
+        <option value="">{loading ? t('common.loading') : options.length ? t('candidates.card.parent.choose') : t('candidates.card.parent.noneInRepository')}</option>
         {options.map((option) => (
           <option key={option.id} value={option.id}>
-            {option.kind === 'PROJECT' && candidate.kind === 'ISSUE' ? `No milestone (${option.identifier})` : `${option.identifier} — ${option.title}`}
+            {option.kind === 'PROJECT' && candidate.kind === 'ISSUE' ? t('candidates.card.parent.noMilestone', { identifier: option.identifier }) : `${option.identifier} — ${option.title}`}
           </option>
         ))}
       </Select>
@@ -280,6 +285,7 @@ function isBugCandidate(candidate: CandidateWork): boolean {
 
 /** Rejected work with why, and "Restore to candidate" with a reason (INV-792). */
 function RejectedWorkList({ teamKey }: { teamKey: string | null }) {
+  const t = useT();
   const { data, loading, error, refetch } = useQuery<
     { issues: { nodes: Array<{ id: string; identifier: string; title: string; kind: WorkKind; repository?: string | null; updatedAt: string; rejectionReason?: string | null }> } },
     { filter: Record<string, unknown> }
@@ -287,13 +293,13 @@ function RejectedWorkList({ teamKey }: { teamKey: string | null }) {
     variables: { filter: { commitmentStatus: 'REJECTED', ...(teamKey ? { team: { key: { eq: teamKey } } } : {}) } },
   });
   const items = data?.issues.nodes ?? [];
-  if (error) return <InlineError>Could not load rejected work.</InlineError>;
-  if (loading && items.length === 0) return <LoadingState>Loading rejected work…</LoadingState>;
+  if (error) return <InlineError>{t('candidates.rejected.loadFailed')}</InlineError>;
+  if (loading && items.length === 0) return <LoadingState>{t('candidates.rejected.loading')}</LoadingState>;
   if (items.length === 0) {
-    return <EmptyState title="No rejected work" body="Rejected candidates appear here, with the reason, so a wrong call can be undone." />;
+    return <EmptyState title={t('candidates.rejected.emptyTitle')} body={t('candidates.rejected.emptyBody')} />;
   }
   return (
-    <div className="observation-list" role="list" aria-label="Rejected work">
+    <div className="observation-list" role="list" aria-label={t('candidates.rejected.listLabel')}>
       {items.map((item) => (
         <RejectedWorkRow key={item.id} item={item} onRestored={() => void refetch()} />
       ))}
@@ -308,8 +314,9 @@ function RejectedWorkRow({
   item: { id: string; identifier: string; title: string; repository?: string | null; rejectionReason?: string | null };
   onRestored: () => void;
 }) {
+  const t = useT();
   const [reason, setReason] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Failure | null>(null);
   const [runRestore, state] = useMutation<{ workRestore: { success: boolean; message?: string | null } }, { id: string; reason: string }>(
     WORK_RESTORE_MUTATION,
   );
@@ -318,31 +325,31 @@ function RejectedWorkRow({
     try {
       const result = await runRestore({ variables: { id: item.id, reason: reason.trim() } });
       if (!result.data?.workRestore.success) {
-        setError(result.data?.workRestore.message ?? 'Could not restore this work.');
+        setError(refusal(result.data?.workRestore.message, 'candidates.rejected.restoreFailed'));
         return;
       }
       onRestored();
     } catch {
-      setError('Could not restore this work.');
+      setError({ key: 'candidates.rejected.restoreFailed' });
     }
   }
   return (
-    <article className="observation-card" role="listitem" aria-label={`${item.identifier} rejected`}>
+    <article className="observation-card" role="listitem" aria-label={t('candidates.rejected.itemLabel', { identifier: item.identifier })}>
       <header className="observation-card__header">
         <span className="observation-card__id">{item.identifier}</span>
-        <Badge tone="danger">rejected</Badge>
+        <Badge tone="danger">{t('candidates.rejected.badge')}</Badge>
         {item.repository ? <span className="observation-card__meta">{item.repository}</span> : null}
       </header>
       <h2 className="observation-card__title">{item.title}</h2>
-      <p className="observation-card__body">Why: {item.rejectionReason ?? 'no reason recorded'}</p>
+      <p className="observation-card__body">{t('candidates.rejected.why', { reason: item.rejectionReason ?? t('candidates.rejected.noReason') })}</p>
       <label className="observation-field">
-        <span>Reason to restore</span>
-        <input aria-label={`Reason to restore ${item.identifier}`} value={reason} onChange={(event) => setReason(event.target.value)} />
+        <span>{t('candidates.rejected.restoreReason')}</span>
+        <input aria-label={t('candidates.rejected.restoreReasonFor', { identifier: item.identifier })} value={reason} onChange={(event) => setReason(event.target.value)} />
       </label>
-      {error ? <InlineError>{error}</InlineError> : null}
+      {error ? <InlineError>{failureText(error)}</InlineError> : null}
       <div className="observation-card__actions">
         <Btn variant="accent" disabled={!reason.trim() || Boolean(state?.loading)} onClick={() => void restore()}>
-          Restore to candidate
+          {t('candidates.rejected.restore')}
         </Btn>
       </div>
     </article>
@@ -350,14 +357,15 @@ function RejectedWorkRow({
 }
 
 function UnscopedParentField({ candidate, onChange }: { candidate: CandidateWork; onChange: (parentId: string) => void }) {
+  const t = useT();
   const teamKey = readStoredTeamKey();
   const [placement, setPlacement] = useState<CreatePlacement | null>(null);
   const { data } = useQuery<GraphProjectsQueryData>(GRAPH_PROJECTS_QUERY, {
     variables: teamKey ? { teamFilter: { key: { eq: teamKey } } } : {},
   });
   return (
-    <div className="observation-field observation-parent observation-parent--missing" aria-label={`Parent for ${candidate.identifier}`}>
-      <span>Parent (required to commit)</span>
+    <div className="observation-field observation-parent observation-parent--missing" aria-label={t('candidates.card.parentFor', { identifier: candidate.identifier })}>
+      <span>{t('candidates.card.parentRequired')}</span>
       <PlacementPicker
         projects={placementProjects(data?.projectSummary)}
         value={placement}
@@ -401,6 +409,7 @@ export function CandidateCard({
   onRefresh: () => void;
   onPriorityChange?: (priority: number) => void;
 }) {
+  const t = useT();
   const navigate = useNavigate();
   const readOnly = candidate.viewerCanWrite === false;
   // Linking a duplicate changes both items, so only work the viewer may change is offered.
@@ -419,7 +428,7 @@ export function CandidateCard({
   const [reason, setReason] = useState('');
   // Rejecting says why first (INV-1118): a resolution, then the reason.
   const [resolution, setResolution] = useState<WorkResolution | ''>('');
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Failure | null>(null);
   const [pendingAction, setPendingAction] = useState<'commit' | 'reject' | 'snooze' | 'duplicate' | null>(null);
   const [duplicateOfId, setDuplicateOfId] = useState('');
   const [parentChoice, setParentChoice] = useState('');
@@ -438,7 +447,7 @@ export function CandidateCard({
     ...Object.keys(candidate.attributes ?? {}).filter((key) => !(key in fieldValues)).map((key) => [key, null]),
   ]);
   const needsReason = isBug && !reason.trim();
-  const rejectBlockedReason = !resolution ? 'Choose a resolution first: why is it closed?' : needsReason ? 'Say why this bug will not be fixed.' : null;
+  const rejectBlockedReason = !resolution ? t('candidates.card.rejectNeedResolution') : needsReason ? t('candidates.card.rejectNeedReason') : null;
   const [runCommit] = useMutation<WorkCommitMutationData, WorkCommitMutationVariables>(WORK_COMMIT_MUTATION);
   const [runReject] = useMutation<WorkRejectMutationData, WorkRejectMutationVariables>(WORK_REJECT_MUTATION);
   const [runSnooze] = useMutation<SnoozeMutationData, SnoozeMutationVariables>(ISSUE_SNOOZE_MUTATION);
@@ -462,7 +471,7 @@ export function CandidateCard({
         },
       });
       if (!result.data?.issueUpdate.success) {
-        setError('We could not snooze this candidate. Please try again.');
+        setError({ key: 'candidates.card.snoozeFailed' });
         return;
       }
       // Snoozing is one undo entry like any other field edit (INV-839).
@@ -474,13 +483,13 @@ export function CandidateCard({
           after: { snoozedUntil: written.snoozedUntil ?? null },
           before: { snoozedUntil: candidate.snoozedUntil ?? null },
           revision: written.revision,
-          summary: days === null ? 'unsnoozed' : 'snoozed',
-          reverseSummary: days === null ? 'snoozed' : 'unsnoozed',
+          summary: days === null ? t('candidates.card.undo.unsnoozed') : t('candidates.card.undo.snoozed'),
+          reverseSummary: days === null ? t('candidates.card.undo.snoozed') : t('candidates.card.undo.unsnoozed'),
         }]);
       }
       onRefresh();
     } catch (err) {
-      setError(changeErrorMessage(err, 'We could not snooze this candidate. Please try again.'));
+      setError({ text: changeErrorMessage(err, t('candidates.card.snoozeFailed')) });
     } finally {
       setPendingAction(null);
     }
@@ -492,12 +501,12 @@ export function CandidateCard({
     try {
       const result = await runLink({ variables: { fromId: identifier, toId: candidate.id, type: 'BLOCKS' } });
       if (!result.data?.workLink.success) {
-        setError(`We could not record ${identifier} as a blocker.`);
+        setError({ text: t('candidates.card.blockerFailed', { identifier }) });
         return;
       }
       onRefresh();
     } catch {
-      setError(`We could not record ${identifier} as a blocker.`);
+      setError({ text: t('candidates.card.blockerFailed', { identifier }) });
     } finally {
       setPendingAction(null);
     }
@@ -512,12 +521,12 @@ export function CandidateCard({
         variables: { fromId: candidate.id, toId: duplicateOfId, type: 'DUPLICATE_OF' },
       });
       if (!result.data?.workLink.success) {
-        setError('We could not mark this candidate as a duplicate. Please try again.');
+        setError({ key: 'candidates.card.duplicateFailed' });
         return;
       }
       onRefresh();
     } catch {
-      setError('We could not mark this candidate as a duplicate. Please try again.');
+      setError({ key: 'candidates.card.duplicateFailed' });
     } finally {
       setPendingAction(null);
     }
@@ -567,7 +576,7 @@ export function CandidateCard({
 
       const committedIssue = result.data?.workCommit.issue;
       if (!result.data?.workCommit.success || !committedIssue) {
-        setError(result.data?.workCommit.message || COMMIT_ERROR_MESSAGE);
+        setError(refusal(result.data?.workCommit.message, COMMIT_ERROR_MESSAGE));
         return;
       }
 
@@ -582,7 +591,7 @@ export function CandidateCard({
       }
       onCommitted();
     } catch (err) {
-      setError(changeErrorMessage(err, COMMIT_ERROR_MESSAGE));
+      setError({ text: changeErrorMessage(err, t(COMMIT_ERROR_MESSAGE)) });
     } finally {
       setPendingAction(null);
     }
@@ -605,13 +614,13 @@ export function CandidateCard({
       });
 
       if (!result.data?.workReject.success || !result.data.workReject.issue) {
-        setError(result.data?.workReject.message || REJECT_ERROR_MESSAGE);
+        setError(refusal(result.data?.workReject.message, REJECT_ERROR_MESSAGE));
         return;
       }
 
       onRejected();
     } catch (err) {
-      setError(changeErrorMessage(err, REJECT_ERROR_MESSAGE));
+      setError({ text: changeErrorMessage(err, t(REJECT_ERROR_MESSAGE)) });
     } finally {
       setPendingAction(null);
     }
@@ -622,12 +631,12 @@ export function CandidateCard({
       className={`observation-card${isSelected ? ' observation-card--selected' : ''}${needsAttention ? ' observation-card--attention' : ''}${focused ? ' observation-card--focused' : ''}`}
       data-list-key-id={candidate.id}
       aria-current={focused ? 'true' : undefined}
-      aria-label={`${candidate.identifier} candidate`}
+      aria-label={t('candidates.card.label', { identifier: candidate.identifier })}
       id={`candidate-${candidate.id}`}
     >
       <header className="observation-card__header">
         {onToggleSelect && !readOnly ? (
-          <label className="candidates-select-checkbox" title={`Select ${candidate.identifier}`}>
+          <label className="candidates-select-checkbox" title={t('board.card.select', { identifier: candidate.identifier })}>
             <input
               type="checkbox"
               checked={isSelected ?? false}
@@ -642,27 +651,27 @@ export function CandidateCard({
         >
           {candidate.identifier}
         </button>
-        <Badge tone="accent">{snoozed ? 'snoozed candidate' : 'candidate'}</Badge>
+        <Badge tone="accent">{snoozed ? t('candidates.card.snoozedBadge') : t('candidates.card.badge')}</Badge>
         {!acceptance.trim() ? (
-          <Badge tone="danger" title="Committing needs acceptance criteria; fill the Acceptance box on this card.">
-            Needs acceptance
+          <Badge tone="danger" title={t('candidates.card.needsAcceptance.title')}>
+            {t('candidates.card.needsAcceptance')}
           </Badge>
         ) : null}
         {missingParent && !parentChoice ? (
-          <Badge tone="danger" title="Committing needs a parent; choose where it belongs on this card.">
-            Needs a parent
+          <Badge tone="danger" title={t('candidates.card.needsParent.title')}>
+            {t('candidates.card.needsParent')}
           </Badge>
         ) : null}
         {missingFields.length > 0 ? (
-          <Badge tone="danger" title={`Committing needs the required fields: ${missingFields.join(', ')}.`}>
-            Needs fields
+          <Badge tone="danger" title={t('candidates.card.needsFields.title', { fields: missingFields.join(', ') })}>
+            {t('candidates.card.needsFields')}
           </Badge>
         ) : null}
         {(() => {
           const badge = targetStateBadge(candidate);
           return badge ? (
-            <Badge tone="accent" title={badge.title}>
-              {badge.label}
+            <Badge tone="accent" title={t(badge.title)}>
+              {t(badge.label)}
             </Badge>
           ) : null;
         })()}
@@ -670,11 +679,11 @@ export function CandidateCard({
         {candidate.repository ? (
           <span className="observation-card__meta observation-card__repo">{candidate.repository}</span>
         ) : null}
-        <span className="observation-card__meta">rev {candidate.revision}</span>
+        <span className="observation-card__meta">{t('review.page.revision', { revision: candidate.revision })}</span>
       </header>
       <h2 className="observation-card__title">{candidate.title}</h2>
       {/* Before the description, so a collapsed card still shows them (INV-2489). */}
-      <AttachmentChips files={candidate.attachments ?? []} label={`Files on ${candidate.identifier}`} />
+      <AttachmentChips files={candidate.attachments ?? []} label={t('candidates.card.files', { identifier: candidate.identifier })} />
       {candidate.description ? <MarkdownRenderer content={candidate.description} clamp={6} size="sm" className="observation-card__body" /> : null}
       <TriageSuggestions key={`${candidate.id}:${candidate.revision}`} workId={candidate.id} />
       {/* A team Viewer reads the card but cannot commit or decline it (INV-2159). */}
@@ -682,16 +691,16 @@ export function CandidateCard({
         <div className="observation-contract observation-contract--edit">
           {(
             [
-              ['outcome', 'Outcome'],
-              ['scope', 'Scope'],
-              ['constraints', 'Constraints'],
-              ['verification', 'Verification'],
+              ['outcome', 'issue.contract.outcome'],
+              ['scope', 'issue.contract.scope'],
+              ['constraints', 'issue.contract.constraints'],
+              ['verification', 'issue.contract.verification'],
             ] as const
           ).map(([field, label]) => (
             <label key={field} className="observation-field">
-              <span>{label}</span>
+              <span>{t(label)}</span>
               <textarea
-                aria-label={`${label} for ${candidate.identifier}`}
+                aria-label={t('candidates.card.fieldFor', { field: t(label), identifier: candidate.identifier })}
                 value={contract[field]}
                 rows={2}
                 onChange={(event) => setContract((current) => ({ ...current, [field]: event.target.value }))}
@@ -700,10 +709,10 @@ export function CandidateCard({
           ))}
         </div>
         <label className="observation-field">
-          <span>Acceptance</span>
+          <span>{t('issue.contract.acceptance')}</span>
           <textarea
             id={`acceptance-${candidate.id}`}
-            aria-label={`Acceptance for ${candidate.identifier}`}
+            aria-label={t('candidates.card.fieldFor', { field: t('issue.contract.acceptance'), identifier: candidate.identifier })}
             value={acceptance}
             onChange={(event) => setAcceptance(event.target.value)}
             rows={3}
@@ -711,31 +720,31 @@ export function CandidateCard({
         </label>
         {startStates.length > 0 ? (
           <label className="observation-field">
-            <span>Starts in</span>
+            <span>{t('candidates.card.startsIn')}</span>
             <Select
               size="sm"
-              aria-label={`Starting state for ${candidate.identifier}`}
+              aria-label={t('candidates.card.startingStateFor', { identifier: candidate.identifier })}
               value={targetStateId}
               onChange={(event) => setTargetStateId(event.target.value)}
             >
-              <option value="">Default (as proposed, or Ready)</option>
+              <option value="">{t('candidates.card.defaultState')}</option>
               {startStates.map((state) => (
                 <option key={state.id} value={state.id}>
-                  {state.name}
+                  {stateLabel(state)}
                 </option>
               ))}
             </Select>
           </label>
         ) : null}
         <label className="observation-field">
-          <span>Human owner</span>
+          <span>{t('candidates.card.owner')}</span>
           <Select
             size="sm"
-            aria-label={`Owner for ${candidate.identifier}`}
+            aria-label={t('candidates.card.ownerFor', { identifier: candidate.identifier })}
             value={assigneeId}
             onChange={(event) => setAssigneeId(event.target.value)}
           >
-            <option value="">Select owner</option>
+            <option value="">{t('candidates.card.selectOwner')}</option>
             {humans.map((user) => (
               <option key={user.id} value={user.id}>
                 {user.name ?? user.email ?? user.id}
@@ -747,10 +756,10 @@ export function CandidateCard({
         <DialogFields definitions={fieldDefinitions} values={fieldValues} onChange={setFieldValues} disabled={pendingAction !== null} />
         {isBug ? (
           <label className="observation-field">
-            <span>Priority (sets the SLA)</span>
+            <span>{t('candidates.card.priority')}</span>
             <Select
               size="sm"
-              aria-label={`Priority for ${candidate.identifier}`}
+              aria-label={t('candidates.card.priorityFor', { identifier: candidate.identifier })}
               value={priority}
               onChange={(event) => {
                 const next = Number(event.target.value);
@@ -759,51 +768,51 @@ export function CandidateCard({
               }}
             >
               <option value={0} disabled>
-                Choose a priority
+                {t('candidates.card.choosePriority')}
               </option>
-              <option value={1}>Urgent — 24h</option>
-              <option value={2}>High — 48h</option>
-              <option value={3}>Medium — 7 days</option>
-              <option value={4}>Low — 7 days</option>
+              <option value={1}>{t('candidates.card.slaHours', { priority: priorityLabel(1), hours: 24 })}</option>
+              <option value={2}>{t('candidates.card.slaHours', { priority: priorityLabel(2), hours: 48 })}</option>
+              <option value={3}>{t('candidates.card.slaDays', { priority: priorityLabel(3), days: 7 })}</option>
+              <option value={4}>{t('candidates.card.slaDays', { priority: priorityLabel(4), days: 7 })}</option>
             </Select>
           </label>
         ) : null}
         {(candidate.dependencyHints ?? []).length > 0 ? (
-          <div className="observation-dependency-hint" role="note" aria-label={`Dependency hints for ${candidate.identifier}`}>
-            <span>Reads like it depends on</span>
+          <div className="observation-dependency-hint" role="note" aria-label={t('candidates.card.dependencyHintsFor', { identifier: candidate.identifier })}>
+            <span>{t('candidates.card.readsLikeDepends')}</span>
             {(candidate.dependencyHints ?? []).map((identifier) => (
               <Btn
                 key={identifier}
                 variant="subtle"
                 disabled={pendingAction !== null}
-                title={`Link: ${identifier} blocks ${candidate.identifier}`}
+                title={t('candidates.card.linkBlocker', { identifier, candidate: candidate.identifier })}
                 onClick={() => void handleRecordBlocker(identifier)}
               >
-                {identifier} blocks this
+                {t('candidates.card.blocksThis', { identifier })}
               </Btn>
             ))}
-            <span className="observation-card__meta">Not linked as blocking yet. Link it if this item must wait.</span>
+            <span className="observation-card__meta">{t('candidates.card.notLinkedYet')}</span>
           </div>
         ) : null}
         <label className="observation-field">
-          <span>Resolution</span>
-          <ResolutionSelect ariaLabel={`Resolution for ${candidate.identifier}`} value={resolution} onChange={setResolution} />
+          <span>{t('close.resolution')}</span>
+          <ResolutionSelect ariaLabel={t('candidates.card.resolutionFor', { identifier: candidate.identifier })} value={resolution} onChange={setResolution} />
         </label>
         <label className="observation-field">
-          <span>Reject reason</span>
+          <span>{t('candidates.card.declineReason')}</span>
           <input
-            aria-label={`Decline reason for ${candidate.identifier}`}
+            aria-label={t('candidates.card.declineReasonFor', { identifier: candidate.identifier })}
             value={reason}
             onChange={(event) => setReason(event.target.value)}
-            placeholder={isBug ? 'Required to decline a bug' : 'Optional'}
+            placeholder={isBug ? t('candidates.card.declineBugReason') : t('candidates.card.optional')}
           />
         </label>
       </fieldset>
       {readOnly ? <p className="page-note page-note--wrap" role="note">{readOnlyTeamMessage()}</p> : null}
       {unfixable.map((blocker) => (
-        <InlineError key={blocker.code}>{blocker.message}</InlineError>
+        <InlineError key={blocker.code}>{commitBlockerText(blocker)}</InlineError>
       ))}
-      {error ? <InlineError>{error}</InlineError> : null}
+      {error ? <InlineError>{failureText(error)}</InlineError> : null}
       <div className="observation-card__actions">
         {(() => {
           const blocked = readOnly || pendingAction !== null || snoozed || (missingParent && !parentChoice) || needsPriority || missingFields.length > 0 || unfixable.length > 0;
@@ -821,17 +830,17 @@ export function CandidateCard({
           icon={<IcoCheck size={12} />}
           disabled={readOnly || pendingAction !== null || snoozed || (missingParent && !parentChoice) || needsPriority || missingFields.length > 0 || unfixable.length > 0}
           {...(unfixable.length
-            ? { title: unfixable[0]!.message }
+            ? { title: commitBlockerText(unfixable[0]!) }
             : missingParent && !parentChoice
-            ? { title: 'Choose a parent first: committed work must belong somewhere.' }
+            ? { title: t('candidates.card.commitNeedParent') }
             : needsPriority
-              ? { title: 'Choose a priority first: it sets the bug SLA.' }
+              ? { title: t('candidates.card.commitNeedPriority') }
               : missingFields.length
-                ? { title: `Fill the required fields first: ${missingFields.join(', ')}.` }
+                ? { title: t('candidates.card.commitNeedFields', { fields: missingFields.join(', ') }) }
                 : {})}
           onClick={() => void handleCommit()}
         >
-          {pendingAction === 'commit' ? 'Committing…' : 'Commit'}
+          {pendingAction === 'commit' ? t('candidates.card.committing') : t('candidates.card.commit')}
         </Btn>
         <Btn
           variant="danger"
@@ -840,36 +849,36 @@ export function CandidateCard({
           {...(rejectBlockedReason ? { title: rejectBlockedReason } : {})}
           onClick={() => void handleReject()}
         >
-          {pendingAction === 'reject' ? 'Declining…' : 'Decline'}
+          {pendingAction === 'reject' ? t('candidates.card.declining') : t('candidates.card.decline')}
         </Btn>
         {snoozed ? (
           <Btn variant="ghost" disabled={readOnly || pendingAction !== null} onClick={() => void handleSnooze(null)}>
-            Wake now
+            {t('candidates.card.wake')}
           </Btn>
         ) : (
           <>
             <Btn variant="ghost" disabled={readOnly || pendingAction !== null} onClick={() => void handleSnooze(7)}>
-              Snooze 7d
+              {t('candidates.card.snooze7')}
             </Btn>
             <Btn variant="ghost" disabled={readOnly || pendingAction !== null} onClick={() => void handleSnooze(30)}>
-              Snooze 30d
+              {t('candidates.card.snooze30')}
             </Btn>
           </>
         )}
         <Btn variant="ghost" onClick={() => navigate(`/work/${candidate.id}`)}>
-          Open context
+          {t('review.page.openContext')}
         </Btn>
       </div>
       {!snoozed && !readOnly && duplicateTargets.length > 0 ? (
         <label className="observation-field observation-field--inline">
-          <span>Mark duplicate of</span>
+          <span>{t('candidates.card.markDuplicate')}</span>
           <Select
             size="sm"
-            aria-label={`Mark ${candidate.identifier} as duplicate of`}
+            aria-label={t('candidates.card.markDuplicateFor', { identifier: candidate.identifier })}
             value={duplicateOfId}
             onChange={(event) => setDuplicateOfId(event.target.value)}
           >
-            <option value="">Select work</option>
+            <option value="">{t('candidates.card.selectWork')}</option>
             {duplicateTargets.map((other) => (
               <option key={other.id} value={other.id}>
                 {other.identifier} — {other.title}
@@ -881,7 +890,7 @@ export function CandidateCard({
             disabled={!duplicateOfId || pendingAction !== null}
             onClick={() => void handleMarkDuplicate()}
           >
-            {pendingAction === 'duplicate' ? 'Linking…' : 'Link duplicate'}
+            {pendingAction === 'duplicate' ? t('candidates.card.linking') : t('candidates.card.linkDuplicate')}
           </Btn>
         </label>
       ) : null}
@@ -890,6 +899,7 @@ export function CandidateCard({
 }
 
 export function CandidatesPage() {
+  const t = useT();
   const navigate = useNavigate();
   const teamKey = readStoredTeamKey();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -1132,8 +1142,8 @@ export function CandidatesPage() {
     if (selectedIds.length === 0 || isBulkProcessing) return;
     if (selectedBugsNeedingPriority.length > 0) {
       setBulkError(
-        `Committed 0, failed ${selectedBugsNeedingPriority.length}. ${selectedBugsNeedingPriority
-          .map((c) => `${c.identifier}: Committing a bug needs a priority (Urgent, High, Medium or Low): it sets the SLA.`)
+        `${t('candidates.batch.result', { committed: 0, failed: selectedBugsNeedingPriority.length })} ${selectedBugsNeedingPriority
+          .map((c) => t('candidates.batch.item', { identifier: c.identifier, reason: t('candidates.blocker.bugPriority') }))
           .join(' · ')}`,
       );
       return;
@@ -1145,9 +1155,9 @@ export function CandidatesPage() {
     if (selectedNeedingAcceptance.length > 0) {
       setAcceptanceMissing(selectedNeedingAcceptance);
       setBulkError(
-        `Committed 0, failed ${selectedNeedingAcceptance.length}: ${selectedNeedingAcceptance
-          .map((c) => `${c.identifier} needs acceptance criteria`)
-          .join(' · ')}. Fill the Acceptance box on the card below, then Commit there or batch again.`,
+        `${t('candidates.batch.resultColon', { committed: 0, failed: selectedNeedingAcceptance.length })} ${selectedNeedingAcceptance
+          .map((c) => t('candidates.batch.needsAcceptance', { identifier: c.identifier }))
+          .join(' · ')}. ${t('candidates.batch.fillAcceptance')}`,
       );
       focusAcceptance(selectedNeedingAcceptance[0]!);
       return;
@@ -1157,13 +1167,13 @@ export function CandidatesPage() {
     // here and say which, instead of committing some and failing the rest.
     const selectedBlocked = candidates
       .filter((c) => selectedIds.includes(c.id))
-      .flatMap((c) => batchCommitBlockers(c).map((blocker) => ({ identifier: c.identifier, message: blocker.message })));
+      .flatMap((c) => batchCommitBlockers(c).map((blocker) => ({ identifier: c.identifier, message: commitBlockerText(blocker) })));
     if (selectedBlocked.length > 0) {
       const count = new Set(selectedBlocked.map((item) => item.identifier)).size;
       setBulkError(
-        `Nothing committed: ${count} selected ${count === 1 ? 'item needs' : 'items need'} attention first. ${selectedBlocked
-          .map((item) => `${item.identifier}: ${item.message}`)
-          .join(' · ')} Fix ${count === 1 ? 'it' : 'them'} on the card, or clear ${count === 1 ? 'it' : 'them'} from the selection.`,
+        `${t.plural('candidates.batch.nothingCommitted', count)} ${selectedBlocked
+          .map((item) => t('candidates.batch.item', { identifier: item.identifier, reason: item.message }))
+          .join(' · ')} ${t.plural('candidates.batch.fixOnCard', count)}`,
       );
       return;
     }
@@ -1213,11 +1223,11 @@ export function CandidatesPage() {
           }
         } else {
           failCount++;
-          failures.push({ identifier: candidate.identifier, reason: result.data?.workCommit.message ?? 'refused' });
+          failures.push({ identifier: candidate.identifier, reason: result.data?.workCommit.message ?? t('candidates.batch.refused') });
         }
       } catch (err) {
         failCount++;
-        failures.push({ identifier: candidate.identifier, reason: isForbiddenError(err) ? readOnlyTeamMessage() : err instanceof Error ? err.message : 'failed' });
+        failures.push({ identifier: candidate.identifier, reason: isForbiddenError(err) ? readOnlyTeamMessage() : err instanceof Error ? err.message : t('candidates.batch.failed') });
       }
       setBulkProgress({ done: i + 1, total: toCommit.length });
     }
@@ -1226,7 +1236,7 @@ export function CandidatesPage() {
     setBulkAction(null);
     setSelectedIds([]);
     if (failCount > 0) {
-      setBulkError(`Committed ${successCount}, failed ${failCount}. ${summarizeFailures(failures)}`);
+      setBulkError(`${t('candidates.batch.result', { committed: successCount, failed: failCount })} ${summarizeFailures(failures)}`);
     }
     if (successCount > 0) {
       recordCommitGesture(undoItems);
@@ -1257,15 +1267,15 @@ export function CandidatesPage() {
             input: {
               expectedRevision: candidate.revision,
               resolution: bulkResolution,
-              reason: 'Declined in a batch',
+              reason: t('candidates.batch.declinedReason'),
             },
           },
         });
-        if (result?.data && !result.data.workReject.success) throw new Error(result.data.workReject.message ?? 'refused');
+        if (result?.data && !result.data.workReject.success) throw new Error(result.data.workReject.message ?? t('candidates.batch.refused'));
         successCount++;
       } catch (err) {
         failCount++;
-        rejectFailures.push({ identifier: candidate.identifier, reason: isForbiddenError(err) ? readOnlyTeamMessage() : err instanceof Error ? err.message : 'failed' });
+        rejectFailures.push({ identifier: candidate.identifier, reason: isForbiddenError(err) ? readOnlyTeamMessage() : err instanceof Error ? err.message : t('candidates.batch.failed') });
       }
       setBulkProgress({ done: i + 1, total: toReject.length });
     }
@@ -1274,7 +1284,7 @@ export function CandidatesPage() {
     setBulkAction(null);
     setSelectedIds([]);
     if (failCount > 0) {
-      setBulkError(`Rejected ${successCount}, failed ${failCount}. ${summarizeFailures(rejectFailures)}`);
+      setBulkError(`${t('candidates.batch.rejectedResult', { rejected: successCount, failed: failCount })} ${summarizeFailures(rejectFailures)}`);
     }
     void refetch();
   }
@@ -1311,13 +1321,13 @@ export function CandidatesPage() {
   return (
     <div className="observation-page">
       <PageHeader
-        title="Candidates"
+        title={t('shell.nav.candidates')}
         count={currentProjectTotal}
-        hint="Proposed work waits here until a human commits it."
+        hint={t('candidates.page.hint')}
       />
 
       <PageToolbar
-        aria-label="Candidate filters"
+        aria-label={t('candidates.page.filtersLabel')}
         projects={
           repositories.length > 0 || noRepoCount > 0 || selectedProject ? (
             <ProjectFilterCombobox
@@ -1326,7 +1336,7 @@ export function CandidatesPage() {
               totalCount={totalCandidateCount}
               onSelectProject={selectProject}
               showQuickPills
-              extraOptions={noRepoCount > 0 || selectedProject === '__none__' ? [{ key: '__none__', label: 'No repository', count: noRepoCount }] : []}
+              extraOptions={noRepoCount > 0 || selectedProject === '__none__' ? [{ key: '__none__', label: t('candidates.page.noRepository'), count: noRepoCount }] : []}
             />
           ) : null
         }
@@ -1344,7 +1354,7 @@ export function CandidatesPage() {
               })
             }
           >
-            Declined
+            {t('candidates.page.declined')}
           </Btn>
         }
       />
@@ -1356,15 +1366,15 @@ export function CandidatesPage() {
         ) : error ? (
           <div role="alert">
             <EmptyState
-              title="Could not load candidates"
-              body="The request failed before the candidate queue could be read."
-              action={<Btn variant="subtle" onClick={() => void refetch()}>Retry</Btn>}
+              title={t('candidates.page.loadFailedTitle')}
+              body={t('candidates.page.loadFailedBody')}
+              action={<Btn variant="subtle" onClick={() => void refetch()}>{t('common.retry')}</Btn>}
             />
           </div>
         ) : loading && candidates.length === 0 ? (
-          <LoadingState>Loading candidates…</LoadingState>
+          <LoadingState>{t('candidates.page.loading')}</LoadingState>
         ) : candidates.length === 0 ? (
-          <EmptyState title="No candidate work" body="Agents propose here. The board only shows committed issues." />
+          <EmptyState title={t('candidates.page.emptyTitle')} body={t('candidates.page.emptyBody')} />
         ) : (
           <div className="observation-list">
             {bulkError && selectedIds.length === 0 ? <InlineError><WorkReferenceText text={bulkError} /></InlineError> : null}
@@ -1385,7 +1395,7 @@ export function CandidatesPage() {
                       }
                     }}
                   />
-                  <span>Select all visible ({filteredActiveCandidates.length})</span>
+                  <span>{t('candidates.page.selectAllVisible', { count: filteredActiveCandidates.length })}</span>
                 </label>
               </div>
             ) : null}
@@ -1422,7 +1432,7 @@ export function CandidatesPage() {
             {filteredSnoozedCandidates.length > 0 ? (
               <>
                 <h2 className="observation-section-title">
-                  Snoozed ({filteredSnoozedCandidates.length})
+                  {t('candidates.page.snoozed', { count: filteredSnoozedCandidates.length })}
                 </h2>
                 {filteredSnoozedCandidates.map((candidate) => (
                   <CandidateCard
@@ -1453,25 +1463,25 @@ export function CandidatesPage() {
 
             {paginationError ? (
               <div role="alert" className="candidates-pagination">
-                <InlineError role="none">Could not load more candidates.</InlineError>
+                <InlineError role="none">{t('candidates.page.loadMoreFailed')}</InlineError>
                 <Btn variant="subtle" disabled={loadingMore} onClick={() => void handleLoadMore()}>
-                  Retry loading more
+                  {t('review.page.retryLoadMore')}
                 </Btn>
               </div>
             ) : pageInfo?.hasNextPage ? (
               <div className="candidates-pagination">
                 <span className="mono page-note">
-                  Showing {candidates.length} of {currentProjectTotal} candidates
-                  {currentProjectTotal > candidates.length ? ` (${currentProjectTotal - candidates.length} remaining)` : ''}
+                  {t('candidates.page.showing', { shown: candidates.length, total: currentProjectTotal })}
+                  {currentProjectTotal > candidates.length ? t('candidates.page.remaining', { count: currentProjectTotal - candidates.length }) : ''}
                 </span>
-                <Btn variant="subtle" aria-label="Load more" disabled={loadingMore} onClick={() => void handleLoadMore()}>
-                  {loadingMore ? 'Loading…' : 'Load more'}
+                <Btn variant="subtle" aria-label={t('board.loadMore')} disabled={loadingMore} onClick={() => void handleLoadMore()}>
+                  {loadingMore ? t('common.loading') : t('board.loadMore')}
                 </Btn>
               </div>
             ) : candidates.length > 50 ? (
               <div className="candidates-pagination">
                 <span className="mono page-note">
-                  All {candidates.length} candidates loaded
+                  {t('candidates.page.allLoaded', { count: candidates.length })}
                 </span>
               </div>
             ) : null}
@@ -1482,26 +1492,26 @@ export function CandidatesPage() {
           <BulkActionBar
             count={selectedIds.length}
             onClear={clearSelection}
-            clearLabel={`Clear selection (${selectedIds.length})`}
+            clearLabel={t('candidates.page.clearSelection', { count: selectedIds.length })}
             status={
               bulkError ? (
                 <span className="candidates-bulk-error" role="alert">
                   <WorkReferenceText text={bulkError} />
                   {acceptanceMissing.map((c) => (
                     <Btn key={c.id} variant="ghost" onClick={() => focusAcceptance(c)}>
-                      Fill acceptance for {c.identifier}
+                      {t('candidates.page.fillAcceptanceFor', { identifier: c.identifier })}
                     </Btn>
                   ))}
                 </span>
               ) : null
             }
           >
-            <span className="page-note">Owner</span>
+            <span className="page-note">{t('candidates.card.owner')}</span>
             <Select
                 size="sm"
                 value={bulkAssigneeId}
                 onChange={(e) => setBulkAssigneeId(e.target.value)}
-                aria-label="Batch commit owner"
+                aria-label={t('candidates.page.batchOwner')}
               >
                 {allHumans.map((u) => (
                   <option key={u.id} value={u.id}>
@@ -1514,25 +1524,25 @@ export function CandidatesPage() {
               icon={<IcoCheck size={14} />}
               disabled={isBulkProcessing || selectedBugsNeedingPriority.length > 0}
               {...(selectedBugsNeedingPriority.length > 0
-                ? { title: 'Choose a priority on each bug card first: it sets the SLA.' }
+                ? { title: t('candidates.page.batchNeedPriority') }
                 : {})}
               onClick={() => void handleBatchCommit()}
             >
               {isBulkProcessing && bulkAction === 'commit'
-                ? `Committing ${bulkProgress.done}/${bulkProgress.total}…`
-                : `Batch Commit (${selectedIds.length})`}
+                ? t('candidates.page.batchCommitting', { done: bulkProgress.done, total: bulkProgress.total })
+                : t('candidates.page.batchCommit', { count: selectedIds.length })}
             </Btn>
-            <ResolutionSelect ariaLabel="Resolution for batch reject" value={bulkResolution} disabled={isBulkProcessing} onChange={setBulkResolution} />
+            <ResolutionSelect ariaLabel={t('candidates.page.batchResolution')} value={bulkResolution} disabled={isBulkProcessing} onChange={setBulkResolution} />
             <Btn
               variant="danger"
               icon={<IcoClose size={14} />}
               disabled={isBulkProcessing || !bulkResolution}
-              {...(!bulkResolution ? { title: 'Choose a resolution first: why are these closed?' } : {})}
+              {...(!bulkResolution ? { title: t('candidates.page.batchNeedResolution') } : {})}
               onClick={() => void handleBatchReject()}
             >
               {isBulkProcessing && bulkAction === 'reject'
-                ? `Rejecting ${bulkProgress.done}/${bulkProgress.total}…`
-                : `Batch Decline (${selectedIds.length})`}
+                ? t('candidates.page.batchRejecting', { done: bulkProgress.done, total: bulkProgress.total })
+                : t('candidates.page.batchDecline', { count: selectedIds.length })}
             </Btn>
           </BulkActionBar>
         ) : null}

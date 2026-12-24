@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 
+import { useT } from '../i18n';
 import { getAuthToken } from '../lib/apollo';
 import { DialogShell } from './DialogShell';
 import { IcoClip, IcoExternal } from './Icons';
@@ -68,18 +69,19 @@ export function AttachmentChips({ files, label }: { files: AttachmentChipFile[];
 type ReadState = { status: 'loading' } | { status: 'ready'; text: string } | { status: 'failed'; message: string };
 
 function AttachmentReader({ file, onClose }: { file: AttachmentChipFile; onClose: () => void }) {
+  const t = useT();
   const [state, setState] = useState<ReadState>({ status: 'loading' });
   useEffect(() => {
     let cancelled = false;
     const token = getAuthToken();
     fetch(file.url, { credentials: 'same-origin', headers: token ? { authorization: `Bearer ${token}` } : {} })
       .then(async (response) => {
-        if (!response.ok) throw new Error(`The server answered ${response.status}.`);
+        if (!response.ok) throw new Error(t('attachment.serverAnswered', { status: response.status }));
         const text = await response.text();
         if (!cancelled) setState({ status: 'ready', text });
       })
       .catch((error: unknown) => {
-        if (!cancelled) setState({ status: 'failed', message: error instanceof Error ? error.message : 'The file could not be read.' });
+        if (!cancelled) setState({ status: 'failed', message: error instanceof Error ? error.message : t('attachment.readFailed') });
       });
     return () => {
       cancelled = true;
@@ -94,12 +96,12 @@ function AttachmentReader({ file, onClose }: { file: AttachmentChipFile; onClose
       onClose={onClose}
       footer={(
         <a className="ui-action" href={file.url} target="_blank" rel="noreferrer">
-          Open original file <IcoExternal />
+          {t('attachment.openOriginal')} <IcoExternal />
         </a>
       )}
     >
-      {state.status === 'loading' ? <LoadingState>Loading the file…</LoadingState> : null}
-      {state.status === 'failed' ? <InlineError>{`Could not show ${file.filename}. ${state.message}`}</InlineError> : null}
+      {state.status === 'loading' ? <LoadingState>{t('attachment.loading')}</LoadingState> : null}
+      {state.status === 'failed' ? <InlineError>{t('attachment.showFailed', { filename: file.filename, reason: state.message })}</InlineError> : null}
       {state.status === 'ready' ? (
         isMarkdown(file) ? <MarkdownRenderer content={state.text} /> : <pre className="attachment-reader__text">{state.text}</pre>
       ) : null}
