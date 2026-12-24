@@ -54,7 +54,7 @@ export async function collectDingTalkOrganization(
       continue;
     }
 
-    const people = await collectPeople(client, mapping, department.deptId);
+    const people = await collectPeople(client, mapping, department.deptId, warnings);
 
     const group: OrganizationGroup = {
       externalId: String(mapping.deptId),
@@ -78,6 +78,7 @@ async function collectPeople(
   client: DingTalkClient,
   mapping: DingTalkDepartmentMapping,
   departmentId: number,
+  warnings: string[],
 ): Promise<OrganizationPerson[]> {
   const people = new Map<string, DingTalkDirectoryUser>();
 
@@ -89,6 +90,14 @@ async function collectPeople(
     for (const person of await client.listDepartmentUsers(department.deptId)) {
       people.set(person.userId, person);
     }
+  }
+
+  const unverified = [...people.values()].filter((person) => person.emailUnverified).length;
+
+  if (unverified > 0) {
+    warnings.push(
+      `${String(unverified)} person/people in department ${String(departmentId)} have no company mailbox, only a directory email, which DingTalk does not say is verified, so they count as having no email. If your organisation controls that address, set DINGTALK_TRUST_DIRECTORY_EMAIL=true.`,
+    );
   }
 
   return [...people.values()].map((person) => ({

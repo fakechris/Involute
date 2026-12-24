@@ -12,8 +12,15 @@
  */
 
 export interface AuthProviderProfile {
-  /** Verified, lowercase. The workspace keys people by email (docs/permissions.md §1). */
+  /** Lowercase. The workspace keys people by email (docs/permissions.md §1). */
   email: string;
+  /**
+   * `false` when the provider does not vouch for the address. Such an address
+   * never decides which account opens: a person who is already linked by
+   * `subject` signs in as before, anybody else is refused. Absent means
+   * verified.
+   */
+  emailVerified?: boolean;
   name: string;
   picture: string | null;
   /** The provider's stable id for this person: Google `sub`, DingTalk `unionId`, Feishu `union_id`. */

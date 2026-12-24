@@ -336,7 +336,7 @@ async function collect(
       );
     }
 
-    const { DingTalkClient } = await import(
+    const { DingTalkClient, parseDingTalkTrustDirectoryEmail } = await import(
       '@lumenopen/involute-server/dingtalk/client'
     );
     const { collectDingTalkOrganization } = await import(
@@ -349,7 +349,11 @@ async function collect(
     );
 
     return collectDingTalkOrganization(
-      new DingTalkClient({ appKey, appSecret }),
+      new DingTalkClient({
+        appKey,
+        appSecret,
+        trustDirectoryEmail: parseDingTalkTrustDirectoryEmail(process.env.DINGTALK_TRUST_DIRECTORY_EMAIL),
+      }),
       mapping.departments,
     );
   }

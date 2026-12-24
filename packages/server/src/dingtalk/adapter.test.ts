@@ -18,6 +18,7 @@ function person(
     avatarUrl: null,
     departmentIds: [],
     email,
+    emailUnverified: false,
     name,
     title: null,
     unionId,
@@ -112,6 +113,20 @@ describe('the DingTalk organisation adapter (INV-1288)', () => {
     ]);
 
     expect(input.groups[0]?.name).toBe('核心研发');
+  });
+
+  it('says when people have only a directory email', async () => {
+    const client = fakeClient({
+      departments: new Map([[1, department(1, 'Core')]]),
+      users: new Map([[1, [{ ...person('u1', 'Ann', null), emailUnverified: true }, person('u2', 'Bo', null)]]]),
+    });
+
+    const { input, warnings } = await collectDingTalkOrganization(client, [{ deptId: 1, teamKey: 'CORE' }]);
+
+    expect(input.groups[0]?.people.map((entry) => entry.email)).toEqual([null, null]);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatch(/^1 person/);
+    expect(warnings[0]).toMatch(/DINGTALK_TRUST_DIRECTORY_EMAIL=true/);
   });
 
   it('reports a department DingTalk does not have, and skips it', async () => {

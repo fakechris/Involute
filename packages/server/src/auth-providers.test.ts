@@ -180,6 +180,7 @@ describe('the DingTalk sign-in line (INV-1288)', () => {
 
     expect(profile).toEqual({
       email: 'enterprise@example.com',
+      emailVerified: true,
       name: '某人',
       picture: 'https://dingtalk.example/avatar.png',
       subject: 'union-1',
@@ -200,7 +201,13 @@ describe('the DingTalk sign-in line (INV-1288)', () => {
     const provider = createDingTalkAuthProvider(dingTalkConfiguration);
     const profile = await provider.completeSignIn('the-code');
 
-    expect(profile.email).toBe('directory@example.com');
+    expect(profile).toMatchObject({ email: 'directory@example.com', emailVerified: false });
+
+    const trusting = createDingTalkAuthProvider({ ...dingTalkConfiguration, trustDirectoryEmail: true });
+    expect(await trusting.completeSignIn('the-code')).toMatchObject({
+      email: 'directory@example.com',
+      emailVerified: true,
+    });
   });
 
   it('falls back to the personal email when the directory has no enterprise email', async () => {
@@ -217,7 +224,7 @@ describe('the DingTalk sign-in line (INV-1288)', () => {
     const provider = createDingTalkAuthProvider(dingTalkConfiguration);
     const profile = await provider.completeSignIn('the-code');
 
-    expect(profile.email).toBe('someone@example.com');
+    expect(profile).toMatchObject({ email: 'someone@example.com', emailVerified: false });
   });
 
   it('falls back to the personal email when the directory lookup is refused', async () => {
@@ -234,7 +241,18 @@ describe('the DingTalk sign-in line (INV-1288)', () => {
     const provider = createDingTalkAuthProvider(dingTalkConfiguration);
     const profile = await provider.completeSignIn('the-code');
 
-    expect(profile.email).toBe('someone@example.com');
+    expect(profile).toMatchObject({ email: 'someone@example.com', emailVerified: false });
+  });
+
+  it('never vouches for the personal email, whatever the deployment trusts', async () => {
+    stubDingTalk({
+      me: { code: '0', email: 'Someone@Example.com', nick: '某人', unionId: 'union-5' },
+      detail: { errcode: 0, result: {} },
+    });
+
+    const provider = createDingTalkAuthProvider({ ...dingTalkConfiguration, trustDirectoryEmail: true });
+
+    expect(await provider.completeSignIn('the-code')).toMatchObject({ emailVerified: false });
   });
 
   it('refuses an account with no email, with a reason the guide can show', async () => {
@@ -320,6 +338,70 @@ describe('admitting a person from any provider (INV-1288)', () => {
 
     expect(user.id).toBe(invited.id);
     expect(user.name).toBe('Invited Person');
+  });
+
+  describe('an address the provider does not vouch for', () => {
+    const unverified = (email: string, subject: string) => ({
+      email,
+      emailVerified: false,
+      name: 'Somebody',
+      picture: null,
+      subject,
+    });
+    const signIn = (email: string, subject: string, adminEmails: string[] = [], options = {}) =>
+      upsertProviderUser(
+        prisma,
+        unverified(email, subject),
+        { id: 'dingtalk', subject },
+        adminEmails,
+        options,
+      );
+
+    it('opens no existing account, invited or administrator', async () => {
+      await prisma.user.create({
+        data: { email: 'invited@example.com', globalRole: 'USER', name: 'invited', invitedAt: new Date() },
+      });
+
+      for (const email of ['invited@example.com', admin.email]) {
+        await expect(signIn(email, 'union-new')).rejects.toMatchObject({ reason: 'email_unverified' });
+      }
+      expect(await prisma.userIdentity.count({ where: { subject: 'union-new' } })).toBe(0);
+    });
+
+    it('creates no account through an approved domain or the allowlist', async () => {
+      await expect(signIn('new@example.com', 'union-new')).rejects.toMatchObject({ reason: 'email_unverified' });
+      await expect(signIn('boss@elsewhere.com', 'union-new', ['boss@elsewhere.com'])).rejects.toMatchObject({
+        reason: 'email_unverified',
+      });
+      expect(await prisma.user.count({ where: { email: { in: ['new@example.com', 'boss@elsewhere.com'] } } })).toBe(0);
+    });
+
+    it('still signs in a linked person, who keeps the address of their account', async () => {
+      const linked = await upsertProviderUser(
+        prisma,
+        { email: 'linked@example.com', name: 'Linked', picture: null, subject: 'union-linked' },
+        { id: 'dingtalk', subject: 'union-linked' },
+        [],
+      );
+
+      // Even when the address is now somebody else's.
+      const again = await signIn(admin.email, 'union-linked');
+
+      expect(again).toMatchObject({ email: 'linked@example.com', id: linked.id });
+    });
+
+    it('lets the setup code of a new workspace admit the first administrator', async () => {
+      await prisma.user.deleteMany({ where: { globalRole: 'ADMIN' } });
+      await prisma.workspaceSettings.update({
+        where: { id: 'workspace' },
+        data: { authProvider: null, onboardedAt: null },
+      });
+
+      await expect(signIn('first@elsewhere.com', 'union-first')).rejects.toMatchObject({ reason: 'setup_required' });
+      const first = await signIn('first@elsewhere.com', 'union-first', [], { firstAdminAuthorized: true });
+
+      expect((await prisma.user.findUniqueOrThrow({ where: { id: first.id } })).globalRole).toBe('ADMIN');
+    });
   });
 
   it('refuses a person outside the approved domains', async () => {

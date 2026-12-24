@@ -22,6 +22,19 @@ to the person's personal email from `contact/users/me`. An account with
 neither is refused at the callback with `authError=email_required`, which the
 guide and the sign-in page say plainly (INV-3411).
 
+Of these, only `org_email` is the mailbox the organisation opened for the
+person. DingTalk's documentation does not say that the other two are verified,
+so they serve people whose DingTalk identity is already linked. A first
+sign-in that has nothing else is refused with `authError=email_unverified`,
+except the one that sets the workspace up with the setup code. An organisation
+that does not use DingTalk mailboxes can set
+`DINGTALK_TRUST_DIRECTORY_EMAIL=true`: whoever can edit the directory `email`
+then decides which not yet linked account a person opens. Turn it on only when
+that is acceptable. The personal email never counts for a first sign-in. The
+setting covers sign-in and the organisation sync, so give it to both; without
+it the sync reports people who have only a directory `email` and does not add
+them.
+
 The email a Feishu sign-in uses is the organisation's mailbox
 (`enterprise_email`), from `authen/v1/user_info` or, when the profile does not
 carry it, from the directory record read with the app's tenant token

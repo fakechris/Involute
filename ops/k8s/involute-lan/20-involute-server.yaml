@@ -153,6 +153,10 @@ spec:
             # profile; `corpid` adds the organisation they signed in to.
             - name: DINGTALK_SCOPES
               value: "openid corpid"
+            # "true" lets the directory `email` sign a person in for the first
+            # time (docs/permissions.md §1). Give the organisation sync the same.
+            - name: DINGTALK_TRUST_DIRECTORY_EMAIL
+              value: "false"
             # The setup code of the first-run guide (INV-3348) is derived from a
             # secret the server generates on first boot, so it is the same on
             # every restart; the server prints it in the log while the

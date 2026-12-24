@@ -52,6 +52,11 @@ describe('server environment', () => {
     expect(getServerEnvironment({}).feishuTrustContactEmail).toBe(false);
   });
 
+  it('trusts the DingTalk directory email only when asked to', () => {
+    expect(getServerEnvironment({ DINGTALK_TRUST_DIRECTORY_EMAIL: 'true' }).dingTalkTrustDirectoryEmail).toBe(true);
+    expect(getServerEnvironment({}).dingTalkTrustDirectoryEmail).toBe(false);
+  });
+
   it('fails fast when required Google OAuth credentials are incomplete', () => {
     expect(() => getServerEnvironment({
       GOOGLE_OAUTH_CLIENT_ID: 'client-id',

@@ -182,6 +182,11 @@ export interface AdmitUserOptions {
   firstAdminAuthorized?: boolean;
   /** The sign-in line this person arrived through, used as the account system. */
   providerId?: string | null;
+  /**
+   * The person is not linked yet, and nobody vouches for the address in the
+   * profile. Only the setup code of a new workspace admits them.
+   */
+  emailUnverified?: boolean;
 }
 
 export async function admitUser(
@@ -204,6 +209,12 @@ export async function admitUser(
   // one is refused rather than quietly accepted (INV-3348).
   if (onboarding.authProvider && options.providerId && onboarding.authProvider !== options.providerId) {
     throw new SignInRefusedError('provider_mismatch');
+  }
+
+  // Everything below trusts the address: the invited row, the allowlist, the
+  // approved domains.
+  if (options.emailUnverified && !onboardingAuthorized) {
+    throw new SignInRefusedError(workspaceIsNew ? 'setup_required' : 'email_unverified');
   }
 
   if (existing) {

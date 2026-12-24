@@ -20,12 +20,18 @@
  * Reading departments needs the directory-department read permission; reading
  * people needs the directory-member read permission, plus the "personal
  * information" permissions for the fields to come back at all — without them
- * DingTalk omits `email` rather than failing.
+ * DingTalk omits `email` rather than failing. The directory `email` is only
+ * used when the deployment trusts it (see `pickDingTalkEmail`).
  */
 
 export interface DingTalkClientOptions {
   appKey: string;
   appSecret: string;
+  /**
+   * Whether the directory `email` identifies a person too. Off by default:
+   * DingTalk does not say it is verified (see `pickDingTalkEmail`).
+   */
+  trustDirectoryEmail?: boolean;
   /** Overridable for a test. */
   fetchImpl?: typeof fetch;
   /** How long a token is reused, in seconds. DingTalk's own limit is 7200. */
@@ -46,6 +52,8 @@ export interface DingTalkDirectoryUser {
   unionId: string | null;
   name: string;
   email: string | null;
+  /** The record has only a directory `email`, and this deployment does not trust it. */
+  emailUnverified: boolean;
   avatarUrl: string | null;
   title: string | null;
   active: boolean;
@@ -95,6 +103,7 @@ interface DingTalkUserListResult {
     email?: string;
     mobile?: string;
     name?: string;
+    org_email?: string;
     title?: string;
     unionid?: string;
     userid?: string;
@@ -116,6 +125,7 @@ export class DingTalkClient {
   private readonly appSecret: string;
   private readonly fetchImpl: typeof fetch;
   private readonly tokenTtlSeconds: number;
+  private readonly trustDirectoryEmail: boolean;
   private accessToken: string | null = null;
   private tokenExpiresAt = 0;
 
@@ -124,6 +134,7 @@ export class DingTalkClient {
     this.appSecret = options.appSecret;
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.tokenTtlSeconds = options.tokenTtlSeconds ?? 600;
+    this.trustDirectoryEmail = options.trustDirectoryEmail ?? false;
   }
 
   /** The app's access token, reused until it is close to expiring. */
@@ -228,11 +239,13 @@ export class DingTalkClient {
         if (!user.userid) {
           continue;
         }
+        const email = pickDingTalkEmail(user, this.trustDirectoryEmail);
         users.push({
           active: user.active !== false,
           avatarUrl: user.avatar ?? null,
           departmentIds: user.dept_id_list ?? [],
-          email: user.email?.trim() || null,
+          email,
+          emailUnverified: !email && Boolean(user.email?.trim()),
           name: user.name?.trim() || user.userid,
           title: user.title?.trim() || null,
           unionId: user.unionid?.trim() || null,
@@ -312,4 +325,31 @@ export class DingTalkClient {
       return {};
     }
   }
+}
+
+/**
+ * The directory address that identifies the person.
+ *
+ * `org_email` is the mailbox the organisation opened, and DingTalk returns it
+ * only once it is open. `email` is an address typed into the directory:
+ * DingTalk's documentation asks only that it is unique in the organisation and
+ * does not say that it is verified. An address opens the workspace account
+ * that carries it, so `email` counts only when the operator says the
+ * organisation controls it (`DINGTALK_TRUST_DIRECTORY_EMAIL=true`). Sign-in
+ * and the directory sync use this one rule, so the same person is the same
+ * row in both.
+ */
+export function pickDingTalkEmail(
+  raw: { email?: string | undefined; org_email?: string | undefined },
+  trustDirectoryEmail = false,
+): string | null {
+  const companyMailbox = raw.org_email?.trim().toLowerCase() || null;
+  const directoryEmail = raw.email?.trim().toLowerCase() || null;
+
+  return companyMailbox ?? (trustDirectoryEmail ? directoryEmail : null);
+}
+
+/** `DINGTALK_TRUST_DIRECTORY_EMAIL`, read the same way by the server and the CLI. */
+export function parseDingTalkTrustDirectoryEmail(value: string | null | undefined): boolean {
+  return value?.trim().toLowerCase() === 'true';
 }
