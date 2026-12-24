@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { DingTalkClient, DingTalkError } from './client.ts';
+import {
+  DingTalkClient,
+  DingTalkError,
+  parseDingTalkTrustDirectoryEmail,
+  pickDingTalkEmail,
+} from './client.ts';
 
 interface FakeCall {
   url: string;
@@ -156,7 +161,8 @@ describe('the DingTalk client (INV-1288)', () => {
                 active: true,
                 avatar: 'https://img/u1',
                 dept_id_list: [1],
-                email: ' ann@example.com ',
+                email: 'typed-in@example.com',
+                org_email: ' Ann@Example.com ',
                 name: ' Ann Li ',
                 title: 'Engineer ',
                 unionid: 'union-u1',
@@ -186,8 +192,49 @@ describe('the DingTalk client (INV-1288)', () => {
       name: 'Ann Li',
       title: 'Engineer',
       unionId: 'union-u1',
+      unverifiedEmail: null,
       userId: 'u1',
     });
+  });
+
+  it('uses the directory email only when the deployment trusts it', async () => {
+    const list = async (options: { trustDirectoryEmail?: boolean }) => {
+      const fetcher = fakeFetch({
+        token: { accessToken: 'token-1' },
+        api: () => ({
+          payload: { errcode: 0, result: { list: [{ email: 'Ann@Example.com', name: 'Ann Li', userid: 'u1' }] } },
+        }),
+      });
+      const client = new DingTalkClient({
+        appKey: 'key',
+        appSecret: 'secret',
+        fetchImpl: fetcher.impl,
+        ...options,
+      });
+
+      return (await client.listDepartmentUsers(1))[0];
+    };
+
+    expect(await list({})).toMatchObject({ email: null, unverifiedEmail: 'ann@example.com' });
+    expect(await list({ trustDirectoryEmail: true })).toMatchObject({
+      email: 'ann@example.com',
+      unverifiedEmail: null,
+    });
+  });
+
+  it('picks the company mailbox first', () => {
+    const both = { email: 'typed-in@example.com', org_email: 'Box@Example.com' };
+
+    expect(pickDingTalkEmail(both)).toBe('box@example.com');
+    expect(pickDingTalkEmail(both, true)).toBe('box@example.com');
+    expect(pickDingTalkEmail({ email: 'typed-in@example.com', org_email: ' ' })).toBeNull();
+    expect(pickDingTalkEmail({})).toBeNull();
+  });
+
+  it('trusts the directory email only when told exactly that', () => {
+    expect(parseDingTalkTrustDirectoryEmail(' TRUE ')).toBe(true);
+    expect(parseDingTalkTrustDirectoryEmail('1')).toBe(false);
+    expect(parseDingTalkTrustDirectoryEmail(undefined)).toBe(false);
   });
 
   it('walks a department and everything under it', async () => {

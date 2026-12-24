@@ -39,6 +39,12 @@ export interface OrganizationPerson {
    * admitted, and is reported rather than dropped in silence.
    */
   email: string | null;
+  /**
+   * An address the source lists but does not vouch for, when `email` is
+   * `null`. It never admits, creates or links anybody. It only tells `prune`
+   * that the account with this address is still listed.
+   */
+  unverifiedEmail?: string | null;
   name: string;
   avatarUrl?: string | null;
 }

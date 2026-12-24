@@ -22,8 +22,16 @@
  * first (it needs the directory permission `qyapi_get_member`) and the
  * personal one is the fallback. A person with neither is refused with
  * `email_required`, which the guide says plainly.
+ *
+ * Only `org_email`, the mailbox the organisation opened for the person, is
+ * passed on as verified. DingTalk's documentation does not say that the other
+ * two are. The directory `email` counts as verified when the deployment says
+ * the organisation controls it (`DINGTALK_TRUST_DIRECTORY_EMAIL=true`); the
+ * personal one never does. What an unverified address may do is the policy's
+ * business (`identity.ts`): it serves people who are already linked.
  */
 
+import { pickDingTalkEmail } from '../dingtalk/client.js';
 import { SignInRefusedError } from '../workspace-access.js';
 import type { AuthProvider, AuthProviderProfile } from './types.js';
 
@@ -33,6 +41,8 @@ export interface DingTalkConfiguration {
   redirectUri: string | null;
   /** OAuth scopes; DingTalk's QR login asks for `corpid`. */
   scopes: string[];
+  /** Whether the directory `email`, not only the company mailbox, may sign a person in for the first time. */
+  trustDirectoryEmail?: boolean;
 }
 
 const DINGTALK_AUTHORIZATION_URL = 'https://login.dingtalk.com/oauth2/auth';
@@ -162,11 +172,12 @@ export async function exchangeDingTalkCodeForUserProfile(
     throw new Error('DingTalk user info response is missing unionId.');
   }
 
-  const personalEmail = normalizeEmail(userPayload.email);
   // The personal email is often empty in an enterprise; the address the
   // organisation gave the person lives on the directory record (INV-3411).
-  const directoryEmail = await fetchDingTalkDirectoryEmail(configuration, userPayload.unionId);
-  const email = directoryEmail || personalEmail;
+  const directoryRecord = await fetchDingTalkDirectoryRecord(configuration, userPayload.unionId);
+  const verifiedEmail = pickDingTalkEmail(directoryRecord, configuration.trustDirectoryEmail);
+  const email =
+    verifiedEmail ?? pickDingTalkEmail(directoryRecord, true) ?? normalizeEmail(userPayload.email);
 
   if (!email) {
     throw new SignInRefusedError('email_required');
@@ -174,6 +185,7 @@ export async function exchangeDingTalkCodeForUserProfile(
 
   return {
     email,
+    emailVerified: verifiedEmail !== null,
     name: userPayload.nick?.trim() || email,
     picture: userPayload.avatarUrl ?? null,
     subject: userPayload.unionId,
@@ -185,20 +197,19 @@ function normalizeEmail(value: string | undefined): string {
 }
 
 /**
- * Read the directory email for a person by unionId.
+ * Read the directory addresses of a person by unionId.
  *
  * Uses the application's own access token against the directory endpoints:
  * `topapi/user/getbyunionid` resolves the userid, `topapi/v2/user/get`
- * returns the address the organisation configured — `org_email` when the
- * enterprise mailbox is independent, otherwise the directory `email` (the
- * single address a member is given). Any failure here (permission not
- * granted, network, unexpected payload) returns an empty string so the
+ * returns the addresses on the record — `org_email`, the company mailbox,
+ * and `email`, the address somebody typed in. Any failure here (permission
+ * not granted, network, unexpected payload) returns an empty record so the
  * caller can fall back to the personal email from `contact/users/me`.
  */
-async function fetchDingTalkDirectoryEmail(
+async function fetchDingTalkDirectoryRecord(
   configuration: DingTalkConfiguration,
   unionId: string,
-): Promise<string> {
+): Promise<{ email?: string; org_email?: string }> {
   try {
     const appTokenResponse = await fetch(DINGTALK_APP_TOKEN_URL, {
       signal: AbortSignal.timeout(DINGTALK_FETCH_TIMEOUT_MS),
@@ -214,7 +225,7 @@ async function fetchDingTalkDirectoryEmail(
     const appTokenPayload = (await readJson(appTokenResponse)) as DingTalkAppTokenResponse;
 
     if (!appTokenResponse.ok || !appTokenPayload.accessToken) {
-      return '';
+      return {};
     }
 
     const accessToken = encodeURIComponent(appTokenPayload.accessToken);
@@ -230,7 +241,7 @@ async function fetchDingTalkDirectoryEmail(
     const userId = userIdPayload.result?.userid;
 
     if (!userIdResponse.ok || userIdPayload.errcode !== 0 || !userId) {
-      return '';
+      return {};
     }
 
     const detailResponse = await fetch(`${DINGTALK_USER_DETAIL_URL}?access_token=${accessToken}`, {
@@ -244,12 +255,12 @@ async function fetchDingTalkDirectoryEmail(
     const detailPayload = (await readJson(detailResponse)) as DingTalkUserDetailResponse;
 
     if (!detailResponse.ok || detailPayload.errcode !== 0) {
-      return '';
+      return {};
     }
 
-    return normalizeEmail(detailPayload.result?.org_email) || normalizeEmail(detailPayload.result?.email);
+    return detailPayload.result ?? {};
   } catch {
-    return '';
+    return {};
   }
 }
 

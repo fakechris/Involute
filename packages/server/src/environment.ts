@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_PORT } from './constants.js';
 import { parseAuthProviderIds } from './auth-providers/registry.js';
 import { normalizeDatabaseUrl } from './database-url.js';
+import { parseDingTalkTrustDirectoryEmail } from './dingtalk/client.js';
 import { parseFeishuTrustContactEmail } from './feishu/client.js';
 import { resolveOnboardingSetup, type OnboardingSetup } from './onboarding.js';
 
@@ -22,6 +23,7 @@ export interface ServerEnvironment {
   dingTalkAppSecret: string | null;
   dingTalkRedirectUri: string | null;
   dingTalkScopes: string[];
+  dingTalkTrustDirectoryEmail: boolean;
   feishuAppId: string | null;
   feishuAppSecret: string | null;
   feishuRedirectUri: string | null;
@@ -85,6 +87,7 @@ export function getServerEnvironment(env: NodeJS.ProcessEnv = process.env): Serv
     .split(/[\s,]+/)
     .map((scope) => scope.trim())
     .filter(Boolean);
+  const dingTalkTrustDirectoryEmail = parseDingTalkTrustDirectoryEmail(env.DINGTALK_TRUST_DIRECTORY_EMAIL);
   const feishuAppId = env.FEISHU_APP_ID?.trim() || null;
   const feishuAppSecret = env.FEISHU_APP_SECRET?.trim() || null;
   const feishuRedirectUri = env.FEISHU_REDIRECT_URI?.trim() || null;
@@ -149,6 +152,7 @@ export function getServerEnvironment(env: NodeJS.ProcessEnv = process.env): Serv
     dingTalkAppSecret,
     dingTalkRedirectUri,
     dingTalkScopes,
+    dingTalkTrustDirectoryEmail,
     feishuAppId,
     feishuAppSecret,
     feishuDomain,

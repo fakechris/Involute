@@ -185,6 +185,7 @@ Optional but recommended server variables:
 - `AUTH_TOKEN` — trusted bearer token used by the CLI and local/dev bootstrap flows
 - `VIEWER_ASSERTION_SECRET` — HMAC secret used to verify signed viewer assertions for trusted impersonation
 - `AUTH_PROVIDERS` — the account systems to offer, comma-separated: `google` (the default), `dingtalk`, `feishu`
+- `DINGTALK_TRUST_DIRECTORY_EMAIL` — whether the DingTalk directory `email` may sign a person in for the first time, see [docs/permissions.md](docs/permissions.md#1-who-can-sign-in)
 - `FEISHU_APP_ID`, `FEISHU_APP_SECRET`, `FEISHU_REDIRECT_URI`, `FEISHU_DOMAIN`, `FEISHU_SCOPES`, `FEISHU_TRUST_CONTACT_EMAIL` — Feishu (Lark) sign-in, see [docs/permissions.md](docs/permissions.md#1-who-can-sign-in)
 - `GOOGLE_OAUTH_CLIENT_ID` — Google OAuth client id for browser sign-in
 - `GOOGLE_OAUTH_CLIENT_SECRET` — Google OAuth client secret

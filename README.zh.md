@@ -174,6 +174,7 @@ PORT=4200
 - `AUTH_TOKEN` —— CLI 与本地/开发引导流程使用的可信 Bearer token
 - `VIEWER_ASSERTION_SECRET` —— HMAC 密钥，用于校验可信身份模拟的签名 viewer assertion
 - `AUTH_PROVIDERS` —— 提供哪些账户体系，逗号分隔：`google`（默认）、`dingtalk`、`feishu`
+- `DINGTALK_TRUST_DIRECTORY_EMAIL` —— 首次登录时是否接受钉钉通讯录里的 `email`，见 [docs/permissions.md](docs/permissions.md#1-who-can-sign-in)
 - `FEISHU_APP_ID`、`FEISHU_APP_SECRET`、`FEISHU_REDIRECT_URI`、`FEISHU_DOMAIN`、`FEISHU_SCOPES`、`FEISHU_TRUST_CONTACT_EMAIL` —— 飞书（Lark）登录，见 [docs/permissions.md](docs/permissions.md#1-who-can-sign-in)
 - `GOOGLE_OAUTH_CLIENT_ID` —— 浏览器 Google 登录的 OAuth client id
 - `GOOGLE_OAUTH_CLIENT_SECRET` —— Google OAuth client secret
