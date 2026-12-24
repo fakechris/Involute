@@ -169,7 +169,7 @@ export async function exchangeFeishuCodeForUserProfile(
   if (!email) {
     const directoryUser = await fetchFeishuDirectoryUser(configuration, unionId);
     email = directoryUser?.email ?? pickFeishuEmail(user, configuration.trustContactEmail);
-    unverified ||= directoryUser?.emailUnverified ?? false;
+    unverified ||= Boolean(directoryUser?.unverifiedEmail);
   }
 
   if (!email) {
