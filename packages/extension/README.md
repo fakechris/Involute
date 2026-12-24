@@ -18,7 +18,8 @@ pnpm --filter @lumenopen/involute-extension build   # writes packages/extension/
    carries a fixed public key, so every unpacked install has this ID, and
    Involute's connect page only hands a token to it.
 4. Optional: pin it, and check the shortcut at `chrome://extensions/shortcuts`
-   (suggested **Alt+Shift+B**).
+   (suggested **Alt+Shift+K**; an install that had no shortcut may need it set there
+   once).
 
 After pulling changes, run the build again and press the reload button on the
 extension's card.
@@ -49,10 +50,14 @@ serve `/graphql` from the web app's origin (the e2e setup does this).
 ## Report a bug
 
 Click the toolbar button (or the shortcut) on the page. The side panel opens
-and takes a screenshot of the visible tab.
+and takes a screenshot of the visible tab. Pressing it again while the panel is
+open retakes the screenshot and keeps the draft; after a report was filed it
+starts a new one.
 
-- **Annotate**: Box, Arrow, Text (type the text, then click where it goes),
-  Blur (pixelates a region), Undo / Redo (also ⌘/Ctrl+Z, ⇧⌘/Ctrl+Shift+Z).
+- **Annotate**: Pen (freehand, for circling things), Box, Arrow, Text (click the
+  image and type; Enter places the note, Shift+Enter starts a new line, Esc
+  cancels) — each in one of five colors; Cover (a thick solid brush: what it
+  hides is not in the uploaded picture), Blur (pixelates a region), Undo / Redo (also ⌘/Ctrl+Z, ⇧⌘/Ctrl+Shift+Z).
   **Open larger** opens the same editor in a tab. The PNG is exported at full
   resolution.
 - **Pick element**: hover the page, click the element (Esc cancels). Its
@@ -61,8 +66,10 @@ and takes a screenshot of the visible tab.
 - **Form**: title (open bugs with similar titles are listed while you type),
   steps to reproduce (prefilled with the page and the picked element),
   description, priority (required), severity (optional), and where it belongs:
-  the project whose *web origins* include this page is preselected (set them
-  on Involute's Projects page), then No milestone / a milestone / an epic, or
+  the team and project you last chose on this site are preselected (remembered
+  per site, in this browser only; on localhost, 127.0.0.1 and the like, a port
+  you have not chosen on yet takes your last choice on any local address); until you choose, the project whose *web
+  origins* include the page is (set them on Involute's Projects page). Then No milestone / a milestone / an epic, or
   **Not sure — send to triage**.
 - **Report bug** uploads the screenshot, files the bug and links to it.
 

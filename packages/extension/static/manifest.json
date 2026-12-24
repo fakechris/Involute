@@ -28,7 +28,7 @@
   "commands": {
     "capture-bug": {
       "suggested_key": {
-        "default": "Alt+Shift+B"
+        "default": "Alt+Shift+K"
       },
       "description": "Capture this page and report a bug"
     }

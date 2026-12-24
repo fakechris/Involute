@@ -12,9 +12,12 @@ h1 { font-size: 15px; margin: 0; }
 button { font: inherit; padding: 4px 8px; border: 1px solid var(--border); border-radius: 5px; background: transparent; color: inherit; cursor: pointer; }
 button[aria-pressed="true"] { background: var(--accent); color: #fff; border-color: var(--accent); }
 button:disabled { opacity: 0.45; cursor: default; }
+button.swatch { width: 22px; height: 22px; padding: 0; border-radius: 50%; }
+button.swatch[aria-pressed="true"] { border-color: var(--border); outline: 2px solid var(--accent); outline-offset: 1px; }
 button.primary { background: var(--accent); color: #fff; border-color: var(--accent); padding: 6px 12px; }
-.canvas-wrap { border: 1px solid var(--border); border-radius: 6px; overflow: hidden; min-height: 60px; display: grid; place-items: center; }
+.canvas-wrap { border: 1px solid var(--border); border-radius: 6px; overflow: hidden; min-height: 60px; position: relative; display: grid; place-items: center; }
 canvas { display: block; width: 100%; height: auto; cursor: crosshair; touch-action: none; }
+.note { position: absolute; width: min(190px, 100%); resize: none; background: #fff; border: 1px solid var(--accent); font-weight: 600; }
 .form { display: flex; flex-direction: column; gap: 8px; }
 label { display: flex; flex-direction: column; gap: 3px; font-weight: 500; }
 label.inline { flex-direction: row; align-items: center; gap: 6px; }

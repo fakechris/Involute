@@ -2,7 +2,7 @@ import { runOperation } from './api/client';
 import { isOperationName } from './api/operations';
 import { CaptureQueue } from './lib/capture-queue';
 import { decideConnect, normalizeOrigin, recorderPatterns, originPattern } from './lib/connect';
-import type { CaptureResult, PanelRequest, Reply } from './lib/messages';
+import type { CaptureResult, CaptureStartedMessage, PanelRequest, Reply } from './lib/messages';
 import { connectionStatus, loadSettings, saveSettings } from './lib/settings';
 import type { PageInfo, RecorderSnapshot } from './lib/types';
 
@@ -30,6 +30,9 @@ function openFor(tab: chrome.tabs.Tab | undefined): void {
   const capture = takeCapture(tabId);
   capture.catch(() => undefined);
   pending.set(tabId, capture);
+  // A panel already open for this tab does not reload: tell it to collect the capture.
+  const started: CaptureStartedMessage = { type: 'capture.started', tabId };
+  void chrome.runtime.sendMessage(started).catch(() => undefined);
 }
 
 chrome.action.onClicked.addListener((tab) => openFor(tab));
@@ -201,6 +204,7 @@ chrome.runtime.onMessage.addListener((request: PanelRequest, sender, sendRespons
   // Only the extension's own pages (panel, editor tab, options); the picker in a page talks to the panel.
   if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(chrome.runtime.getURL(''))) return false;
   if (!request || typeof request !== 'object' || typeof request.type !== 'string') return false;
+  if ((request.type as string) === 'report.filed') return false; // between the panel and "Open larger"
   handle(request).then((value) => sendResponse({ ok: true, value }), (error) => sendResponse(fail(error)));
   return true;
 });
