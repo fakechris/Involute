@@ -12,7 +12,7 @@ English | [中文](README.zh.md) | [User manual](docs/manual/README.md)
 > Codex, Claude Code, and other agents connect over MCP. People use the web app to plan,
 > edit, and review work. Headless operation is supported; no LLM is required.
 
-**Status** latest release [`npm-v0.3.0`](docs/releases/npm-v0.3.0.md) (2026-11-24) · running in production at [involute.lumenopen.com](https://involute.lumenopen.com/) · work-graph kernel, autonomy policy L0–L3, bug and incident flows shipped · Apache-2.0
+**Status** latest npm release **`@lumenopen/involute@0.4.0`** (auto-published via OIDC Trusted Publishing; previous [`npm-v0.3.0`](docs/releases/npm-v0.3.0.md)) · running in production at [involute.lumenopen.com](https://involute.lumenopen.com/) · work-graph kernel, autonomy policy L0–L3, bug and incident flows shipped · Apache-2.0
 
 ## 🖥️ Preview
 
@@ -649,3 +649,13 @@ Railway remains a possible later hosting path, but it is not the current blockin
 ## License
 
 [Apache-2.0](./LICENSE)
+
+## Publishing npm packages (automated)
+
+`@lumenopen/involute-shared`, `@lumenopen/involute-server`, and `@lumenopen/involute` are published sequentially via `.github/workflows/npm-publish.yml` using **npm OIDC Trusted Publishing** with Sigstore provenance (no `NPM_TOKEN` or manual `package.json` version edits required):
+
+```bash
+gh workflow run npm-publish.yml --repo fakechris/Involute --ref main -f version=X.Y.Z
+```
+
+Creating a GitHub Release or pushing an `npm-vX.Y.Z` tag triggers the same workflow.
