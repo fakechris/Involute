@@ -2,7 +2,11 @@ import { useQuery } from '@apollo/client/react';
 import { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 
+import { formatMessage, type MessageTemplate } from '@lumenopen/involute-shared/messages';
+
 import { loadErrorMessage } from '../../lib/load-errors';
+import { formatList, Message, useLocale, useT } from '../../i18n';
+import { graph as english } from '../../i18n/locales/en/graph';
 import { ISSUE_GRAPH_QUERY } from '../../work/queries';
 import type {
   IssueGraphOmittedCounts,
@@ -72,6 +76,10 @@ const DRAWER_MAP_CAPS = { ancestor: 3, sibling: 5, child: 4, blocker: 2, depende
  * questions, and a reader deciding whether to lend a hand wants both.
  */
 export function RollupCard({ rollup }: { rollup: RollupLine }) {
+  const t = useT();
+  const label = rollup.total > 0
+    ? t('graph.neighbourhood.rollupProgress', { done: rollup.completed, total: rollup.total })
+    : t('graph.neighbourhood.rollupEmpty');
   return (
     <div className="issue-neighbourhood__rollup">
       <div className="issue-neighbourhood__rollup-head">
@@ -82,19 +90,19 @@ export function RollupCard({ rollup }: { rollup: RollupLine }) {
         className="issue-neighbourhood__bar"
         value={rollup.completed}
         max={Math.max(rollup.total, 1)}
-        aria-label={`${rollup.label} (${Math.round(rollup.ratio * 100)}%)`}
+        aria-label={`${label} (${Math.round(rollup.ratio * 100)}%)`}
       />
       <div className="issue-neighbourhood__rollup-meta">
-        <span>{rollup.label}</span>
-        <span>Counts committed items in the whole subtree, including ones this list does not show.</span>
+        <span>{label}</span>
+        <span>{t('graph.neighbourhood.rollupNote')}</span>
         {rollup.inProgress > 0 ? (
           <span className="issue-neighbourhood__chip issue-neighbourhood__chip--progress">
-            {rollup.inProgress} in flight
+            {t('graph.neighbourhood.inFlight', { count: rollup.inProgress })}
           </span>
         ) : null}
         {rollup.blocked > 0 ? (
           <span className="issue-neighbourhood__chip issue-neighbourhood__chip--blocked">
-            {rollup.blocked} stuck
+            {t('graph.neighbourhood.stuck', { count: rollup.blocked })}
           </span>
         ) : null}
       </div>
@@ -116,13 +124,14 @@ export function NeighbourhoodRow({
   blocked?: boolean;
   onOpen: (id: string) => void;
 }) {
+  const t = useT();
   const held = blockers ?? [];
   return (
     <button
       type="button"
       className={`issue-neighbourhood__row${blocked ? ' issue-neighbourhood__row--blocked' : ''}`}
       onClick={() => onOpen(node.id)}
-      aria-label={`Open ${node.identifier} ${node.title}`}
+      aria-label={t('graph.neighbourhood.openLabel', { identifier: node.identifier, title: node.title })}
     >
       <StatusIcon stateName={node.stateName} stateType={node.stateType} size={11} />
       <span className="mono issue-neighbourhood__id">{node.identifier}</span>
@@ -130,7 +139,7 @@ export function NeighbourhoodRow({
       {held.length > 0 ? (
         <span
           className="issue-neighbourhood__chip issue-neighbourhood__chip--blocked"
-          title={`Blocked by ${held.map((blocker) => blocker.identifier).join(', ')}`}
+          title={t('graph.neighbourhood.blockedByTitle', { blockers: held.map((blocker) => blocker.identifier).join(', ') })}
         >
           {held.length}
         </span>
@@ -139,23 +148,30 @@ export function NeighbourhoodRow({
   );
 }
 
-const OMISSION_LABELS: Array<{
-  key: keyof IssueGraphOmittedCounts;
-  one: string;
-  many: string;
-}> = [
-  { key: 'siblings', one: 'sibling', many: 'siblings' },
-  { key: 'children', one: 'child', many: 'children' },
-  { key: 'blockers', one: 'blocker', many: 'blockers' },
-  { key: 'dependents', one: 'dependent', many: 'dependents' },
-  { key: 'ancestors', one: 'ancestor', many: 'ancestors' },
-  { key: 'rollups', one: 'progress count', many: 'progress counts' },
-];
+/** What each kind of omission is called, in words. */
+const OMISSION_MESSAGES = {
+  siblings: 'graph.neighbourhood.omittedSiblings',
+  children: 'graph.neighbourhood.omittedChildren',
+  blockers: 'graph.neighbourhood.omittedBlockers',
+  dependents: 'graph.neighbourhood.omittedDependents',
+  ancestors: 'graph.neighbourhood.omittedAncestors',
+  rollups: 'graph.neighbourhood.omittedRollups',
+} as const satisfies Record<keyof IssueGraphOmittedCounts, keyof typeof english>;
 
-function joinList(parts: string[]): string {
-  if (parts.length <= 1) return parts[0] ?? '';
-  if (parts.length === 2) return `${parts[0]} and ${parts[1]}`;
-  return `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+/** The sentence in English, for a caller that has no language of its own. */
+function englishSentence(omitted: IssueGraphOmittedCounts): string | null {
+  const parts = (Object.keys(OMISSION_MESSAGES) as Array<keyof IssueGraphOmittedCounts>).flatMap((key) => {
+    const count = omitted[key];
+    if (!count || count < 1) return [];
+    const template = english[OMISSION_MESSAGES[key]] as MessageTemplate;
+    return [formatMessage(template, { count }, 'en')];
+  });
+  if (parts.length === 0) return null;
+  return formatMessage(
+    english['graph.neighbourhood.omitted'] as MessageTemplate,
+    { parts: formatList(parts, 'en') },
+    'en',
+  );
 }
 
 /**
@@ -164,13 +180,7 @@ function joinList(parts: string[]): string {
  */
 export function neighbourhoodOmissionSentence(omitted: IssueGraphOmittedCounts | null | undefined): string | null {
   if (!omitted) return null;
-  const parts = OMISSION_LABELS.flatMap(({ key, one, many }) => {
-    const count = omitted[key];
-    if (!count || count < 1) return [];
-    return [`${count} ${count === 1 ? one : many}`];
-  });
-  if (parts.length === 0) return null;
-  return `This read kept unfinished items updated most recently. It left out ${joinList(parts)}.`;
+  return englishSentence(omitted);
 }
 
 export function NeighbourhoodOmissionNote({
@@ -180,11 +190,19 @@ export function NeighbourhoodOmissionNote({
   omitted: IssueGraphOmittedCounts | null | undefined;
   className?: string;
 }) {
-  const sentence = neighbourhoodOmissionSentence(omitted);
-  if (!sentence) return null;
+  const t = useT();
+  const locale = useLocale();
+  const parts = omitted
+    ? (Object.keys(OMISSION_MESSAGES) as Array<keyof IssueGraphOmittedCounts>).flatMap((key) => {
+      const count = omitted[key];
+      if (!count || count < 1) return [];
+      return [t.plural(OMISSION_MESSAGES[key], count)];
+    })
+    : [];
+  if (parts.length === 0) return null;
   return (
     <p className={className} role="status">
-      {sentence}
+      <Message id="graph.neighbourhood.omitted" values={{ parts: formatList(parts, locale) }} />
     </p>
   );
 }
@@ -218,6 +236,7 @@ function toGraphNode(record: WorkGraphNodeRecord): GraphNode {
 
 export function IssueNeighbourhood({ issueId, issueIdentifier, issueRepository, onOpen }: IssueNeighbourhoodProps) {
   const navigate = useNavigate();
+  const t = useT();
   const { data, loading, error } = useQuery<IssueGraphQueryData, IssueGraphQueryVariables>(ISSUE_GRAPH_QUERY, {
     variables: { id: issueId, depth: 1 },
     // The neighbourhood changes as the item's relations change; a stale
@@ -240,7 +259,7 @@ export function IssueNeighbourhood({ issueId, issueIdentifier, issueRepository, 
   if (error && !graph) {
     return (
       <div className="issue-panel__section issue-neighbourhood">
-        <InlineError>{loadErrorMessage(error, 'Could not load the neighbourhood of this item.', 'Neighbourhood')}</InlineError>
+        <InlineError>{loadErrorMessage(error, t('graph.neighbourhood.loadFailed'), t('graph.neighbourhood.title'))}</InlineError>
       </div>
     );
   }
@@ -248,8 +267,8 @@ export function IssueNeighbourhood({ issueId, issueIdentifier, issueRepository, 
   if (loading && !graph) {
     return (
       <div className="issue-panel__section issue-neighbourhood">
-        <span className="issue-panel__label">Neighbourhood</span>
-        <p className="issue-panel__empty-hint">Loading the neighbourhood…</p>
+        <span className="issue-panel__label">{t('graph.neighbourhood.title')}</span>
+        <p className="issue-panel__empty-hint">{t('graph.neighbourhoodPage.loading')}</p>
       </div>
     );
   }
@@ -257,8 +276,8 @@ export function IssueNeighbourhood({ issueId, issueIdentifier, issueRepository, 
   if (!graph || !neighbourhood) {
     return (
       <div className="issue-panel__section issue-neighbourhood">
-        <span className="issue-panel__label">Neighbourhood</span>
-        <p className="issue-panel__empty-hint">Nothing around this item yet.</p>
+        <span className="issue-panel__label">{t('graph.neighbourhood.title')}</span>
+        <p className="issue-panel__empty-hint">{t('graph.neighbourhood.empty')}</p>
       </div>
     );
   }
@@ -267,23 +286,23 @@ export function IssueNeighbourhood({ issueId, issueIdentifier, issueRepository, 
   const openBlockers = blockers.filter((node) => isOpenBlocker(node));
 
   return (
-    <div className="issue-panel__section issue-neighbourhood" aria-label="Neighbourhood">
+    <div className="issue-panel__section issue-neighbourhood" aria-label={t('graph.neighbourhood.title')}>
       <div className="issue-neighbourhood__header">
-        <span className="issue-panel__label">Neighbourhood</span>
+        <span className="issue-panel__label">{t('graph.neighbourhood.title')}</span>
         <div className="issue-neighbourhood__actions">
           <Btn
             variant="ghost"
             size="sm"
             onClick={() => navigate(neighbourhoodBoardPath(issueIdentifier, issueRepository))}
           >
-            Show on board
+            {t('graph.neighbourhood.showOnBoard')}
           </Btn>
           <Btn
             variant="ghost"
             size="sm"
             onClick={() => navigate(`/graph?scope=issue&focus=${encodeURIComponent(issueIdentifier)}`)}
           >
-            Open full graph
+            {t('graph.neighbourhood.openFullGraph')}
           </Btn>
         </div>
       </div>
@@ -311,8 +330,8 @@ export function IssueNeighbourhood({ issueId, issueIdentifier, issueRepository, 
           {blockers.length > 0 ? (
             <div className="issue-neighbourhood__group">
               <span className="issue-neighbourhood__group-label">
-                Blocked by · {blockers.length}
-                {openBlockers.length > 0 ? ` · ${openBlockers.length} still open` : ''}
+                {t('graph.neighbourhood.blockedByCount', { count: blockers.length })}
+                {openBlockers.length > 0 ? t('graph.neighbourhood.stillOpen', { count: openBlockers.length }) : ''}
               </span>
               {blockers.map((node) => (
                 <NeighbourhoodRow
@@ -326,7 +345,7 @@ export function IssueNeighbourhood({ issueId, issueIdentifier, issueRepository, 
           ) : null}
           {dependents.length > 0 ? (
             <div className="issue-neighbourhood__group">
-              <span className="issue-neighbourhood__group-label">Blocking · {dependents.length}</span>
+              <span className="issue-neighbourhood__group-label">{t('graph.neighbourhood.blockingCount', { count: dependents.length })}</span>
               {dependents.map((node) => (
                 <NeighbourhoodRow key={node.id} node={node} onOpen={onOpen} />
               ))}

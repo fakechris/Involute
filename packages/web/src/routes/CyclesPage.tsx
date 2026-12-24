@@ -41,6 +41,7 @@ import type {
   WorkflowStateType,
 } from '../board/types';
 import { readStoredTeamKey } from '../board/utils';
+import { stateLabel, useT } from '../i18n';
 import { IcoCycle, IcoPlus, IcoSettings } from '../components/Icons';
 import { Btn } from '../components/Primitives';
 import { IssueRow, ListRow } from '../components/list';
@@ -68,6 +69,7 @@ function isCycleCompleted(cycle: CycleSummary): boolean {
 
 export function CyclesPage() {
   const navigate = useNavigate();
+  const t = useT();
   const [teamKey, setTeamKey] = useState<string | null>(() => readStoredTeamKey());
   const [activeTab, setActiveTab] = useState<ViewTab>('milestones');
 
@@ -219,7 +221,7 @@ export function CyclesPage() {
         },
       });
       if (!result.data?.issueCreate.success) {
-        setMilestoneError(result.data?.issueCreate.message ?? 'Could not create the milestone.');
+        setMilestoneError(result.data?.issueCreate.message ?? t('projects.cycles.createFailed'));
         return;
       }
     } else if (editingMilestoneId) {
@@ -234,7 +236,7 @@ export function CyclesPage() {
         },
       });
       if (!result.data?.issueUpdate.success) {
-        setMilestoneError(result.data?.issueUpdate.message ?? 'Could not save the milestone.');
+        setMilestoneError(result.data?.issueUpdate.message ?? t('projects.cycles.saveFailed'));
         return;
       }
     }
@@ -248,21 +250,21 @@ export function CyclesPage() {
       await handleMilestoneSubmit(e);
     } catch (error) {
       // A refusal thrown by the server (no edit access) is shown in the dialog (INV-2160).
-      setMilestoneError(changeErrorMessage(error, milestoneDialogMode === 'create' ? 'Could not create the milestone.' : 'Could not save the milestone.'));
+      setMilestoneError(changeErrorMessage(error, milestoneDialogMode === 'create' ? t('projects.cycles.createFailed') : t('projects.cycles.saveFailed')));
     }
   }
 
   async function handleMilestoneDelete(id: string) {
-    if (!window.confirm('Delete this milestone? This cannot be undone.')) return;
+    if (!window.confirm(t('projects.cycles.deleteConfirm'))) return;
     setMilestoneListError(null);
     try {
       const result = await runIssueDelete({ variables: { id } });
       if (result.data && !result.data.issueDelete.success) {
-        setMilestoneListError('Could not delete the milestone.');
+        setMilestoneListError(t('projects.cycles.deleteFailed'));
         return;
       }
     } catch (error) {
-      setMilestoneListError(changeErrorMessage(error, 'Could not delete the milestone.'));
+      setMilestoneListError(changeErrorMessage(error, t('projects.cycles.deleteFailed')));
       return;
     }
     void refetchMilestones();
@@ -320,7 +322,7 @@ export function CyclesPage() {
   }
 
   async function handleCycleDelete(cycleId: string) {
-    if (!window.confirm('Delete this cycle? This cannot be undone.')) return;
+    if (!window.confirm(t('projects.cycles.deleteCycleConfirm'))) return;
     await runCycleDelete({ variables: { id: cycleId } });
     void refetchCycles();
   }
@@ -349,7 +351,7 @@ export function CyclesPage() {
     return (
       <ul className="list-rows cycles-card__issues">
         {items.map((child) => (
-          <IssueRow key={child.id} issue={{ ...child, state: { name: STATE_TYPE_LABEL[child.state.type], type: child.state.type } }} />
+          <IssueRow key={child.id} issue={{ ...child, state: { name: stateLabel({ name: STATE_TYPE_LABEL[child.state.type], type: child.state.type }), type: child.state.type } }} />
         ))}
       </ul>
     );
@@ -359,26 +361,26 @@ export function CyclesPage() {
     <div className="observation-page">
       <PageHeader
         icon={<IcoCycle />}
-        title={activeTab === 'milestones' ? 'Milestones' : 'Cycles'}
+        title={activeTab === 'milestones' ? t('projects.cycles.milestones') : t('projects.cycles.cycles')}
         hint={teamKey ? <Badge mono>{teamKey}</Badge> : null}
         actions={(
           <>
             <SegmentedControl
-              aria-label="Planning view"
+              aria-label={t('projects.cycles.view')}
               value={activeTab}
               onChange={setActiveTab}
               options={[
-                { value: 'milestones', label: 'Milestones (Work Graph)' },
-                { value: 'cycles', label: 'Cycles (Legacy)' },
+                { value: 'milestones', label: t('projects.cycles.milestonesTab') },
+                { value: 'cycles', label: t('projects.cycles.cyclesTab') },
               ]}
             />
             {!canWriteTeam ? null : activeTab === 'milestones' ? (
               <Btn variant="subtle" icon={<IcoPlus size={12} />} size="sm" onClick={openCreateMilestone}>
-                New milestone
+                {t('projects.cycles.newMilestone')}
               </Btn>
             ) : (
               <Btn variant="subtle" icon={<IcoPlus size={12} />} size="sm" onClick={openCreateCycleDialog}>
-                New cycle
+                {t('projects.cycles.newCycle')}
               </Btn>
             )}
           </>
@@ -388,18 +390,18 @@ export function CyclesPage() {
       <PageBody width="wide">
         {activeTab === 'milestones' ? (
           milestoneLoading && milestones.length === 0 ? (
-            <LoadingState>Loading milestones…</LoadingState>
+            <LoadingState>{t('projects.cycles.loadingMilestones')}</LoadingState>
           ) : milestoneLoadError && milestones.length === 0 ? (
             // A failed read is not "no milestones" (INV-2162); an ended session is shown by the shell notice.
-            <QueryErrorState title="Could not load milestones" onRetry={refetchMilestones} />
+            <QueryErrorState title={t('projects.cycles.loadFailed')} onRetry={refetchMilestones} />
           ) : milestones.length === 0 ? (
             <EmptyState
               icon={<IcoCycle size={20} />}
-              title="No milestones configured"
-              body="Milestones group work nodes into deliverables with outcome criteria and child tasks."
+              title={t('projects.cycles.emptyMilestonesTitle')}
+              body={t('projects.cycles.emptyMilestonesBody')}
               action={canWriteTeam ? (
                 <Btn variant="subtle" icon={<IcoPlus size={12} />} size="md" onClick={openCreateMilestone}>
-                  New milestone
+                  {t('projects.cycles.newMilestone')}
                 </Btn>
               ) : null}
             />
@@ -409,18 +411,18 @@ export function CyclesPage() {
               {milestones.some((milestone) => milestone.viewerCanWrite === false) ? <p className="page-note page-note--wrap" role="note">{readOnlyTeamMessage()}</p> : null}
               {activeMilestones.length > 0 && (
                 <section className="cycles-section">
-                  <h2 className="cycles-section__title">In progress</h2>
+                  <h2 className="cycles-section__title">{t('projects.cycles.inProgress')}</h2>
                   {activeMilestones.map((milestone) => (
                     <div key={milestone.id} className="card cycles-card">
                       <div className="cycles-card__head">
                         <span className="mono cycles-row__id">{milestone.identifier}</span>
                         <span className="cycles-row__title">{milestone.title}</span>
                         <Btn variant="ghost" size="sm" onClick={() => navigate(`/work/${milestone.id}`)}>
-                          Work context
+                          {t('graph.context.title')}
                         </Btn>
                         {milestone.viewerCanWrite !== false ? (
                           <Btn variant="ghost" icon={<IcoSettings size={12} />} size="sm" onClick={() => openEditMilestone(milestone)}>
-                            Configure
+                            {t('projects.cycles.configure')}
                           </Btn>
                         ) : null}
                       </div>
@@ -433,7 +435,7 @@ export function CyclesPage() {
 
               {upcomingMilestones.length > 0 && (
                 <section className="cycles-section">
-                  <h2 className="cycles-section__title">Upcoming &amp; backlog</h2>
+                  <h2 className="cycles-section__title">{t('projects.cycles.upcomingBacklog')}</h2>
                   {upcomingMilestones.map((milestone) => (
                     <MilestoneRow
                       key={milestone.id}
@@ -449,7 +451,7 @@ export function CyclesPage() {
 
               {completedMilestones.length > 0 && (
                 <section className="cycles-section">
-                  <h2 className="cycles-section__title">Completed</h2>
+                  <h2 className="cycles-section__title">{t('projects.cycles.completed')}</h2>
                   {completedMilestones.map((milestone) => (
                     <MilestoneRow
                       key={milestone.id}
@@ -466,15 +468,15 @@ export function CyclesPage() {
           )
         ) : (
           cyclesLoading ? (
-            <LoadingState>Loading cycles…</LoadingState>
+            <LoadingState>{t('projects.cycles.loadingCycles')}</LoadingState>
           ) : cycles.length === 0 ? (
             <EmptyState
               icon={<IcoCycle size={20} />}
-              title="No cycles configured"
-              body="Create a cycle to group issues into time-boxed sprints."
+              title={t('projects.cycles.emptyCyclesTitle')}
+              body={t('projects.cycles.emptyCyclesBody')}
               action={canWriteTeam ? (
                 <Btn variant="subtle" icon={<IcoPlus size={12} />} size="md" onClick={openCreateCycleDialog}>
-                  New cycle
+                  {t('projects.cycles.newCycle')}
                 </Btn>
               ) : null}
             />
@@ -482,7 +484,7 @@ export function CyclesPage() {
             <>
               {activeCycle && (
                 <section className="cycles-section">
-                  <h2 className="cycles-section__title">Active cycle</h2>
+                  <h2 className="cycles-section__title">{t('projects.cycles.activeCycle')}</h2>
                   <div className="card cycles-card">
                     <div className="cycles-card__head">
                       <span className="cycles-row__title">{activeCycle.name}</span>
@@ -490,7 +492,7 @@ export function CyclesPage() {
                         {formatDate(activeCycle.startsAt)} – {formatDate(activeCycle.endsAt)}
                       </span>
                       <Btn variant="ghost" icon={<IcoSettings size={12} />} size="sm" onClick={() => openEditCycleDialog(activeCycle)}>
-                        Configure
+                        {t('projects.cycles.configure')}
                       </Btn>
                     </div>
                     {renderProgress(activeCycle.issues?.nodes ?? [], false)}
@@ -501,7 +503,7 @@ export function CyclesPage() {
 
               {upcomingCycles.length > 0 && (
                 <section className="cycles-section">
-                  <h2 className="cycles-section__title">Upcoming</h2>
+                  <h2 className="cycles-section__title">{t('projects.cycles.upcoming')}</h2>
                   {upcomingCycles.map((cycle) => (
                     <CycleRow key={cycle.id} cycle={cycle} onEdit={() => openEditCycleDialog(cycle)} onDelete={() => void handleCycleDelete(cycle.id)} />
                   ))}
@@ -510,7 +512,7 @@ export function CyclesPage() {
 
               {completedCycles.length > 0 && (
                 <section className="cycles-section">
-                  <h2 className="cycles-section__title">Completed</h2>
+                  <h2 className="cycles-section__title">{t('projects.cycles.completed')}</h2>
                   {completedCycles.map((cycle) => (
                     <CycleRow key={cycle.id} cycle={cycle} onEdit={() => openEditCycleDialog(cycle)} onDelete={() => void handleCycleDelete(cycle.id)} />
                   ))}
@@ -525,40 +527,40 @@ export function CyclesPage() {
       {isMilestoneDialogOpen ? (
         <DialogShell
           variant="modal"
-          title={milestoneDialogMode === 'create' ? 'New milestone' : 'Edit milestone'}
+          title={milestoneDialogMode === 'create' ? t('projects.cycles.newMilestone') : t('projects.cycles.editMilestone')}
           onClose={() => setIsMilestoneDialogOpen(false)}
           onSubmit={(e) => void submitMilestone(e)}
           footer={(
             <>
-              <Btn variant="subtle" size="md" onClick={() => setIsMilestoneDialogOpen(false)}>Cancel</Btn>
+              <Btn variant="subtle" size="md" onClick={() => setIsMilestoneDialogOpen(false)}>{t('common.cancel')}</Btn>
               <Btn type="submit" variant="accent" size="md" disabled={milestoneDialogMode === 'create' && !milestonePlacement}>
-                {milestoneDialogMode === 'create' ? 'Create' : 'Save'}
+                {milestoneDialogMode === 'create' ? t('common.create') : t('issue.action.save')}
               </Btn>
             </>
           )}
         >
-          <Field label="Title">
+          <Field label={t('board.create.titleLabel')}>
             <TextInput
               value={milestoneTitle}
               onChange={(e) => setMilestoneTitle(e.target.value)}
-              placeholder="e.g. Release v1.0 or Core Engine"
+              placeholder={t('projects.cycles.titlePlaceholder')}
               required
             />
           </Field>
-          <Field label="Description">
+          <Field label={t('issue.field.description')}>
             <TextArea
               value={milestoneDescription}
               onChange={(e) => setMilestoneDescription(e.target.value)}
-              placeholder="Milestone goals and deliverables"
+              placeholder={t('projects.cycles.descriptionPlaceholder')}
             />
           </Field>
-          <Field label="Outcome">
+          <Field label={t('issue.contract.outcome')}>
             <TextArea
-              aria-label="Milestone outcome"
+              aria-label={t('projects.cycles.outcomeAria')}
               size="sm"
               value={milestoneOutcome}
               onChange={(e) => setMilestoneOutcome(e.target.value)}
-              placeholder="What is true once this milestone is done"
+              placeholder={t('projects.cycles.outcomePlaceholder')}
             />
           </Field>
           {milestoneDialogMode === 'create' ? (
@@ -582,28 +584,28 @@ export function CyclesPage() {
       {isCycleDialogOpen ? (
         <DialogShell
           variant="modal"
-          title={cycleDialogMode === 'create' ? 'New cycle' : 'Edit cycle'}
+          title={cycleDialogMode === 'create' ? t('projects.cycles.newCycle') : t('projects.cycles.editCycle')}
           onClose={() => setIsCycleDialogOpen(false)}
           onSubmit={(e) => void handleCycleSubmit(e)}
           footer={(
             <>
-              <Btn variant="subtle" size="md" onClick={() => setIsCycleDialogOpen(false)}>Cancel</Btn>
+              <Btn variant="subtle" size="md" onClick={() => setIsCycleDialogOpen(false)}>{t('common.cancel')}</Btn>
               <Btn type="submit" variant="accent" size="md">
-                {cycleDialogMode === 'create' ? 'Create' : 'Save'}
+                {cycleDialogMode === 'create' ? t('common.create') : t('issue.action.save')}
               </Btn>
             </>
           )}
         >
-          <Field label="Name">
+          <Field label={t('projects.dialog.name')}>
             <TextInput
               value={formName}
               onChange={(e) => setFormName(e.target.value)}
-              placeholder="e.g. Sprint 1"
+              placeholder={t('projects.cycles.namePlaceholder')}
               required
             />
           </Field>
           <div className="field-grid">
-            <Field label="Start date">
+            <Field label={t('projects.cycles.startDate')}>
               <TextInput
                 type="date"
                 value={formStartsAt}
@@ -611,7 +613,7 @@ export function CyclesPage() {
                 required
               />
             </Field>
-            <Field label="End date">
+            <Field label={t('projects.cycles.endDate')}>
               <TextInput
                 type="date"
                 value={formEndsAt}
@@ -641,20 +643,21 @@ function MilestoneRow({
   onNavigate: () => void;
 }) {
   const childCount = milestone.children?.nodes.length ?? 0;
+  const t = useT();
   return (
     <ListRow
       as="div"
       leading={<IcoCycle size={14} />}
       id={milestone.identifier}
       title={milestone.title}
-      meta={<span className="mono">{childCount} tasks</span>}
+      meta={<span className="mono">{t('projects.cycles.taskCount', { count: childCount })}</span>}
       trailing={
         <>
-          <Btn variant="ghost" size="sm" onClick={onNavigate}>Context</Btn>
+          <Btn variant="ghost" size="sm" onClick={onNavigate}>{t('projects.cycles.context')}</Btn>
           {canEdit ? (
             <>
-              <Btn variant="ghost" size="sm" onClick={onEdit}>Edit</Btn>
-              <Btn variant="danger" size="sm" onClick={onDelete}>Delete</Btn>
+              <Btn variant="ghost" size="sm" onClick={onEdit}>{t('issue.action.edit')}</Btn>
+              <Btn variant="danger" size="sm" onClick={onDelete}>{t('issue.action.delete')}</Btn>
             </>
           ) : null}
         </>
@@ -665,6 +668,7 @@ function MilestoneRow({
 
 function CycleRow({ cycle, onEdit, onDelete }: { cycle: CycleSummary; onEdit: () => void; onDelete: () => void }) {
   const issueCount = cycle.issues?.nodes.length ?? 0;
+  const t = useT();
   return (
     <ListRow
       as="div"
@@ -673,13 +677,13 @@ function CycleRow({ cycle, onEdit, onDelete }: { cycle: CycleSummary; onEdit: ()
       meta={
         <>
           <span>{formatDate(cycle.startsAt)} – {formatDate(cycle.endsAt)}</span>
-          <span className="mono">{issueCount} issues</span>
+          <span className="mono">{t('projects.cycles.issueCount', { count: issueCount })}</span>
         </>
       }
       trailing={
         <>
-          <Btn variant="ghost" size="sm" onClick={onEdit}>Edit</Btn>
-          <Btn variant="danger" size="sm" onClick={onDelete}>Delete</Btn>
+          <Btn variant="ghost" size="sm" onClick={onEdit}>{t('issue.action.edit')}</Btn>
+          <Btn variant="danger" size="sm" onClick={onDelete}>{t('issue.action.delete')}</Btn>
         </>
       }
     />

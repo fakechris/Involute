@@ -5,6 +5,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { loadErrorMessage } from '../lib/load-errors';
 import { readStoredTeamKey } from '../board/utils';
 import { highlight } from '../components/highlight';
+import { kindLabel, Message, useT } from '../i18n';
 import { ProjectFilterCombobox, type AvailableProject } from '../components/ProjectFilterCombobox';
 import { GRAPH_PROJECTS_QUERY, SEARCH_LABELS_QUERY, WORK_SEARCH_QUERY } from '../work/queries';
 import { matchLabel } from '../work/search-labels';
@@ -19,11 +20,11 @@ import { EmptyState, InlineError, LoadingState } from '../components/status';
 const RESULT_LIMIT = 100;
 const KINDS = ['ISSUE', 'EPIC', 'MILESTONE', 'PROJECT', 'DECISION'] as const;
 const STATE_TYPES = [
-  ['BACKLOG', 'Backlog'],
-  ['UNSTARTED', 'Ready'],
-  ['STARTED', 'In progress'],
-  ['COMPLETED', 'Done'],
-  ['CANCELED', 'Canceled'],
+  ['BACKLOG', 'state.backlog'],
+  ['UNSTARTED', 'state.ready'],
+  ['STARTED', 'state.inProgress'],
+  ['COMPLETED', 'state.done'],
+  ['CANCELED', 'state.canceled'],
 ] as const;
 
 /**
@@ -42,6 +43,7 @@ export function buildSearchIql(filters: { kind: string; state: string; label: st
 
 export function SearchPage() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const t = useT();
   const query = searchParams.get('q') ?? '';
   const project = searchParams.get('project') ?? '';
   const filters = {
@@ -102,16 +104,16 @@ export function SearchPage() {
 
   return (
     <div className="observation-page">
-      <PageHeader title="Search" hint="Titles, descriptions, contracts and comments · every word must match" />
+      <PageHeader title={t('projects.search.title')} hint={t('projects.search.hint')} />
       <PageToolbar
-        aria-label="Search filters"
+        aria-label={t('projects.search.filters')}
         projects={
           projects.length > 0 ? (
             <ProjectFilterCombobox
               projects={projects}
               selectedProjectKey={project || null}
               onSelectProject={(key) => update({ project: key ?? '' })}
-              placeholder="Any project"
+              placeholder={t('projects.search.anyProject')}
               showQuickPills
             />
           ) : null
@@ -128,23 +130,23 @@ export function SearchPage() {
             >
               <FilterSearch
                 ref={searchInputRef}
-                aria-label="Search all work"
-                placeholder="Words, &quot;a phrase&quot;, or INV-123"
+                aria-label={t('projects.search.searchAll')}
+                placeholder={t('projects.search.placeholder')}
                 value={draft}
                 onChange={setDraft}
               />
-              <Btn type="submit" variant="subtle" size="sm">Search</Btn>
+              <Btn type="submit" variant="subtle" size="sm">{t('projects.search.button')}</Btn>
             </form>
-            <Select size="sm" aria-label="Kind" value={filters.kind} onChange={(event) => update({ kind: event.target.value })}>
-              <option value="">Any kind</option>
-              {KINDS.map((kind) => <option key={kind} value={kind}>{kind.toLowerCase()}</option>)}
+            <Select size="sm" aria-label={t('projects.search.kind')} value={filters.kind} onChange={(event) => update({ kind: event.target.value })}>
+              <option value="">{t('projects.search.anyKind')}</option>
+              {KINDS.map((kind) => <option key={kind} value={kind}>{kindLabel(kind)}</option>)}
             </Select>
-            <Select size="sm" aria-label="State" value={filters.state} onChange={(event) => update({ state: event.target.value })}>
-              <option value="">Any state</option>
-              {STATE_TYPES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            <Select size="sm" aria-label={t('projects.search.state')} value={filters.state} onChange={(event) => update({ state: event.target.value })}>
+              <option value="">{t('projects.search.anyState')}</option>
+              {STATE_TYPES.map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
             </Select>
-            <Select size="sm" aria-label="Label" value={filters.label} onChange={(event) => update({ label: event.target.value })}>
-              <option value="">Any label</option>
+            <Select size="sm" aria-label={t('projects.search.label')} value={filters.label} onChange={(event) => update({ label: event.target.value })}>
+              <option value="">{t('projects.search.anyLabel')}</option>
               {(labelsQuery.data?.issueLabels.nodes ?? []).map((label) => (
                 <option key={label.id} value={label.name}>{label.name}</option>
               ))}
@@ -153,9 +155,9 @@ export function SearchPage() {
               size="sm"
               key={filters.iql}
               className="search-box__iql"
-              aria-label="Filter query"
+              aria-label={t('projects.search.filterQuery')}
               aria-describedby={showIqlHint ? 'search-iql-hint' : undefined}
-              placeholder="Filter query, e.g. assignee:me priority:1"
+              placeholder={t('projects.search.filterQueryPlaceholder')}
               defaultValue={filters.iql}
               onKeyDown={(event) => {
                 if (event.key === 'Enter') update({ iql: event.currentTarget.value });
@@ -164,8 +166,14 @@ export function SearchPage() {
             />
             {showIqlHint ? (
               <p id="search-iql-hint" className="observation-hint" role="status">
-                A filter query only narrows a keyword search. Add a keyword, or{' '}
-                <Link to={`/backlog?${backlogParams}`}>view committed work in Backlog with these filters</Link>.
+                <Message
+                  id="projects.search.filterHint"
+                  values={{
+                    link: (
+                      <Link to={`/backlog?${backlogParams}`}>{t('projects.search.filterHintLink')}</Link>
+                    ),
+                  }}
+                />
               </p>
             ) : null}
           </>
@@ -173,21 +181,26 @@ export function SearchPage() {
       />
       <PageBody>
         {!query.trim() ? (
-          showIqlHint ? null : <EmptyState size="inline" title="Type words to search all work you can read." />
+          showIqlHint ? null : <EmptyState size="inline" title={t('projects.search.emptyHint')} />
         ) : results.error ? (
           <InlineError variant="block">{loadErrorMessage(results.error)}</InlineError>
         ) : results.loading && !results.data ? (
-          <LoadingState>Searching…</LoadingState>
+          <LoadingState>{t('projects.search.searching')}</LoadingState>
         ) : hits.length === 0 ? (
           <div role="status">
-            <EmptyState size="inline" title={`Nothing matches every word${iql || project ? ' with these filters' : ''}.`} />
+            <EmptyState
+              size="inline"
+              title={iql || project ? t('projects.search.noMatchFiltered') : t('projects.search.noMatch')}
+            />
           </div>
         ) : (
           <>
             <p className="observation-hint" role="status">
-              {hits.length === RESULT_LIMIT ? `Top ${RESULT_LIMIT} results` : `${hits.length} result${hits.length === 1 ? '' : 's'}`}
+              {hits.length === RESULT_LIMIT
+                ? t('projects.search.topResults', { count: RESULT_LIMIT })
+                : t.plural('projects.search.resultCount', hits.length)}
             </p>
-            <ul className="list-rows" aria-label="Search results">
+            <ul className="list-rows" aria-label={t('projects.search.results')}>
               {hits.map((hit) => (
                 <IssueRow
                   key={hit.issue.id}

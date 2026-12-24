@@ -27,6 +27,7 @@ import {
 } from '../../work/timeline-model';
 import { StatusIcon } from '../StatusIcon';
 import { STATE_TYPE_COLOR } from './graph-colors';
+import { useT } from '../../i18n';
 import { Select, TextInput } from '../controls';
 
 export interface TimelineCycle {
@@ -91,6 +92,7 @@ function flatten(items: OutlineItem[], collapsed: Set<string>, depth = 0, out: F
 export function ProjectTimeline({ outline, edges, byId, entries, cycles, zoom, onZoomChange, window: factWindow, onWindowChange, onOpen, now: nowProp }: ProjectTimelineProps) {
   // One "now" per mount, so the axis does not shift under the reader on every render.
   const [now] = useState(() => nowProp ?? new Date());
+  const t = useT();
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   const allEntries = useMemo(() => [...entries.values()], [entries]);
   const roots = useMemo(() => [...outline.roots, ...outline.unplaced], [outline]);
@@ -246,16 +248,16 @@ export function ProjectTimeline({ outline, edges, byId, entries, cycles, zoom, o
       <div className="dependency-graph__toolbar">
         <div className="graph-options">
           <label>
-            Scale
-            <Select aria-label="Timeline scale" value={zoom} onChange={(event) => onZoomChange(event.target.value as TimelineZoom)}>
-              <option value="day">Days</option>
-              <option value="week">Weeks</option>
-              <option value="month">Months</option>
+            {t('graph.timeline.scale')}
+            <Select aria-label={t('graph.timeline.scaleAria')} value={zoom} onChange={(event) => onZoomChange(event.target.value as TimelineZoom)}>
+              <option value="day">{t('graph.timeline.days')}</option>
+              <option value="week">{t('graph.timeline.weeks')}</option>
+              <option value="month">{t('graph.timeline.months')}</option>
             </Select>
           </label>
           <label>
-            Window
-            <Select aria-label="Timeline window" value={preset} onChange={(event) => handlePreset(event.target.value as WindowPreset)}>
+            {t('graph.timeline.window')}
+            <Select aria-label={t('graph.timeline.windowAria')} value={preset} onChange={(event) => handlePreset(event.target.value as WindowPreset)}>
               {WINDOW_PRESETS.map((option) => (
                 <option key={option.id} value={option.id}>
                   {option.label}
@@ -266,20 +268,20 @@ export function ProjectTimeline({ outline, edges, byId, entries, cycles, zoom, o
           {factWindow ? (
             <>
               <label>
-                From
+                {t('graph.timeline.from')}
                 <TextInput
                   type="date"
-                  aria-label="Timeline window from"
+                  aria-label={t('graph.timeline.fromAria')}
                   value={formatDay(factWindow.from)}
                   max={formatDay(now)}
                   onChange={(event) => handleFrom(event.target.value)}
                 />
               </label>
               <label>
-                To
+                {t('graph.timeline.to')}
                 <TextInput
                   type="date"
-                  aria-label="Timeline window to"
+                  aria-label={t('graph.timeline.toAria')}
                   value={formatDay(factWindow.to)}
                   max={formatDay(now)}
                   onChange={(event) => handleTo(event.target.value)}
@@ -288,13 +290,13 @@ export function ProjectTimeline({ outline, edges, byId, entries, cycles, zoom, o
             </>
           ) : null}
         </div>
-        <div className="dependency-graph__legend" aria-label="Timeline legend">
-          <span className="dependency-graph__legend-item"><i className="timeline-swatch timeline-swatch--waiting" />Waiting</span>
-          <span className="dependency-graph__legend-item"><i className="timeline-swatch timeline-swatch--started" />In Progress</span>
-          <span className="dependency-graph__legend-item"><i className="timeline-swatch timeline-swatch--review" />In Review</span>
-          <span className="dependency-graph__legend-item"><i className="timeline-dot timeline-dot--completed" />Done</span>
+        <div className="dependency-graph__legend" aria-label={t('graph.timeline.legend')}>
+          <span className="dependency-graph__legend-item"><i className="timeline-swatch timeline-swatch--waiting" />{t('graph.timeline.legendWaiting')}</span>
+          <span className="dependency-graph__legend-item"><i className="timeline-swatch timeline-swatch--started" />{t('state.inProgress')}</span>
+          <span className="dependency-graph__legend-item"><i className="timeline-swatch timeline-swatch--review" />{t('state.inReview')}</span>
+          <span className="dependency-graph__legend-item"><i className="timeline-dot timeline-dot--completed" />{t('state.done')}</span>
           {withoutHistory > 0 ? (
-            <span className="dependency-graph__legend-item">{withoutHistory} without recorded history</span>
+            <span className="dependency-graph__legend-item">{t('graph.timeline.withoutHistory', { count: withoutHistory })}</span>
           ) : null}
         </div>
       </div>
@@ -302,7 +304,7 @@ export function ProjectTimeline({ outline, edges, byId, entries, cycles, zoom, o
       <div
         className="project-timeline__viewport"
         role="region"
-        aria-label="Project timeline"
+        aria-label={t('graph.timeline.aria')}
         ref={viewportRef}
         onScroll={handleScroll}
       >
@@ -321,15 +323,15 @@ export function ProjectTimeline({ outline, edges, byId, entries, cycles, zoom, o
         >
           {/* Cumulative chart */}
           <div className="project-timeline__label project-timeline__chart-label">
-            <strong>Progress</strong>
+            <strong>{t('graph.timeline.progress')}</strong>
             <span>
-              <i className="timeline-line timeline-line--scope" /> scope {last.scope}
+              <i className="timeline-line timeline-line--scope" /> {t('graph.timeline.seriesScope')} {last.scope}
             </span>
             <span>
-              <i className="timeline-line timeline-line--started" /> started {last.started}
+              <i className="timeline-line timeline-line--started" /> {t('graph.timeline.seriesStarted')} {last.started}
             </span>
             <span>
-              <i className="timeline-line timeline-line--completed" /> done {last.completed}
+              <i className="timeline-line timeline-line--completed" /> {t('graph.timeline.seriesDone')} {last.completed}
             </span>
           </div>
           <div className="project-timeline__lane" style={{ height: CHART_HEIGHT }}>
@@ -337,10 +339,10 @@ export function ProjectTimeline({ outline, edges, byId, entries, cycles, zoom, o
               <span
                 className="timeline-gap"
                 aria-hidden="true"
-                title={`No recorded history before ${fmt(gap.to)}`}
+                title={t('graph.timeline.noHistoryBefore', { date: fmt(gap.to) })}
               />
             ) : null}
-            <svg width={width} height={CHART_HEIGHT} aria-label="Scope, started and done over time" role="img">
+            <svg width={width} height={CHART_HEIGHT} aria-label={t('graph.timeline.chartAria')} role="img">
               <path d={stepPath('scope')} className="timeline-series timeline-series--scope" />
               <path d={stepPath('started')} className="timeline-series timeline-series--started" />
               <path d={stepPath('completed')} className="timeline-series timeline-series--completed" />
@@ -348,7 +350,7 @@ export function ProjectTimeline({ outline, edges, byId, entries, cycles, zoom, o
           </div>
 
           {/* Axis + cycles */}
-          <div className="project-timeline__label project-timeline__axis-label">Item</div>
+          <div className="project-timeline__label project-timeline__axis-label">{t('graph.timeline.item')}</div>
           <div className="project-timeline__lane project-timeline__axis" style={{ height: cycles.length ? AXIS_HEIGHT_WITH_CYCLES : AXIS_HEIGHT }}>
             {cycles.map((cycle) => {
               const left = Math.max(0, x(cycle.startsAt));
@@ -356,7 +358,7 @@ export function ProjectTimeline({ outline, edges, byId, entries, cycles, zoom, o
               if (right <= 0 || left >= width) return null;
               return (
                 <span key={cycle.id} className="timeline-cycle" style={{ left, width: right - left }} title={`${cycle.name}: ${fmt(cycle.startsAt)} – ${fmt(cycle.endsAt)}`}>
-                  {cycle.name || `Cycle ${cycle.number}`}
+                  {cycle.name || t('graph.timeline.cycleFallback', { number: cycle.number })}
                 </span>
               );
             })}
@@ -395,19 +397,19 @@ export function ProjectTimeline({ outline, edges, byId, entries, cycles, zoom, o
 
           {bottomOffset > 0 ? <div className="project-timeline__spacer project-timeline__spacer--bottom" aria-hidden="true" /> : null}
         </div>
-        {showToday ? <div className="timeline-today" style={{ left: LABEL_WIDTH + x(now) }} aria-hidden="true" title={`Today, ${fmt(now)}`} /> : null}
+        {showToday ? <div className="timeline-today" style={{ left: LABEL_WIDTH + x(now) }} aria-hidden="true" title={t('graph.timeline.today', { date: fmt(now) })} /> : null}
       </div>
 
       {factWindow ? (
-        <section className="timeline-window" aria-label="Items in this window">
+        <section className="timeline-window" aria-label={t('graph.timeline.windowItemsAria')}>
           <div className="timeline-window__head">
-            <strong>In this window</strong>
+            <strong>{t('graph.timeline.inWindow')}</strong>
             <span>
               {fmt(factWindow.from)} – {fmt(factWindow.to)}
             </span>
-            <span>{windowItems.length} items</span>
+            <span>{t('graph.timeline.itemCount', { count: windowItems.length })}</span>
             {gap ? (
-              <span className="timeline-window__gap">no recorded history before {fmt(gap.to)}</span>
+              <span className="timeline-window__gap">{t('graph.timeline.windowGap', { date: fmt(gap.to) })}</span>
             ) : null}
           </div>
           {windowItems.length > 0 ? (
@@ -418,7 +420,7 @@ export function ProjectTimeline({ outline, edges, byId, entries, cycles, zoom, o
                     type="button"
                     className="timeline-window__open"
                     onClick={() => onOpen(item.node.id)}
-                    aria-label={`Open ${item.node.identifier}`}
+                    aria-label={t('graph.timeline.openLabel', { identifier: item.node.identifier })}
                   >
                     <span className="graph-outline__id">{item.node.identifier}</span>
                     <span className="graph-outline__title">{item.node.title}</span>
@@ -427,7 +429,7 @@ export function ProjectTimeline({ outline, edges, byId, entries, cycles, zoom, o
               ))}
             </ul>
           ) : (
-            <p className="timeline-window__empty">Nothing was recorded in this window.</p>
+            <p className="timeline-window__empty">{t('graph.timeline.windowEmpty')}</p>
           )}
         </section>
       ) : null}
@@ -454,8 +456,14 @@ interface TimelineRowProps {
 
 /** Rows are memoized: a collapse or a scale change redraws only what changed (INV-1443). */
 const TimelineRow = memo(function TimelineRow({ node, depth, isContainer, isCollapsed, onToggle, onOpen, blockers, entry, span, window: factWindow, x, width, now }: TimelineRowProps) {
+  const t = useT();
   const summary = entry
-    ? `${node.identifier}: started ${fmt(entry.startedAt)}, review ${fmt(entry.reviewAt)}, done ${fmt(entry.completedAt)}`
+    ? t('graph.timeline.summary', {
+      identifier: node.identifier,
+      started: fmt(entry.startedAt),
+      review: fmt(entry.reviewAt),
+      done: fmt(entry.completedAt),
+    })
     : node.identifier;
 
   let lane: React.ReactNode = null;
@@ -471,18 +479,18 @@ const TimelineRow = memo(function TimelineRow({ node, depth, isContainer, isColl
           <span
             className={`timeline-span${span.open ? ' timeline-span--open' : ''}`}
             style={{ left, width: Math.max(2, right - left) }}
-            title={`${fmt(from)} – ${fmt(to)} · ${span.done}/${span.total} done`}
+            title={t('graph.timeline.spanTitle', { from: fmt(from), to: fmt(to), done: span.done, total: span.total })}
           >
             <span className="timeline-span__fill" style={{ width: `${span.total ? (span.done / span.total) * 100 : 0}%` }} />
           </span>
           {node.kind === 'MILESTONE' && entry?.completedAt ? (
-            <span className="timeline-diamond" style={{ left: x(entry.completedAt) }} title={`${node.identifier} done ${fmt(entry.completedAt)}`} />
+            <span className="timeline-diamond" style={{ left: x(entry.completedAt) }} title={t('graph.timeline.milestoneDone', { identifier: node.identifier, date: fmt(entry.completedAt) })} />
           ) : null}
         </>
       );
     }
   } else if (!entry || entry.history === 'NONE') {
-    lane = <span className="timeline-nohistory">no recorded history · {node.stateName}</span>;
+    lane = <span className="timeline-nohistory">{t('graph.timeline.noHistoryState', { state: node.stateName })}</span>;
   } else {
     // Inside a window the bars are trimmed to it, and a bar that opened before
     // the window keeps running to its end: the item was in that state for the
@@ -510,7 +518,11 @@ const TimelineRow = memo(function TimelineRow({ node, depth, isContainer, isColl
           key={`${spell.stateType}-${spell.from.getTime()}`}
           className={waiting ? 'timeline-bar timeline-bar--waiting' : 'timeline-bar'}
           style={{ left, width: Math.max(3, right - left), background: waiting ? undefined : STATE_TYPE_COLOR[spell.stateType] }}
-          title={`${spell.stateName}: ${fmt(spell.from)} – ${spell.to ? fmt(spell.to) : 'now'}`}
+          title={t('graph.timeline.spellTitle', {
+            state: spell.stateName,
+            from: fmt(spell.from),
+            to: spell.to ? fmt(spell.to) : t('graph.timeline.now'),
+          })}
         />
       );
     });
@@ -525,25 +537,25 @@ const TimelineRow = memo(function TimelineRow({ node, depth, isContainer, isColl
         aria-label={`${node.identifier} ${node.title}`}
       >
         {isContainer ? (
-          <button type="button" className="graph-outline__caret" aria-label={`${isCollapsed ? 'Expand' : 'Collapse'} ${node.identifier}`} onClick={() => onToggle(node.id)}>
+          <button type="button" className="graph-outline__caret" aria-label={isCollapsed ? t('graph.outline.expand', { identifier: node.identifier }) : t('graph.outline.collapse', { identifier: node.identifier })} onClick={() => onToggle(node.id)}>
             {isCollapsed ? '▸' : '▾'}
           </button>
         ) : (
           <span className="graph-outline__caret" aria-hidden="true" />
         )}
-        <button type="button" className="graph-outline__open" onClick={() => onOpen(node.id)} aria-label={`Open ${node.identifier}`}>
+        <button type="button" className="graph-outline__open" onClick={() => onOpen(node.id)} aria-label={t('graph.timeline.openLabel', { identifier: node.identifier })}>
           <StatusIcon stateName={node.stateName} size={11} />
           <span className="graph-outline__id">{node.identifier}</span>
           <span className="graph-outline__title">{node.title}</span>
         </button>
         {blockers.length > 0 ? (
-          <span className="graph-blocked-badge" title={`Blocked by ${blockers.map((blocker) => blocker.identifier).join(', ')}`}>
-            Blocked
+          <span className="graph-blocked-badge" title={t('graph.outline.blockedByTitle', { blockers: blockers.map((blocker) => blocker.identifier).join(', ') })}>
+            {t('graph.outline.blocked')}
           </span>
         ) : null}
         {entry?.history === 'PARTIAL' ? (
-          <span className="timeline-partial" title="History starts after this item was created; earlier states are not dated.">
-            partial
+          <span className="timeline-partial" title={t('graph.timeline.partialTitle')}>
+            {t('graph.timeline.partial')}
           </span>
         ) : null}
       </div>
