@@ -32,6 +32,8 @@ export const shell: Record<keyof typeof english, MessageTemplate> = {
   'shell.nav.gotoOps': '前往运维：同步、Webhook、溯源',
   'shell.nav.workspaceLabel': '工作区导航',
   'shell.nav.close': '关闭导航',
+  'shell.nav.work': '工作',
+  'shell.nav.quality': '质量与分析',
   'shell.nav.primary': '主要',
   'shell.nav.recent': '最近',
   'shell.nav.recentLabel': '最近的视图',

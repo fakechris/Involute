@@ -181,6 +181,9 @@ describe('BugsPage', () => {
     render(<MemoryRouter><BugsPage /></MemoryRouter>);
     expect(screen.getByLabelText('Triage and SLA')).toHaveTextContent('25%Regression rate: 1 of 4 items Done in the last 30 days');
     expect(screen.getByLabelText('Regressions by project')).toHaveTextContent('Regression QA project4125%');
+    const disclosure = screen.getByText('Trends, breakdowns and deployment comparison');
+    expect(disclosure.closest('details')).not.toHaveAttribute('open');
+    fireEvent.click(disclosure);
     const distribution = screen.getByRole('region', { name: 'Regression distribution by project' });
     expect(distribution).toHaveClass('bugs-table-scroll');
     expect(distribution).toHaveAttribute('tabindex', '0');
@@ -275,7 +278,7 @@ describe('BugsPage', () => {
     expect(within(byProject).getByText('fakechris/Involute')).toBeInTheDocument();
     expect(within(byProject).getByText('No project')).toBeInTheDocument();
 
-    const byType = screen.getByLabelText('Open bugs by type');
+    const byType = screen.getByLabelText('Open bugs by label');
     expect(within(byType).getByText('ui')).toBeInTheDocument();
     expect(within(byType).getByText('2')).toBeInTheDocument();
   });
@@ -317,6 +320,7 @@ describe('BugsPage', () => {
     expect(screen.getByRole('button', { name: 'Project: fakechris/Involute' })).toBeInTheDocument();
     expect(screen.getByLabelText('Filter by priority')).toHaveValue('2');
     const items = within(screen.getByRole('list', { name: 'Open bugs list' })).getAllByRole('listitem');
+    expect(screen.getByText('Showing 1')).toBeVisible();
     expect(items).toHaveLength(1);
     expect(items[0]).toHaveTextContent('INV-32');
   });

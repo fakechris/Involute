@@ -71,7 +71,7 @@ export const graph: Record<keyof typeof english, MessageTemplate> = {
   'graph.outline.aria': '项目大纲',
   'graph.outline.unplacedAria': '不在层级结构中',
   'graph.outline.unplacedTitle': '不在层级结构中 · {{count}}',
-  'graph.outline.unplacedBody': '它按仓库属于这个项目，但没有包含链接把它放在项目根下。',
+  'graph.outline.unplacedBody': '仓库与项目匹配，但这项工作不在项目层级中。',
   'graph.outline.openLabel': '打开 {{identifier}}',
   'graph.outline.expand': '展开 {{identifier}}',
   'graph.outline.collapse': '折叠 {{identifier}}',

@@ -16,9 +16,9 @@ const MISSING_PARENT = 'Committed work requires a parent: place it under a PROJE
 const FIELDS = 'Fill the required fields priority, severity before this work is committed.';
 
 describe('commit blockers', () => {
-  it('show the server\'s own sentence in English, whatever the code', () => {
+  it('show the server\'s own sentence in English except for placement guidance', () => {
     setLocale('en');
-    expect(commitBlockerText({ code: 'MISSING_PARENT', message: MISSING_PARENT })).toBe(MISSING_PARENT);
+    expect(commitBlockerText({ code: 'MISSING_PARENT', message: MISSING_PARENT })).toBe('Choose a project, milestone, epic or parent issue before you commit this item.');
     expect(commitBlockerText({ code: 'MISSING_FIELDS', message: FIELDS })).toBe(FIELDS);
     // Even when the server rewords one.
     expect(commitBlockerText({ code: 'MISSING_ACCEPTANCE', message: 'Committed work needs acceptance criteria.' })).toBe('Committed work needs acceptance criteria.');
@@ -28,7 +28,7 @@ describe('commit blockers', () => {
     setLocale('zh-CN');
     expect(commitBlockerText({ code: 'SUPERSEDED', message: 'Commit the replacement work instead of this superseded item.' })).toBe('请承诺取代它的那项工作，而不是这项已被取代的工作。');
     expect(commitBlockerText({ code: 'PENDING_DELIVERY_CHANGE', message: 'Review the pending delivery change in Candidates before committing this work.' })).toBe('承诺这项工作之前，请先在候选里处理等待决定的交付变更。');
-    expect(commitBlockerText({ code: 'MISSING_PARENT', message: MISSING_PARENT })).toBe('已承诺的工作必须有上级：请先把它放到项目、里程碑、史诗或上级工单之下再承诺，或在承诺时传入 parentId。');
+    expect(commitBlockerText({ code: 'MISSING_PARENT', message: MISSING_PARENT })).toBe('请先选择项目、里程碑、史诗或上级工单，再承诺这项工作。');
     expect(commitBlockerText({ code: 'PARENT_REJECTED', message: 'The parent of committed work cannot be rejected work.' })).toBe('已承诺工作的上级不能是被拒绝的工作。');
     expect(commitBlockerText({ code: 'MISSING_ACCEPTANCE', message: 'Committed work requires acceptance criteria.' })).toBe('已承诺的工作必须有验收标准。');
     expect(commitBlockerText({ code: 'BUG_PRIORITY', message: 'Committing a bug needs a priority (Urgent, High, Medium or Low): it sets the SLA.' })).toBe('承诺缺陷前需要设优先级（紧急、高、中或低），它决定时限。');

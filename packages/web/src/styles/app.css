@@ -7342,6 +7342,8 @@ kbd {
 .projects-progress__dot.projects-state--review { background: var(--warn); }
 .projects-progress__segment.projects-state--started,
 .projects-progress__dot.projects-state--started { background: var(--accent); }
+.projects-progress__segment.projects-state--canceled,
+.projects-progress__dot.projects-state--canceled { background: var(--fg-dim); }
 .projects-progress__segment.projects-state--backlog,
 .projects-progress__dot.projects-state--backlog { background: var(--border-strong); }
 
@@ -8012,4 +8014,31 @@ kbd {
 .review-delivery__icon--missing {
   color: var(--danger);
   opacity: 0.75;
+}
+
+.quality-scope {
+  color: var(--fg-muted);
+  font-size: 13px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.quality-details {
+  border-block: 1px solid var(--border-subtle);
+}
+
+.quality-details > summary {
+  cursor: pointer;
+  color: var(--fg);
+  padding-block: 12px;
+  font-weight: 500;
+}
+
+.quality-details > summary:hover { color: var(--accent); }
+
+.quality-details__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  padding-bottom: 16px;
 }

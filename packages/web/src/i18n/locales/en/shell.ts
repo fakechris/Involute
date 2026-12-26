@@ -31,6 +31,8 @@ export const shell = {
   'shell.nav.gotoOps': 'Go to Ops: sync, webhooks, traceability',
   'shell.nav.workspaceLabel': 'Workspace navigation',
   'shell.nav.close': 'Close navigation',
+  'shell.nav.work': 'Work',
+  'shell.nav.quality': 'Quality and analysis',
   'shell.nav.primary': 'Primary',
   'shell.nav.recent': 'Recent',
   'shell.nav.recentLabel': 'Recent views',

@@ -92,7 +92,7 @@ describe('the language of the interface', () => {
     expect(screen.getByText('调整 Involute 的外观与手感。')).toBeInTheDocument();
     expect(screen.getByRole('group', { name: '语言' })).toBeInTheDocument();
     expect(screen.getByRole('group', { name: '密度' })).toBeInTheDocument();
-    expect(screen.getByText('个人资料')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '个人资料' })).toBeInTheDocument();
 
     // What was chosen is what the next page load shows.
     expect(window.localStorage.getItem(LOCALE_STORAGE_KEY)).toBe('zh-CN');

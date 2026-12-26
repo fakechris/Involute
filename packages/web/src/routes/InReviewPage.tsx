@@ -312,7 +312,7 @@ export function InReviewPage() {
     <div className="observation-page">
       <PageHeader
         title={t('review.page.title')}
-        count={items.length}
+        count={error || (loading && !data) ? undefined : items.length}
         hint={t('review.page.hint')}
       />
 
@@ -363,6 +363,9 @@ export function InReviewPage() {
       />
 
       <PageBody>
+        {projectData?.issues?.pageInfo?.hasNextPage && (
+          <p role="note" className="page-note page-note--wrap">{t('common.partialProjects', { count: projectData.issues.nodes.length })}</p>
+        )}
         {bulkError && selectedIds.length === 0 ? <InlineError>{failureText(bulkError)}</InlineError> : null}
 
         {error ? (

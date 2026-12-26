@@ -1,9 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { shortcutsEnabled as readShortcutsEnabled, writeShortcutsEnabled } from '../lib/shortcut-setting';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 
-import { IcoPlus, IcoTeam } from '../components/Icons';
-import { Avatar, Btn } from '../components/Primitives';
 import { Checkbox, Field, TextInput } from '../components/controls';
 import { LanguageControl } from '../components/LanguageControl';
 import { useT, type PlainMessageKey } from '../i18n';
@@ -15,52 +13,39 @@ import { AdminRateLimitsTab } from './RateLimitsTab';
 import { AdminFieldsTab } from './FieldsTab';
 import { EmailNotificationsField, LabelsTab, ServerFeaturesTab, ServiceActorForm } from './WorkspaceSettingsTabs';
 import { fetchSessionState, type SessionViewer } from '../lib/session';
-import { useMutation, useQuery } from '@apollo/client/react';
-import { BOARD_PAGE_QUERY, USER_UPDATE_MUTATION } from '../board/queries';
-import type { BoardPageQueryData, BoardPageQueryVariables, UserUpdateMutationData, UserUpdateMutationVariables } from '../board/types';
-import { readStoredTeamKey } from '../board/utils';
+import { useMutation } from '@apollo/client/react';
+import { USER_UPDATE_MUTATION } from '../board/queries';
+import type { UserUpdateMutationData, UserUpdateMutationVariables } from '../board/types';
 import { ExtensionsTab } from './ExtensionsTab';
 import { GitHubSettingsTab } from './GitHubSettingsTab';
 import { GitLabSettingsTab } from './GitLabSettingsTab';
 
-type SettingsTab = 'profile' | 'preferences' | 'extensions' | 'github' | 'gitlab' | 'members' | 'teams' | 'security' | 'autonomy' | 'fields' | 'services' | 'labels' | 'features' | 'rate-limits';
+const sections = {
+  'profile': 'settings.tab.profile',
+  'preferences': 'settings.tab.preferences',
+  'extensions': 'settings.tab.extensions',
+  'github': 'settings.tab.github',
+  'gitlab': 'settings.tab.gitlab',
+  'members': 'settings.tab.members',
+  'teams': 'settings.tab.teams',
+  'security': 'settings.tab.security',
+  'autonomy': 'settings.tab.autonomy',
+  'fields': 'settings.tab.fields',
+  'services': 'settings.tab.services',
+  'labels': 'settings.tab.labels',
+  'features': 'settings.tab.features',
+  'rate-limits': 'settings.tab.rateLimits',
+} as const satisfies Record<string, PlainMessageKey>;
+type SettingsTab = keyof typeof sections;
 
-/** Workspace settings → Administration (docs/permissions.md §7); the server refuses everyone else. Agent credentials live under each team's settings. */
-const ADMIN_TABS: ReadonlyArray<{ id: SettingsTab; labelKey: PlainMessageKey }> = [
-  { id: 'members', labelKey: 'settings.tab.members' },
-  { id: 'teams', labelKey: 'settings.tab.teams' },
-  { id: 'security', labelKey: 'settings.tab.security' },
-  { id: 'autonomy', labelKey: 'settings.tab.autonomy' },
-  { id: 'fields', labelKey: 'settings.tab.fields' },
-  { id: 'services', labelKey: 'settings.tab.services' },
-  { id: 'labels', labelKey: 'settings.tab.labels' },
-  { id: 'features', labelKey: 'settings.tab.features' },
-  { id: 'rate-limits', labelKey: 'settings.tab.rateLimits' },
-];
-
-const THEME_STORAGE_KEY = 'involute.theme';
-const DENSITY_STORAGE_KEY = 'involute.density';
-
-type ThemeMode = 'dark' | 'light';
-type DensityMode = 'compact' | 'cozy' | 'comfortable';
-
-function getStoredTheme(): ThemeMode {
-  try {
-    const v = window.localStorage.getItem(THEME_STORAGE_KEY);
-    if (v === 'light' || v === 'dark') return v;
-  } catch { /* ignore */ }
-  return 'dark';
+interface Appearance {
+  theme: 'dark' | 'light' | 'system';
+  density: 'compact' | 'cozy' | 'comfortable';
+  setTheme: (theme: Appearance['theme']) => void;
+  setDensity: (density: Appearance['density']) => void;
 }
 
-function getStoredDensity(): DensityMode {
-  try {
-    const v = window.localStorage.getItem(DENSITY_STORAGE_KEY);
-    if (v === 'compact' || v === 'cozy' || v === 'comfortable') return v as DensityMode;
-  } catch { /* ignore */ }
-  return 'cozy';
-}
-
-export function SettingsPage() {
+export function SettingsPage(appearance: Appearance) {
   const [searchParams, setSearchParams] = useSearchParams();
   const [isAdmin, setIsAdmin] = useState(false);
   useEffect(() => {
@@ -72,36 +57,37 @@ export function SettingsPage() {
   }, []);
   const t = useT();
   const requested = searchParams.get('tab');
-  const tabs: Array<{ id: SettingsTab; labelKey: PlainMessageKey }> = [
-    { id: 'profile', labelKey: 'settings.tab.profile' },
-    { id: 'preferences', labelKey: 'settings.tab.preferences' },
-    { id: 'extensions', labelKey: 'settings.tab.extensions' },
-    // Every person sees it: Admins create the App, team Owners connect their accounts (INV-1677).
-    { id: 'github', labelKey: 'settings.tab.github' },
-    // Same rule as GitHub: team Owners connect the GitLab instances their projects live on (INV-3494).
-    { id: 'gitlab', labelKey: 'settings.tab.gitlab' },
-    ...(isAdmin ? ADMIN_TABS : []),
+  // Connections have their own permission checks. Team owners may connect
+  // repositories even when they cannot administer the workspace.
+  const group = (label: PlainMessageKey, ids: SettingsTab[]) => ({
+    label: t(label),
+    items: ids.map((id) => ({
+      id,
+      label: t(sections[id]),
+    })),
+  });
+  const groups = [
+    group('settings.personal', ['profile', 'preferences', 'extensions']),
+    group('settings.integrations', ['github', 'gitlab']),
+    ...(isAdmin ? [
+      group('settings.administration', ['members', 'teams', 'security']),
+      group('settings.workflow', ['fields', 'labels', 'autonomy']),
+      group('settings.advanced', ['services', 'rate-limits', 'features']),
+    ] : []),
   ];
-  const tab: SettingsTab = tabs.find((candidate) => candidate.id === requested)?.id ?? 'profile';
-  const setTab = (next: SettingsTab) => setSearchParams(next === 'profile' ? {} : { tab: next }, { replace: true });
-
-  const personalTabs = tabs.filter((tab) => !ADMIN_TABS.some((admin) => admin.id === tab.id));
-  const adminTabs = tabs.filter((tab) => ADMIN_TABS.some((admin) => admin.id === tab.id));
-  const named = (items: typeof tabs) => items.map(({ id, labelKey }) => ({ id, label: t(labelKey) }));
+  const tab = groups.flatMap(({ items }) => items).find(({ id }) => id === requested)?.id ?? 'profile';
+  const setTab = (next: SettingsTab) => setSearchParams(next === 'profile' ? {} : { tab: next });
 
   return (
     <SettingsShell
       navLabel={t('settings.navLabel')}
       title={t('settings.title')}
-      groups={[
-        { items: named(personalTabs) },
-        ...(adminTabs.length > 0 ? [{ label: t('settings.administration'), items: named(adminTabs) }] : []),
-      ]}
+      groups={groups}
       active={tab}
       onSelect={setTab}
     >
       {tab === 'profile' && <ProfileTab />}
-      {tab === 'preferences' && <PreferencesTab />}
+      {tab === 'preferences' && <PreferencesTab {...appearance} />}
       {tab === 'extensions' && <ExtensionsTab />}
       {tab === 'github' && <GitHubSettingsTab />}
       {tab === 'gitlab' && <GitLabSettingsTab />}
@@ -194,44 +180,9 @@ function ProfileTab() {
   );
 }
 
-function PreferencesTab() {
+function PreferencesTab({ theme, density, setTheme, setDensity }: Appearance) {
   const t = useT();
-  const [theme, setTheme] = useState<ThemeMode>(() => getStoredTheme());
-  const [density, setDensity] = useState<DensityMode>(() => getStoredDensity());
-  const [useSystemTheme, setUseSystemTheme] = useState<boolean>(() => {
-    try { return window.localStorage.getItem('involute.system-theme') === 'true'; } catch { return false; }
-  });
-  const [shortcutsEnabled, setShortcutsEnabled] = useState<boolean>(() => {
-    return readShortcutsEnabled();
-  });
-
-  function handleThemeChange(nextTheme: ThemeMode) {
-    setTheme(nextTheme);
-    setUseSystemTheme(false);
-    document.documentElement.setAttribute('data-theme', nextTheme);
-    try {
-      window.localStorage.setItem(THEME_STORAGE_KEY, nextTheme);
-      window.localStorage.setItem('involute.system-theme', 'false');
-    } catch { /* ignore */ }
-  }
-
-  function handleSystemTheme() {
-    setUseSystemTheme(true);
-    const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-    const resolved = prefersDark ? 'dark' : 'light';
-    setTheme(resolved);
-    document.documentElement.setAttribute('data-theme', resolved);
-    try {
-      window.localStorage.setItem(THEME_STORAGE_KEY, resolved);
-      window.localStorage.setItem('involute.system-theme', 'true');
-    } catch { /* ignore */ }
-  }
-
-  function handleDensityChange(nextDensity: DensityMode) {
-    setDensity(nextDensity);
-    document.documentElement.setAttribute('data-density', nextDensity);
-    try { window.localStorage.setItem(DENSITY_STORAGE_KEY, nextDensity); } catch { /* ignore */ }
-  }
+  const [shortcutsEnabled, setShortcutsEnabled] = useState(readShortcutsEnabled);
 
   function handleShortcutsToggle(enabled: boolean) {
     setShortcutsEnabled(enabled);
@@ -245,8 +196,8 @@ function PreferencesTab() {
       <SettingRow label={t('settings.preferences.theme')} hint={t('settings.preferences.themeHint')}>
         <SegmentedControl
           aria-label={t('settings.preferences.theme')}
-          value={useSystemTheme ? 'system' : theme}
-          onChange={(next) => next === 'system' ? handleSystemTheme() : handleThemeChange(next)}
+          value={theme}
+          onChange={setTheme}
           options={[
             { value: 'light', label: t('settings.preferences.themeLight') },
             { value: 'dark', label: t('settings.preferences.themeDark') },
@@ -255,10 +206,10 @@ function PreferencesTab() {
         />
       </SettingRow>
       <SettingRow label={t('settings.preferences.density')} hint={t('settings.preferences.densityHint')}>
-        <SegmentedControl<DensityMode>
+        <SegmentedControl<Appearance['density']>
           aria-label={t('settings.preferences.density')}
           value={density}
-          onChange={handleDensityChange}
+          onChange={setDensity}
           options={[
             { value: 'compact', label: t('settings.preferences.densityCompact') },
             { value: 'cozy', label: t('settings.preferences.densityCozy') },

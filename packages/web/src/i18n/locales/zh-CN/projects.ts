@@ -4,6 +4,7 @@ import { projects as english } from '../en/projects';
 
 /** 项目、周期与里程碑、燃尽图、共享、我的工单与搜索。 */
 export const projects: Record<keyof typeof english, MessageTemplate> = {
+  'projects.progress.canceled': '已取消',
   // 项目页（routes/ProjectsPage.tsx）。
   'projects.list.title': '项目',
   'projects.list.new': '新建项目',
@@ -11,7 +12,7 @@ export const projects: Record<keyof typeof english, MessageTemplate> = {
   'projects.list.loading': '正在加载项目…',
   'projects.list.loadFailed': '无法加载项目',
   'projects.list.emptyTitle': '还没有项目',
-  'projects.list.emptyBody': '创建一个项目工作节点，把相关任务组织到一个目标下。',
+  'projects.list.emptyBody': '创建项目，管理同一目标下的工作。',
   'projects.list.emptyBodyNoAccess': '你还无法访问任何团队的项目。请让团队负责人把你加进去，或把项目共享给你。',
   'projects.list.aliasTitle': '拉取请求可以用 {{alias}}-123 引用这个项目的工作',
   'projects.list.openOnBoardTitle': '在看板上打开 {{title}}',
@@ -22,8 +23,8 @@ export const projects: Record<keyof typeof english, MessageTemplate> = {
 
   // 项目卡片与项目页上的进度条。
   'projects.progress.percent': '已完成 {{percent}}%',
-  'projects.progress.issues': '{{completed}}/{{total}} 个工单',
-  'projects.progress.title': '已完成：{{completed}} | 评审中：{{review}} | 进行中：{{progress}} | 就绪：{{ready}} | 待办：{{backlog}}',
+  'projects.progress.issues': '直属工作 {{completed}}/{{total}}',
+  'projects.progress.title': '已完成 {{completed}} · 评审中 {{review}} · 进行中 {{progress}} · 就绪 {{ready}} · 待办 {{backlog}} · 已取消 {{canceled}}',
   'projects.progress.done': '已完成',
   'projects.progress.review': '评审中',
   'projects.progress.active': '进行中',
@@ -77,8 +78,8 @@ export const projects: Record<keyof typeof english, MessageTemplate> = {
   'projects.detail.lead': '经办人：{{name}}',
   'projects.detail.repository': '仓库：{{repository}}',
   'projects.detail.alias': '别名：{{alias}}',
-  'projects.detail.childIssues': '{{count}} 个子工单',
-  'projects.detail.noChildren': '还没有通过包含关系链接的子工单。可在工单页面上链接任务。',
+  'projects.detail.childIssues': '直属工作 · {{count}}',
+  'projects.detail.noChildren': '此项目下还没有已承诺的直属工作。',
 
   // 迁移切换面板（routes/ProjectsPage.tsx）。
   'projects.migration.title': '迁移切换',

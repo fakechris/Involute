@@ -1,9 +1,41 @@
-# Involute Web UI 设计体系（Lumen 对齐版）
+# Involute Web 设计指南
 
-> **状态**：规范 v1，2026-10-21。来源：对 `packages/web/src` 全量 UI 审计（45 个路由、71 个组件、7326 行样式）。
+> **历史基线**：规范 v1，2026-10-21。来源：对 `packages/web/src` 全量 UI 审计（45 个路由、71 个组件、7326 行样式）。
 > 2026-07-23 的 "Align web UI with Lumen Design System"（#36）之后三个月，样式表从 3209 行 / 61 个组件族涨到 7326 行 / 186 个组件族，共享原语只有 6 个。本文记录原始设计意图、漂移的证据、以及之后所有页面必须遵守的规则。
 
 ---
+
+## 使用这份指南
+
+先按下表选择页面结构。视觉变量见第一节，组件与术语见第三、四节。第二节保留历史审计，不能用来判断当前缺陷。各入口和数字的检查记录见[页面审计](ui-review.md)。
+
+| 使用场景 | 第一屏回答 | 组件与信息层次 |
+|---|---|---|
+| 找到下一件事 | 哪些需要我处理，处理后会怎样 | 顶部放需要你、动态、我的工单和视图。工作区分看板、候选与评审。先给对象和决定，再给依据。多选时才显示批量操作 |
+| 浏览与搜索 | 当前范围内有哪些工作 | PageHeader 显示范围，PageToolbar 先项目后条件。ListRow 放标识、标题、状态，次要字段允许换行。筛选无匹配仍保留清除和翻页 |
+| 审阅单项 | 目标、结果、证据能否对上 | 抽屉保留列表上下文，整页承载长文。决定按钮靠近证据。协议和原始日志留在详情 |
+| 质量与分析 | 有多少、哪些需要干预 | 首屏保留范围、关键数字、逾期和列表。用原生 details / summary 收起分布、历史和部署比较。禁止折叠唯一的风险提示或错误恢复操作 |
+| 修改配置 | 影响谁，谁能改 | SettingsShell 导航，标题右侧放区块主操作，Field 描述作用范围。个人、团队、工作区的同名操作都保留上下文 |
+
+### 设置归属与命名
+
+先看变更影响的对象，再看执行者。能查看连接状态不等于能修改配置。深链保持原有 tab、section 参数，导航切换支持返回。权限判断沿用服务端和各入口已有检查。
+
+| 路径 | 内容 | 放置原则 |
+|---|---|---|
+| 工作区设置 → 个人 | 个人资料、偏好、浏览器扩展 | 只影响当前用户。扩展连接属于个人授权 |
+| 工作区设置 → 集成 | GitHub、GitLab | 入口使用服务名称。工作区管理员配置应用，团队负责人连接团队使用的服务 |
+| 工作区设置 → 管理 | 成员、团队、安全 | 工作区身份和访问范围 |
+| 工作区设置 → 工作流程 | 字段、标签、自主策略 | 工作区规则 |
+| 工作区设置 → 高级 | 服务账号、速率限制、服务器功能 | 运行环境与容量控制 |
+| 团队设置 → 团队 / 工作流程 / 自动化 | 常规 / 状态、缺陷分诊、字段 / 智能体凭据、自主策略 | 先选团队。MCP 接入地址和令牌与签发、吊销操作同处。智能体目录用于查找身份 |
+
+### 视觉和交互验收
+
+- 浅色用暖白工作面，深色复用语义变量。强调色只标识当前选择或主操作。选中项同时使用字重和 aria-current，风险同时用文字和颜色。正文与背景对比度目标至少 4.5 比 1。
+- 分组标题 12–13 px，导航正文 14 px。组间距离大于组内距离。用分隔线表达层级，避免叠加卡片。计数用等宽数字。图表的零值不画正高度。
+- 设置在 720 px 及以下切换为带分组的 Select，触控高度至少 44 px。两种模式共用同一份可见项。检查 375、720、1280 px，验证中文、英文、暗色、键盘和返回路径。
+- 新数字必须定义范围、单位、时间窗、去重键、状态和空值。部分加载明确标出，分页按稳定 ID 合并。加载失败提供重试，未取得数据时不要把 0 当作真实值。
 
 ## 一、设计意图（原始 Lumen 契约）
 
@@ -87,6 +119,12 @@
     | 人对候选说是 / 否 | **Commit** / **Decline** | Approve、Accept、Reject、close |
     | 人对合同修改、交付变更说是 / 否 | **Approve** / **Decline** | Accept、Reject、authorize |
     | 撤销系统自动做的决定 | **Undo …**（写出撤销的是什么） | Return to me |
+    | 外部服务入口 | **Integrations / 集成**。具体条目用服务名 | 把所有外部能力统称为插件 |
+    | 连接实现或实例 | **Connector / 连接器** 指适配器，**Connection / 连接** 指已授权的实例 | 把同一实例混称为账号、应用和插件 |
+    | 智能体协议 | **Model Context Protocol (MCP) / 模型上下文协议（MCP）**，首次在说明中展开 | 用协议名代替智能体凭据 |
+    | 可复用的操作说明 | **Skill / 技能**，将来有实际管理功能时归入对应作用域的自动化 | 把凭据或服务连接称作技能 |
+    | 用户浏览器附加程序 | **Browser extensions / 浏览器扩展** | 集成、技能 |
+    | 项目下一层已承诺工作 | **Direct items / 直属工作** | 全部工单、子任务总数 |
     | 候选队列 | **Candidates** | triage queue、candidate queue、proposals |
     | 工作状态 | **Backlog / Ready / In Progress / In Review / Done / Canceled** | Todo、Unstarted、Started、Active、in flight、Completed、Review |
     | 不做就关闭工作 | **Cancel**（对话框的放弃按钮写 Keep open / Back） | Close without doing it |
@@ -114,6 +152,12 @@
     | 人对候选说是 / 否 | **承诺** / **拒绝** | 批准、提交、通过 |
     | 人对合同修改、交付变更说是 / 否 | **批准** / **拒绝** | 同意、审核通过 |
     | 撤销系统自动做的决定 | **撤销……**（写出撤销的是什么） | 退回给我、回退 |
+    | 外部服务入口 | **Integrations / 集成**。具体条目用服务名 | 把所有外部能力统称为插件 |
+    | 连接实现或实例 | **Connector / 连接器** 指适配器，**Connection / 连接** 指已授权的实例 | 把同一实例混称为账号、应用和插件 |
+    | 智能体协议 | **Model Context Protocol (MCP) / 模型上下文协议（MCP）**，首次在说明中展开 | 用协议名代替智能体凭据 |
+    | 可复用的操作说明 | **Skill / 技能**，将来有实际管理功能时归入对应作用域的自动化 | 把凭据或服务连接称作技能 |
+    | 用户浏览器附加程序 | **Browser extensions / 浏览器扩展** | 集成、技能 |
+    | 项目下一层已承诺工作 | **Direct items / 直属工作** | 全部工单、子任务总数 |
     | 候选队列 | **候选** | 待审队列、提案 |
     | 通知列表 | **动态** | 收件箱、消息、通知中心 |
     | 等你决定的列表 | **需要你** | 待处理、待办（待办只指 Backlog） |
@@ -145,7 +189,7 @@
     - 新组件不写内联英文：`untranslated-baseline.json` 记录各文件现存的内联文本数，只降不升；三元表达式和 `&&` 里的字面量也算（`{busy ? 'Saving…' : 'Save'}` 是两条），浏览器对话框（`window.prompt` / `confirm` / `alert`）的文字也算。迁完一个文件，在同一个改动里用 `UPDATE_I18N_BASELINE=1` 调低基线。第 10 条的用词检查同时查两份语言包。
     - 棘轮看不见事件处理函数里的字面量（`setErrorMessage('Could not save.')`、`return 'Unassigned'`、默认参数 `placeholder = 'Filter…'`）。迁移一个文件时把它们一起找出来过一遍（检查方法：在文件里搜引号之间有两个以上英文单词的字符串），不要因为棘轮报 0 就以为迁完了。
     - 出错时存消息键，渲染时再取词；不要在出错那一刻就翻译好存起来，否则之后切换语言，这条提示还是旧语言。服务端返回的原话照存（服务端按 `x-involute-locale` 用请求的语言生成文案，INV-3478；不带该头的调用仍是英文）。`lib/failure.ts` 把这两种情况放在一起：`refusal(message, key)` 存下「服务端的原话，或一条语言包消息」，`failureText(failure)` 渲染时取词（需要你、候选、评审中共用）。
-    - 服务端带稳定 `code` 的句子（候选的提交阻碍，`work/commit-blockers.ts`）和结构化的通知正文（`work/notification-text.ts`）：英文照服务端的句子显示，中文按 `code` 或字段用语言包说，不解析英文原句（只有必填字段名是从原句里取出来的）；不认识的 `code` 回落到服务端原话。只带英文原话的通知（智能体自己的总结、运维告警）照原样显示。
+    - 服务端带稳定 `code` 的句子（候选的提交阻碍，`work/commit-blockers.ts`）和结构化的通知正文（`work/notification-text.ts`）：缺少上级时两种语言都给出选择位置的指引。其他情况英文照服务端的句子显示，中文按 `code` 或字段用语言包说，不解析英文原句（只有必填字段名是从原句里取出来的）；不认识的 `code` 回落到服务端原话。只带英文原话的通知（智能体自己的总结、运维告警）照原样显示。
     - 页面之外也要用的取词函数（需要你的等待时长与分组计数 `work/attention-text.ts`）放在 `.ts` 模块里，可以用模块级的 `t`；按类别从表里取的复数消息，表的类型是 `CountPluralMessageKey`（只有 `{{count}}` 要填）。
     - `DialogShell` 的关闭按钮和遮罩名称默认取语言包（`common.close` / `common.closeNamed`），各页不必再传；只有在含义不同时才传自己的 `closeLabel`。`BulkActionBar` 的已选数量、「全选」「清除」和分组名同样默认取语言包（`common.selectedCount` / `common.selectAll` / `common.clear` / `common.bulkActions`）。
     - 界面发出的请求都带 `x-involute-locale`（`localeHeaders()`），服务端按它决定生成的文案用什么语言。Web 直接请求、自己应答预检的路由（`/auth/*` 这类）要放行这个头，否则浏览器在预检时就拒绝整个请求。
@@ -161,6 +205,8 @@
 | `Field` `TextInput` `TextArea` `Select` `Checkbox` | `components/controls/*.tsx` + `styles/controls.css` | 12 种字段、79 个裸 select、5 个 `inputStyle` |
 | `Btn`（重写） | `components/Primitives.tsx` | `.btn*` `.ui-action--primary` 内联按钮 |
 | `DialogShell` | `components/DialogShell.tsx` | `.issue-panel` 复用、`<dialog>` 内联 |
+| `SettingsShell` | `components/SettingsShell.tsx` | 工作区和团队设置共用分组导航，窄屏用 Select |
+| `MoreResults` 与 `mergeRows` | `components/MoreResults.tsx` | 分页提示、重试与跨页去重。放在过滤后的列表之外 |
 | `SettingsSectionHeader`（`actions` 槽） | `components/SettingsShell.tsx` + `styles/controls.css`（`.settings-section__*`） | 设置区块的「新建」入口排在整个区块之后，被长表格推出视口；区块自己的动作放标题右侧（INV-3419） |
 | `SessionEndedNotice` | `components/SessionEndedNotice.tsx` + `styles/layout.css` | 会话结束时在页面及打开的对话框中显示登录提示 |
 | `useCloseReason` `useBatchCloseReason` | `components/CloseReasonDialog.tsx` | 单条 / 多条取消确认；每条保留自己的替代项预填（INV-1930） |

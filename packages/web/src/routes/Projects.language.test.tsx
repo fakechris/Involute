@@ -156,7 +156,7 @@ describe('项目页的中文', () => {
     expect(screen.getByText('图谱 →')).toBeInTheDocument();
     // The progress bar counts work in the language the app shows.
     expect(screen.getByText('已完成 0%')).toBeInTheDocument();
-    expect(screen.getByText('0/1 个工单')).toBeInTheDocument();
+    expect(screen.getByText('直属工作 0/1')).toBeInTheDocument();
     expect(screen.getByText('1 就绪')).toBeInTheDocument();
   });
 

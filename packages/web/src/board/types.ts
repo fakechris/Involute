@@ -447,6 +447,7 @@ export interface BugsPageQueryData {
 }
 
 export interface BugsPageQueryVariables {
+  after?: string;
   teamFilter?: { key: { eq: string } };
   issueFilter?: Record<string, unknown>;
 }
@@ -925,10 +926,12 @@ export interface ProjectIssueSummary {
 export interface ProjectIssuesQueryData {
   issues: {
     nodes: ProjectIssueSummary[];
+    pageInfo?: { hasNextPage: boolean; endCursor: string | null };
   };
 }
 
 export interface ProjectIssuesQueryVariables {
+  after?: string;
   teamKey?: string | null;
   query?: string | null;
 }

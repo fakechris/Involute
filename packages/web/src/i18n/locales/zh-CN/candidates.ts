@@ -6,7 +6,7 @@ import { candidates as english } from '../en/candidates';
 export const candidates: Record<keyof typeof english, MessageTemplate> = {
   'candidates.blocker.superseded': '请承诺取代它的那项工作，而不是这项已被取代的工作。',
   'candidates.blocker.pendingDeliveryChange': '承诺这项工作之前，请先在候选里处理等待决定的交付变更。',
-  'candidates.blocker.missingParent': '已承诺的工作必须有上级：请先把它放到项目、里程碑、史诗或上级工单之下再承诺，或在承诺时传入 parentId。',
+  'candidates.blocker.missingParent': '请先选择项目、里程碑、史诗或上级工单，再承诺这项工作。',
   'candidates.blocker.parentRejected': '已承诺工作的上级不能是被拒绝的工作。',
   'candidates.blocker.missingAcceptance': '已承诺的工作必须有验收标准。',
   'candidates.blocker.bugPriority': '承诺缺陷前需要设优先级（紧急、高、中或低），它决定时限。',
