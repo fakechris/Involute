@@ -212,6 +212,6 @@ describe('缺陷与事故页面（INV-3481）', () => {
     expect(stats).toHaveTextContent('平均缓解时长（MTTM）');
     const followUps = screen.getByLabelText('后续事项');
     expect(followUps).toHaveTextContent('已完成的后续事项（2 项中的 1 项）');
-    expect(followUps).toHaveTextContent('已逾期且仍未关闭');
+    expect(stats).toHaveTextContent('已逾期且仍未关闭');
   });
 });
