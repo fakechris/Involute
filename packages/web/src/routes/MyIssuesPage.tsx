@@ -1,4 +1,4 @@
-import { mergeRows, MoreResults } from '../components/MoreResults';
+import { mergeRows, MoreResults, usePageScope } from '../components/MoreResults';
 import { useQuery } from '@apollo/client/react';
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -38,6 +38,7 @@ interface IssueGroup {
 
 export function MyIssuesPage() {
   const teamKey = readStoredTeamKey();
+  const pageIsCurrent = usePageScope(teamKey);
   const t = useT();
   const locale = useLocale();
   const [filterStateType, setFilterStateType] = useState<WorkflowStateType | ''>('');
@@ -135,12 +136,12 @@ export function MyIssuesPage() {
 
       <PageBody width="full" padding={loading || error || myIssues.length === 0 ? 'default' : 'none'}>
         {!error && (
-          <MoreResults
+          <MoreResults key={teamKey}
             page={data?.issues?.pageInfo}
             busy={loading}
             load={(after) => fetchMore({
               variables: { after },
-              updateQuery: (previous, { fetchMoreResult }) => ({
+              updateQuery: (previous, { fetchMoreResult }) => !pageIsCurrent() ? previous : ({
                 ...fetchMoreResult,
                 issues: {
                   ...fetchMoreResult.issues,

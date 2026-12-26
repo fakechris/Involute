@@ -1,4 +1,4 @@
-import { mergeRows, MoreResults } from '../components/MoreResults';
+import { mergeRows, MoreResults, usePageScope } from '../components/MoreResults';
 import { resolutionOptions } from '../work/resolution';
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery } from '@apollo/client/react';
@@ -56,6 +56,7 @@ export function BugsPage() {
   const navigate = useNavigate();
   const issueHref = useIssueHref();
   const teamKey = readStoredTeamKey();
+  const pageIsCurrent = usePageScope(teamKey);
   const [isReportBugOpen, setIsReportBugOpen] = useState(false);
 
   const queryVariables: BugsPageQueryVariables = {
@@ -201,6 +202,13 @@ export function BugsPage() {
               <StatTile value={summary.unclaimedOpenCount} label={t('bugs.stats.unclaimed')} />
               <StatTile value={urgentHighOpen} label={t('bugs.stats.urgentHigh')} />
               <StatTile value={formatAge(summary.avgOpenAgeDays)} label={t('bugs.stats.avgAge')} />
+              {summary.metrics && (
+                <StatTile
+                  tone={summary.metrics.breachedOpen.length ? 'alert' : 'default'}
+                  value={`${summary.metrics.breachedOpen.length} / ${summary.metrics.atRiskOpenCount}`}
+                  label={t('bugs.triage.pastSla')}
+                />
+              )}
             </StatRow>
 
             {summary.metrics && <BugDeadlines metrics={summary.metrics} />}
@@ -369,12 +377,12 @@ export function BugsPage() {
                 </ul>
                 </>
               )}
-              <MoreResults
+              <MoreResults key={teamKey}
                 page={data?.issues?.pageInfo}
                 busy={loading}
                 load={(after) => fetchMore({
                   variables: { after },
-                  updateQuery: (previous, { fetchMoreResult }) => ({
+                  updateQuery: (previous, { fetchMoreResult }) => !pageIsCurrent() ? previous : ({
                     ...fetchMoreResult,
                     issues: {
                       ...fetchMoreResult.issues,
@@ -474,11 +482,6 @@ function BugTriageMetrics({ metrics }: { metrics: BugMetricsData }) {
           value={metrics.slaMetRate === null ? '—' : `${Math.round(metrics.slaMetRate * 100)}%`}
           label={t('bugs.triage.closedWithinSla', { met: metrics.slaMetCount, total: slaClosed })}
           title={t('bugs.triage.closedWithinSlaTitle')}
-        />
-        <StatTile
-          tone={metrics.breachedOpen.length ? 'alert' : 'default'}
-          value={`${metrics.breachedOpen.length} / ${metrics.atRiskOpenCount}`}
-          label={t('bugs.triage.pastSla')}
         />
         <StatTile
           tone={metrics.unplacedOpenCount ? 'alert' : 'default'}

@@ -122,6 +122,11 @@ export function IncidentsPage() {
                 value={formatAverage(summary.mttrHours, summary.mttrSampleCount)}
                 label={t('bugs.incidents.mttr')}
               />
+              <StatTile
+                tone={summary.followUps.overdueOpen ? 'alert' : 'default'}
+                value={summary.followUps.overdueOpen}
+                label={t('bugs.incidents.overdueOpen')}
+              />
             </StatRow>
 
             <details className="quality-details">
@@ -136,7 +141,6 @@ export function IncidentsPage() {
                       total: summary.followUps.total - summary.followUps.declined,
                     })}
                   />
-                  <StatTile value={summary.followUps.overdueOpen} label={t('bugs.incidents.overdueOpen')} />
                   <StatTile value={summary.followUps.overdue} label={t('bugs.incidents.overdueTotal')} />
                   <StatTile value={summary.followUps.declined} label={t('bugs.incidents.declined')} />
                 </StatRow>

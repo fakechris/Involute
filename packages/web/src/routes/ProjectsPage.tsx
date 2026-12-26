@@ -1,4 +1,4 @@
-import { mergeRows, MoreResults } from '../components/MoreResults';
+import { mergeRows, MoreResults, usePageScope } from '../components/MoreResults';
 import { ResolutionSelect, type WorkResolution } from '../components/CloseReasonDialog';
 import { useMutation, useQuery } from '@apollo/client/react';
 import {
@@ -174,6 +174,7 @@ export function ProjectsPage() {
   const activeTeam = boardData?.teams.nodes.find((t) => t.key === teamKey) ?? boardData?.teams.nodes[0];
   const teamId = activeTeam?.id ?? '';
   const currentTeamKey = activeTeam?.key ?? teamKey ?? null;
+  const pageIsCurrent = usePageScope(currentTeamKey);
   const teamStates = activeTeam?.states?.nodes ?? [];
   // Creating a project is a write on the team; the server decides who may.
   const canCreate = activeTeam?.viewerCanWrite ?? false;
@@ -535,7 +536,6 @@ export function ProjectsPage() {
           onDelete={() => handleDelete(selectedProject.id)}
           navigate={navigate}
           teamKey={currentTeamKey}
-          onChanged={() => void refetch()}
         />
         {projectDialog}
       </>
@@ -553,12 +553,12 @@ export function ProjectsPage() {
 
       <PageBody width="wide">
         {!error && (
-          <MoreResults
+          <MoreResults key={currentTeamKey}
             page={data?.issues?.pageInfo}
             busy={loading}
             load={(after) => fetchMore({
               variables: { after },
-              updateQuery: (previous, { fetchMoreResult }) => ({
+              updateQuery: (previous, { fetchMoreResult }) => !pageIsCurrent() ? previous : ({
                 ...fetchMoreResult,
                 issues: {
                   ...fetchMoreResult.issues,
@@ -654,7 +654,6 @@ function ProjectDetailView({
   onDelete,
   navigate,
   teamKey,
-  onChanged,
 }: {
   project: ProjectIssueSummary;
   onBack: () => void;
@@ -662,7 +661,6 @@ function ProjectDetailView({
   onDelete: () => void;
   navigate: ReturnType<typeof useNavigate>;
   teamKey: string | null;
-  onChanged: () => void;
 }) {
   // What a share holder opens: the board, scoped to this team and project.
   const shareParams = new URLSearchParams({
@@ -741,7 +739,7 @@ function ProjectDetailView({
 
         <ProjectSharing projectId={project.id} shareUrl={shareUrl} />
 
-        <ProjectMigrationFreezePanel project={project} onChanged={onChanged} />
+        <ProjectMigrationFreezePanel project={project} />
 
         {issues.length > 0 ? (
           <div className="projects-issues">
@@ -777,10 +775,8 @@ function ProjectDetailView({
 
 function ProjectMigrationFreezePanel({
   project,
-  onChanged,
 }: {
   project: ProjectIssueSummary;
-  onChanged: () => void;
 }) {
   const isFrozen = Boolean(project.migrationFrozenAt);
   const [origin, setOrigin] = useState(project.migratedToOrigin ?? '');
@@ -810,7 +806,8 @@ function ProjectMigrationFreezePanel({
       ).data?.projectMigrationFreezeSet;
       if (result?.success) {
         setStatusMessage(result.message ?? (frozen ? t('projects.migration.frozenStatus') : t('projects.migration.unfrozenStatus')));
-        onChanged();
+        // The mutation returns the normalized issue and all freeze fields.
+        // Refetching page one would discard the selected project on later pages.
       } else {
         setError(result?.message ?? t('projects.migration.updateFailed'));
       }

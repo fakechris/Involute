@@ -26,6 +26,7 @@ describe('commit blockers', () => {
 
   it('say each reason from its code in Chinese', () => {
     setLocale('zh-CN');
+    expect(commitBlockerText({ code: 'MISSING_PARENT', message: MISSING_PARENT }, 'en')).toMatch(/^Choose a project/);
     expect(commitBlockerText({ code: 'SUPERSEDED', message: 'Commit the replacement work instead of this superseded item.' })).toBe('请承诺取代它的那项工作，而不是这项已被取代的工作。');
     expect(commitBlockerText({ code: 'PENDING_DELIVERY_CHANGE', message: 'Review the pending delivery change in Candidates before committing this work.' })).toBe('承诺这项工作之前，请先在候选里处理等待决定的交付变更。');
     expect(commitBlockerText({ code: 'MISSING_PARENT', message: MISSING_PARENT })).toBe('请先选择项目、里程碑、史诗或上级工单，再承诺这项工作。');

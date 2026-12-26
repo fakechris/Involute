@@ -1,7 +1,18 @@
-import { useState } from 'react';
+import { useLayoutEffect, useMemo, useState } from 'react';
 import { useT } from '../i18n';
 import { Btn } from './Primitives';
 import { InlineError } from './status';
+
+// Apollo can deliver a late page to updateQuery after the observable has
+// switched teams. Invalidate that request even if the user switches back.
+export function usePageScope(team: string | null | undefined) {
+  const scope = useMemo(() => ({ active: false }), [team]);
+  useLayoutEffect(() => {
+    scope.active = true;
+    return () => { scope.active = false; };
+  }, [scope]);
+  return () => scope.active;
+}
 
 export function mergeRows<T extends { id: string }>(existing: readonly T[], incoming: readonly T[]) {
   const rows = new Map(existing.map((row) => [row.id, row]));

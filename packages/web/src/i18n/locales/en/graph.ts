@@ -75,7 +75,7 @@ export const graph = {
   'graph.outline.aria': 'Project outline',
   'graph.outline.unplacedAria': 'Not in the hierarchy',
   'graph.outline.unplacedTitle': 'Not in the hierarchy · {{count}}',
-  'graph.outline.unplacedBody': 'The repository matches this project, but the work is outside its hierarchy.',
+  'graph.outline.unplacedBody': 'The repository matches this project, but this view shows no link to the project.',
   'graph.outline.openLabel': 'Open {{identifier}}',
   'graph.outline.expand': 'Expand {{identifier}}',
   'graph.outline.collapse': 'Collapse {{identifier}}',
