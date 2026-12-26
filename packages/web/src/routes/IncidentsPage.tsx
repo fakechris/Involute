@@ -65,7 +65,7 @@ export function IncidentsPage() {
 
   return (
     <div className="observation-page">
-      <PageHeader icon={<IcoBell size={14} />} title={t('shell.nav.incidents')} count={counted} />
+      <PageHeader icon={<IcoBell size={14} />} title={t('shell.nav.incidents')} count={summary && !error ? counted : undefined} />
       <PageToolbar
         aria-label={t('bugs.incidents.filters')}
         projects={
@@ -108,6 +108,7 @@ export function IncidentsPage() {
           />
         ) : summary ? (
           <div className="bugs-content">
+            <div className="quality-scope">{t('bugs.scope', { scope: teamKey || t('bugs.allTeams') })}</div>
             <StatRow aria-label={t('bugs.incidents.statsLabel')}>
               <StatTile value={summary.openCount} label={t('bugs.incidents.ongoing')} />
               <StatTile value={summary.resolvedCount} label={t('bugs.incidents.resolved')} />
@@ -121,70 +122,79 @@ export function IncidentsPage() {
                 value={formatAverage(summary.mttrHours, summary.mttrSampleCount)}
                 label={t('bugs.incidents.mttr')}
               />
-            </StatRow>
-
-            <StatRow aria-label={t('bugs.incidents.followUpsLabel')}>
               <StatTile
-                title={t('bugs.incidents.followUpsDoneTitle')}
-                value={formatRate(summary.followUps.completionRate)}
-                label={t('bugs.incidents.followUpsDone', {
-                  done: summary.followUps.completed,
-                  total: summary.followUps.total - summary.followUps.declined,
-                })}
+                tone={summary.followUps.overdueOpen ? 'alert' : 'default'}
+                value={summary.followUps.overdueOpen}
+                label={t('bugs.incidents.overdueOpen')}
               />
-              <StatTile value={summary.followUps.overdueOpen} label={t('bugs.incidents.overdueOpen')} />
-              <StatTile value={summary.followUps.overdue} label={t('bugs.incidents.overdueTotal')} />
-              <StatTile value={summary.followUps.declined} label={t('bugs.incidents.declined')} />
             </StatRow>
 
-            <div className="bugs-grid">
-              <section className="bugs-panel" aria-label={t('bugs.incidents.bySeverityLabel')}>
-                <h2 className="bugs-panel__title">{t('bugs.incidents.bySeverityTitle')}</h2>
-                <table className="bugs-table">
-                  <thead>
-                    <tr>
-                      <th>{t('bugs.incidents.severity')}</th>
-                      <th>{t('bugs.incidents.ongoing')}</th>
-                      <th>{t('bugs.incidents.resolved')}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {summary.bySeverity.map((row) => (
-                      <tr key={row.severity ?? '__none__'}>
-                        <td>{severityLabel(row.severity)}</td>
-                        <td>{row.openCount}</td>
-                        <td>{row.resolvedCount}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </section>
+            <details className="quality-details">
+              <summary>{t('bugs.incidentAnalysis')}</summary>
+              <div className="quality-details__body">
+                <StatRow aria-label={t('bugs.incidents.followUpsLabel')}>
+                  <StatTile
+                    title={t('bugs.incidents.followUpsDoneTitle')}
+                    value={formatRate(summary.followUps.completionRate)}
+                    label={t('bugs.incidents.followUpsDone', {
+                      done: summary.followUps.completed,
+                      total: summary.followUps.total - summary.followUps.declined,
+                    })}
+                  />
+                  <StatTile value={summary.followUps.overdue} label={t('bugs.incidents.overdueTotal')} />
+                  <StatTile value={summary.followUps.declined} label={t('bugs.incidents.declined')} />
+                </StatRow>
 
-              <section className="bugs-panel" aria-label={t('bugs.incidents.byProjectLabel')}>
-                <h2 className="bugs-panel__title">{t('bugs.incidents.byProjectTitle')}</h2>
-                <table className="bugs-table">
-                  <thead>
-                    <tr>
-                      <th>{t('bugs.incidents.project')}</th>
-                      <th>{t('bugs.incidents.ongoing')}</th>
-                      <th>{t('bugs.incidents.resolved')}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {summary.byProject.map((row) => (
-                      <tr key={row.project?.id ?? '__none__'}>
-                        <td><ProjectBadge repository={null} name={row.project?.title} emptyLabel={t('project.none')} /></td>
-                        <td>{row.openCount}</td>
-                        <td>{row.resolvedCount}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </section>
-            </div>
+                <div className="bugs-grid">
+                  <section className="bugs-panel" aria-label={t('bugs.incidents.bySeverityLabel')}>
+                    <h2 className="bugs-panel__title">{t('bugs.incidents.bySeverityTitle')}</h2>
+                    <table className="bugs-table">
+                      <thead>
+                        <tr>
+                          <th>{t('bugs.incidents.severity')}</th>
+                          <th>{t('bugs.incidents.ongoing')}</th>
+                          <th>{t('bugs.incidents.resolved')}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {summary.bySeverity.map((row) => (
+                          <tr key={row.severity ?? '__none__'}>
+                            <td>{severityLabel(row.severity)}</td>
+                            <td>{row.openCount}</td>
+                            <td>{row.resolvedCount}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </section>
+
+                  <section className="bugs-panel" aria-label={t('bugs.incidents.byProjectLabel')}>
+                    <h2 className="bugs-panel__title">{t('bugs.incidents.byProjectTitle')}</h2>
+                    <table className="bugs-table">
+                      <thead>
+                        <tr>
+                          <th>{t('bugs.incidents.project')}</th>
+                          <th>{t('bugs.incidents.ongoing')}</th>
+                          <th>{t('bugs.incidents.resolved')}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {summary.byProject.map((row) => (
+                          <tr key={row.project?.id ?? '__none__'}>
+                            <td><ProjectBadge repository={null} name={row.project?.title} emptyLabel={t('project.none')} /></td>
+                            <td>{row.openCount}</td>
+                            <td>{row.resolvedCount}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </section>
+                </div>
+              </div>
+            </details>
 
             <section className="bugs-panel" aria-label={t('bugs.incidents.listLabel')}>
-              <h2 className="bugs-panel__title">{t('bugs.incidents.listTitle')}</h2>
+              <h2 className="bugs-panel__title">{t('bugs.incidents.listTitle')} <span className="quality-scope">{t('bugs.shown', { count: visibleIncidents.length })}</span></h2>
               <table className="bugs-table">
                 <thead>
                   <tr>

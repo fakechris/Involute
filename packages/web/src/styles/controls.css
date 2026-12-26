@@ -132,8 +132,8 @@
   border-color: color-mix(in srgb, var(--danger) 60%, var(--border));
 }
 
-:is(input.control-input, select.control-select, textarea.control-textarea)--sm {
-  height: calc(var(--row-h, 32px) - 6px);
+input.control--sm, select.control--sm, textarea.control--sm {
+  height: max(24px, calc(var(--row-h, 32px) - 6px));
   border-radius: var(--r-2);
   padding: 0 8px;
   font-size: 13.5px;
@@ -574,6 +574,8 @@ select.control--ghost:focus-visible {
 
 /* ---------- SettingsShell ---------- */
 
+select.settings-shell__picker { display: none; }
+
 .settings-shell {
   display: flex;
   flex: 1;
@@ -605,7 +607,7 @@ select.control--ghost:focus-visible {
 .settings-shell__item {
   display: block;
   width: 100%;
-  height: 28px;
+  min-height: 32px;
   margin-bottom: 1px;
   border-radius: var(--r-2);
   padding: 0 8px;
@@ -621,8 +623,8 @@ select.control--ghost:focus-visible {
 }
 
 .settings-shell__item.is-active {
-  background: var(--bg-active);
-  color: var(--fg);
+  background: var(--accent-weak);
+  color: var(--accent);
   font-weight: 500;
 }
 
@@ -868,10 +870,14 @@ select.control--ghost:focus-visible {
     flex-direction: column;
   }
 
-  .settings-shell__nav {
+  .settings-shell__nav { display: none; }
+
+  select.settings-shell__picker {
+    display: block;
     width: auto;
-    border-right: 0;
-    border-bottom: 1px solid var(--border-subtle);
+    flex: none;
+    min-height: 44px;
+    margin: 12px var(--pad-x) 0;
   }
 }
 

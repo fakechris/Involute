@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 
+import { Select } from './controls';
 import { PageHeader } from './layout';
 
 export interface SettingsNavGroup<Id extends string> {
@@ -30,9 +31,16 @@ export interface SettingsShellProps<Id extends string> {
 export function SettingsShell<Id extends string>({ navLabel, title, groups, active, onSelect, children }: SettingsShellProps<Id>) {
   const shell = (
     <div className="settings-shell">
+      <Select className="settings-shell__picker" aria-label={navLabel} value={active}
+        onChange={(event) => onSelect(event.currentTarget.value as Id)}>
+        {groups.map(({ label, items }) => {
+          const options = items.map(({ id, label: name }) => <option key={id} value={id}>{name}</option>);
+          return label ? <optgroup key={label} label={label}>{options}</optgroup> : options;
+        })}
+      </Select>
       <nav className="settings-shell__nav" aria-label={navLabel}>
         {groups.map((group, index) => (
-          <div key={group.label ?? `group-${index}`} className="settings-shell__group">
+          <div key={group.label ?? `group-${index}`} role="group" aria-label={group.label} className="settings-shell__group">
             {group.label ? <div className="settings-shell__group-label">{group.label}</div> : null}
             {group.items.map((item) => (
               <button
@@ -48,7 +56,7 @@ export function SettingsShell<Id extends string>({ navLabel, title, groups, acti
           </div>
         ))}
       </nav>
-      <div className="settings-shell__content">
+      <div key={active} className="settings-shell__content">
         <div className="settings-shell__inner">{children}</div>
       </div>
     </div>

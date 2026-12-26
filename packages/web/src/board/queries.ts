@@ -1063,7 +1063,7 @@ export const SIMILAR_BUGS_QUERY = gql`
 `;
 
 export const BUGS_PAGE_QUERY = gql`
-  query BugsPage($teamFilter: TeamFilter, $issueFilter: IssueFilter) {
+  query BugsPage($after: String, $teamFilter: TeamFilter, $issueFilter: IssueFilter) {
     issueLabels { nodes { id name } }
     bugSummary(teamFilter: $teamFilter) {
       openCount
@@ -1153,8 +1153,10 @@ export const BUGS_PAGE_QUERY = gql`
         }
       }
     }
-    issues(first: 100, filter: $issueFilter) {
+    issues(first: 100, after: $after, filter: $issueFilter) {
       nodes {
+        description
+        kind
         id
         identifier
         title
@@ -1199,12 +1201,14 @@ export const BUGS_PAGE_QUERY = gql`
 `;
 
 export const PROJECT_ISSUES_QUERY = gql`
-  query ProjectIssues($teamKey: String, $query: String) {
+  query ProjectIssues($teamKey: String, $query: String, $after: String) {
     issues(
+      after: $after
       first: 100
       filter: { kind: PROJECT, team: { key: { eq: $teamKey } } }
       query: $query
     ) {
+      pageInfo { hasNextPage endCursor }
       nodes {
         id
         identifier

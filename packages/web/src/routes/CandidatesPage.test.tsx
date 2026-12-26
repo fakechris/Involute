@@ -402,7 +402,7 @@ describe('CandidatesPage', () => {
     fireEvent.click(screen.getByLabelText(/Select all visible/));
     fireEvent.click(screen.getByRole('button', { name: /Batch Commit \(2\)/ }));
 
-    expect(await screen.findByText(/Nothing committed: 1 selected item needs attention first\. INV-2190: Committed work requires a parent/)).toBeInTheDocument();
+    expect(await screen.findByText(/Nothing committed: 1 selected item needs attention first\. INV-2190: Choose a project, milestone, epic or parent issue/)).toBeInTheDocument();
     expect(mockRunCommit).not.toHaveBeenCalled();
     queryDataHolder.current = null;
   });

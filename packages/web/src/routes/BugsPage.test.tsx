@@ -181,6 +181,9 @@ describe('BugsPage', () => {
     render(<MemoryRouter><BugsPage /></MemoryRouter>);
     expect(screen.getByLabelText('Triage and SLA')).toHaveTextContent('25%Regression rate: 1 of 4 items Done in the last 30 days');
     expect(screen.getByLabelText('Regressions by project')).toHaveTextContent('Regression QA project4125%');
+    const disclosure = screen.getByText('Trends, breakdowns and deployment comparison');
+    expect(disclosure.closest('details')).not.toHaveAttribute('open');
+    fireEvent.click(disclosure);
     const distribution = screen.getByRole('region', { name: 'Regression distribution by project' });
     expect(distribution).toHaveClass('bugs-table-scroll');
     expect(distribution).toHaveAttribute('tabindex', '0');
@@ -197,7 +200,7 @@ describe('BugsPage', () => {
     expect(triage).toHaveTextContent('2Candidates waiting for triage');
     expect(triage).toHaveTextContent('3.5h / 3dTime to triage, median / 90th percentile (4 triaged)');
     expect(triage).toHaveTextContent('75%Closed within SLA (3 of 4 closed)');
-    expect(triage).toHaveTextContent('1 / 1Open bugs past SLA / near the SLA deadline');
+    expect(screen.getByLabelText('Bug statistics')).toHaveTextContent('1 / 1Open bugs past SLA / near the SLA deadline');
     expect(triage).toHaveTextContent('1Open bugs not in any project tree (goal 0)');
     expect(within(triage).getByRole('link', { name: /Candidates waiting for triage/ })).toHaveAttribute('href', '/candidates?type=bug');
     const breaches = screen.getByLabelText('Open bugs past their SLA');
@@ -253,15 +256,18 @@ describe('BugsPage', () => {
     );
 
     const stats = screen.getByLabelText('Bug statistics');
+    expect(stats).toBeVisible();
+    expect(stats.closest('details')).toBeNull();
     const cards = within(stats).getAllByText(/./, { selector: '.stat-tile__label' });
     expect(cards.map((card) => card.textContent)).toEqual([
       'Open',
       'Unclaimed',
       'Urgent + High open',
       'Avg open age (days)',
+      'Open bugs past SLA / near the SLA deadline',
     ]);
     const values = within(stats).getAllByText(/./, { selector: '.stat-tile__value' });
-    expect(values.map((value) => value.textContent)).toEqual(['3', '2', '2', '6']);
+    expect(values.map((value) => value.textContent)).toEqual(['3', '2', '2', '6', '1 / 1']);
   });
 
   it('renders by-project and by-type tables', () => {
@@ -275,7 +281,7 @@ describe('BugsPage', () => {
     expect(within(byProject).getByText('fakechris/Involute')).toBeInTheDocument();
     expect(within(byProject).getByText('No project')).toBeInTheDocument();
 
-    const byType = screen.getByLabelText('Open bugs by type');
+    const byType = screen.getByLabelText('Open bugs by label');
     expect(within(byType).getByText('ui')).toBeInTheDocument();
     expect(within(byType).getByText('2')).toBeInTheDocument();
   });
@@ -317,6 +323,7 @@ describe('BugsPage', () => {
     expect(screen.getByRole('button', { name: 'Project: fakechris/Involute' })).toBeInTheDocument();
     expect(screen.getByLabelText('Filter by priority')).toHaveValue('2');
     const items = within(screen.getByRole('list', { name: 'Open bugs list' })).getAllByRole('listitem');
+    expect(screen.getByText('Showing 1')).toBeVisible();
     expect(items).toHaveLength(1);
     expect(items[0]).toHaveTextContent('INV-32');
   });

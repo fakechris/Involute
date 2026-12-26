@@ -89,7 +89,7 @@ describe('Project sharing (INV-833)', () => {
     renderApp({ data, projectSharesData: sharesData(false), loading: false }, ['/projects']);
     await openProject();
 
-    expect(await screen.findByText(/child issues \(CONTAINS\)/)).toBeInTheDocument();
+    expect(await screen.findByText(/Direct items ·/)).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Sharing' })).not.toBeInTheDocument();
   });
 });

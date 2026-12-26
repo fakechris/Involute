@@ -7,6 +7,7 @@ import type { MessageTemplate } from '@lumenopen/involute-shared/messages';
  * routes/MyIssuesPage.tsx, routes/SearchPage.tsx).
  */
 export const projects = {
+  'projects.progress.canceled': 'Canceled',
   // The projects page (routes/ProjectsPage.tsx).
   'projects.list.title': 'Projects',
   'projects.list.new': 'New project',
@@ -14,7 +15,7 @@ export const projects = {
   'projects.list.loading': 'Loading projects…',
   'projects.list.loadFailed': 'Could not load projects',
   'projects.list.emptyTitle': 'No projects yet',
-  'projects.list.emptyBody': 'Create a project work node (kind: PROJECT) to organize related tasks towards a goal.',
+  'projects.list.emptyBody': 'Create a project to organize work around a goal.',
   'projects.list.emptyBodyNoAccess':
     'You have no access to a team’s projects yet. Ask a team owner to add you, or to share a project with you.',
   'projects.list.aliasTitle': "PRs may reference this project's work as {{alias}}-123",
@@ -26,12 +27,11 @@ export const projects = {
 
   // The progress bar on a project card and on the project page.
   'projects.progress.percent': '{{percent}}% complete',
-  'projects.progress.issues': '{{completed}}/{{total}} issues',
-  'projects.progress.title':
-    'Completed: {{completed}} | In Review: {{review}} | In Progress: {{progress}} | Ready: {{ready}} | Backlog: {{backlog}}',
+  'projects.progress.issues': '{{completed}}/{{total}} direct items',
+  'projects.progress.title': 'Done {{completed}} · In Review {{review}} · In Progress {{progress}} · Ready {{ready}} · Backlog {{backlog}} · Canceled {{canceled}}',
   'projects.progress.done': 'Done',
-  'projects.progress.review': 'Review',
-  'projects.progress.active': 'Active',
+  'projects.progress.review': 'In Review',
+  'projects.progress.active': 'In Progress',
   'projects.progress.ready': 'Ready',
   'projects.progress.backlog': 'Backlog',
 
@@ -86,9 +86,8 @@ export const projects = {
   'projects.detail.lead': 'Lead: {{name}}',
   'projects.detail.repository': 'Repository: {{repository}}',
   'projects.detail.alias': 'Alias: {{alias}}',
-  'projects.detail.childIssues': '{{count}} child issues (CONTAINS)',
-  'projects.detail.noChildren':
-    'No child issues linked via CONTAINS yet. Link tasks from their issue page or via MCP work_link.',
+  'projects.detail.childIssues': 'Direct items · {{count}}',
+  'projects.detail.noChildren': 'No committed work sits directly under this project.',
 
   // The migration cutover panel (routes/ProjectsPage.tsx).
   'projects.migration.title': 'Migration cutover',

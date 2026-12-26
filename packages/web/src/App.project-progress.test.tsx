@@ -30,21 +30,21 @@ describe('project committed-work progress', () => {
     ] } };
     renderApp({ data, loading: false }, ['/projects']);
     expect(await screen.findByText('50% complete')).toBeInTheDocument();
-    expect(screen.getByText('1/2 issues')).toBeInTheDocument();
+    expect(screen.getByText('1/2 direct items')).toBeInTheDocument();
     fireEvent.click(screen.getByText('Project progress'));
-    expect(await screen.findByText('2 child issues (CONTAINS)')).toBeInTheDocument();
+    expect(await screen.findByText('Direct items · 2')).toBeInTheDocument();
     expect(screen.getByText('Committed ready child')).toBeInTheDocument();
     expect(screen.getByText('Committed done child')).toBeInTheDocument();
     expect(screen.getByText('50% complete')).toBeInTheDocument();
-    expect(screen.getByText('1/2 issues')).toBeInTheDocument();
+    expect(screen.getByText('1/2 direct items')).toBeInTheDocument();
   });
 
   it('shows an empty detail without progress when no committed children are returned', async () => {
     const data = { ...boardQueryResult, issues: { ...boardQueryResult.issues, nodes: [project] } };
     renderApp({ data, loading: false }, ['/projects']);
     fireEvent.click(await screen.findByText('Project progress'));
-    expect(await screen.findByText('0 child issues (CONTAINS)')).toBeInTheDocument();
-    expect(screen.getByText(/No child issues linked/)).toBeInTheDocument();
+    expect(await screen.findByText('Direct items · 0')).toBeInTheDocument();
+    expect(screen.getByText(/No committed work sits directly/)).toBeInTheDocument();
     expect(screen.queryByText(/% complete/)).not.toBeInTheDocument();
   });
 
@@ -54,4 +54,14 @@ describe('project committed-work progress', () => {
     expect(screen.getByRole('button', { name: 'Retry' })).toBeVisible();
     expect(screen.queryByText(/% complete/)).not.toBeInTheDocument();
   });
+});
+
+it('includes canceled direct work in the denominator and legend', async () => {
+  const canceled = { ...getIssue('issue-2'), state: { ...getIssue('issue-2').state!, type: 'CANCELED' as const, name: 'Canceled' } };
+  const data = { ...boardQueryResult, issues: { ...boardQueryResult.issues, nodes: [
+    { ...project, children: { nodes: [canceled] } },
+  ] } };
+  renderApp({ data, loading: false }, ['/projects']);
+  expect(await screen.findByText('1 Canceled')).toBeVisible();
+  expect(screen.getByText('0/1 direct items')).toBeVisible();
 });

@@ -1,3 +1,4 @@
+import { mergeRows, MoreResults, usePageScope } from '../components/MoreResults';
 import { useQuery } from '@apollo/client/react';
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -37,6 +38,7 @@ interface IssueGroup {
 
 export function MyIssuesPage() {
   const teamKey = readStoredTeamKey();
+  const pageIsCurrent = usePageScope(teamKey);
   const t = useT();
   const locale = useLocale();
   const [filterStateType, setFilterStateType] = useState<WorkflowStateType | ''>('');
@@ -44,7 +46,7 @@ export function MyIssuesPage() {
   const [project, setProject] = useProjectParam();
   const workFilters = useWorkFilters();
 
-  const { data, loading, error, refetch } = useQuery<BoardPageQueryData, BoardPageQueryVariables>(BOARD_PAGE_QUERY, {
+  const { data, loading, error, refetch, fetchMore } = useQuery<BoardPageQueryData, BoardPageQueryVariables>(BOARD_PAGE_QUERY, {
     variables: {
       first: 500,
       // This page searches the bodies, so it asks for them (INV-1470); the
@@ -133,6 +135,22 @@ export function MyIssuesPage() {
       />
 
       <PageBody width="full" padding={loading || error || myIssues.length === 0 ? 'default' : 'none'}>
+        {!error && (
+          <MoreResults key={teamKey}
+            page={data?.issues?.pageInfo}
+            busy={loading}
+            load={(after) => fetchMore({
+              variables: { after },
+              updateQuery: (previous, { fetchMoreResult }) => !pageIsCurrent() ? previous : ({
+                ...fetchMoreResult,
+                issues: {
+                  ...fetchMoreResult.issues,
+                  nodes: mergeRows(previous.issues.nodes, fetchMoreResult.issues.nodes),
+                },
+              }),
+            })}
+          />
+        )}
         {loading ? (
           <LoadingState>{t('projects.myIssues.loading')}</LoadingState>
         ) : error ? (

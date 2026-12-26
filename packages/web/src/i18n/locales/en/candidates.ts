@@ -4,7 +4,7 @@ import type { MessageTemplate } from '@lumenopen/involute-shared/messages';
 export const candidates = {
   'candidates.blocker.superseded': 'Commit the replacement work instead of this superseded item.',
   'candidates.blocker.pendingDeliveryChange': 'Review the pending delivery change in Candidates before committing this work.',
-  'candidates.blocker.missingParent': 'Committed work requires a parent: place it under a PROJECT, MILESTONE, EPIC or parent ISSUE (CONTAINS) before committing, or pass parentId with the commit.',
+  'candidates.blocker.missingParent': 'Choose a project, milestone, epic or parent issue before you commit this item.',
   'candidates.blocker.parentRejected': 'The parent of committed work cannot be rejected work.',
   'candidates.blocker.missingAcceptance': 'Committed work requires acceptance criteria.',
   'candidates.blocker.bugPriority': 'Committing a bug needs a priority (Urgent, High, Medium or Low): it sets the SLA.',

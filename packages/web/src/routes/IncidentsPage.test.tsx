@@ -89,7 +89,7 @@ describe('IncidentsPage (INV-1129)', () => {
     expect(stats).toHaveTextContent('3h 0m (n=2)Mean time to resolve (MTTR)');
     const followUps = screen.getByLabelText('Follow-ups');
     expect(followUps).toHaveTextContent('50%Follow-ups done (1 of 2)');
-    expect(followUps).toHaveTextContent('1Overdue, still open');
+    expect(stats).toBeVisible();    expect(stats.closest('details')).toBeNull();    expect(stats).toHaveTextContent('1Overdue, still open');
 
     expect(within(screen.getByLabelText('Incidents by severity')).getByText('SEV3 Minor').closest('tr')).toHaveTextContent('SEV3 Minor10');
     expect(within(screen.getByLabelText('Incidents by project')).getByText('Incident E2E').closest('tr')).toHaveTextContent('Incident E2E02');

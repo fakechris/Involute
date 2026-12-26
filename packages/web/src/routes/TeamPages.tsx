@@ -312,9 +312,16 @@ export function TeamSettingsPage() {
       <TeamHeader team={team} current="settings" />
       <SettingsShell
         navLabel={t('admin.team.settingsSections')}
-        groups={[{ items: SECTIONS.map((entry) => ({ id: entry.id, label: t(entry.label) })) }]}
+        groups={[
+          { label: t('settings.team'), ids: ['general'] },
+          { label: t('settings.workflow'), ids: ['states', 'triage', 'fields'] },
+          { label: t('settings.automation'), ids: ['agents', 'autonomy'] },
+        ].map(({ label, ids }) => ({
+          label,
+          items: SECTIONS.filter((entry) => ids.includes(entry.id)).map((entry) => ({ id: entry.id, label: t(entry.label) })),
+        }))}
         active={section}
-        onSelect={(id) => setSearchParams(id === 'general' ? {} : { section: id }, { replace: true })}
+        onSelect={(id) => setSearchParams(id === 'general' ? {} : { section: id })}
       >
         {section === 'general' ? <TeamGeneral team={team} onSaved={() => void query.refetch()} /> : null}
         {section === 'states' ? <WorkflowStatesTab teamKey={team.key} /> : null}

@@ -123,7 +123,16 @@ function getNavLinkClassName({ isActive }: { isActive: boolean }) {
   return `app-shell__link${isActive ? ' app-shell__link--active' : ''}`;
 }
 
+const SYSTEM_THEME_KEY = 'involute.system-theme';
+const DARK_SCHEME = '(prefers-color-scheme: dark)';
+
+function followsSystem() {
+  try { return window.localStorage.getItem(SYSTEM_THEME_KEY) === 'true'; }
+  catch { return false; }
+}
+
 function getStoredTheme(): ThemeMode {
+  if (followsSystem() && window.matchMedia) return window.matchMedia(DARK_SCHEME).matches ? 'dark' : 'light';
   try {
     const storedTheme = window.localStorage.getItem(THEME_STORAGE_KEY);
 
@@ -235,7 +244,25 @@ export function App() {
   const [isSessionLoaded, setIsSessionLoaded] = useState(false);
   // Which failure happened, by the message that names it: it reads in the language shown now.
   const [sessionError, setSessionError] = useState<PlainMessageKey | null>(null);
-  const [theme, setTheme] = useState<ThemeMode>(() => getStoredTheme());
+  const [theme, setResolvedTheme] = useState<ThemeMode>(getStoredTheme);
+  const [system, setSystem] = useState(followsSystem);
+  function toggleTheme() {
+    setSystem(false);
+    setResolvedTheme((current) => current === 'dark' ? 'light' : 'dark');
+  }
+  function setTheme(choice: ThemeMode | 'system') {
+    setSystem(choice === 'system');
+    if (choice !== 'system') setResolvedTheme(choice);
+  }
+  useEffect(() => {
+    try { window.localStorage.setItem(SYSTEM_THEME_KEY, String(system)); } catch { /* session only */ }
+    if (!system || !window.matchMedia) return;
+    const media = window.matchMedia(DARK_SCHEME);
+    const sync = () => setResolvedTheme(media.matches ? 'dark' : 'light');
+    sync();
+    media.addEventListener('change', sync);
+    return () => media.removeEventListener('change', sync);
+  }, [system]);
   const [density, setDensity] = useState<DensityMode>(() => getStoredDensity());
   const [sidebarWidth, setSidebarWidth] = useState(() => getStoredSidebarWidth());
   const [isPaletteOpen, setIsPaletteOpen] = useState(false);
@@ -649,7 +676,7 @@ export function App() {
 
       if (event.key.toLowerCase() === 't' && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
         event.preventDefault();
-        setTheme((currentTheme) => (currentTheme === 'dark' ? 'light' : 'dark'));
+        toggleTheme();
         return;
       }
     }
@@ -865,7 +892,7 @@ export function App() {
         group: preferences,
         groupId: 'preferences',
         shortcut: 'T',
-        run: () => setTheme((currentTheme) => (currentTheme === 'dark' ? 'light' : 'dark')),
+        run: () => toggleTheme(),
       },
       {
         id: 'toggle-language',
@@ -1034,6 +1061,22 @@ export function App() {
 
           <nav className="app-shell__nav-section" aria-label={t('shell.nav.primary')}>
             <NeedsYouNavLink authenticated={Boolean(session?.authenticated)} className={getNavLinkClassName} />
+            <NavLink to="/inbox" className={getNavLinkClassName} title={t('shell.nav.goto', { name: t('shell.nav.activity'), keys: 'G I' })}>
+              <span className="app-shell__nav-icon"><IcoInbox size={14} /></span>
+              <span className="app-shell__link-label">{t('shell.nav.activity')}</span>
+              <kbd className="app-shell__link-kbd" aria-hidden="true">G I</kbd>
+            </NavLink>
+            <NavLink to="/my-issues" className={getNavLinkClassName} title={t('shell.nav.goto', { name: t('shell.nav.myIssues'), keys: 'G M' })}>
+              <span className="app-shell__nav-icon"><IcoIssues size={14} /></span>
+              <span className="app-shell__link-label">{t('shell.nav.myIssues')}</span>
+              <kbd className="app-shell__link-kbd" aria-hidden="true">G M</kbd>
+            </NavLink>
+            <NavLink to="/views" className={getNavLinkClassName} title={t('shell.nav.goto', { name: t('shell.nav.views'), keys: 'G W' })}>
+              <span className="app-shell__nav-icon"><IcoViews size={14} /></span>
+              <span className="app-shell__link-label">{t('shell.nav.views')}</span>
+              <kbd className="app-shell__link-kbd" aria-hidden="true">G W</kbd>
+            </NavLink>
+            <div className="app-shell__section-label">{t('shell.nav.work')}</div>
             <NavLink to="/" className={getNavLinkClassName} end title={t('shell.nav.goto', { name: t('shell.nav.board'), keys: 'G B' })}>
               <span className="app-shell__nav-icon"><IcoIssues size={14} /></span>
               <span className="app-shell__link-label">{t('shell.nav.board')}</span>
@@ -1049,6 +1092,7 @@ export function App() {
               <span className="app-shell__link-label">{t('shell.nav.inReview')}</span>
               <kbd className="app-shell__link-kbd" aria-hidden="true">G N</kbd>
             </NavLink>
+            <div className="app-shell__section-label">{t('shell.nav.quality')}</div>
             <NavLink to="/bugs" className={getNavLinkClassName} title={t('shell.nav.goto', { name: t('shell.nav.bugs'), keys: 'G U' })}>
               <span className="app-shell__nav-icon"><IcoBug size={14} /></span>
               <span className="app-shell__link-label">{t('shell.nav.bugs')}</span>
@@ -1071,21 +1115,6 @@ export function App() {
               <span className="app-shell__nav-icon"><IcoCheck size={14} /></span>
               <span className="app-shell__link-label">{t('shell.nav.hygiene')}</span>
               <kbd className="app-shell__link-kbd" aria-hidden="true">G H</kbd>
-            </NavLink>
-            <NavLink to="/inbox" className={getNavLinkClassName} title={t('shell.nav.goto', { name: t('shell.nav.activity'), keys: 'G I' })}>
-              <span className="app-shell__nav-icon"><IcoInbox size={14} /></span>
-              <span className="app-shell__link-label">{t('shell.nav.activity')}</span>
-              <kbd className="app-shell__link-kbd" aria-hidden="true">G I</kbd>
-            </NavLink>
-            <NavLink to="/my-issues" className={getNavLinkClassName} title={t('shell.nav.goto', { name: t('shell.nav.myIssues'), keys: 'G M' })}>
-              <span className="app-shell__nav-icon"><IcoIssues size={14} /></span>
-              <span className="app-shell__link-label">{t('shell.nav.myIssues')}</span>
-              <kbd className="app-shell__link-kbd" aria-hidden="true">G M</kbd>
-            </NavLink>
-            <NavLink to="/views" className={getNavLinkClassName} title={t('shell.nav.goto', { name: t('shell.nav.views'), keys: 'G W' })}>
-              <span className="app-shell__nav-icon"><IcoViews size={14} /></span>
-              <span className="app-shell__link-label">{t('shell.nav.views')}</span>
-              <kbd className="app-shell__link-kbd" aria-hidden="true">G W</kbd>
             </NavLink>
           </nav>
 
@@ -1154,7 +1183,7 @@ export function App() {
                           <NavLink
                             to={`/?team=${encodeURIComponent(team.key)}`}
                             end
-                            className={`app-shell__team-subnav-link${location.pathname !== '/backlog' && location.pathname !== '/cycles' && location.pathname !== '/projects' && isActive ? ' app-shell__team-subnav-link--active' : ''}`}
+                            className={`app-shell__team-subnav-link${location.pathname === '/' && isActive ? ' app-shell__team-subnav-link--active' : ''}`}
                             onClick={() => {
                               writeStoredTeamKey(team.key);
                               setActiveTeamKey(team.key);
@@ -1300,7 +1329,7 @@ export function App() {
                   type="button"
                   className="app-shell__footer-action-btn"
                   title={t('shell.theme.switchTo', { mode: t(theme === 'dark' ? 'shell.theme.light' : 'shell.theme.dark') })}
-                  onClick={() => setTheme((currentTheme) => (currentTheme === 'dark' ? 'light' : 'dark'))}
+                  onClick={() => toggleTheme()}
                   aria-label={t('shell.footer.toggleTheme')}
                 >
                   {theme === 'dark' ? <IcoSun size={14} /> : <IcoMoon size={14} />}
@@ -1345,7 +1374,7 @@ export function App() {
                   type="button"
                   className="app-shell__footer-action-btn"
                   title={t('shell.theme.switchTo', { mode: t(theme === 'dark' ? 'shell.theme.light' : 'shell.theme.dark') })}
-                  onClick={() => setTheme((currentTheme) => (currentTheme === 'dark' ? 'light' : 'dark'))}
+                  onClick={() => toggleTheme()}
                   aria-label={t('shell.footer.toggleTheme')}
                 >
                   {theme === 'dark' ? <IcoSun size={14} /> : <IcoMoon size={14} />}
@@ -1501,8 +1530,8 @@ export function App() {
               <Route path="/agents" element={<AgentsPage />} />
               <Route path="/agents/:handle" element={<AgentsPage />} />
               <Route path="/settings/access" element={<LegacyTeamRedirect to="settings" />} />
-              <Route path="/settings" element={<SettingsPage />} />
-              <Route path="/settings/*" element={<SettingsPage />} />
+              <Route path="/settings" element={<SettingsPage theme={system ? 'system' : theme} setTheme={setTheme} density={density} setDensity={setDensity} />} />
+              <Route path="/settings/*" element={<SettingsPage theme={system ? 'system' : theme} setTheme={setTheme} density={density} setDensity={setDensity} />} />
               <Route path="/cycles" element={<CyclesPage />} />
               <Route path="/milestones" element={<CyclesPage />} />
               <Route path="/issue/:id" element={<IssuePage />} />

@@ -15,6 +15,7 @@ export const BANNED_WORDS: ReadonlyArray<readonly [name: string, pattern: RegExp
   ['run_report', /\brun_report\b/], // MCP tool name
   ['IQL', /\bIQL\b/], // say "filter query"
   ['UPPER_SNAKE', /\b[A-Z]{2,}(?:_[A-Z]+)+\b/], // enum value or env var (DERIVED_FROM, INVOLUTE_SECRET_KEY)
+  ['internal placement', /\b(?:CONTAINS|work_link|parentId)\b/],
   ['BLOCKS', /\bBLOCKS\b/], // link-type enum: say "blocks" / "blocked by"
   ['(INV-n)', /\(INV-\d+\)/], // ticket numbers belong in code comments
   ['docs path', /\bdocs\/[\w./-]+\.md\b/], // a repository path a person cannot open
