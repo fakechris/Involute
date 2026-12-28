@@ -1143,6 +1143,22 @@ model RateLimitSettings {
   updatedById     String?  @db.Uuid
 }
 
+/// Workspace-level LLM provider configuration set in Settings -> AI / LLM.
+/// API key is sealed with AES-256-GCM via secret-box (INVOLUTE_SECRET_KEY).
+/// Single row, id "workspace".
+model LlmProviderSettings {
+  id              String   @id
+  provider        String?
+  model           String?
+  baseUrl         String?
+  wire            String?
+  auth            String?
+  apiKeyEncrypted String?
+  enabled         Boolean  @default(true)
+  updatedAt       DateTime @default(now()) @updatedAt
+  updatedById     String?  @db.Uuid
+}
+
 model AppSequence {
   name  String @id
   value Int

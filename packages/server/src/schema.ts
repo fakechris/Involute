@@ -71,6 +71,13 @@ import {
 } from './admin-settings.js';
 import { RATE_LIMIT_UNAVAILABLE_MESSAGE, rateLimitDiagnostics, saveRateLimitSettings } from './rate-limit-settings.js';
 import {
+  loadLlmProviderSettingsView,
+  saveLlmProviderSettings,
+  testLlmProviderConnection,
+  type LlmProviderSettingsInput,
+  type LlmProviderTestInput,
+} from './llm-settings.js';
+import {
   GraphQLError,
   GraphQLScalarType,
   Kind,
@@ -521,6 +528,8 @@ const typeDefs = /* GraphQL */ `
     workspaceSettings: WorkspaceSettings!
     """Rate limits in force and the last minutes of usage per identity and operation (INV-2406). Admins only."""
     rateLimitDiagnostics(minutes: Int = 15): RateLimitDiagnostics!
+    """Workspace LLM provider settings and preset catalog for Settings -> AI / LLM (INV-3858). Admins only."""
+    llmProviderSettings: LlmProviderSettings!
     "Autonomy policy of one scope with its history and the workspace frame (INV-1489). Signed-in people only."
     autonomySettings(scope: AutonomyScope!, scopeId: String!): AutonomySettings!
     "Handled for you (INV-1491): automatic policy decisions of the last days on work you may read, newest first."
@@ -743,6 +752,10 @@ const typeDefs = /* GraphQL */ `
     workspaceSettingsUpdate(input: WorkspaceSettingsUpdateInput!): WorkspaceSettingsPayload!
     """Override the environment's rate limits; null returns a field to the environment's value. Applies at once (INV-2406). Admins only."""
     rateLimitSettingsUpdate(input: RateLimitSettingsUpdateInput!): RateLimitSettingsPayload!
+    """Save workspace LLM provider settings and encrypted API key (INV-3858). Admins only."""
+    llmProviderSettingsUpdate(input: LlmProviderSettingsUpdateInput!): LlmProviderSettingsPayload!
+    """Run one 16-token connectivity probe against the draft or saved LLM provider (INV-3858). Admins only, rate-limited."""
+    llmProviderTest(input: LlmProviderTestInput!): LlmProviderTestPayload!
     """Create a team; the creator becomes its Owner (INV-848). Admins, or members when allowed."""
     teamCreate(input: TeamCreateInput!): TeamLifecyclePayload!
     """Rename a team or change its visibility. Team Owner or Admin."""
@@ -4073,6 +4086,69 @@ const typeDefs = /* GraphQL */ `
     diagnostics: RateLimitDiagnostics
   }
 
+  type LlmProviderPreset {
+    id: String!
+    label: String!
+    baseUrl: String!
+    model: String!
+    suggestedModels: [String!]!
+    wire: String!
+    auth: String!
+    keyEnv: String!
+  }
+
+  type LlmProviderSettings {
+    enabled: Boolean!
+    provider: String!
+    model: String
+    baseUrl: String
+    wire: String!
+    auth: String!
+    effectiveModel: String!
+    effectiveBaseUrl: String
+    hasSavedKey: Boolean!
+    hasEnvKey: Boolean!
+    keySource: String!
+    secretKeyConfigured: Boolean!
+    configured: Boolean!
+    updatedAt: String
+    presets: [LlmProviderPreset!]!
+  }
+
+  input LlmProviderSettingsUpdateInput {
+    enabled: Boolean
+    provider: String
+    model: String
+    baseUrl: String
+    wire: String
+    auth: String
+    apiKey: String
+    clearApiKey: Boolean
+  }
+
+  type LlmProviderSettingsPayload {
+    success: Boolean!
+    message: String
+    settings: LlmProviderSettings
+  }
+
+  input LlmProviderTestInput {
+    provider: String
+    model: String
+    baseUrl: String
+    wire: String
+    auth: String
+    apiKey: String
+  }
+
+  type LlmProviderTestPayload {
+    success: Boolean!
+    ok: Boolean!
+    latencyMs: Int
+    model: String
+    message: String
+  }
+
   type WorkspaceSettingsPayload {
     success: Boolean!
     message: String
@@ -4504,6 +4580,10 @@ const resolvers = {
       assertSettingsAdmin(context);
       if (!context.rateLimit) throw createValidationError(RATE_LIMIT_UNAVAILABLE_MESSAGE);
       return rateLimitDiagnostics(context.rateLimit, args.minutes ?? 15);
+    },
+    llmProviderSettings: async (_parent: unknown, _args: unknown, context: GraphQLContext) => {
+      assertSettingsAdmin(context);
+      return loadLlmProviderSettingsView(context.prisma);
     },
     issue: async (
       _parent: unknown,
@@ -5710,6 +5790,33 @@ const resolvers = {
         await saveRateLimitSettings(context.prisma, control, args.input, context.viewer?.id ?? null);
         return { diagnostics: rateLimitDiagnostics(control, 15), success: true as const };
       }, { diagnostics: null, success: false as const }),
+    llmProviderSettingsUpdate: async (
+      _parent: unknown,
+      args: { input: LlmProviderSettingsInput },
+      context: GraphQLContext,
+    ) =>
+      runMutationWithReason(async () => {
+        assertSettingsAdmin(context);
+        const settings = await saveLlmProviderSettings(context.prisma, args.input, context.viewer?.id ?? null);
+        return { settings, success: true as const };
+      }, { settings: null, success: false as const }),
+    llmProviderTest: async (
+      _parent: unknown,
+      args: { input: LlmProviderTestInput },
+      context: GraphQLContext,
+    ) =>
+      runMutationWithReason(async () => {
+        assertSettingsAdmin(context);
+        const actorKey = context.viewer?.id ?? 'trusted-system';
+        const result = await testLlmProviderConnection(context.prisma, args.input, actorKey);
+        return {
+          success: true as const,
+          ok: result.ok,
+          latencyMs: result.latencyMs,
+          model: result.model,
+          message: result.message,
+        };
+      }, { ok: false, latencyMs: null, model: null, success: false as const }),
     workspaceSettingsUpdate: async (
       _parent: unknown,
       args: { input: { approvedDomains?: string[] | null; defaultTeamIds?: string[] | null; membersCanCreateTeams?: boolean | null; membersCanInvite?: boolean | null } },

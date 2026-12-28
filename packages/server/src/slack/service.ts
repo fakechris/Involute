@@ -37,7 +37,8 @@ import {
 } from './client.js';
 import { createSlackDelegatedContext } from './context.js';
 import { signSlackToken, verifySlackToken } from './crypto.js';
-import { extractWorkDraftFromSlackText, getSlackLlmConfig, type SlackLlmConfig } from './extractor.js';
+import { checkLlmExtractRateLimit, resolveEffectiveLlmConfig } from '../llm-settings.js';
+import { extractWorkDraftFromSlackText, type SlackLlmConfig } from './extractor.js';
 import { slackRichTextToMarkdown } from './rich-text.js';
 
 export { buildCreateWorkModal, buildMentionDraftBlocks, buildWorkCreatedBlocks } from './blocks.js';
@@ -1009,7 +1010,7 @@ export async function handleSlackEventPayload(
   payload: Record<string, unknown>,
   config: SlackEnvConfig = getSlackEnvConfig(),
   fetcher: SlackFetcher = fetch,
-  llmConfig: SlackLlmConfig = getSlackLlmConfig(),
+  llmConfig?: SlackLlmConfig,
 ): Promise<{ status: number; body: Record<string, unknown> }> {
   if (payload.type === 'url_verification' && typeof payload.challenge === 'string') {
     return { status: 200, body: { challenge: payload.challenge } };
@@ -1134,6 +1135,37 @@ export async function handleSlackEventPayload(
       ),
     ]);
 
+    const resolvedLlm = llmConfig
+      ? { enabled: true, ...llmConfig }
+      : await resolveEffectiveLlmConfig(prisma);
+
+    // Only authenticated workspace Members/Admins with writable teams may invoke
+    // the external LLM, and calls are bounded by per-user + per-workspace buckets
+    // so the provider key cannot be drained.
+    const canUseExternalLlm =
+      resolvedLlm.enabled &&
+      Boolean(resolvedLlm.baseUrl && resolvedLlm.apiKey) &&
+      principal.user.globalRole !== 'GUEST' &&
+      checkLlmExtractRateLimit(principal.user.id, slackTeamId).allowed;
+
+    const effectiveLlmConfig: SlackLlmConfig = canUseExternalLlm
+      ? {
+          provider: resolvedLlm.provider,
+          baseUrl: resolvedLlm.baseUrl,
+          apiKey: resolvedLlm.apiKey,
+          model: resolvedLlm.model,
+          wire: resolvedLlm.wire,
+          auth: resolvedLlm.auth,
+        }
+      : {
+          provider: resolvedLlm.provider,
+          baseUrl: null,
+          apiKey: null,
+          model: resolvedLlm.model,
+          wire: resolvedLlm.wire,
+          auth: resolvedLlm.auth,
+        };
+
     const draft = await extractWorkDraftFromSlackText(
       {
         messageText,
@@ -1143,7 +1175,7 @@ export async function handleSlackEventPayload(
         parents,
         labels,
       },
-      llmConfig,
+      effectiveLlmConfig,
       fetcher,
     );
 
