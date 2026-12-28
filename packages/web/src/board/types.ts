@@ -701,6 +701,8 @@ export interface Html5BoardDragPayload {
 export interface CommentCreateMutationData {
   commentCreate: {
     success: boolean;
+    /** Why the server refused; null on success. */
+    message?: string | null;
     comment: CommentSummary | null;
   };
 }
@@ -728,6 +730,8 @@ export interface IssueUndeleteMutationVariables {
 export interface IssueDeleteMutationData {
   issueDelete: {
     success: boolean;
+    /** Why the server refused; null on success. */
+    message?: string | null;
     issueId: string | null;
   };
 }
@@ -741,6 +745,8 @@ export interface IssueDeleteMutationVariables {
 export interface CommentDeleteMutationData {
   commentDelete: {
     success: boolean;
+    /** Why the server refused; null on success. */
+    message?: string | null;
     commentId: string | null;
   };
 }

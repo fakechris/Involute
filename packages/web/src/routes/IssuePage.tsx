@@ -9,7 +9,7 @@ import { ISSUE_UNDO_APPLIED_EVENT, type IssueUndoAppliedDetail } from '../undo/F
 import { fieldChange } from '../undo/field-gesture';
 import { recordCommentGesture, recordDeleteGesture, recordFieldGesture } from '../undo/status-undo';
 import { COMMENTS_CHANGED_EVENT, type CommentsChangedDetail } from '../undo/CommentUndoHost';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { isWorkIdentifier } from '../work/work-reference';
 
@@ -60,8 +60,8 @@ import { toggleLabelId } from '../work/labels';
 import { mergeIssueWithPreservedComments } from '../board/utils';
 import { BootstrapErrorNotice } from '../components/BootstrapErrorNotice';
 import { isAuthenticationError } from '../lib/apollo';
-import { getBoardBootstrapErrorMessage } from '../lib/load-errors';
-import { isRateLimitError, saveFailureMessage } from '../lib/rate-limit';
+import { changeErrorMessage, getBoardBootstrapErrorMessage, readOnlyTeamMessage } from '../lib/load-errors';
+import { isRateLimitError } from '../lib/rate-limit';
 import { fetchSessionState, type SessionViewer } from '../lib/session';
 import { writeStoredShellIssue } from '../lib/app-shell-state';
 import { IcoChevL, IcoChevR, IcoCopy, IcoMore, IcoLink, IcoClose } from '../components/Icons';
@@ -69,7 +69,10 @@ import { MarkdownRenderer } from '../components/MarkdownRenderer';
 import { BugCaptureSection } from '../components/BugCaptureSection';
 import { WorkFiles } from '../components/WorkFiles';
 import { Avatar, Btn } from '../components/Primitives';
+import { DraftNote, UnsavedTitleNote } from '../components/DraftNote';
 import { RichTextEditor } from '../components/RichTextEditor';
+import { useIssueDrafts } from '../components/useIssueDrafts';
+import { useDraft } from '../lib/drafts';
 import { Select } from '../components/controls';
 import { PageBody, PageHeader } from '../components/layout';
 import { EmptyState, LoadingState } from '../components/status';
@@ -118,13 +121,13 @@ export function IssuePage() {
   const amendmentDecisions = useContractAmendmentDecisions(() => refetch());
 
   const teamId = data?.issue?.team.id ?? '';
-  const [runAgentRequestAnswer] = useMutation<{ agentRequestAnswer: { success: boolean } }, { input: { body: string; overrideReason?: string | null; requestId: string } }>(AGENT_REQUEST_ANSWER_MUTATION);
+  const [runAgentRequestAnswer] = useMutation<{ agentRequestAnswer: { success: boolean; message?: string | null } }, { input: { body: string; overrideReason?: string | null; requestId: string } }>(AGENT_REQUEST_ANSWER_MUTATION);
   // Who is looking: decides whether a request row offers "Answer" (INV-596).
   const [sessionViewer, setSessionViewer] = useState<SessionViewer | null>(null);
   useEffect(() => { fetchSessionState().then((s) => setSessionViewer(s.viewer)).catch(() => setSessionViewer(null)); }, []);
   const [answeringRequestId, setAnsweringRequestId] = useState<string | null>(null);
-  const [answerBody, setAnswerBody] = useState('');
-  const [answerOverride, setAnswerOverride] = useState('');
+  const [answerBody, setAnswerBody] = useDraft(answeringRequestId ? `answer:${answeringRequestId}` : null, '');
+  const [answerOverride, setAnswerOverride] = useDraft(answeringRequestId ? `answer-reason:${answeringRequestId}` : null, '');
   const [answerError, setAnswerError] = useState<string | null>(null);
   const { data: cyclesData } = useQuery<CyclesQueryData, CyclesQueryVariables>(CYCLES_QUERY, {
     skip: !teamId,
@@ -170,25 +173,22 @@ export function IssuePage() {
   // Local UI state (previously in IssueDetailDrawer)
   const [selectedStateId, setSelectedStateId] = useState('');
   const { askCloseReason, closeReasonDialog } = useCloseReason();
-  const [title, setTitle] = useState(issueSnapshot?.title ?? '');
-  const [description, setDescription] = useState('');
   const [selectedLabelIds, setSelectedLabelIds] = useState<string[]>([]);
   const [selectedAssigneeId, setSelectedAssigneeId] = useState('');
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [isEditingDescription, setIsEditingDescription] = useState(false);
-  const [commentBody, setCommentBody] = useState('');
   const isSavingTitleRef = useRef(false);
   const titleTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
-  // The title draft follows the issue when its id or saved title changes — adjusted
-  // during render, not in an effect (INV-1388). An effect ran after the first paint:
-  // the field showed empty, and typing before the effect flushed was overwritten
-  // by the saved title, so the edit was silently dropped.
-  const [titleSource, setTitleSource] = useState({ id: issueSnapshot?.id, title: issueSnapshot?.title });
-  if (titleSource.id !== issueSnapshot?.id || titleSource.title !== issueSnapshot?.title) {
-    setTitleSource({ id: issueSnapshot?.id, title: issueSnapshot?.title });
-    setTitle(issueSnapshot?.title ?? '');
+  // Unsaved text is kept per issue and read during render, not copied in an effect
+  // (INV-1388): an effect ran after the first paint and overwrote what was typed.
+  const drafts = useIssueDrafts(issueSnapshot?.id ?? null, { title: issueSnapshot?.title ?? '', description: issueSnapshot?.description ?? '' });
+  const { title, description, comment: commentBody } = drafts;
+  const [editorIssueId, setEditorIssueId] = useState(issueSnapshot?.id);
+  if (editorIssueId !== issueSnapshot?.id) {
+    setEditorIssueId(issueSnapshot?.id);
     setIsEditingTitle(false);
+    setIsEditingDescription(false);
   }
 
   useEffect(() => {
@@ -224,20 +224,12 @@ export function IssuePage() {
   }, [title, issueSnapshot?.id]);
 
   useEffect(() => {
-    setDescription(issueSnapshot?.description ?? '');
-  }, [issueSnapshot?.id, issueSnapshot?.description]);
-
-  useEffect(() => {
     setSelectedLabelIds(issueSnapshot?.labels.nodes.map((l) => l.id) ?? []);
   }, [issueSnapshot?.id, issueSnapshot?.labels]);
 
   useEffect(() => {
     setSelectedAssigneeId(issueSnapshot?.assignee?.id ?? '');
   }, [issueSnapshot?.id, issueSnapshot?.assignee?.id]);
-
-  useEffect(() => {
-    setCommentBody('');
-  }, [issueSnapshot?.id]);
 
   const selectedTeam = useMemo(() => {
     if (!issueSnapshot) {
@@ -306,24 +298,24 @@ export function IssuePage() {
       if (change) recordFieldGesture([change]);
       return true;
     } catch (mutationIssue) {
-      // Say why the server refused, when it said; otherwise assume a conflict.
-      const reason = mutationIssue instanceof IssueUpdateRefused ? mutationIssue.reason : null;
+      // Say what is known about why, and nothing that is not (INV-1534): a
+      // failure without a reason used to be shown as someone else's edit.
+      const problem = changeErrorMessage(mutationIssue, t('issue.page.saveFailed'));
       const next = mutationIssue instanceof IssueUpdateRefused ? mutationIssue.next : null;
-      setShownRefusal(reason && next ? { message: reason, next } : null);
+      setShownRefusal(next ? { message: problem, next } : null);
       // Refused for too many requests: say so, and do not spend another request refetching (INV-2406).
       if (isRateLimitError(mutationIssue)) {
         setLocalIssue(previousIssue);
-        setMutationError(saveFailureMessage(mutationIssue, t('issue.page.saveFailed')));
+        setMutationError(problem);
         return false;
       }
       try {
         const refreshed = await refetch();
         setLocalIssue(refreshed.data?.issue ?? previousIssue);
-        setMutationError(reason ?? t('issue.page.conflict'));
       } catch {
         setLocalIssue(previousIssue);
-        setMutationError(reason ?? t('issue.page.saveFailed'));
       }
+      setMutationError(problem);
       return false;
     } finally {
       setIsSavingState(false);
@@ -353,23 +345,23 @@ export function IssuePage() {
     }));
   }
 
-  async function persistTitleChange(issue: IssueSummary, nextTitle: string) {
+  async function persistTitleChange(issue: IssueSummary, nextTitle: string): Promise<boolean> {
     if (issue.title === nextTitle) {
-      return;
+      return true;
     }
 
-    await persistIssueUpdate(issue, { title: nextTitle }, (current) => ({
+    return persistIssueUpdate(issue, { title: nextTitle }, (current) => ({
       ...current,
       title: nextTitle,
     }));
   }
 
-  async function persistDescriptionChange(issue: IssueSummary, desc: string) {
+  async function persistDescriptionChange(issue: IssueSummary, desc: string): Promise<boolean> {
     if ((issue.description ?? '') === desc) {
-      return;
+      return true;
     }
 
-    await persistIssueUpdate(issue, { description: desc }, (current) => ({
+    return persistIssueUpdate(issue, { description: desc }, (current) => ({
       ...current,
       description: desc,
     }));
@@ -432,7 +424,7 @@ export function IssuePage() {
       });
 
       if (!result.data?.commentCreate.success || !result.data.commentCreate.comment) {
-        throw new Error(t('common.mutation.commentFailed'));
+        throw new IssueUpdateRefused(result.data?.commentCreate.message ?? null);
       }
 
       setLocalIssue((currentIssue) =>
@@ -448,7 +440,7 @@ export function IssuePage() {
           : currentIssue,
       );
     } catch (mutationIssue) {
-      setMutationError(saveFailureMessage(mutationIssue, t('issue.page.saveFailed')));
+      setMutationError(changeErrorMessage(mutationIssue, t('issue.page.commentFailed')));
       throw mutationIssue;
     } finally {
       setIsSavingState(false);
@@ -467,15 +459,15 @@ export function IssuePage() {
       });
 
       if (!result.data?.issueDelete.success || !result.data.issueDelete.issueId) {
-        throw new Error(t('common.mutation.issueDeleteFailed'));
+        throw new IssueUpdateRefused(result.data?.issueDelete.message ?? null);
       }
 
       setLocalIssue(null);
       recordDeleteGesture([{ issueId: issue.id, identifier: issue.identifier, phase: 'deleted' }]);
       navigate('/');
-    } catch {
-      setMutationError(t('issue.page.deleteFailed'));
-      throw new Error(t('issue.page.deleteFailed'));
+    } catch (failure) {
+      setMutationError(changeErrorMessage(failure, t('issue.page.deleteFailed')));
+      throw failure;
     } finally {
       setIsSavingState(false);
     }
@@ -493,7 +485,7 @@ export function IssuePage() {
       });
 
       if (!result.data?.commentDelete.success || !result.data.commentDelete.commentId) {
-        throw new Error(t('common.mutation.commentDeleteFailed'));
+        throw new IssueUpdateRefused(result.data?.commentDelete.message ?? null);
       }
 
       const deleted = issue.comments.nodes.find((comment) => comment.id === commentId);
@@ -510,9 +502,9 @@ export function IssuePage() {
       if (deleted) {
         recordCommentGesture([{ commentId, issueId: issue.id, issueIdentifier: issue.identifier, body: deleted.body, parentCommentId: null, phase: 'deleted' }]);
       }
-    } catch {
-      setMutationError(t('issue.page.commentDeleteFailed'));
-      throw new Error(t('issue.page.commentDeleteFailed'));
+    } catch (failure) {
+      setMutationError(changeErrorMessage(failure, t('issue.page.commentDeleteFailed')));
+      throw failure;
     } finally {
       setIsSavingState(false);
     }
@@ -524,12 +516,13 @@ export function IssuePage() {
     if (isSavingTitleRef.current || !issueSnapshot) return;
     const nextTitle = title.trim();
     if (!nextTitle || nextTitle === issueSnapshot.title) {
-      setTitle(issueSnapshot.title);
+      drafts.dropTitle();
       return;
     }
     isSavingTitleRef.current = true;
     try {
-      await persistTitleChange(issueSnapshot, nextTitle);
+      // A title that was not saved stays in the field, marked as unsaved.
+      if (await persistTitleChange(issueSnapshot, nextTitle)) drafts.dropTitle();
     } finally {
       isSavingTitleRef.current = false;
     }
@@ -537,8 +530,9 @@ export function IssuePage() {
 
   async function commitDescription() {
     if (!issueSnapshot) return;
-    if (description === (issueSnapshot.description ?? '')) return;
-    await persistDescriptionChange(issueSnapshot, description);
+    if (!(await persistDescriptionChange(issueSnapshot, description))) return;
+    drafts.dropDescription();
+    setIsEditingDescription(false);
   }
 
   function formatTimestamp(ts: string) {
@@ -599,6 +593,10 @@ export function IssuePage() {
   }
 
   const activeIssue = issueSnapshot;
+  // A team Viewer reads this page and cannot change it: the controls are disabled
+  // and the page says why, instead of refusing after the person has typed.
+  const readOnly = (data?.issue?.viewerCanWrite ?? activeIssue.viewerCanWrite) === false;
+  const locked = isSavingState || readOnly;
   const allLabels = (() => {
     const raw = data?.issueLabels.nodes ?? [];
     const namesSeen = new Set<string>();
@@ -694,6 +692,7 @@ export function IssuePage() {
                   <button
                     type="button"
                     className="issue-panel__menu-item issue-panel__menu-item--danger"
+                    disabled={locked}
                     onClick={() => {
                       setMoreMenuOpen(false);
                       if (confirmIssueDelete()) {
@@ -720,12 +719,13 @@ export function IssuePage() {
               <div className="issue-panel__auto-accept" role="note" aria-label={t('issue.section.acceptedAutomatically')}>
                 <span>{activeIssue.autoAccept.reasons[0] ?? t('issue.section.autoAcceptReason')}</span>
                 {reviewStateId ? (
-                  <Btn variant="subtle" size="sm" disabled={isSavingState} onClick={() => void persistStateChange(activeIssue, reviewStateId).catch(() => undefined)}>
+                  <Btn variant="subtle" size="sm" disabled={locked} onClick={() => void persistStateChange(activeIssue, reviewStateId).catch(() => undefined)}>
                     {t('issue.section.moveBackToInReview')}
                   </Btn>
                 ) : null}
               </div>
             ) : null}
+            {readOnly ? <p className="page-note page-note--wrap" role="note">{readOnlyTeamMessage()}</p> : null}
             {/* Title */}
             <textarea
               ref={titleTextareaRef}
@@ -733,9 +733,9 @@ export function IssuePage() {
               className="issue-panel__title-input"
               value={title}
               rows={1}
-              disabled={isSavingState}
+              disabled={locked}
               onFocus={() => setIsEditingTitle(true)}
-              onChange={(e) => setTitle(e.target.value)}
+              onChange={(e) => drafts.setTitle(e.target.value)}
               onBlur={() => {
                 setIsEditingTitle(false);
                 void commitTitle().catch(() => undefined);
@@ -745,25 +745,29 @@ export function IssuePage() {
                   e.preventDefault();
                   setIsEditingTitle(false);
                   void commitTitle().catch(() => undefined);
+                } else if (e.key === 'Escape' && drafts.titleUnsaved) {
+                  e.preventDefault();
+                  drafts.dropTitle();
                 }
               }}
             />
+            {drafts.titleUnsaved && !isEditingTitle && !locked ? (
+              <UnsavedTitleNote saved={activeIssue.title} onSave={() => void commitTitle().catch(() => undefined)} onDiscard={drafts.dropTitle} />
+            ) : null}
 
             {/* Description */}
-            {isEditingDescription ? (
+            {!readOnly && (isEditingDescription || drafts.descriptionUnsaved) ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 <RichTextEditor
                   value={description}
-                  onChange={setDescription}
+                  onChange={drafts.setDescription}
                   placeholder={t('issue.field.descriptionPlaceholder')}
                   submitLabel={t('issue.action.save')}
-                  disabled={isSavingState}
+                  disabled={locked}
                   ariaLabel={t('issue.field.descriptionAria')}
-                  onSubmit={() => {
-                    setIsEditingDescription(false);
-                    void commitDescription().catch(() => undefined);
-                  }}
+                  onSubmit={() => void commitDescription().catch(() => undefined)}
                 />
+                {drafts.descriptionChangedMeanwhile ? <DraftNote tone="warn">{t('issue.draft.descriptionChanged')}</DraftNote> : null}
                 <div style={{ display: 'flex', gap: 6 }}>
                   <button
                     type="button"
@@ -773,7 +777,7 @@ export function IssuePage() {
                       background: 'transparent', color: 'var(--fg-muted)',
                     }}
                     onClick={() => {
-                      setDescription(issueSnapshot?.description ?? '');
+                      drafts.dropDescription();
                       setIsEditingDescription(false);
                     }}
                   >{t('common.cancel')}</button>
@@ -781,12 +785,14 @@ export function IssuePage() {
               </div>
             ) : (
               <div
-                style={{ position: 'relative', cursor: 'pointer', minHeight: 32 }}
-                onClick={() => setIsEditingDescription(true)}
-                role="button"
-                tabIndex={0}
-                aria-label={t('issue.field.editDescription')}
-                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') setIsEditingDescription(true); }}
+                style={{ position: 'relative', cursor: readOnly ? undefined : 'pointer', minHeight: 32 }}
+                {...(readOnly ? {} : {
+                  onClick: () => setIsEditingDescription(true),
+                  role: 'button',
+                  tabIndex: 0,
+                  'aria-label': t('issue.field.editDescription'),
+                  onKeyDown: (e: KeyboardEvent<HTMLElement>) => { if (e.key === 'Enter' || e.key === ' ') setIsEditingDescription(true); },
+                })}
               >
                 {activeIssue.supersededBy ? (
                   <p className="issue-panel__superseded" role="note">
@@ -817,12 +823,13 @@ export function IssuePage() {
                 )}
                 <button
                   type="button"
+                  disabled={readOnly}
                   style={{
                     position: 'absolute', top: 0, right: 0,
                     height: 22, padding: '0 8px', fontSize: 13, fontWeight: 500,
-                    borderRadius: 'var(--r-2)', border: '1px solid var(--border)', cursor: 'pointer',
+                    borderRadius: 'var(--r-2)', border: '1px solid var(--border)', cursor: readOnly ? 'default' : 'pointer',
                     background: 'var(--bg-hover)', color: 'var(--fg-muted)',
-                    opacity: 0.7,
+                    opacity: readOnly ? 0.4 : 0.7,
                   }}
                   onClick={(e) => { e.stopPropagation(); setIsEditingDescription(true); }}
                 >{t('issue.action.edit')}</button>
@@ -832,9 +839,11 @@ export function IssuePage() {
             {activeIssue.capture ? <BugCaptureSection capture={activeIssue.capture} /> : null}
 
             <ContractSection
+              workId={activeIssue.id}
               values={activeIssue}
               committed={activeIssue.commitmentStatus === 'COMMITTED'}
-              saving={isSavingState}
+              saving={locked}
+              readOnly={readOnly}
               onSave={(changes) => persistContractChange(activeIssue, changes)}
               amendment={activeIssue.pendingContractAmendment ?? null}
               onAcceptAmendment={amendmentDecisions.accept}
@@ -842,7 +851,9 @@ export function IssuePage() {
             />
             <div className="issue-panel__section">
               <h2>{t('issue.section.claim')}</h2>
-              <ClaimControl workId={activeIssue.id} claim={activeIssue.claim} />
+              <fieldset className="observation-fieldset" disabled={readOnly}>
+                <ClaimControl workId={activeIssue.id} claim={activeIssue.claim} />
+              </fieldset>
             </div>
 
             {activeIssue.bugSla ? (
@@ -904,24 +915,32 @@ export function IssuePage() {
                   ))}
                 </div>
               ) : null}
-              <AddSubIssueButton issue={activeIssue} />
+              <fieldset className="observation-fieldset" disabled={readOnly}>
+                <AddSubIssueButton issue={activeIssue} />
+              </fieldset>
             </div>
 
             {/* Private files on the work (INV-1003): research reports and other material that never enters git. */}
-            <WorkFiles workId={activeIssue.id} files={activeIssue.attachments ?? []} onChanged={() => void refetch()} />
+            <fieldset className="observation-fieldset" disabled={readOnly}>
+              <WorkFiles workId={activeIssue.id} files={activeIssue.attachments ?? []} onChanged={() => void refetch()} />
+            </fieldset>
 
             {/* Delivery authorization and changes awaiting approval (INV-1023): the same section as the work page. */}
             {/* What was delivered, where a person can open it (INV-1673). */}
-            <WorkLinks key={`links-${activeIssue.id}`} workId={activeIssue.id} />
+            <fieldset className="observation-fieldset" disabled={readOnly}>
+              <WorkLinks key={`links-${activeIssue.id}`} workId={activeIssue.id} />
+            </fieldset>
 
             <DeliverySection key={`delivery-${activeIssue.id}`} workId={activeIssue.id} compact />
 
             {/* Typed links: blockers, related, duplicates (INV-679). Same section as the board drawer. */}
-            <IssueRelations key={activeIssue.id} issueId={activeIssue.id} onOpen={(issueId) => navigate(`/issue/${issueId}`)} />
+            <IssueRelations key={activeIssue.id} issueId={activeIssue.id} disabled={readOnly} onOpen={(issueId) => navigate(`/issue/${issueId}`)} />
 
             {/* Ask a named person for information (needinfo, INV-1119) */}
             <div className="issue-panel__section">
-              <NeedInfoControl issueId={activeIssue.id} people={allUsers} viewer={sessionViewer} onChanged={() => void refetch()} />
+              <fieldset className="observation-fieldset" disabled={readOnly}>
+                <NeedInfoControl issueId={activeIssue.id} people={allUsers} viewer={sessionViewer} onChanged={() => void refetch()} />
+              </fieldset>
             </div>
 
             {/* Requests to agents, grouped by hand-off chain (INV-589/593/597) */}
@@ -967,7 +986,7 @@ export function IssuePage() {
                           && !['completed', 'failed', 'canceled'].includes(request.state)
                           && (request.targetActor.id === sessionViewer.id || sessionViewer.globalRole === 'ADMIN')
                           && answeringRequestId !== request.id ? (
-                          <Btn variant="subtle" onClick={() => { setAnsweringRequestId(request.id); setAnswerBody(''); setAnswerOverride(''); setAnswerError(null); }}>
+                          <Btn variant="subtle" onClick={() => { setAnsweringRequestId(request.id); setAnswerError(null); }}>
                             {request.targetActor.id === sessionViewer.id ? t('issue.action.answer') : t('issue.action.answerOnBehalf')}
                           </Btn>
                         ) : null}
@@ -985,13 +1004,15 @@ export function IssuePage() {
                                   requestId: request.id,
                                 } } });
                                 if (!result.data?.agentRequestAnswer.success) {
-                                  setAnswerError(t('issue.requests.answerFailed'));
+                                  setAnswerError(result.data?.agentRequestAnswer.message ?? t('issue.requests.answerFailed'));
                                   return;
                                 }
+                                setAnswerBody('');
+                                setAnswerOverride('');
                                 setAnsweringRequestId(null);
                                 await refetch();
                               } catch (e) {
-                                setAnswerError(e instanceof Error ? e.message : t('issue.requests.answerFailed'));
+                                setAnswerError(changeErrorMessage(e, t('issue.requests.answerFailed')));
                               }
                             }}
                           >
@@ -1045,7 +1066,7 @@ export function IssuePage() {
                         type="button"
                         className="discussion-entry__delete"
                         aria-label={t('issue.action.deleteComment')}
-                        disabled={isSavingState}
+                        disabled={locked}
                         onClick={() => {
                           if (!confirmCommentDelete()) return;
                           void persistCommentDelete(activeIssue, comment.id).catch(() => undefined);
@@ -1064,13 +1085,13 @@ export function IssuePage() {
             {/* Comment box */}
             <RichTextEditor
               value={commentBody}
-              onChange={setCommentBody}
+              onChange={drafts.setComment}
               placeholder={t('issue.action.leaveComment')}
               submitLabel={t('issue.action.comment')}
-              disabled={isSavingState}
+              disabled={locked}
               onSubmit={() => {
                 if (!commentBody.trim() || !issueSnapshot) return;
-                void persistCommentCreate(issueSnapshot, commentBody.trim()).then(() => setCommentBody(''));
+                void persistCommentCreate(issueSnapshot, commentBody.trim()).then(() => drafts.setComment('')).catch(() => undefined);
               }}
             />
           </div>
@@ -1088,7 +1109,7 @@ export function IssuePage() {
                 aria-label={t('issue.field.stateAria')}
                 variant="ghost"
                 value={selectedStateId}
-                disabled={isSavingState}
+                disabled={locked}
                 onChange={(e) => {
                   const next = e.target.value;
                   setSelectedStateId(next);
@@ -1130,7 +1151,7 @@ export function IssuePage() {
                 aria-label={t('issue.field.assigneeAria')}
                 variant="ghost"
                 value={selectedAssigneeId}
-                disabled={isSavingState}
+                disabled={locked}
                 onChange={(e) => {
                   const next = e.target.value;
                   setSelectedAssigneeId(next);
@@ -1161,7 +1182,7 @@ export function IssuePage() {
                       <input
                         type="checkbox"
                         checked={checked}
-                        disabled={isSavingState}
+                        disabled={locked}
                         onChange={(e) => {
                           // One Type per item (INV-749): turning a Type on replaces the other.
                           const next = toggleLabelId(selectedLabelIds, label.id, e.target.checked, allLabels);
@@ -1183,7 +1204,7 @@ export function IssuePage() {
             <div className="issue-panel__prop-value">
               <WorkStructureEditor
                 work={activeIssue}
-                disabled={isSavingState}
+                disabled={locked}
                 onUpdate={(update) => {
                   void persistIssueUpdate(activeIssue, update, (current) => ({
                     ...current,
@@ -1205,7 +1226,7 @@ export function IssuePage() {
               <div className="issue-panel__prop-value">
                 <IncidentTimesPanel
                   work={activeIssue}
-                  disabled={isSavingState}
+                  disabled={locked}
                   onUpdate={(update) => {
                     void persistIssueUpdate(activeIssue, update, (current) => ({ ...current, ...update })).catch(() => undefined);
                   }}
@@ -1222,7 +1243,7 @@ export function IssuePage() {
                 <WorkSchedulePanel
                   workId={activeIssue.id}
                   schedule={activeIssue.schedule}
-                  canEdit={Boolean(sessionViewer)}
+                  canEdit={Boolean(sessionViewer) && !readOnly}
                   onChanged={() => void refetch()}
                 />
               </div>
@@ -1238,7 +1259,7 @@ export function IssuePage() {
                   definitions={activeIssue.fieldDefinitions}
                   attributes={activeIssue.attributes}
                   people={allUsers}
-                  disabled={isSavingState}
+                  disabled={locked}
                   onUpdate={(update) => {
                     void persistIssueUpdate(activeIssue, update, (current) => {
                       const next: Record<string, FieldValue> = { ...(current.attributes ?? {}) };
@@ -1262,7 +1283,7 @@ export function IssuePage() {
                 aria-label={t('issue.field.cycleAria')}
                 variant="ghost"
                 value={activeIssue.cycleId ?? ''}
-                disabled={isSavingState}
+                disabled={locked}
                 onChange={(e) => {
                   const val = e.target.value || null;
                   void persistIssueUpdate(activeIssue, { cycleId: val }, (current) => ({
@@ -1317,7 +1338,7 @@ export function IssuePage() {
           <button
             type="button"
             className="issue-panel__action-btn issue-panel__action-btn--danger"
-            disabled={isSavingState}
+            disabled={locked}
             onClick={() => {
               if (!confirmIssueDelete()) return;
               void persistIssueDelete(activeIssue).catch(() => undefined);

@@ -7,6 +7,8 @@ import type { WorkReviewMutationData, WorkReviewMutationVariables } from '../wor
 import { InlineError } from './status';
 import { useT } from '../i18n';
 import { failureText, refusal, type Failure } from '../lib/failure';
+import { useDraft } from '../lib/drafts';
+import { changeErrorMessage } from '../lib/load-errors';
 
 /**
  * The human gate on finished work: accept it or send it back, with an
@@ -21,7 +23,7 @@ export function HumanReviewSection({
   onReviewed: () => unknown;
 }) {
   const t = useT();
-  const [reviewReason, setReviewReason] = useState('');
+  const [reviewReason, setReviewReason] = useDraft(`review:${work.id}`, '');
   const [reviewError, setReviewError] = useState<Failure | null>(null);
   const [reviewPending, setReviewPending] = useState<'ACCEPTED' | 'REJECTED' | null>(null);
   const [runReview] = useMutation<WorkReviewMutationData, WorkReviewMutationVariables>(WORK_REVIEW_MUTATION);
@@ -46,8 +48,8 @@ export function HumanReviewSection({
       }
       setReviewReason('');
       await onReviewed();
-    } catch {
-      setReviewError({ key: 'review.human.requestFailed' });
+    } catch (failure) {
+      setReviewError({ text: changeErrorMessage(failure, t('review.human.requestFailed')) });
     } finally {
       setReviewPending(null);
     }

@@ -110,7 +110,7 @@ export const issue: Record<keyof typeof english, MessageTemplate> = {
 
   // 工单页的失败提示与说明（routes/IssuePage.tsx）。
   'issue.page.saveFailed': '没能保存工单的修改。请重试。',
-  'issue.page.conflict': '你编辑期间工单有变化。已重新加载最新版本；请查看后重试。',
+  'issue.page.commentFailed': '评论没有发出。请重试。',
   'issue.page.deleteFailed': '没能删除工单。请重试。',
   'issue.page.commentDeleteFailed': '没能删除评论。请重试。',
   'issue.page.overturnedBy': '已被 {{reference}} {{title}} 推翻',
@@ -144,6 +144,13 @@ export const issue: Record<keyof typeof english, MessageTemplate> = {
   'issue.claim.release': '释放',
   'issue.claim.releaseClaim': '释放认领',
   'issue.claim.releaseFailed': '无法释放这个认领。',
+
+  // 输入了但还没有保存的文字（components/DraftNote.tsx）。
+  'issue.draft.titleUnsaved': '标题还没有保存。现在保存着的标题是「{{title}}」。',
+  'issue.draft.saveTitle': '保存标题',
+  'issue.draft.discard': '放弃',
+  'issue.draft.descriptionChanged': '你开始编辑之后，有人改过描述。保存会覆盖对方的版本；点「取消」可以看到它。',
+  'issue.draft.contractChanged': '你开始编辑之后，有人改过：{{fields}}。保存会覆盖对方的版本；点「取消」可以看到它。',
 
   // 工作合同（components/ContractSection.tsx）。
   'issue.contract.title': '合同',

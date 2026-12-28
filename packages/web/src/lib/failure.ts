@@ -1,4 +1,5 @@
 import { t, type PlainMessageKey } from '../i18n';
+import { isRevisionConflict } from './refusal';
 
 /**
  * Why a change did not go through: the server's own words, or a message the app
@@ -10,6 +11,7 @@ export type Failure = { key: PlainMessageKey } | { text: string };
 /** The server's words for a refusal; when it said nothing, the message the app names by key. */
 export function refusal(message: string | null | undefined, key: PlainMessageKey): Failure {
   const text = message?.trim();
+  if (isRevisionConflict(text)) return { key: 'common.save.changedMeanwhile' };
   return text ? { text } : { key };
 }
 

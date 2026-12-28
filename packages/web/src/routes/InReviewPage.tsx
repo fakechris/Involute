@@ -14,6 +14,7 @@ import { Badge, BulkActionBar, EmptyState, InlineError, LoadingState } from '../
 import { filtersToIql, joinIql, useWorkFilters, WorkFilterBar } from '../components/WorkFilterBar';
 import { useListKeys } from '../components/useListKeys';
 import { isForbiddenError } from '../lib/apollo';
+import { useDraft } from '../lib/drafts';
 import { failureText, refusal, type Failure } from '../lib/failure';
 import { changeErrorMessage, readOnlyTeamMessage } from '../lib/load-errors';
 import { IN_REVIEW_PAGE_QUERY, IN_REVIEW_PROJECTS_QUERY, WORK_REVIEW_MUTATION } from '../work/queries';
@@ -94,7 +95,7 @@ export function InReviewPage() {
   useEffect(() => {
     setSelectedIds([]);
   }, [filterIql, selectedProject]);
-  const [bulkReason, setBulkReason] = useState('');
+  const [bulkReason, setBulkReason] = useDraft('review:selected', '');
   const [bulkError, setBulkError] = useState<Failure | null>(null);
   const [pendingAction, setPendingAction] = useState<'accept' | 'reject' | null>(null);
   // One item at a time (INV-790): accept or return a single card.
