@@ -188,6 +188,9 @@ export const issue = {
   'issue.amendment.declineChange': 'Decline change',
   'issue.amendment.approveChange': 'Approve change',
   'issue.amendment.decline': 'Decline…',
+  'issue.amendment.stands': 'Undo does not take either decision back. You can still edit the contract yourself.',
+  'issue.amendment.approved': 'Contract change approved.',
+  'issue.amendment.declined': 'Contract change declined.',
   'issue.amendment.decisionFailed': 'Could not save the decision.',
 
   // Rounds of work on a clock (components/WorkSchedulePanel.tsx).
@@ -252,6 +255,16 @@ export const issue = {
   'issue.undo.movedToStates': '{{who}} moved to {{states}}',
   'issue.undo.updatedStates': 'updated states',
   'issue.undo.returnedToCandidates': '{{who}} returned to candidates',
+  'issue.undo.declined': '{{who}} declined',
+  'issue.undo.accepted': '{{who}} accepted',
+  'issue.undo.returned': '{{who}} returned for changes',
+  'issue.undo.packageAccepted': '{{who}} accepted, with its implementation units.',
+  'issue.undo.packageReturned': '{{who}} returned for changes, with its implementation units.',
+  'issue.undo.backInReview': '{{who}} back in review',
+  'issue.undo.declineTakenBack': 'Decline undone',
+  'issue.undo.closedAsDuplicate': '{{identifier}} closed as a duplicate.',
+  // A decision that stands: shown when it is made, and again if the person tries to undo it.
+  'issue.undo.final': '{{what}} Undo does not take this back.',
   'issue.undo.committed': '{{who}} committed',
   'issue.undo.deleted': '{{who}} deleted',
   'issue.undo.restored': '{{who}} restored',

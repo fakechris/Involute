@@ -28,6 +28,7 @@ import type {
 import { isAuthenticationError } from '../lib/apollo';
 import { kindLabel, Message, useT } from '../i18n';
 import { WorkReferenceText } from '../components/WorkReference';
+import { useUndoRefresh } from '../undo/useUndoRefresh';
 
 /** The values the page prints as they are, in the language the app shows. */
 const COMMITMENT_MESSAGE = {
@@ -134,6 +135,7 @@ export function WorkContextPage() {
   const keepAfterSignOut = isAuthenticationError(error) && Boolean(keptWork) && (keptWork?.id === id || keptWork?.identifier === id);
   const data = liveData ?? (keepAfterSignOut ? previousData : undefined);
   const bundle = data?.workContext ?? null;
+  useUndoRefresh(refetch);
   const amendmentDecisions = useContractAmendmentDecisions(() => refetch());
   // The agent that ran it most recently: who a decision it asked for goes back to (INV-794).
   // Runs arrive newest first.

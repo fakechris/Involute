@@ -309,7 +309,7 @@ describe('Needs you (INV-1092)', () => {
     expect(within(decision).getByRole('region', { name: 'Human review' })).toBeInTheDocument();
 
     press('a');
-    expect(screen.getByRole('status')).toHaveTextContent('Press A again to accept INV-20. It cannot be undone.');
+    expect(screen.getByRole('status')).toHaveTextContent('Press A again to accept INV-20.');
     expect(mutations.WorkReview).not.toHaveBeenCalled();
 
     press('a');

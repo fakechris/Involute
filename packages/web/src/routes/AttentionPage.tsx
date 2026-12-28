@@ -15,7 +15,10 @@ import { RespondToAgent } from '../components/RespondToAgent';
 import { useListKeys } from '../components/useListKeys';
 import { Message, formatDateTime, useLocale, useT, type PlainMessageKey, type Translate } from '../i18n';
 import { fetchSessionState, type SessionViewer } from '../lib/session';
-import { recordCommitGesture, undoStatusGesture } from '../undo/status-undo';
+import { changeErrorMessage } from '../lib/load-errors';
+import { recordReviewGesture } from '../undo/review-gesture';
+import { recordCommitGesture, recordFinalDecision, undoStatusGesture } from '../undo/status-undo';
+import { useUndoRefresh } from '../undo/useUndoRefresh';
 import { ATTENTION_PAGE_QUERY, CONTRACT_AMENDMENT_REOPEN_MUTATION, WORK_COMMIT_MUTATION, WORK_CONTEXT_PAGE_QUERY, WORK_REVIEW_MUTATION, WORK_UNCOMMIT_MUTATION } from '../work/queries';
 import { ISSUE_UPDATE_MUTATION } from '../board/queries';
 import { SECTIONS, formatWait, packSummary } from '../work/attention-text';
@@ -188,6 +191,7 @@ export function AttentionPage() {
     fetchPolicy: 'cache-and-network',
   });
   const refresh = () => refetch();
+  useUndoRefresh(refresh);
   const items = data?.attention.nodes ?? NO_ITEMS;
   // By kind (decide one sort of thing in a row) or by work tree (decide one piece of work at once), remembered (INV-1094).
   const [view, setView] = useState<AttentionView>(() => (window.localStorage.getItem(VIEW_STORAGE_KEY) === 'tree' ? 'tree' : 'kind'));
@@ -259,9 +263,11 @@ export function AttentionPage() {
     if (item.kind === 'WORK_REVIEW' && item.work) {
       try {
         const result = await runReview({ variables: { id: item.work.id, input: { decision: 'ACCEPTED', expectedRevision: item.work.revision } } });
-        return result.data?.workReview.success ? null : result.data?.workReview.message ?? t('attention.accept.workFailed');
-      } catch {
-        return t('attention.accept.sendFailed');
+        if (!result.data?.workReview.success) return result.data?.workReview.message ?? t('attention.accept.workFailed');
+        recordReviewGesture([{ review: result.data.workReview, decision: 'ACCEPTED' }]);
+        return null;
+      } catch (failure) {
+        return changeErrorMessage(failure, t('attention.accept.sendFailed'));
       }
     }
     if (item.kind === 'CANDIDATE_COMMIT' && item.work) {
@@ -282,17 +288,19 @@ export function AttentionPage() {
           recordCommitGesture([commitUndoItem(work, committed.revision, { acceptance: work.acceptance ?? '', assigneeId, priority: work.priority ?? null })]);
         }
         return null;
-      } catch {
-        return t('attention.accept.sendCommitFailed');
+      } catch (failure) {
+        return changeErrorMessage(failure, t('attention.accept.sendCommitFailed'));
       }
     }
     if (item.kind === 'DELIVERY_CHANGE') {
       try {
         // No owner chosen: the server keeps the current owner, as the card's default does.
         const result = await runDeliveryDecide({ variables: { approve: true, id: item.subjectId, note: null, ownerId: null } });
-        return result.data?.deliveryChangeDecide.success ? null : result.data?.deliveryChangeDecide.message ?? t('attention.accept.deliveryFailed');
-      } catch {
-        return t('attention.accept.sendApprovalFailed');
+        if (!result.data?.deliveryChangeDecide.success) return result.data?.deliveryChangeDecide.message ?? t('attention.accept.deliveryFailed');
+        recordFinalDecision(t('delivery.change.approvedOn', { identifier: item.work?.identifier ?? '' }));
+        return null;
+      } catch (failure) {
+        return changeErrorMessage(failure, t('attention.accept.sendApprovalFailed'));
       }
     }
     return t('attention.decision.decideOnRight');
@@ -329,10 +337,10 @@ export function AttentionPage() {
       setNotice(t('attention.decision.decideOnRight'));
       return;
     }
-    // Accepting a contract change or finished work cannot be undone: the first press asks.
+    // Accepting finished work can be undone, a contract change cannot: the first press says which.
     if (!armed || armed.id !== item.id) {
       setArmed({ action: 'accept', id: item.id });
-      setNotice(t('attention.notice.pressAgain', { identifier: item.work?.identifier ?? t('attention.notice.thisItem') }));
+      setNotice(t(item.kind === 'WORK_REVIEW' ? 'attention.notice.pressAgainReview' : 'attention.notice.pressAgain', { identifier: item.work?.identifier ?? t('attention.notice.thisItem') }));
       return;
     }
     setArmed(null);

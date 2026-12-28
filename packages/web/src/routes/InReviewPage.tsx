@@ -16,6 +16,8 @@ import { useListKeys } from '../components/useListKeys';
 import { isForbiddenError } from '../lib/apollo';
 import { useDraft } from '../lib/drafts';
 import { failureText, refusal, type Failure } from '../lib/failure';
+import { recordReviewGesture } from '../undo/review-gesture';
+import { useUndoRefresh } from '../undo/useUndoRefresh';
 import { changeErrorMessage, readOnlyTeamMessage } from '../lib/load-errors';
 import { IN_REVIEW_PAGE_QUERY, IN_REVIEW_PROJECTS_QUERY, WORK_REVIEW_MUTATION } from '../work/queries';
 import type {
@@ -148,6 +150,7 @@ export function InReviewPage() {
     variables: queryVariables,
     fetchPolicy: 'cache-and-network',
   });
+  useUndoRefresh(refetch);
 
   const [runReview] = useMutation<WorkReviewMutationData, WorkReviewMutationVariables>(WORK_REVIEW_MUTATION);
 
@@ -246,6 +249,7 @@ export function InReviewPage() {
         }));
         return;
       }
+      recordReviewGesture([{ review: result.data.workReview, decision }]);
       setSelectedIds((current) => current.filter((id) => id !== item.id));
       await refetch();
     } catch (error) {
@@ -280,6 +284,7 @@ export function InReviewPage() {
     let hadFailure = false;
     let forbidden = false;
     const succeededIds: string[] = [];
+    const reviewed: Parameters<typeof recordReviewGesture>[0] = [];
 
     results.forEach((result, index) => {
       const item = selectedItems[index]!;
@@ -289,12 +294,14 @@ export function InReviewPage() {
         result.value.data.workReview.issue
       ) {
         succeededIds.push(item.id);
+        reviewed.push({ review: result.value.data.workReview, decision, reason });
         return;
       }
       hadFailure = true;
       if (result.status === 'rejected' && isForbiddenError(result.reason)) forbidden = true;
     });
 
+    recordReviewGesture(reviewed);
     setSelectedIds((current) => current.filter((id) => !succeededIds.includes(id)));
     setPendingAction(null);
 

@@ -4240,6 +4240,8 @@ const typeDefs = /* GraphQL */ `
     message: String
     issue: Issue
     decision: WorkReviewDecisionRecord
+    "The review state to move the work back to (issueUpdate) to take this decision back; null when it cannot be undone, as for a delivery package."
+    undoStateId: String
   }
 `;
 
@@ -5988,8 +5990,9 @@ const resolvers = {
         }),
         issue: await getIssueById(context.prisma, result.work.id),
         success: true as const,
+        undoStateId: result.undoStateId,
       };
-    }, { decision: null, issue: null, success: false as const }),
+    }, { decision: null, issue: null, success: false as const, undoStateId: null }),
     evidenceRetract: async (
       _parent: unknown,
       args: { input: { claimToken?: string | null; correctWorkId?: string | null; evidenceId: string; reason: string } },

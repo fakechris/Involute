@@ -81,6 +81,7 @@ The scenarios below are the per-screen checks, each held by a unit test.
 | Work is created under a project with no repository (INV-1943) | The new item shows that project on the first open | `e2e/board-flow.spec.ts` |
 | Work is In Review (INV-2120) | My Issues groups it as In Review and can filter by it | `packages/web/src/routes/MyIssuesPage.test.tsx` |
 | A bug was committed directly (INV-2113) | Activity does not link it to Needs you as pending | `packages/web/src/routes/InboxPage.test.tsx`, `packages/server/src/notification-resolution.test.ts` |
+| A proposal is declined, or finished work is accepted or returned, and the person undoes it | Exactly that decision is taken back, on the page they are on; a decision that stands says so first | `packages/web/src/undo/decision-undo.test.tsx`, `packages/server/src/attention-service.test.ts` |
 | A batch close is refused for one item (INV-1944) | Only the refused item stays selected, with its reason | `packages/web/src/App.batch-close.test.tsx` |
 | Candidate and project counts are shown (INV-1942) | They count committed work only, across all repositories | `packages/server/src/issues-filter.test.ts`, `packages/web/src/App.project-progress.test.tsx` |
 

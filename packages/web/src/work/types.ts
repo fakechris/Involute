@@ -482,7 +482,7 @@ export interface WorkRejectMutationData {
   workReject: {
     success: boolean;
     message?: string | null;
-    issue: { id: string; identifier: string; commitmentStatus: CommitmentStatus } | null;
+    issue: { id: string; identifier: string; revision: number; commitmentStatus: CommitmentStatus } | null;
   };
 }
 
@@ -502,6 +502,8 @@ export interface WorkReviewMutationData {
     message?: string | null;
     issue: { id: string; identifier: string; revision: number } | null;
     decision: { id: string; decision: 'ACCEPTED' | 'REJECTED' } | null;
+    /** The state to go back to when this is undone; null when it stands. */
+    undoStateId?: string | null;
   };
 }
 

@@ -77,8 +77,13 @@ describe('attention: what a person is waiting to decide (INV-1091)', () => {
     expect(await kindsFor(f.admin)).toEqual([['WORK_REVIEW', work.id]]);
     expect(await kindsFor(f.member)).toEqual([]);
 
-    await reviewWork(prisma, work.id, { decision: 'REJECTED', expectedRevision: work.revision, reason: 'Missing a test.' }, asPerson(f.admin));
+    const review = await reviewWork(prisma, work.id, { decision: 'REJECTED', expectedRevision: work.revision, reason: 'Missing a test.' }, asPerson(f.admin));
     expect(await kindsFor(f.admin)).toEqual([]);
+
+    // Taking the decision back puts it in front of the same person again.
+    expect(review.undoStateId).toBe(f.review.id);
+    await updateIssue(prisma, work.id, { expectedRevision: review.work.revision, stateId: review.undoStateId! }, asPerson(f.admin));
+    expect(await kindsFor(f.admin)).toEqual([['WORK_REVIEW', work.id]]);
   });
 
   it('a contract amendment waits for the owner, offers only Reject once stale, and leaves the list once decided', async () => {

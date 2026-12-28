@@ -7,7 +7,8 @@ import { MarkdownRenderer } from '../components/MarkdownRenderer';
 import { TriageSuggestions } from '../components/TriageSuggestions';
 
 import { readStoredTeamKey } from '../board/utils';
-import { recordCommitGesture, recordFieldGesture, type CommitUndoItem } from '../undo/status-undo';
+import { recordCommitGesture, recordDecisionGesture, recordFieldGesture, recordFinalDecision, type CommitUndoItem, type DecisionUndoItem } from '../undo/status-undo';
+import { useUndoRefresh } from '../undo/useUndoRefresh';
 import { selectCandidatesEventName } from '../undo/CommitUndoHost';
 import { IcoCheck, IcoClose } from '../components/Icons';
 import { PageBody, PageHeader, PageToolbar } from '../components/layout';
@@ -312,6 +313,11 @@ function RejectedWorkList({ teamKey }: { teamKey: string | null }) {
 type CandidateDraft = Partial<Record<'acceptance' | 'outcome' | 'scope' | 'constraints' | 'verification' | 'reason', string>>;
 const EMPTY_CANDIDATE_DRAFT: CandidateDraft = {};
 
+/** A declined proposal as the undo stack keeps it. */
+function declineUndoItem(issue: { id: string; identifier: string; revision: number }, resolution: WorkResolution, reason: string): DecisionUndoItem {
+  return { issueId: issue.id, identifier: issue.identifier, decision: 'DECLINED', phase: 'decided', revision: issue.revision, resolution, ...(reason ? { reason } : {}) };
+}
+
 function RejectedWorkRow({
   item,
   onRestored,
@@ -532,6 +538,8 @@ export function CandidateCard({
         setError(refusal(result.data?.workLink.message, 'candidates.card.duplicateFailed'));
         return;
       }
+      // The link and the closed proposal go together, so one undo cannot take both back.
+      recordFinalDecision(t('issue.undo.closedAsDuplicate', { identifier: candidate.identifier }));
       onRefresh();
     } catch (failure) {
       setError({ text: changeErrorMessage(failure, t('candidates.card.duplicateFailed')) });
@@ -627,6 +635,7 @@ export function CandidateCard({
         return;
       }
 
+      recordDecisionGesture([declineUndoItem(result.data.workReject.issue, resolution, reason.trim())]);
       setDraft(EMPTY_CANDIDATE_DRAFT);
       onRejected();
     } catch (err) {
@@ -987,6 +996,8 @@ export function CandidatesPage() {
     },
   );
 
+  useUndoRefresh(refetch);
+
   const humansByTeam = useMemo(() => {
     const result = new Map<string, WorkUserSummary[]>();
     for (const team of data?.teams.nodes ?? []) {
@@ -1267,6 +1278,7 @@ export function CandidatesPage() {
     let failCount = 0;
 
     const rejectFailures: Array<{ identifier: string; reason: string }> = [];
+    const declined: DecisionUndoItem[] = [];
     for (let i = 0; i < toReject.length; i++) {
       const candidate = toReject[i];
       if (!candidate) continue;
@@ -1282,6 +1294,7 @@ export function CandidatesPage() {
           },
         });
         if (result?.data && !result.data.workReject.success) throw new Error(result.data.workReject.message ?? t('candidates.batch.refused'));
+        if (result?.data?.workReject.issue) declined.push(declineUndoItem(result.data.workReject.issue, bulkResolution, t('candidates.batch.declinedReason')));
         successCount++;
       } catch (err) {
         failCount++;
@@ -1290,6 +1303,7 @@ export function CandidatesPage() {
       setBulkProgress({ done: i + 1, total: toReject.length });
     }
 
+    recordDecisionGesture(declined);
     setIsBulkProcessing(false);
     setBulkAction(null);
     setSelectedIds([]);

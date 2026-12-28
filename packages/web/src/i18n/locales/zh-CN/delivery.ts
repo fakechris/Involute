@@ -134,6 +134,9 @@ export const delivery: Record<keyof typeof english, MessageTemplate> = {
   'delivery.change.approve': '批准交付变更',
   'delivery.change.decline': '拒绝交付变更',
   'delivery.change.readOnly': '只读权限',
+  'delivery.change.stands': '这两个决定都不能撤销。',
+  'delivery.change.approvedOn': '已批准 {{identifier}} 的交付变更。',
+  'delivery.change.declinedOn': '已拒绝 {{identifier}} 的交付变更。',
   'delivery.change.saveFailed': '无法保存这个决定。',
 
   // 交付变更队列。

@@ -189,6 +189,9 @@ export const issue: Record<keyof typeof english, MessageTemplate> = {
   'issue.amendment.declineChange': '拒绝修改',
   'issue.amendment.approveChange': '批准修改',
   'issue.amendment.decline': '拒绝…',
+  'issue.amendment.stands': '这两个决定都不能撤销。你之后仍然可以自己修改合同。',
+  'issue.amendment.approved': '已批准合同修改。',
+  'issue.amendment.declined': '已拒绝合同修改。',
   'issue.amendment.decisionFailed': '无法保存这个决定。',
 
   // 按定时运行的轮次（components/WorkSchedulePanel.tsx）。
@@ -253,6 +256,16 @@ export const issue: Record<keyof typeof english, MessageTemplate> = {
   'issue.undo.movedToStates': '{{who}} 移到 {{states}}',
   'issue.undo.updatedStates': '多个状态',
   'issue.undo.returnedToCandidates': '{{who}} 已退回候选',
+  'issue.undo.declined': '{{who}} 已拒绝',
+  'issue.undo.accepted': '{{who}} 已接受',
+  'issue.undo.returned': '{{who}} 已退回修改',
+  'issue.undo.packageAccepted': '{{who}} 连同它的实施单元已接受。',
+  'issue.undo.packageReturned': '{{who}} 连同它的实施单元已退回修改。',
+  'issue.undo.backInReview': '{{who}} 已回到评审中',
+  'issue.undo.declineTakenBack': '撤销了拒绝',
+  'issue.undo.closedAsDuplicate': '{{identifier}} 已作为重复项关闭。',
+  // 不能撤销的决定：作出时说明一次，有人想撤销时再说明一次。
+  'issue.undo.final': '{{what}}这一步不能撤销。',
   'issue.undo.committed': '{{who}} 已承诺',
   'issue.undo.deleted': '{{who}} 已删除',
   'issue.undo.restored': '{{who}} 已恢复',

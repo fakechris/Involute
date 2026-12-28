@@ -52,7 +52,7 @@ export const review: Record<keyof typeof english, MessageTemplate> = {
   'review.wait.hours': { other: '{{count}} 小时' },
   'review.wait.underHour': '不到 1 小时',
   'review.human.title': '人工评审',
-  'review.human.note': '只有人明确作出决定，才能让这项工作离开评审中。',
+  'review.human.note': '只有人明确作出决定，才能让这项工作离开评审中。决定之后可以撤销，交付包除外。',
   'review.human.reason': '原因',
   'review.human.reasonLabel': '评审原因',
   'review.human.reasonPlaceholder': '可选的决定备注',

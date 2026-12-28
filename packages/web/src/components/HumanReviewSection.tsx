@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Btn } from './Primitives';
 import { WORK_REVIEW_MUTATION } from '../work/queries';
 import type { WorkReviewMutationData, WorkReviewMutationVariables } from '../work/types';
+import { recordReviewGesture } from '../undo/review-gesture';
 import { InlineError } from './status';
 import { useT } from '../i18n';
 import { failureText, refusal, type Failure } from '../lib/failure';
@@ -46,6 +47,7 @@ export function HumanReviewSection({
         setReviewError(refusal(result.data?.workReview.message, 'review.human.notAccepted'));
         return;
       }
+      recordReviewGesture([{ review: result.data.workReview, decision, reason: reviewReason.trim() }]);
       setReviewReason('');
       await onReviewed();
     } catch (failure) {

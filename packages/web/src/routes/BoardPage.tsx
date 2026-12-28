@@ -1195,7 +1195,11 @@ export function BoardPage() {
         setCreatedIssues((current) => current.filter((issue) => !deletedIds.includes(issue.id)));
         setSelectedIssueIds((current) => current.filter((id) => !deletedIds.includes(id)));
       }
-      if (!detail.issues.length) return;
+      if (!detail.issues.length) {
+        // A decision taken back (a commit, a decline) changes which work the board holds.
+        if (!deletedIds.length) void refetchRef.current?.();
+        return;
+      }
       // A restored issue is no longer deleted on this board; a server-filtered
       // board only admits ids the query returned, so ask again.
       setDeletedIssueIds((current) => current.filter((id) => !detail.issues.some((issue) => issue.id === id)));

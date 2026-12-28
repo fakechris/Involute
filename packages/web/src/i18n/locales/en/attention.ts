@@ -54,6 +54,7 @@ export const attention = {
   'attention.decision.decideOnRight': 'Decide this one on the right.',
   'attention.pack.notPlaced': 'Not placed',
   'attention.pack.notDone': 'Not done: the batch stopped at the refused item above.',
+  'attention.notice.pressAgainReview': 'Press A again to accept {{identifier}}.',
   'attention.notice.pressAgain': 'Press A again to accept {{identifier}}. It cannot be undone.',
   'attention.notice.thisItem': 'this',
   'attention.page.title': 'Needs you',

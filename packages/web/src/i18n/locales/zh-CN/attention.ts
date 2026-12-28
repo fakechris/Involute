@@ -56,6 +56,7 @@ export const attention: Record<keyof typeof english, MessageTemplate> = {
   'attention.decision.decideOnRight': '请在右侧决定这一项。',
   'attention.pack.notPlaced': '未归入任何上级',
   'attention.pack.notDone': '未执行：批量操作停在上面被拒绝的那一项。',
+  'attention.notice.pressAgainReview': '再按一次 A 接受 {{identifier}}。',
   'attention.notice.pressAgain': '再按一次 A 接受 {{identifier}}。此操作无法撤销。',
   'attention.notice.thisItem': '这项工作',
   'attention.page.title': '需要你',

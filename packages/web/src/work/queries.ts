@@ -663,6 +663,7 @@ export const WORK_REJECT_MUTATION = gql`
       issue {
         id
         identifier
+        revision
         commitmentStatus
       }
     }
@@ -679,6 +680,7 @@ export const WORK_REVIEW_MUTATION = gql`
         identifier
         revision
       }
+      undoStateId
       decision {
         id
         decision
@@ -926,6 +928,7 @@ export const WORK_RESTORE_MUTATION = gql`
     workRestore(id: $id, reason: $reason) {
       success
       message
+      issue { id revision }
     }
   }
 `;
