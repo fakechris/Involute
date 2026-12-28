@@ -38,6 +38,7 @@ import {
   BOARD_SAVED_VIEWS_EVENT,
   dispatchApplyBoardView,
   readSavedBoardViews,
+  storeProjectOfBacklogView,
   writeStoredBoardViewState,
   type SavedBoardView,
   type SavedBoardViewsEventDetail,
@@ -957,6 +958,7 @@ export function App() {
           hint: t('shell.nav.backlog'),
           run: () => {
             writeStoredBacklogViewState(activeTeamKey, view.state);
+            storeProjectOfBacklogView(activeTeamKey, view.state.projectKey);
             dispatchApplyBacklogView({ state: view.state, viewId: view.id });
             // The backlog's own search box is part of its state, not of the address.
             navigate(viewPath('/backlog', { workFilters: view.state.workFilters, projectKey: view.state.projectKey }));

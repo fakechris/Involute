@@ -64,6 +64,17 @@ describe('ViewsPage saved views (INV-1005)', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Team write access is required');
   });
 
+  it('opens a Backlog view of all projects without the project the board was left on', () => {
+    window.localStorage.setItem('involute.board.viewState.INV', JSON.stringify({ groupBy: 'priority', viewMode: 'board', projectKey: 'acme/shop' }));
+    window.localStorage.setItem('involute.backlog.savedViews.user-1.INV', JSON.stringify([
+      { id: '22222222-2222-4222-8222-222222222222', name: 'Everything', state: { sortField: 'updatedAt', sortDirection: 'desc', query: '', projectKey: null }, visibility: 'PRIVATE' },
+    ]));
+    renderPage();
+    fireEvent.click(within(screen.getByLabelText('View Everything')).getByRole('button', { name: /Everything/ }));
+    expect(screen.getByLabelText('Address')).toHaveTextContent('/backlog');
+    expect(JSON.parse(window.localStorage.getItem('involute.board.viewState.INV')!)).toMatchObject({ groupBy: 'priority', projectKey: null });
+  });
+
   it('carries a Backlog view\'s filters into the Backlog it opens (INV-1941)', () => {
     const state = { assigneeIds: [], labelIds: [], query: 'state:ready', sortDirection: 'desc', sortField: 'updatedAt', stateIds: [], workFilters: { type: 'bug', kind: '', priority: '1', owner: '', q: '' }, projectKey: 'OPS-3' };
     window.localStorage.setItem('involute.backlog.savedViews.user-1.INV', JSON.stringify([
