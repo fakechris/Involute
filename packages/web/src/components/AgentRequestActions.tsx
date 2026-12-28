@@ -8,6 +8,8 @@ import { Select } from './controls';
 import { InlineError } from './status';
 import { useT } from '../i18n';
 import { failureText, refusal, type Failure } from '../lib/failure';
+import { useDraft } from '../lib/drafts';
+import { changeErrorMessage } from '../lib/load-errors';
 
 const OPEN = new Set(['SUBMITTED', 'WORKING', 'submitted', 'working']);
 const ASKED_BACK = new Set(['INPUT_REQUIRED', 'input-required']);
@@ -24,9 +26,9 @@ type AnswerState = 'completed' | 'failed' | 'input-required';
  */
 export function AgentRequestActions({ request, viewer }: { request: WorkContextRequest; viewer: SessionViewer | null }) {
   const t = useT();
-  const [body, setBody] = useState('');
+  const [body, setBody] = useDraft(`answer:${request.id}`, '');
   const [state, setState] = useState<AnswerState>('completed');
-  const [overrideReason, setOverrideReason] = useState('');
+  const [overrideReason, setOverrideReason] = useDraft(`answer-reason:${request.id}`, '');
   const [error, setError] = useState<Failure | null>(null);
   const [runAnswer, answerState] = useMutation<
     { agentRequestAnswer: { success: boolean; message?: string | null } },
@@ -57,8 +59,9 @@ export function AgentRequestActions({ request, viewer }: { request: WorkContextR
         return;
       }
       setBody('');
-    } catch {
-      setError({ key: 'attention.request.sendFailed' });
+      setOverrideReason('');
+    } catch (failure) {
+      setError({ text: changeErrorMessage(failure, t('attention.request.sendFailed')) });
     }
   }
 

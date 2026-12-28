@@ -159,6 +159,11 @@ export const en = {
   'error.teamRosterHumansOnly':
     'Team membership is a human roster. An agent or service is bound to a team by its credential, not by a membership role.',
   'error.workCommitForbidden': 'Agents cannot commit work.',
+  // What an incident still needs before it closes (INV-1126).
+  'error.incidentCloseNoFollowUp':
+    'Not closed: this incident has no follow-up work yet. Add at least one follow-up issue derived from it, or write "no actionable points" in its description, then close it again.',
+  'error.incidentCloseNoPostmortem':
+    'Not closed: a SEV1 or SEV2 incident needs its postmortem. Attach the postmortem under Files, then close it again.',
   'error.workRejectForbidden': 'Agents cannot reject work.',
   'error.workAcceptForbidden': 'Agents cannot accept or cancel work.',
   'error.workContractUpdateForbidden':

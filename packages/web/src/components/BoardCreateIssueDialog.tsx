@@ -6,6 +6,7 @@ import { kindLabel, useT } from '../i18n';
 import { Checkbox, Field, Select, TextInput } from './controls';
 import { DialogFields, applicableValues, missingRequiredFields, useApplicableFields, type FieldValues } from './DialogFields';
 import { DialogShell } from './DialogShell';
+import { RestoredDraftNote } from './DraftNote';
 import { PlacementPicker } from './PlacementPicker';
 import { Btn } from './Primitives';
 import { RichTextEditor } from './RichTextEditor';
@@ -42,6 +43,9 @@ interface BoardCreateIssueDialogProps {
   /** Field values for the definitions that apply (INV-1505). */
   attributes?: FieldValues;
   onAttributesChange?: (values: FieldValues) => void;
+  /** The dialog holds text left from the last time it was open. */
+  restored?: boolean;
+  onStartEmpty?: () => void;
 }
 
 export function BoardCreateIssueDialog({
@@ -68,6 +72,8 @@ export function BoardCreateIssueDialog({
   onReportBug,
   attributes = {},
   onAttributesChange,
+  restored = false,
+  onStartEmpty,
 }: BoardCreateIssueDialogProps) {
   const t = useT();
   const titleInputRef = useRef<HTMLInputElement | null>(null);
@@ -125,6 +131,7 @@ export function BoardCreateIssueDialog({
         </>
       }
     >
+      {restored && onStartEmpty ? <RestoredDraftNote onStartEmpty={onStartEmpty} /> : null}
       <Field label={t('board.create.type')}>
         <Select
           aria-label={t('board.create.workTypeLabel')}

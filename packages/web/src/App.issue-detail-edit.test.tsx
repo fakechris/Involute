@@ -237,7 +237,7 @@ describe('App issue detail editing', () => {
 
   it('reloads the latest issue after a revision conflict before retrying', async () => {
     const mutate = vi.fn().mockResolvedValue({
-      data: { issueUpdate: { success: false, issue: null } } satisfies IssueUpdateMutationData,
+      data: { issueUpdate: { success: false, message: 'Work revision does not match expected_revision.', issue: null } } satisfies IssueUpdateMutationData,
     });
     const latestIssue = { ...getIssue('issue-1'), revision: 2, title: 'Changed by another actor' };
     const refetch = vi.fn().mockResolvedValue({ data: { issue: latestIssue } });
@@ -248,9 +248,13 @@ describe('App issue detail editing', () => {
     fireEvent.change(titleInput, { target: { value: 'My stale edit' } });
     fireEvent.blur(titleInput);
 
-    expect(await screen.findByText(/latest version was reloaded/i)).toBeInTheDocument();
+    expect(await screen.findByText(/someone changed this after you opened it/i)).toBeInTheDocument();
     expect(refetch).toHaveBeenCalled();
-    await waitFor(() => expect(screen.getByLabelText('Issue title')).toHaveValue('Changed by another actor'));
+    // What was typed is not lost: it stays, marked as unsaved, beside the title that is saved.
+    expect(await screen.findByText(/saved title is “Changed by another actor”/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Issue title')).toHaveValue('My stale edit');
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(screen.getByLabelText('Issue title')).toHaveValue('Changed by another actor');
   });
   it('lets a human rewrite the contract on the issue page (INV-786)', async () => {
     const mutate = vi.fn().mockImplementation(({ variables }) =>

@@ -18,6 +18,7 @@ import { filtersToIql, useWorkFilters, WorkFilterBar } from '../components/WorkF
 import { useListKeys } from '../components/useListKeys';
 import { kindLabel, priorityLabel, stateLabel, useT, type PlainMessageKey } from '../i18n';
 import { isForbiddenError } from '../lib/apollo';
+import { useDraft } from '../lib/drafts';
 import { failureText, refusal, type Failure } from '../lib/failure';
 import { changeErrorMessage, readOnlyTeamMessage } from '../lib/load-errors';
 
@@ -81,7 +82,7 @@ export function humanUsers(users: WorkUserSummary[]): WorkUserSummary[] {
 }
 
 interface SnoozeMutationData {
-  issueUpdate: { issue: { id: string; revision: number; snoozedUntil: string | null } | null; success: boolean };
+  issueUpdate: { issue: { id: string; revision: number; snoozedUntil: string | null } | null; success: boolean; message?: string | null };
 }
 
 interface SnoozeMutationVariables {
@@ -90,7 +91,7 @@ interface SnoozeMutationVariables {
 }
 
 interface WorkLinkMutationData {
-  workLink: { success: boolean };
+  workLink: { success: boolean; message?: string | null };
 }
 
 interface WorkLinkMutationVariables {
@@ -307,6 +308,10 @@ function RejectedWorkList({ teamKey }: { teamKey: string | null }) {
   );
 }
 
+/** Text typed on a proposal's card and not sent: its contract, and why it is declined. */
+type CandidateDraft = Partial<Record<'acceptance' | 'outcome' | 'scope' | 'constraints' | 'verification' | 'reason', string>>;
+const EMPTY_CANDIDATE_DRAFT: CandidateDraft = {};
+
 function RejectedWorkRow({
   item,
   onRestored,
@@ -315,7 +320,7 @@ function RejectedWorkRow({
   onRestored: () => void;
 }) {
   const t = useT();
-  const [reason, setReason] = useState('');
+  const [reason, setReason] = useDraft(`restore:${item.id}`, '');
   const [error, setError] = useState<Failure | null>(null);
   const [runRestore, state] = useMutation<{ workRestore: { success: boolean; message?: string | null } }, { id: string; reason: string }>(
     WORK_RESTORE_MUTATION,
@@ -328,9 +333,10 @@ function RejectedWorkRow({
         setError(refusal(result.data?.workRestore.message, 'candidates.rejected.restoreFailed'));
         return;
       }
+      setReason('');
       onRestored();
-    } catch {
-      setError({ key: 'candidates.rejected.restoreFailed' });
+    } catch (failure) {
+      setError({ text: changeErrorMessage(failure, t('candidates.rejected.restoreFailed')) });
     }
   }
   return (
@@ -414,18 +420,20 @@ export function CandidateCard({
   const readOnly = candidate.viewerCanWrite === false;
   // Linking a duplicate changes both items, so only work the viewer may change is offered.
   const duplicateTargets = otherCandidates.filter((other) => other.viewerCanWrite !== false);
-  const [acceptance, setAcceptance] = useState(candidate.acceptance ?? '');
+  // Only what the person typed on this card, kept until it is committed or declined.
+  const [draft, setDraft] = useDraft<CandidateDraft>(`proposal:${candidate.id}`, EMPTY_CANDIDATE_DRAFT);
+  const acceptance = draft.acceptance ?? candidate.acceptance ?? '';
   // The whole contract can be settled at commit, not only acceptance (INV-792).
-  const [contract, setContract] = useState({
-    outcome: candidate.outcome ?? '',
-    scope: candidate.scope ?? '',
-    constraints: candidate.constraints ?? '',
-    verification: candidate.verification ?? '',
-  });
+  const contract = {
+    outcome: draft.outcome ?? candidate.outcome ?? '',
+    scope: draft.scope ?? candidate.scope ?? '',
+    constraints: draft.constraints ?? candidate.constraints ?? '',
+    verification: draft.verification ?? candidate.verification ?? '',
+  };
+  const reason = draft.reason ?? '';
   const [targetStateId, setTargetStateId] = useState('');
   const startStates = states.filter((state) => state.type === 'UNSTARTED' || state.type === 'STARTED' || state.type === 'REVIEW' || state.type === 'BACKLOG');
   const [assigneeId, setAssigneeId] = useState(candidate.assignee?.id ?? humans[0]?.id ?? '');
-  const [reason, setReason] = useState('');
   // Rejecting says why first (INV-1118): a resolution, then the reason.
   const [resolution, setResolution] = useState<WorkResolution | ''>('');
   const [error, setError] = useState<Failure | null>(null);
@@ -471,7 +479,7 @@ export function CandidateCard({
         },
       });
       if (!result.data?.issueUpdate.success) {
-        setError({ key: 'candidates.card.snoozeFailed' });
+        setError(refusal(result.data?.issueUpdate.message, 'candidates.card.snoozeFailed'));
         return;
       }
       // Snoozing is one undo entry like any other field edit (INV-839).
@@ -501,12 +509,12 @@ export function CandidateCard({
     try {
       const result = await runLink({ variables: { fromId: identifier, toId: candidate.id, type: 'BLOCKS' } });
       if (!result.data?.workLink.success) {
-        setError({ text: t('candidates.card.blockerFailed', { identifier }) });
+        setError({ text: result.data?.workLink.message ?? t('candidates.card.blockerFailed', { identifier }) });
         return;
       }
       onRefresh();
-    } catch {
-      setError({ text: t('candidates.card.blockerFailed', { identifier }) });
+    } catch (failure) {
+      setError({ text: changeErrorMessage(failure, t('candidates.card.blockerFailed', { identifier })) });
     } finally {
       setPendingAction(null);
     }
@@ -521,12 +529,12 @@ export function CandidateCard({
         variables: { fromId: candidate.id, toId: duplicateOfId, type: 'DUPLICATE_OF' },
       });
       if (!result.data?.workLink.success) {
-        setError({ key: 'candidates.card.duplicateFailed' });
+        setError(refusal(result.data?.workLink.message, 'candidates.card.duplicateFailed'));
         return;
       }
       onRefresh();
-    } catch {
-      setError({ key: 'candidates.card.duplicateFailed' });
+    } catch (failure) {
+      setError({ text: changeErrorMessage(failure, t('candidates.card.duplicateFailed')) });
     } finally {
       setPendingAction(null);
     }
@@ -589,6 +597,7 @@ export function CandidateCard({
           }),
         ]);
       }
+      setDraft(EMPTY_CANDIDATE_DRAFT);
       onCommitted();
     } catch (err) {
       setError({ text: changeErrorMessage(err, t(COMMIT_ERROR_MESSAGE)) });
@@ -618,6 +627,7 @@ export function CandidateCard({
         return;
       }
 
+      setDraft(EMPTY_CANDIDATE_DRAFT);
       onRejected();
     } catch (err) {
       setError({ text: changeErrorMessage(err, t(REJECT_ERROR_MESSAGE)) });
@@ -703,7 +713,7 @@ export function CandidateCard({
                 aria-label={t('candidates.card.fieldFor', { field: t(label), identifier: candidate.identifier })}
                 value={contract[field]}
                 rows={2}
-                onChange={(event) => setContract((current) => ({ ...current, [field]: event.target.value }))}
+                onChange={(event) => setDraft((current) => ({ ...current, [field]: event.target.value }))}
               />
             </label>
           ))}
@@ -714,7 +724,7 @@ export function CandidateCard({
             id={`acceptance-${candidate.id}`}
             aria-label={t('candidates.card.fieldFor', { field: t('issue.contract.acceptance'), identifier: candidate.identifier })}
             value={acceptance}
-            onChange={(event) => setAcceptance(event.target.value)}
+            onChange={(event) => setDraft((current) => ({ ...current, acceptance: event.target.value }))}
             rows={3}
           />
         </label>
@@ -803,7 +813,7 @@ export function CandidateCard({
           <input
             aria-label={t('candidates.card.declineReasonFor', { identifier: candidate.identifier })}
             value={reason}
-            onChange={(event) => setReason(event.target.value)}
+            onChange={(event) => setDraft((current) => ({ ...current, reason: event.target.value }))}
             placeholder={isBug ? t('candidates.card.declineBugReason') : t('candidates.card.optional')}
           />
         </label>

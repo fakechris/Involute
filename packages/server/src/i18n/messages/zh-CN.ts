@@ -151,6 +151,11 @@ export const zhCN: Record<keyof typeof en, MessageTemplate> = {
   'error.actorManageForbidden': '你没有管理这个行动者的权限：只有管理员或它的负责人可以。拥有它绑定的团队只能让你吊销该团队的凭据，没有别的。',
   'error.teamRosterHumansOnly': '团队成员名册只列人。智能体或服务是靠凭据绑定团队的，不是靠成员角色。',
   'error.workCommitForbidden': '智能体不能承诺工作。',
+  // 事故关闭前还缺什么（INV-1126）。
+  'error.incidentCloseNoFollowUp':
+    '没有关闭：这个事故还没有后续工作。至少提一个源自它的后续工单，或者在描述里写明「无可执行点」，然后再关闭。',
+  'error.incidentCloseNoPostmortem':
+    '没有关闭：SEV1 或 SEV2 事故需要复盘报告。把复盘报告加到「文件」里，然后再关闭。',
   'error.workRejectForbidden': '智能体不能拒绝工作。',
   'error.workAcceptForbidden': '智能体不能接受或取消工作。',
   'error.workContractUpdateForbidden': '智能体不能改写已承诺的合同字段。请提出修改申请（写清要改的字段和原因），由人在工单页的「合同」区一键接受或拒绝。',

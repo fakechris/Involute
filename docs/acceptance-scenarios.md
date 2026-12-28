@@ -88,7 +88,9 @@ The scenarios below are the per-screen checks, each held by a unit test.
 | Given / When | Then | Held by |
 | --- | --- | --- |
 | A rule blocks an action (INV-2122) | The page says how to resolve it in plain English | `packages/web/src/App.hygiene.test.tsx` |
-| The server refuses a change | The page shows the server's reason | `packages/web/src/routes/BugsPage.test.tsx` |
+| The server refuses a change | The page shows the server's reason, in the same words everywhere | `packages/web/src/lib/load-errors.test.ts`, `packages/web/src/routes/BugsPage.test.tsx` |
+| A team Viewer opens an issue or the board | The controls they cannot use are disabled, and the page says why | `packages/web/src/App.viewer-without-access.test.tsx` |
+| Text is typed and not saved, then another issue is opened, the dialog closes or the save is refused | The text stays with its own issue or form, and never shows on another | `packages/web/src/components/ContractSection.test.tsx`, `packages/web/src/lib/drafts.test.ts`, `packages/web/src/App.issue-create.test.tsx` |
 
 Words on screen follow [design system §3 rule 12](design-system.md); a scenario
 checks that guidance exists, not its exact wording.

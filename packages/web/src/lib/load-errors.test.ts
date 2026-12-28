@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { resetLocaleForTests, setLocale } from '../i18n';
+import { resetLocaleForTests, setLocale, t } from '../i18n';
 
+import { CombinedGraphQLErrors } from '@apollo/client/errors';
+import { IssueUpdateRefused } from './refusal';
 import { changeErrorMessage, getBoardBootstrapErrorMessage, loadErrorMessage, readOnlyTeamMessage } from './load-errors';
 
 /**
@@ -98,5 +100,23 @@ describe('the failures several pages share (INV-3524)', () => {
     expect(getBoardBootstrapErrorMessage(new Error('Not authenticated')).description).toBe(
       '看板发送的运行时认证令牌被服务端拒绝。请确认配置的令牌与服务端一致后重新加载。',
     );
+  });
+
+  it('gives the server’s own reason for a refused change, whichever way it was refused', () => {
+    const thrown = (code: string, message: string) => new CombinedGraphQLErrors({ data: null, errors: [{ message, extensions: { code } }] });
+    const fallback = 'We could not save the change. Please try again.';
+
+    expect(changeErrorMessage(new IssueUpdateRefused('This milestone is finished.'), fallback)).toBe('This milestone is finished.');
+    expect(changeErrorMessage(thrown('BAD_USER_INPUT', 'Choose a project first.'), fallback)).toBe('Choose a project first.');
+    expect(changeErrorMessage(thrown('NOT_FOUND', 'Issue not found.'), fallback)).toBe('Issue not found.');
+    // A permission reads the same everywhere; any other forbidden step says what it is about.
+    expect(changeErrorMessage(thrown('FORBIDDEN', 'You do not have edit access to this team.'), fallback)).toBe(readOnlyTeamMessage());
+    expect(changeErrorMessage(thrown('FORBIDDEN', 'Only a person can do this.'), fallback)).toBe('Only a person can do this.');
+    // A conflict names the protocol field: people are told what happened instead.
+    expect(changeErrorMessage(new IssueUpdateRefused('Work revision does not match expected_revision.'), fallback)).toBe(
+      'Not saved: someone changed this after you opened it. Check the latest version, then try again.',
+    );
+    expect(changeErrorMessage(new TypeError('Failed to fetch'), fallback)).toBe(t('common.save.unreachable'));
+    expect(changeErrorMessage(new Error('something internal'), fallback)).toBe(fallback);
   });
 });

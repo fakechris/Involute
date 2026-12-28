@@ -4,6 +4,8 @@ import { useState } from 'react';
 import { CONTRACT_AMENDMENT_ACCEPT_MUTATION, CONTRACT_AMENDMENT_REJECT_MUTATION } from '../board/queries';
 import type { ContractAmendmentSummary } from '../board/types';
 import { useT, type PlainMessageKey } from '../i18n';
+import { readDraft, useDraft } from '../lib/drafts';
+import { changeErrorMessage } from '../lib/load-errors';
 
 type AmendedField = ContractAmendmentSummary['changes'][number]['field'];
 
@@ -36,8 +38,8 @@ export function useContractAmendmentDecisions(refresh: () => Promise<unknown>) {
       if (!result?.success) return result?.message ?? t('issue.amendment.decisionFailed');
       await refresh();
       return null;
-    } catch {
-      return t('issue.amendment.decisionFailed');
+    } catch (failure) {
+      return changeErrorMessage(failure, t('issue.amendment.decisionFailed'));
     }
   }
 
@@ -66,8 +68,8 @@ export function ContractAmendmentPanel({
 }) {
   const t = useT();
   const [busy, setBusy] = useState(false);
-  const [rejecting, setRejecting] = useState(false);
-  const [note, setNote] = useState('');
+  const [rejecting, setRejecting] = useState(() => Boolean(readDraft(`amendment:${amendment.id}`, '')));
+  const [note, setNote] = useDraft(`amendment:${amendment.id}`, '');
   const [error, setError] = useState<string | null>(null);
   const proposer = amendment.proposedBy.name ?? amendment.proposedBy.email ?? t('issue.amendment.anAgent');
   const labelOf = (field: AmendedField): string => {
@@ -81,6 +83,7 @@ export function ContractAmendmentPanel({
     const refused = await run();
     setBusy(false);
     if (refused) setError(refused);
+    else setNote('');
   }
 
   return (

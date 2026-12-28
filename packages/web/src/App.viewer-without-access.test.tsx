@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { boardQueryResult, mockSessionState, renderApp } from './test/app-test-helpers';
@@ -74,6 +74,31 @@ describe('a viewer who may neither write nor manage', () => {
     expect(await screen.findByRole('heading', { name: 'All issues' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Create issue/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Report bug/ })).not.toBeInTheDocument();
+  });
+
+  it('reads an issue in the drawer with every control disabled, and is told why', async () => {
+    signInWithoutAccess();
+    renderApp({ data: noAccess, loading: false }, ['/']);
+    expect((await screen.findAllByText(/You can view this work but not change it/)).length).toBeGreaterThan(0);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Open INV-1' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Issue detail drawer' });
+    expect(within(drawer).getByText(/You can view this work but not change it/)).toBeInTheDocument();
+    expect(within(drawer).getByLabelText('Issue title')).toBeDisabled();
+    expect(within(drawer).getByRole('button', { name: 'Edit contract' })).toBeDisabled();
+    expect(within(drawer).getByRole('button', { name: 'Delete issue' })).toBeDisabled();
+    expect(within(drawer).queryByLabelText('Edit description')).not.toBeInTheDocument();
+    // Reading on still works.
+    expect(within(drawer).getByRole('button', { name: 'Close' })).toBeEnabled();
+  });
+
+  it('is told why C does nothing on the board', async () => {
+    signInWithoutAccess();
+    renderApp({ data: noAccess, loading: false }, ['/']);
+    await screen.findByRole('heading', { name: 'All issues' });
+    fireEvent.keyDown(window, { key: 'c' });
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('You can view this work but not change it'));
+    expect(screen.queryByRole('dialog', { name: 'Create issue drawer' })).not.toBeInTheDocument();
   });
 
   it('still sees the buttons as a team owner', async () => {

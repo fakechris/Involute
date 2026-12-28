@@ -16,7 +16,7 @@ interface KanbanViewProps {
   selectedIssueIds: string[];
   onSelectIssue: (issue: IssueSummary) => void;
   onToggleIssueSelection: (issue: IssueSummary) => void;
-  onInlineCreate: (title: string, groupMeta?: BoardIssueGroup['meta']) => void;
+  onInlineCreate: (title: string, groupMeta?: BoardIssueGroup['meta']) => void | Promise<boolean>;
   onNativeDropIssue?: ((payload: Html5BoardDragPayload, targetStateId: string) => void) | undefined;
   onNativeDropPriority?: ((payload: Html5BoardDragPayload, priority: number) => void) | undefined;
   onNativeDragStart?: ((payload: Html5BoardDragPayload) => void) | undefined;
@@ -42,7 +42,7 @@ function KanbanColumn({
   selectedIssueIds: string[];
   onSelectIssue: (issue: IssueSummary) => void;
   onToggleIssueSelection: (issue: IssueSummary) => void;
-  onInlineCreate: (title: string) => void;
+  onInlineCreate: (title: string) => void | Promise<boolean>;
   onNativeDropIssue?: ((payload: Html5BoardDragPayload, targetStateId: string) => void) | undefined;
   onNativeDropPriority?: ((payload: Html5BoardDragPayload, priority: number) => void) | undefined;
   onNativeDragStart?: ((payload: Html5BoardDragPayload) => void) | undefined;

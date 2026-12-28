@@ -2816,7 +2816,12 @@ kbd {
   transition: background var(--dur-1) var(--ease), color var(--dur-1) var(--ease);
 }
 
-.issue-panel__action-btn:hover {
+.issue-panel__action-btn:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.issue-panel__action-btn:hover:not(:disabled) {
   background: var(--bg-hover);
   color: var(--fg);
 }
@@ -2825,7 +2830,7 @@ kbd {
   color: var(--danger);
 }
 
-.issue-panel__action-btn--danger:hover {
+.issue-panel__action-btn--danger:hover:not(:disabled) {
   background: var(--danger-weak, var(--bg-hover));
   color: var(--danger);
 }

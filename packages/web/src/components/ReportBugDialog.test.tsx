@@ -94,6 +94,35 @@ function fillRequired() {
 }
 
 describe('ReportBugDialog (INV-749)', () => {
+  it('keeps an unsent report when the dialog closes, says so, and can start empty', async () => {
+    const again = (isOpen: boolean) => <MemoryRouter><ReportBugDialog {...defaultProps} isOpen={isOpen} /></MemoryRouter>;
+    const { rerender } = render(again(true));
+    fillRequired();
+    rerender(again(false));
+    rerender(again(true));
+    expect(screen.getByLabelText('Bug title')).toHaveValue('Crash on drag');
+    expect(screen.getByLabelText('Steps to reproduce')).toHaveValue('1. Drag a card');
+    fireEvent.click(screen.getByRole('button', { name: 'Start empty' }));
+    expect(screen.getByLabelText('Bug title')).toHaveValue('');
+
+    // A report that was sent does not come back.
+    fillRequired();
+    fireEvent.change(screen.getByLabelText('Project'), { target: { value: 'fakechris/Involute' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Report bug' }));
+    await screen.findByText(/reported/);
+    rerender(again(false));
+    rerender(again(true));
+    expect(screen.getByLabelText('Bug title')).toHaveValue('');
+    expect(screen.queryByRole('button', { name: 'Start empty' })).not.toBeInTheDocument();
+  });
+
+  it('says which fields the submit button is waiting for', () => {
+    renderDialog();
+    expect(screen.getByText('Still needed: Title, Steps to reproduce, Priority, Where it belongs')).toBeInTheDocument();
+    fillRequired();
+    expect(screen.getByText('Still needed: Where it belongs')).toBeInTheDocument();
+  });
+
   it('reports a bug where it belongs, with priority, steps and extra labels', async () => {
     renderDialog();
     const submit = screen.getByRole('button', { name: 'Report bug' });

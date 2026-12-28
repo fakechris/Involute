@@ -416,6 +416,25 @@
   overflow-wrap: anywhere;
 }
 
+/* The same note as a strip across the issue drawer, under its header. */
+.page-note--panel {
+  margin: 0;
+  padding: 8px var(--pad-x);
+  border-bottom: 1px solid var(--border);
+}
+
+/* A line beside text that has not been saved (components/DraftNote.tsx). */
+.draft-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--fg-muted);
+  overflow-wrap: anywhere;
+}
+.draft-note--warn { color: var(--warn); }
+
 /* ---------- FilterSearch ---------- */
 
 .filter-search {
