@@ -6,6 +6,7 @@ import {
   checkLlmExtractRateLimit,
   fetchLlmProviderModels,
   loadLlmProviderSettingsView,
+  resetPublicModelCatalogCacheForTests,
   resolveEffectiveLlmConfig,
   saveLlmProviderSettings,
   testLlmProviderConnection,
@@ -39,6 +40,7 @@ function createFakePrisma() {
 describe('Workspace LLM provider settings & security', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    resetPublicModelCatalogCacheForTests();
   });
 
   it('seals API keys at rest and never returns plaintext in the settings view', async () => {
@@ -293,7 +295,54 @@ describe('Workspace LLM provider settings & security', () => {
     expect(calls[1]?.headers['x-api-key']).toBe('sk-ant-live');
     expect(calls[1]?.headers['anthropic-version']).toBe('2023-06-01');
 
-    // Graceful fallback when endpoint does not expose /v1/models
+    // Keyless refresh for preset providers (e.g. OpenAI) uses live public catalog (models.dev)
+    const catalogFetch = vi.fn(async (url: string) => {
+      if (url === 'https://models.dev/api.json') {
+        return new Response(
+          JSON.stringify({
+            openai: {
+              models: {
+                'gpt-5.1': { id: 'gpt-5.1', release_date: '2025-11-01' },
+                'gpt-6.3-astra': { id: 'gpt-6.3-astra', release_date: '2026-12-01' },
+              },
+            },
+            'minimax-cn': {
+              models: {
+                'MiniMax-M4': { id: 'MiniMax-M4', release_date: '2026-11-15' },
+              },
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      return new Response('not found', { status: 404 });
+    });
+
+    const keylessOpenai = await fetchLlmProviderModels(
+      prisma,
+      { provider: 'openai' },
+      'admin-models-keyless',
+      TEST_ENV,
+      catalogFetch,
+    );
+    expect(keylessOpenai.ok).toBe(true);
+    expect(keylessOpenai.source).toBe('catalog');
+    expect(keylessOpenai.models).toEqual(['gpt-6.3-astra', 'gpt-5.1']);
+
+    // When provider's /v1/models returns 404 (e.g. MiniMax), falls back to public catalog
+    const minimaxCatalog = await fetchLlmProviderModels(
+      prisma,
+      { provider: 'minimax', apiKey: 'sk-minimax-live' },
+      'admin-models-keyless',
+      TEST_ENV,
+      catalogFetch,
+    );
+    expect(minimaxCatalog.ok).toBe(true);
+    expect(minimaxCatalog.source).toBe('catalog');
+    expect(minimaxCatalog.models).toEqual(['MiniMax-M4']);
+
+    // Graceful fallback to presets when both direct endpoint and public catalog are unavailable
+    resetPublicModelCatalogCacheForTests();
     const fallback = await fetchLlmProviderModels(
       prisma,
       { provider: 'minimax', apiKey: 'sk-minimax-live' },
