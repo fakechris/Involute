@@ -1,4 +1,4 @@
-import type { Issue, PrismaClient, SlackChannelRoute, SlackInstallation, SlackUserLink, Team, User } from '@prisma/client';
+import type { Attachment, Issue, PrismaClient, SlackChannelRoute, SlackInstallation, SlackUserLink, Team, User } from '@prisma/client';
 
 import {
   assertCanManageTeam,
@@ -10,20 +10,37 @@ import {
 import { requireAuthentication, type GraphQLContext } from '../auth.js';
 import { reportBug } from '../bug-report.js';
 import { createNotFoundError, createValidationError, TEAM_MANAGE_FORBIDDEN_MESSAGE } from '../errors.js';
-import { createComment, createIssue } from '../issue-service.js';
+import { createComment, createIssue, updateIssue } from '../issue-service.js';
 import { hasSecretKey, openSecret, sealSecret, SECRET_KEY_MISSING_MESSAGE } from '../secret-box.js';
 import { writeActorFromViewer } from '../work-service.js';
+import { formatAttachmentsMarkdown, sanitizeSlackFiles, syncSlackFilesToInvolute } from './attachments.js';
+import {
+  buildCreateWorkModal,
+  buildMentionDraftBlocks,
+  buildWorkCreatedBlocks,
+  type SlackAssigneeOption,
+  type SlackLabelOption,
+  type SlackParentOption,
+} from './blocks.js';
 import {
   buildSlackAuthorizeUrl,
   DEFAULT_SLACK_SCOPES,
   exchangeSlackOAuthCode,
+  getSlackPermalink,
+  getSlackThreadReplies,
   openSlackModal,
   postSlackMessage,
   unfurlSlackLinks,
   type SlackFetcher,
+  type SlackFileMeta,
+  type SlackMessageRecord,
 } from './client.js';
 import { createSlackDelegatedContext } from './context.js';
 import { signSlackToken, verifySlackToken } from './crypto.js';
+import { extractWorkDraftFromSlackText, getSlackLlmConfig, type SlackLlmConfig } from './extractor.js';
+import { slackRichTextToMarkdown } from './rich-text.js';
+
+export { buildCreateWorkModal, buildMentionDraftBlocks, buildWorkCreatedBlocks } from './blocks.js';
 
 const INSTALL_STATE_TTL_MS = 60 * 60_000;
 const LINK_TOKEN_TTL_MS = 15 * 60_000;
@@ -522,6 +539,167 @@ export async function listWritableTeamsForUser(
   });
 }
 
+const DRAFT_TOKEN_TTL_MS = 30 * 60_000;
+
+export interface SlackDraftTokenPayload {
+  kind: 'draft';
+  slackTeamId: string;
+  slackUserId: string;
+  channelId: string;
+  threadTs: string;
+  messageTs: string;
+  isBug: boolean;
+  teamId: string;
+  parentId: string | null;
+  priority: number | null;
+  labelIds: string[];
+  title: string;
+  description: string;
+  stepsToReproduce: string | null;
+  exp: number;
+}
+
+export function signSlackDraftToken(
+  payload: Omit<SlackDraftTokenPayload, 'kind' | 'exp'>,
+  signingSecret: string,
+  nowMs = Date.now(),
+): string {
+  const compact: SlackDraftTokenPayload = {
+    kind: 'draft',
+    slackTeamId: payload.slackTeamId,
+    slackUserId: payload.slackUserId,
+    channelId: payload.channelId,
+    threadTs: payload.threadTs,
+    messageTs: payload.messageTs,
+    isBug: payload.isBug,
+    teamId: payload.teamId,
+    parentId: payload.parentId,
+    priority: payload.priority,
+    labelIds: payload.labelIds.slice(0, 5),
+    title: payload.title.slice(0, 140),
+    description: payload.description.slice(0, 500),
+    stepsToReproduce: payload.stepsToReproduce ? payload.stepsToReproduce.slice(0, 300) : null,
+    exp: nowMs + DRAFT_TOKEN_TTL_MS,
+  };
+  return signSlackToken(compact, signingSecret);
+}
+
+export function verifySlackDraftToken(
+  token: string,
+  signingSecret: string,
+  nowMs = Date.now(),
+): SlackDraftTokenPayload | null {
+  const parsed = verifySlackToken<SlackDraftTokenPayload>(token, signingSecret, nowMs);
+  if (!parsed || parsed.kind !== 'draft') return null;
+  return parsed;
+}
+
+export async function loadSlackModalOptions(
+  prisma: PrismaClient,
+  teamId: string,
+): Promise<{
+  parents: SlackParentOption[];
+  assignees: SlackAssigneeOption[];
+  labels: SlackLabelOption[];
+}> {
+  const [parents, memberships, admins, labels] = await Promise.all([
+    prisma.issue.findMany({
+      where: {
+        teamId,
+        kind: { in: ['PROJECT', 'MILESTONE', 'EPIC'] },
+        commitmentStatus: { not: 'REJECTED' },
+      },
+      orderBy: [{ kind: 'asc' }, { updatedAt: 'desc' }],
+      take: 100,
+      select: { id: true, identifier: true, title: true, kind: true },
+    }),
+    prisma.teamMembership.findMany({
+      where: { teamId, user: { actorKind: 'HUMAN', deactivatedAt: null } },
+      select: { user: { select: { id: true, name: true, email: true } } },
+      take: 100,
+    }),
+    prisma.user.findMany({
+      where: { globalRole: 'ADMIN', actorKind: 'HUMAN', deactivatedAt: null },
+      select: { id: true, name: true, email: true },
+      take: 50,
+    }),
+    prisma.issueLabel.findMany({
+      orderBy: { name: 'asc' },
+      take: 100,
+      select: { id: true, name: true },
+    }),
+  ]);
+
+  const assigneeMap = new Map<string, SlackAssigneeOption>();
+  for (const m of memberships) assigneeMap.set(m.user.id, m.user);
+  for (const a of admins) assigneeMap.set(a.id, a);
+  const assignees = [...assigneeMap.values()].sort((a, b) => a.name.localeCompare(b.name));
+
+  return { parents, assignees, labels };
+}
+
+export async function collectSlackThreadContext(
+  botToken: string,
+  input: {
+    channelId?: string | null;
+    threadTs?: string | null;
+    messageTs?: string | null;
+    fallbackMessage?: SlackMessageRecord | null;
+  },
+  fetcher: SlackFetcher = fetch,
+): Promise<{
+  files: SlackFileMeta[];
+  threadTranscript: string | null;
+  permalink: string | null;
+}> {
+  const rawFiles: SlackFileMeta[] = [];
+  if (input.fallbackMessage?.files) {
+    rawFiles.push(...input.fallbackMessage.files);
+  }
+
+  let threadTranscript: string | null = null;
+  if (input.channelId && input.threadTs) {
+    try {
+      const replies = await getSlackThreadReplies(
+        botToken,
+        { channel: input.channelId, ts: input.threadTs, limit: 20 },
+        fetcher,
+      );
+      const lines: string[] = [];
+      for (const msg of replies) {
+        if (msg.files) rawFiles.push(...msg.files);
+        if (msg.bot_id) continue;
+        const body =
+          slackRichTextToMarkdown(msg.blocks) ||
+          (typeof msg.text === 'string' ? msg.text.trim() : '');
+        if (!body) continue;
+        const speaker = msg.user ? `<@${msg.user}>` : 'Slack user';
+        lines.push(`- ${speaker}: ${body.replace(/\n+/g, ' ').slice(0, 300)}`);
+      }
+      if (lines.length > 1) {
+        threadTranscript = lines.slice(0, 15).join('\n');
+      }
+    } catch {
+      // Missing history scope or non-thread message — degrade cleanly.
+    }
+  }
+
+  const permalink =
+    input.channelId && (input.messageTs || input.threadTs)
+      ? await getSlackPermalink(
+          botToken,
+          { channel: input.channelId, messageTs: input.messageTs || input.threadTs! },
+          fetcher,
+        )
+      : null;
+
+  return {
+    files: sanitizeSlackFiles(rawFiles),
+    threadTranscript,
+    permalink,
+  };
+}
+
 export async function createWorkFromSlack(
   prisma: PrismaClient,
   input: {
@@ -533,12 +711,28 @@ export async function createWorkFromSlack(
     isBug?: boolean;
     priority?: number | null;
     stepsToReproduce?: string | null;
-    commitmentStatus?: 'CANDIDATE' | 'COMMITTED';
-    channelId?: string | null;
-    threadTs?: string | null;
-    permalink?: string | null;
+    parentId?: string | null | undefined;
+    assigneeId?: string | null | undefined;
+    labelIds?: string[] | null | undefined;
+    commitmentStatus?: 'CANDIDATE' | 'COMMITTED' | undefined;
+    channelId?: string | null | undefined;
+    threadTs?: string | null | undefined;
+    permalink?: string | null | undefined;
+    files?: SlackFileMeta[] | undefined;
+    syncAttachments?: boolean | undefined;
+    includeThreadHistory?: boolean | undefined;
+    threadTranscript?: string | null | undefined;
+    fetcher?: SlackFetcher | undefined;
   },
-): Promise<{ issue: Issue; installation: SlackInstallation }> {
+): Promise<{
+  issue: Issue;
+  installation: SlackInstallation;
+  statusName: string;
+  parentIdentifier: string | null;
+  assigneeName: string | null;
+  uploadedAttachments: Attachment[];
+  skippedAttachments: Array<{ name: string; reason: string }>;
+}> {
   const principal = await resolveBoundSlackContext(prisma, input.slackTeamId, input.slackUserId);
   if (!principal) {
     throw createValidationError('Connect your Involute account before creating work from Slack.');
@@ -553,13 +747,29 @@ export async function createWorkFromSlack(
     throw createValidationError('Title is required.');
   }
 
+  let parentIdentifier: string | null = null;
+  if (input.parentId) {
+    const parent = await prisma.issue.findUnique({
+      where: { id: input.parentId },
+      select: { id: true, teamId: true, identifier: true },
+    });
+    if (!parent || parent.teamId !== input.teamId) {
+      throw createValidationError('Selected Project / Milestone does not belong to the chosen team.');
+    }
+    parentIdentifier = parent.identifier;
+  }
+
   const descriptionParts = [input.description?.trim() || ''];
+  if (input.includeThreadHistory && input.threadTranscript?.trim()) {
+    descriptionParts.push(`### Slack Thread History\n${input.threadTranscript.trim()}`);
+  }
   if (input.permalink?.trim()) {
     descriptionParts.push(`Source Slack message: ${input.permalink.trim()}`);
   }
   const composedDescription = descriptionParts.filter(Boolean).join('\n\n') || null;
+  const resolvedAssigneeId = input.assigneeId === undefined ? principal.user.id : input.assigneeId;
 
-  const issue = input.isBug
+  let issue = input.isBug
     ? await reportBug(
         prisma,
         {
@@ -568,6 +778,8 @@ export async function createWorkFromSlack(
           description: composedDescription,
           priority: input.priority ?? null,
           stepsToReproduce: input.stepsToReproduce ?? null,
+          parentId: input.parentId ?? null,
+          labelIds: input.labelIds ?? null,
         },
         actor,
       )
@@ -580,10 +792,55 @@ export async function createWorkFromSlack(
           priority: input.priority ?? 0,
           commitmentStatus: input.commitmentStatus ?? 'CANDIDATE',
           source: 'slack',
-          assigneeId: principal.user.id,
+          parentId: input.parentId ?? null,
+          assigneeId: resolvedAssigneeId,
+          labelIds: input.labelIds ?? null,
         },
         actor,
       );
+
+  if (input.isBug && input.assigneeId && issue.assigneeId !== input.assigneeId) {
+    issue = await updateIssue(prisma, issue.id, { assigneeId: input.assigneeId }, actor);
+  }
+
+  let uploadedAttachments: Attachment[] = [];
+  let skippedAttachments: Array<{ name: string; reason: string }> = [];
+
+  if (input.syncAttachments !== false && principal.installation.botTokenEncrypted) {
+    const botToken = openSecret(principal.installation.botTokenEncrypted);
+    let filesToSync = sanitizeSlackFiles(input.files ?? []);
+    if (filesToSync.length === 0 && input.channelId && input.threadTs) {
+      const collected = await collectSlackThreadContext(
+        botToken,
+        { channelId: input.channelId, threadTs: input.threadTs },
+        input.fetcher,
+      );
+      filesToSync = collected.files;
+    }
+    if (filesToSync.length > 0) {
+      const syncResult = await syncSlackFilesToInvolute(
+        prisma,
+        {
+          botToken,
+          files: filesToSync,
+          uploaderId: principal.user.id,
+          issueId: issue.id,
+          teamId: issue.teamId,
+        },
+        input.fetcher,
+      );
+      uploadedAttachments = syncResult.uploaded;
+      skippedAttachments = syncResult.skipped;
+      if (uploadedAttachments.length > 0) {
+        const attachmentsMd = formatAttachmentsMarkdown(uploadedAttachments);
+        const nextDescription = [issue.description ?? '', attachmentsMd].filter(Boolean).join('\n\n');
+        issue = await prisma.issue.update({
+          where: { id: issue.id },
+          data: { description: nextDescription },
+        });
+      }
+    }
+  }
 
   if (input.channelId && input.threadTs) {
     await prisma.slackThreadLink.upsert({
@@ -608,101 +865,70 @@ export async function createWorkFromSlack(
     });
   }
 
-  return { issue, installation: principal.installation };
-}
-
-export function buildCreateWorkModal(input: {
-  teams: Array<Pick<Team, 'id' | 'key' | 'name'>>;
-  isBug: boolean;
-  initialTitle?: string;
-  initialDescription?: string;
-  channelId?: string | null;
-  threadTs?: string | null;
-  permalink?: string | null;
-}): Record<string, unknown> {
-  const metadata = JSON.stringify({
-    isBug: input.isBug,
-    channelId: input.channelId ?? null,
-    threadTs: input.threadTs ?? null,
-    permalink: input.permalink ?? null,
-  });
-
-  const blocks: unknown[] = [
-    {
-      type: 'input',
-      block_id: 'team_block',
-      label: { type: 'plain_text', text: 'Team' },
-      element: {
-        type: 'static_select',
-        action_id: 'team_id',
-        options: input.teams.slice(0, 100).map((t) => ({
-          text: { type: 'plain_text', text: `${t.key} — ${t.name}`.slice(0, 75) },
-          value: t.id,
-        })),
-      },
-    },
-    {
-      type: 'input',
-      block_id: 'title_block',
-      label: { type: 'plain_text', text: 'Title' },
-      element: {
-        type: 'plain_text_input',
-        action_id: 'title',
-        ...(input.initialTitle ? { initial_value: input.initialTitle.slice(0, 150) } : {}),
-      },
-    },
-    {
-      type: 'input',
-      block_id: 'description_block',
-      optional: true,
-      label: { type: 'plain_text', text: 'Description' },
-      element: {
-        type: 'plain_text_input',
-        action_id: 'description',
-        multiline: true,
-        ...(input.initialDescription ? { initial_value: input.initialDescription.slice(0, 2500) } : {}),
-      },
-    },
-  ];
-
-  if (input.isBug) {
-    blocks.push(
-      {
-        type: 'input',
-        block_id: 'priority_block',
-        label: { type: 'plain_text', text: 'Priority (sets bug SLA)' },
-        element: {
-          type: 'static_select',
-          action_id: 'priority',
-          options: [
-            { text: { type: 'plain_text', text: 'Urgent (24h SLA)' }, value: '1' },
-            { text: { type: 'plain_text', text: 'High (48h SLA)' }, value: '2' },
-            { text: { type: 'plain_text', text: 'Medium (7d SLA)' }, value: '3' },
-            { text: { type: 'plain_text', text: 'Low (7d SLA)' }, value: '4' },
-          ],
-        },
-      },
-      {
-        type: 'input',
-        block_id: 'steps_block',
-        label: { type: 'plain_text', text: 'Steps to reproduce' },
-        element: {
-          type: 'plain_text_input',
-          action_id: 'steps',
-          multiline: true,
-        },
-      },
-    );
-  }
+  const [stateRow, assigneeRow] = await Promise.all([
+    prisma.workflowState.findUnique({ where: { id: issue.stateId }, select: { name: true } }),
+    issue.assigneeId
+      ? prisma.user.findUnique({ where: { id: issue.assigneeId }, select: { name: true } })
+      : Promise.resolve(null),
+  ]);
 
   return {
-    type: 'modal',
-    callback_id: input.isBug ? 'involute_report_bug_submit' : 'involute_create_work_submit',
-    private_metadata: metadata,
-    title: { type: 'plain_text', text: input.isBug ? 'Report bug' : 'Create Involute work' },
-    submit: { type: 'plain_text', text: input.isBug ? 'Report bug' : 'Create' },
-    close: { type: 'plain_text', text: 'Cancel' },
-    blocks,
+    issue,
+    installation: principal.installation,
+    statusName: stateRow?.name ?? 'Ready',
+    parentIdentifier,
+    assigneeName: assigneeRow?.name ?? null,
+    uploadedAttachments,
+    skippedAttachments,
+  };
+}
+
+export async function updateIssuePriorityFromSlack(
+  prisma: PrismaClient,
+  input: {
+    slackTeamId: string;
+    slackUserId: string;
+    issueId: string;
+    priority: number;
+  },
+): Promise<{
+  issue: Issue;
+  installation: SlackInstallation;
+  statusName: string;
+  isBug: boolean;
+  parentIdentifier: string | null;
+  assigneeName: string | null;
+  attachmentsCount: number;
+}> {
+  const principal = await resolveBoundSlackContext(prisma, input.slackTeamId, input.slackUserId);
+  if (!principal) {
+    throw createValidationError('Connect your Involute account before updating work from Slack.');
+  }
+  await assertCanWriteIssue(prisma, principal.context, input.issueId);
+  const actor = writeActorFromViewer(principal.user, 'slack');
+  const updated = await updateIssue(prisma, input.issueId, { priority: input.priority }, actor);
+
+  const [details, attachmentsCount] = await Promise.all([
+    prisma.issue.findUnique({
+      where: { id: updated.id },
+      include: {
+        state: { select: { name: true } },
+        assignee: { select: { name: true } },
+        parent: { select: { identifier: true } },
+        labels: { select: { name: true } },
+      },
+    }),
+    prisma.attachment.count({ where: { issueId: updated.id } }),
+  ]);
+
+  return {
+    issue: updated,
+    installation: principal.installation,
+    statusName: details?.state.name ?? 'Ready',
+    isBug: Boolean(details?.labels.some((l) => l.name.toLowerCase() === 'bug')),
+    parentIdentifier: details?.parent?.identifier ?? null,
+    assigneeName: details?.assignee?.name ?? null,
+    attachmentsCount,
   };
 }
 
@@ -749,14 +975,21 @@ export async function handleSlackSlashCommand(
 
   if (input.triggerId && principal.installation.botTokenEncrypted) {
     const botToken = openSecret(principal.installation.botTokenEncrypted);
+    const defaultTeam = teams[0]!;
+    const modalOptions = await loadSlackModalOptions(prisma, defaultTeam.id);
     await openSlackModal(
       botToken,
       {
         triggerId: input.triggerId,
         view: buildCreateWorkModal({
           teams,
+          selectedTeamId: defaultTeam.id,
+          parents: modalOptions.parents,
+          assignees: modalOptions.assignees,
+          labels: modalOptions.labels,
           isBug,
           initialTitle,
+          initialAssigneeId: principal.user.id,
           channelId: input.channelId,
         }),
       },
@@ -776,6 +1009,7 @@ export async function handleSlackEventPayload(
   payload: Record<string, unknown>,
   config: SlackEnvConfig = getSlackEnvConfig(),
   fetcher: SlackFetcher = fetch,
+  llmConfig: SlackLlmConfig = getSlackLlmConfig(),
 ): Promise<{ status: number; body: Record<string, unknown> }> {
   if (payload.type === 'url_verification' && typeof payload.challenge === 'string') {
     return { status: 200, body: { challenge: payload.challenge } };
@@ -808,15 +1042,168 @@ export async function handleSlackEventPayload(
     return { status: 200, body: { ok: true } };
   }
 
+  if (eventType === 'app_mention') {
+    if (event.bot_id) {
+      return { status: 200, body: { ok: true } };
+    }
+    const channelId = typeof event.channel === 'string' ? event.channel : '';
+    const messageTs = typeof event.ts === 'string' ? event.ts : '';
+    const threadTs = typeof event.thread_ts === 'string' && event.thread_ts ? event.thread_ts : messageTs;
+    const slackUserId = typeof event.user === 'string' ? event.user : '';
+    const messageText =
+      slackRichTextToMarkdown(event.blocks) ||
+      (typeof event.text === 'string' ? event.text.trim() : '');
+    if (!channelId || !messageTs || !slackUserId) {
+      return { status: 200, body: { ok: true } };
+    }
+
+    const installation = await prisma.slackInstallation.findUnique({ where: { slackTeamId } });
+    if (!installation || installation.status !== 'ACTIVE' || !installation.botTokenEncrypted) {
+      return { status: 200, body: { ok: true } };
+    }
+    const botToken = openSecret(installation.botTokenEncrypted);
+
+    const principal = await resolveBoundSlackContext(prisma, slackTeamId, slackUserId);
+    if (!principal) {
+      if (config.signingSecret) {
+        const linkUrl = mintSlackLinkUrl({
+          appOrigin: config.appOrigin,
+          signingSecret: config.signingSecret,
+          slackTeamId,
+          slackUserId,
+        });
+        await postSlackMessage(
+          botToken,
+          {
+            channel: channelId,
+            threadTs,
+            text: `Connect your Involute account first so @Involute runs with your permissions: ${linkUrl}`,
+          },
+          fetcher,
+        ).catch(() => undefined);
+      }
+      return { status: 200, body: { ok: true, ignored: 'unbound' } };
+    }
+
+    const teams = await listWritableTeamsForUser(prisma, principal.user);
+    if (teams.length === 0) {
+      await postSlackMessage(
+        botToken,
+        {
+          channel: channelId,
+          threadTs,
+          text: 'You do not have write access to any active Involute team.',
+        },
+        fetcher,
+      ).catch(() => undefined);
+      return { status: 200, body: { ok: true, ignored: 'no-writable-team' } };
+    }
+
+    const teamIds = teams.map((t) => t.id);
+    const [parents, labels, threadContext] = await Promise.all([
+      prisma.issue.findMany({
+        where: {
+          teamId: { in: teamIds },
+          kind: { in: ['PROJECT', 'MILESTONE', 'EPIC'] },
+          commitmentStatus: { not: 'REJECTED' },
+        },
+        orderBy: [{ updatedAt: 'desc' }],
+        take: 60,
+        select: { id: true, identifier: true, title: true, kind: true, teamId: true },
+      }),
+      prisma.issueLabel.findMany({
+        orderBy: { name: 'asc' },
+        take: 60,
+        select: { id: true, name: true },
+      }),
+      collectSlackThreadContext(
+        botToken,
+        {
+          channelId,
+          threadTs,
+          messageTs,
+          fallbackMessage: {
+            ts: messageTs,
+            thread_ts: threadTs,
+            user: slackUserId,
+            text: messageText,
+            files: sanitizeSlackFiles(event.files),
+          },
+        },
+        fetcher,
+      ),
+    ]);
+
+    const draft = await extractWorkDraftFromSlackText(
+      {
+        messageText,
+        threadTranscript: threadContext.threadTranscript,
+        attachmentNames: threadContext.files.map((f) => f.name ?? 'attachment'),
+        teams,
+        parents,
+        labels,
+      },
+      llmConfig,
+      fetcher,
+    );
+
+    const signingSecret = config.signingSecret || config.clientSecret || '';
+    if (!signingSecret) {
+      return { status: 200, body: { ok: true, ignored: 'no-signing-secret' } };
+    }
+
+    const draftToken = signSlackDraftToken(
+      {
+        slackTeamId,
+        slackUserId,
+        channelId,
+        threadTs,
+        messageTs,
+        isBug: draft.isBug,
+        teamId: draft.teamId,
+        parentId: draft.parentId,
+        priority: draft.priority,
+        labelIds: draft.labelIds,
+        title: draft.title,
+        description: draft.description,
+        stepsToReproduce: draft.stepsToReproduce,
+      },
+      signingSecret,
+    );
+
+    await postSlackMessage(
+      botToken,
+      {
+        channel: channelId,
+        threadTs,
+        text: `Draft ${draft.isBug ? 'Bug' : 'Work Item'}: ${draft.title}`,
+        blocks: buildMentionDraftBlocks({
+          draft,
+          draftToken,
+          attachmentsCount: threadContext.files.length,
+        }),
+      },
+      fetcher,
+    );
+
+    return { status: 200, body: { ok: true, drafted: true, source: draft.source } };
+  }
+
   if (eventType === 'message') {
-    // Ignore bot messages and message subtypes to prevent sync loops.
-    if (event.bot_id || event.subtype) {
+    // Allow normal messages and `file_share` (screenshots/files posted in threads); ignore bots and other subtypes.
+    const subtype = typeof event.subtype === 'string' ? event.subtype : undefined;
+    if (event.bot_id || (subtype && subtype !== 'file_share')) {
       return { status: 200, body: { ok: true } };
     }
     const channelId = typeof event.channel === 'string' ? event.channel : '';
     const threadTs = typeof event.thread_ts === 'string' ? event.thread_ts : '';
     const slackUserId = typeof event.user === 'string' ? event.user : '';
-    const messageText = typeof event.text === 'string' ? event.text.trim() : '';
+    const messageFiles = sanitizeSlackFiles(event.files);
+    const richMarkdown = slackRichTextToMarkdown(event.blocks);
+    const messageText =
+      richMarkdown ||
+      (typeof event.text === 'string' ? event.text.trim() : '') ||
+      (messageFiles.length > 0 ? 'Shared attachment(s) from Slack.' : '');
     if (!channelId || !threadTs || !slackUserId || !messageText) {
       return { status: 200, body: { ok: true } };
     }
@@ -847,11 +1234,39 @@ export async function handleSlackEventPayload(
 
     try {
       await assertCanWriteIssue(prisma, principal.context, threadLink.issueId);
-      await createComment(
+      const comment = await createComment(
         prisma,
         { issueId: threadLink.issueId, body: messageText },
         principal.user.id,
       );
+      if (messageFiles.length > 0 && installation.botTokenEncrypted) {
+        const issue = await prisma.issue.findUnique({
+          where: { id: threadLink.issueId },
+          select: { teamId: true },
+        });
+        if (issue) {
+          const botToken = openSecret(installation.botTokenEncrypted);
+          const syncResult = await syncSlackFilesToInvolute(
+            prisma,
+            {
+              botToken,
+              files: messageFiles,
+              uploaderId: principal.user.id,
+              issueId: threadLink.issueId,
+              commentId: comment.id,
+              teamId: issue.teamId,
+            },
+            fetcher,
+          );
+          if (syncResult.uploaded.length > 0) {
+            const md = formatAttachmentsMarkdown(syncResult.uploaded);
+            await prisma.comment.update({
+              where: { id: comment.id },
+              data: { body: `${comment.body}\n\n${md}` },
+            });
+          }
+        }
+      }
     } catch {
       return { status: 200, body: { ok: true, ignored: 'forbidden' } };
     }

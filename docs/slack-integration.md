@@ -40,7 +40,13 @@ Set the following environment variables on `involute-server`:
 | `SLACK_CLIENT_ID` | Yes | Slack App OAuth Client ID (from Slack App → Basic Information). |
 | `SLACK_CLIENT_SECRET` | Yes | Slack App OAuth Client Secret for `oauth.v2.access` exchange. |
 | `SLACK_SIGNING_SECRET` | Yes | Verifies `X-Slack-Signature` (HMAC-SHA256 + 5-minute replay window) on all inbound Slack requests. |
-| `SLACK_SCOPES` | No | Comma-separated bot OAuth scopes (defaults to `commands,chat:write,channels:read,groups:read,links:read,links:write,im:write`). |
+| `SLACK_SCOPES` | No | Comma-separated bot OAuth scopes (defaults to `commands,chat:write,channels:read,channels:history,groups:read,groups:history,files:read,app_mentions:read,links:read,links:write,im:write`). |
+| `SLACK_LLM_PROVIDER` | No | Optional LLM preset (aligned with LumenBox): `anthropic`, `minimax`, `minimax-global`, `deepseek`, `kimi`, `kimi-global`, `glm`, `glm-global`, `openai`, `openrouter`, `siliconflow`, `siliconflow-global`, or `custom`. Falls back to deterministic heuristics when unconfigured. |
+| `SLACK_LLM_BASE_URL` | No | Optional base URL override for any preset, or endpoint URL for `custom`. |
+| `SLACK_LLM_API_KEY` | No | Optional API key override (when omitted, reads the preset's standard key env such as `ANTHROPIC_API_KEY`, `MINIMAX_CODE_CN_API_KEY`, `DEEPSEEK_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, etc.). |
+| `SLACK_LLM_MODEL` | No | Optional model override for the selected preset (e.g. `MiniMax-M3`, `claude-haiku-4-5`, `deepseek-chat`, `gpt-4o-mini`). |
+| `SLACK_LLM_WIRE` | No | Optional wire protocol override: `anthropic` (`/v1/messages`) or `openai` (`/chat/completions`). Inferred automatically from `SLACK_LLM_PROVIDER`. |
+| `SLACK_LLM_AUTH` | No | Optional auth header override: `bearer` (`Authorization: Bearer`) or `x-api-key`. Inferred automatically from `SLACK_LLM_PROVIDER`. |
 
 Both `Caddyfile` and `packages/web/nginx.conf` should forward `/api/slack/*`
 and `/auth/slack/*` to `involute-server` unchanged so signature verification
@@ -78,7 +84,11 @@ oauth_config:
       - commands
       - chat:write
       - channels:read
+      - channels:history
       - groups:read
+      - groups:history
+      - files:read
+      - app_mentions:read
       - links:read
       - links:write
       - im:write
@@ -86,6 +96,7 @@ settings:
   event_subscriptions:
     request_url: https://<APP_ORIGIN>/api/slack/events
     bot_events:
+      - app_mention
       - app_uninstalled
       - tokens_revoked
       - message.channels
@@ -121,18 +132,30 @@ settings:
   **Confirm Slack link** (`slackUserLinkConfirm`). They can unlink anytime in
   **Settings → Slack** (`slackUserLinkRemove`).
 
-## Core Workflows (Phase 1)
+## Core Workflows (Phase 1 + Phase 1.5)
 
-### Inbound: Commands, Shortcuts & Modals (`/api/slack/commands`, `/api/slack/interactions`)
+### Inbound: Commands, Message Shortcuts & Rich Modals (`/api/slack/commands`, `/api/slack/interactions`)
 - Every request verifies `X-Slack-Signature` and `X-Slack-Request-Timestamp`
   (rejecting timestamps older than 5 minutes).
-- **Create work**: Opens a Slack modal populated strictly with teams the bound
-  person can write to. Supports creating a committed issue or proposing a
-  candidate, recording the originating Slack message permalink.
-- **Report bug**: Enforces Involute's bug rules (`priority` 1–4 and
-  `steps_to_reproduce`), creating a committed bug when placed or a triage
-  candidate otherwise.
-- All writes record `WorkAudit` under the bound human `userId`.
+- **Rich Modal**: Supports `rich_text_input` (automatically converted to
+  GitHub-flavored Markdown) for Description and Steps to Reproduce, plus
+  selectors for **Team** (with dynamic `views.update` refresh), **Project /
+  Milestone (`parentId`)**, **Priority**, **Assignee**, **Labels**, and
+  checkboxes to bundle Slack thread history and sync Slack files/screenshots.
+- **Message Shortcuts & Automatic Attachment Sync**: Triggering **Create
+  Involute work** or **Report bug in Involute** on any Slack message or thread
+  fetches thread context via `conversations.replies`, downloads attached images,
+  videos, and logs via `files:read`, and persists them through Involute's
+  `storeUpload` pipeline (SHA-256 deduplication and team-scoped ACL).
+- **Interactive Confirmation Cards**: Created items post a rich Block Kit card
+  with Type, Status, Priority, Parent, Assignee, synced attachment count, an
+  in-place **Change priority** selector, and a deep link to Involute.
+- **`@Involute` Natural Language Extraction**: Mentioning `@Involute` in a
+  channel or thread extracts a structured draft (via `SLACK_LLM_*` when
+  configured, or deterministic heuristics otherwise) and posts an interactive
+  preview card (**Confirm & Create / Edit in Modal / Cancel**). Nothing is
+  created until the person clicks Confirm, and every write runs under
+  `isTrustedSystem: false` with `WorkAudit` recorded under the bound `userId`.
 
 ### Outbound: Channel Routing (`SlackChannelRoute`)
 - Team **Owners** or workspace **Admins** configure routes in **Settings →

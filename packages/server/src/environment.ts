@@ -8,6 +8,7 @@ import { normalizeDatabaseUrl } from './database-url.js';
 import { parseDingTalkTrustDirectoryEmail } from './dingtalk/client.js';
 import { parseFeishuTrustContactEmail } from './feishu/client.js';
 import { resolveOnboardingSetup, type OnboardingSetup } from './onboarding.js';
+import { getSlackLlmConfig } from './slack/extractor.js';
 
 const currentDirectory = dirname(fileURLToPath(import.meta.url));
 
@@ -41,6 +42,12 @@ export interface ServerEnvironment {
   sessionTtlSeconds: number;
   slackClientId: string | null;
   slackClientSecret: string | null;
+  slackLlmApiKey: string | null;
+  slackLlmAuth: 'bearer' | 'x-api-key';
+  slackLlmBaseUrl: string | null;
+  slackLlmModel: string;
+  slackLlmProvider: string | null;
+  slackLlmWire: 'openai' | 'anthropic';
   slackScopes: string[];
   slackSigningSecret: string | null;
   viewerAssertionSecret: string | null;
@@ -105,6 +112,7 @@ export function getServerEnvironment(env: NodeJS.ProcessEnv = process.env): Serv
   const webhookUrls = env.INVOLUTE_WEBHOOK_URL?.trim() || null;
   const slackClientId = env.SLACK_CLIENT_ID?.trim() || null;
   const slackClientSecret = env.SLACK_CLIENT_SECRET?.trim() || null;
+  const slackLlm = getSlackLlmConfig(env);
   const slackSigningSecret = env.SLACK_SIGNING_SECRET?.trim() || null;
   const slackScopes = (env.SLACK_SCOPES ?? '')
     .split(/[\s,]+/)
@@ -182,6 +190,12 @@ export function getServerEnvironment(env: NodeJS.ProcessEnv = process.env): Serv
       : 60 * 60 * 24 * 30,
     slackClientId,
     slackClientSecret,
+    slackLlmApiKey: slackLlm.apiKey,
+    slackLlmAuth: slackLlm.auth,
+    slackLlmBaseUrl: slackLlm.baseUrl,
+    slackLlmModel: slackLlm.model,
+    slackLlmProvider: slackLlm.provider,
+    slackLlmWire: slackLlm.wire,
     slackScopes,
     slackSigningSecret,
     viewerAssertionSecret: env.VIEWER_ASSERTION_SECRET?.trim() || null,

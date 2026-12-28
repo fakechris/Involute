@@ -1,0 +1,448 @@
+import { createHmac } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Readable } from 'node:stream';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { PrismaClient } from '@prisma/client';
+
+const prisma = new PrismaClient();
+import { sealSecret } from '../secret-box.js';
+import { handleSlackApiRoute } from './routes.js';
+import {
+  createWorkFromSlack,
+  handleSlackEventPayload,
+  type SlackEnvConfig,
+} from './service.js';
+
+const SIGNING_SECRET = 'test_phase15_signing_secret';
+const TEST_SLACK_TEAM = 'T_PHASE15_WS';
+const TEST_SLACK_USER_EDITOR = 'U_PHASE15_EDITOR';
+const TEST_SLACK_USER_VIEWER = 'U_PHASE15_VIEWER';
+
+const slackConfig: SlackEnvConfig = {
+  appOrigin: 'https://involute.example.test',
+  clientId: 'cid',
+  clientSecret: 'csec',
+  signingSecret: SIGNING_SECRET,
+  scopes: ['commands', 'chat:write', 'files:read', 'channels:history', 'app_mentions:read'],
+};
+
+function signBody(body: string, ts = Math.floor(Date.now() / 1000)): Record<string, string> {
+  const sig = `v0=${createHmac('sha256', SIGNING_SECRET).update(`v0:${ts}:${body}`).digest('hex')}`;
+  return {
+    'x-slack-request-timestamp': String(ts),
+    'x-slack-signature': sig,
+  };
+}
+
+async function invokeSlackInteraction(
+  payloadObj: Record<string, unknown>,
+  fetcher: typeof fetch,
+): Promise<{ status: number; body: Record<string, unknown> }> {
+  const rawBody = new URLSearchParams({ payload: JSON.stringify(payloadObj) }).toString();
+  const headers = signBody(rawBody);
+  const req = Readable.from([Buffer.from(rawBody, 'utf8')]) as unknown as IncomingMessage;
+  req.method = 'POST';
+  req.url = '/api/slack/interactions';
+  req.headers = headers;
+
+  let statusCode = 200;
+  let responseText = '';
+  const res = {
+    setHeader() {},
+    end(chunk?: string) {
+      if (chunk) responseText += chunk;
+    },
+    get statusCode() {
+      return statusCode;
+    },
+    set statusCode(code: number) {
+      statusCode = code;
+    },
+  } as unknown as ServerResponse;
+
+  await handleSlackApiRoute(
+    {
+      prisma,
+      appOrigin: slackConfig.appOrigin,
+      allowAdminFallback: false,
+      authToken: 'unused',
+      viewerAssertionSecret: null,
+      config: slackConfig,
+      fetcher,
+    },
+    req,
+    res,
+    new URL('https://involute.example.test/api/slack/interactions'),
+  );
+
+  return { status: statusCode, body: JSON.parse(responseText || '{}') as Record<string, unknown> };
+}
+
+describe('Slack Phase 1.5 Postgres integration', () => {
+  const createdUserIds: string[] = [];
+  const createdTeamIds: string[] = [];
+  const createdLabelIds: string[] = [];
+  let tempUploadsDir = '';
+  let prevUploadsDir: string | undefined;
+  let prevSecretKey: string | undefined;
+
+  let teamId = '';
+  let projectId = '';
+  let labelId = '';
+  let editorUserId = '';
+  let viewerUserId = '';
+  let installationId = '';
+
+  beforeAll(async () => {
+    prevUploadsDir = process.env.INVOLUTE_UPLOADS_DIR;
+    prevSecretKey = process.env.INVOLUTE_SECRET_KEY;
+    tempUploadsDir = mkdtempSync(join(tmpdir(), 'involute-slack-p15-'));
+    process.env.INVOLUTE_UPLOADS_DIR = tempUploadsDir;
+    process.env.INVOLUTE_SECRET_KEY = 'a'.repeat(64);
+
+    const suffix = Date.now().toString(36);
+    const editor = await prisma.user.create({
+      data: {
+        email: `slack-p15-editor-${suffix}@example.test`,
+        name: 'Slack Editor',
+        globalRole: 'USER',
+        actorKind: 'HUMAN',
+      },
+    });
+    const viewer = await prisma.user.create({
+      data: {
+        email: `slack-p15-viewer-${suffix}@example.test`,
+        name: 'Slack Viewer',
+        globalRole: 'USER',
+        actorKind: 'HUMAN',
+      },
+    });
+    editorUserId = editor.id;
+    viewerUserId = viewer.id;
+    createdUserIds.push(editorUserId, viewerUserId);
+
+    const teamKey = `SP${suffix.slice(-4).toUpperCase()}`;
+    const team = await prisma.team.create({
+      data: {
+        key: teamKey,
+        name: 'Slack Phase 1.5 Team',
+        visibility: 'PUBLIC',
+        states: {
+          create: [
+            { name: 'Backlog', type: 'BACKLOG', position: 0 },
+            { name: 'Ready', type: 'UNSTARTED', position: 1 },
+            { name: 'In Progress', type: 'STARTED', position: 2 },
+            { name: 'Done', type: 'COMPLETED', position: 3 },
+          ],
+        },
+        memberships: {
+          create: [
+            { userId: editorUserId, role: 'EDITOR' },
+            { userId: viewerUserId, role: 'VIEWER' },
+          ],
+        },
+      },
+      include: { states: true },
+    });
+    teamId = team.id;
+    createdTeamIds.push(teamId);
+
+    const readyState = team.states.find((s) => s.type === 'UNSTARTED')!;
+    const project = await prisma.issue.create({
+      data: {
+        teamId,
+        identifier: `${teamKey}-1`,
+        title: 'Slack UX Project',
+        kind: 'PROJECT',
+        commitmentStatus: 'COMMITTED',
+        stateId: readyState.id,
+      },
+    });
+    projectId = project.id;
+    await prisma.team.update({ where: { id: teamId }, data: { nextIssueNumber: 2 } });
+
+    const label = await prisma.issueLabel.create({
+      data: { name: `slack-p15-${suffix}` },
+    });
+    labelId = label.id;
+    createdLabelIds.push(labelId);
+
+    const installation = await prisma.slackInstallation.create({
+      data: {
+        slackTeamId: TEST_SLACK_TEAM,
+        slackTeamName: 'Phase 1.5 Workspace',
+        botUserId: 'U_BOT_P15',
+        botTokenEncrypted: sealSecret('xoxb-phase15-test-token'),
+        scopes: ['commands', 'chat:write', 'files:read', 'channels:history', 'app_mentions:read'],
+        status: 'ACTIVE',
+        installedById: editorUserId,
+      },
+    });
+    installationId = installation.id;
+
+    await prisma.slackUserLink.createMany({
+      data: [
+        { installationId, slackTeamId: TEST_SLACK_TEAM, slackUserId: TEST_SLACK_USER_EDITOR, userId: editorUserId },
+        { installationId, slackTeamId: TEST_SLACK_TEAM, slackUserId: TEST_SLACK_USER_VIEWER, userId: viewerUserId },
+      ],
+    });
+  });
+
+  afterAll(async () => {
+    await prisma.slackInboundEvent.deleteMany({ where: { slackTeamId: TEST_SLACK_TEAM } });
+    if (installationId) {
+      await prisma.slackThreadLink.deleteMany({ where: { installationId } });
+      await prisma.slackInstallation.deleteMany({ where: { id: installationId } });
+    }
+    await prisma.slackUserLink.deleteMany({ where: { slackTeamId: TEST_SLACK_TEAM } });
+    await prisma.attachment.deleteMany({ where: { teamId: { in: createdTeamIds } } });
+    await prisma.comment.deleteMany({ where: { issue: { teamId: { in: createdTeamIds } } } });
+    await prisma.workLink.deleteMany({ where: { from: { teamId: { in: createdTeamIds } } } });
+    await prisma.workAudit.deleteMany({ where: { work: { teamId: { in: createdTeamIds } } } });
+    await prisma.issue.deleteMany({ where: { teamId: { in: createdTeamIds } } });
+    await prisma.workflowState.deleteMany({ where: { teamId: { in: createdTeamIds } } });
+    await prisma.teamMembership.deleteMany({ where: { teamId: { in: createdTeamIds } } });
+    await prisma.team.deleteMany({ where: { id: { in: createdTeamIds } } });
+    await prisma.issueLabel.deleteMany({ where: { id: { in: createdLabelIds } } });
+    await prisma.user.deleteMany({ where: { id: { in: createdUserIds } } });
+
+    if (prevUploadsDir === undefined) delete process.env.INVOLUTE_UPLOADS_DIR;
+    else process.env.INVOLUTE_UPLOADS_DIR = prevUploadsDir;
+    if (prevSecretKey === undefined) delete process.env.INVOLUTE_SECRET_KEY;
+    else process.env.INVOLUTE_SECRET_KEY = prevSecretKey;
+    if (tempUploadsDir) rmSync(tempUploadsDir, { recursive: true, force: true });
+    await prisma.$disconnect();
+  });
+
+  it('creates placed bug with parentId, labels, and synced Slack image attachment, then syncs file_share thread reply', async () => {
+    const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x01]);
+    const mockFetcher: typeof fetch = async (url) => {
+      const target = String(url);
+      if (target.includes('files.slack.com/bug-shot.png')) {
+        return new Response(pngBytes, { status: 200, headers: { 'content-type': 'image/png' } });
+      }
+      if (target.includes('files.slack.com/reply.log')) {
+        return new Response('stacktrace line 1\nstacktrace line 2', {
+          status: 200,
+          headers: { 'content-type': 'text/plain' },
+        });
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    };
+
+    const created = await createWorkFromSlack(prisma, {
+      slackTeamId: TEST_SLACK_TEAM,
+      slackUserId: TEST_SLACK_USER_EDITOR,
+      teamId,
+      title: 'Upload fails with screenshot',
+      description: 'Observed on prod.',
+      isBug: true,
+      priority: 2,
+      stepsToReproduce: '1. Click upload\n2. Observe 500',
+      parentId: projectId,
+      labelIds: [labelId],
+      channelId: 'C_BUGS',
+      threadTs: '1700000100.000100',
+      files: [
+        {
+          id: 'F_SHOT_1',
+          name: 'bug-shot.png',
+          mimetype: 'image/png',
+          size: pngBytes.length,
+          url_private_download: 'https://files.slack.com/bug-shot.png',
+        },
+      ],
+      syncAttachments: true,
+      fetcher: mockFetcher,
+    });
+
+    expect(created.issue.parentId).toBe(projectId);
+    expect(created.parentIdentifier).toBeTruthy();
+    expect(created.uploadedAttachments).toHaveLength(1);
+    expect(created.uploadedAttachments[0]!.filename).toBe('bug-shot.png');
+    expect(created.issue.description).toContain('![bug-shot.png](');
+
+    // Now simulate a Slack thread reply with `subtype: 'file_share'` and a log file.
+    const replyRes = await handleSlackEventPayload(
+      prisma,
+      {
+        type: 'event_callback',
+        team_id: TEST_SLACK_TEAM,
+        event_id: `Ev_file_share_${Date.now()}`,
+        event: {
+          type: 'message',
+          subtype: 'file_share',
+          channel: 'C_BUGS',
+          thread_ts: '1700000100.000100',
+          user: TEST_SLACK_USER_EDITOR,
+          text: 'Here is the server log',
+          files: [
+            {
+              id: 'F_LOG_1',
+              name: 'reply.log',
+              mimetype: 'text/plain',
+              url_private_download: 'https://files.slack.com/reply.log',
+            },
+          ],
+        },
+      },
+      slackConfig,
+      mockFetcher,
+    );
+
+    expect(replyRes.body.synced).toBe(true);
+    const comments = await prisma.comment.findMany({ where: { issueId: created.issue.id } });
+    expect(comments).toHaveLength(1);
+    expect(comments[0]!.body).toContain('Here is the server log');
+    expect(comments[0]!.body).toContain('[reply.log](');
+
+    const attachments = await prisma.attachment.findMany({ where: { issueId: created.issue.id } });
+    expect(attachments).toHaveLength(2);
+    expect(attachments.some((a) => a.commentId === comments[0]!.id && a.filename === 'reply.log')).toBe(true);
+  });
+
+  it('handles @Involute mention -> preview card -> Confirm & Create -> in-card priority change with ACL', async () => {
+    const slackApiCalls: Array<{ method: string; body: Record<string, unknown> }> = [];
+    let capturedConfirmToken = '';
+
+    const mockFetcher: typeof fetch = async (url, init) => {
+      const target = String(url);
+      if (target.endsWith('/chat/completions')) {
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    isBug: false,
+                    title: 'Add dark mode toggle in Slack settings',
+                    description: 'Requested in #general thread.',
+                    priority: 3,
+                    teamKey: null,
+                    parentIdentifier: null,
+                    labelNames: [],
+                  }),
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (target.includes('/api/conversations.replies')) {
+        return new Response(JSON.stringify({ ok: true, messages: [] }), { status: 200 });
+      }
+      if (target.includes('/api/chat.getPermalink')) {
+        return new Response(JSON.stringify({ ok: true, permalink: 'https://slack.example/p123' }), { status: 200 });
+      }
+      if (target.includes('/api/chat.postMessage')) {
+        const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+        slackApiCalls.push({ method: 'chat.postMessage', body });
+        const blocks = (body.blocks ?? []) as Array<{ type?: string; elements?: Array<{ action_id?: string; value?: string }> }>;
+        const actionsBlock = blocks.find((b) => b.type === 'actions');
+        const confirmBtn = actionsBlock?.elements?.find((e) => e.action_id === 'involute_draft_confirm');
+        if (confirmBtn?.value) capturedConfirmToken = confirmBtn.value;
+        return new Response(JSON.stringify({ ok: true, ts: '1700000200.000200' }), { status: 200 });
+      }
+      if (target.includes('/api/chat.update')) {
+        const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+        slackApiCalls.push({ method: 'chat.update', body });
+        return new Response(JSON.stringify({ ok: true, ts: '1700000200.000200' }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    };
+
+    const issuesBefore = await prisma.issue.count({ where: { teamId } });
+
+    const mentionRes = await handleSlackEventPayload(
+      prisma,
+      {
+        type: 'event_callback',
+        team_id: TEST_SLACK_TEAM,
+        event_id: `Ev_mention_${Date.now()}`,
+        event: {
+          type: 'app_mention',
+          channel: 'C_GENERAL',
+          ts: '1700000200.000100',
+          user: TEST_SLACK_USER_EDITOR,
+          text: '<@U_BOT_P15> Add dark mode toggle in Slack settings',
+        },
+      },
+      slackConfig,
+      mockFetcher,
+      { provider: 'custom', baseUrl: 'https://llm.example/v1', apiKey: 'sk-test', model: 'gpt-4o-mini', wire: 'openai', auth: 'bearer' },
+    );
+
+    expect(mentionRes.body.drafted).toBe(true);
+    expect(mentionRes.body.source).toBe('llm');
+    expect(capturedConfirmToken).toBeTruthy();
+    // Human confirmation required: no issue created yet!
+    expect(await prisma.issue.count({ where: { teamId } })).toBe(issuesBefore);
+
+    // Click "Confirm & Create" button via /api/slack/interactions.
+    const confirmRes = await invokeSlackInteraction(
+      {
+        type: 'block_actions',
+        team: { id: TEST_SLACK_TEAM },
+        user: { id: TEST_SLACK_USER_EDITOR },
+        channel: { id: 'C_GENERAL' },
+        message: { ts: '1700000200.000200' },
+        actions: [{ action_id: 'involute_draft_confirm', value: capturedConfirmToken }],
+      },
+      mockFetcher,
+    );
+    expect(confirmRes.status).toBe(200);
+    expect(await prisma.issue.count({ where: { teamId } })).toBe(issuesBefore + 1);
+
+    const createdIssue = await prisma.issue.findFirst({
+      where: { teamId, title: 'Add dark mode toggle in Slack settings' },
+    });
+    expect(createdIssue).toBeTruthy();
+    expect(createdIssue!.priority).toBe(3);
+    expect(slackApiCalls.some((c) => c.method === 'chat.update')).toBe(true);
+
+    // Authorized editor changes priority in-card from 3 -> 1.
+    await invokeSlackInteraction(
+      {
+        type: 'block_actions',
+        team: { id: TEST_SLACK_TEAM },
+        user: { id: TEST_SLACK_USER_EDITOR },
+        channel: { id: 'C_GENERAL' },
+        message: { ts: '1700000200.000200' },
+        actions: [
+          {
+            action_id: 'involute_change_priority',
+            selected_option: { value: `${createdIssue!.id}:1` },
+          },
+        ],
+      },
+      mockFetcher,
+    );
+    const updatedAfterEditor = await prisma.issue.findUnique({ where: { id: createdIssue!.id } });
+    expect(updatedAfterEditor!.priority).toBe(1);
+
+    // Viewer-only user attempts to change priority -> must be refused (stays 1).
+    await invokeSlackInteraction(
+      {
+        type: 'block_actions',
+        team: { id: TEST_SLACK_TEAM },
+        user: { id: TEST_SLACK_USER_VIEWER },
+        channel: { id: 'C_GENERAL' },
+        message: { ts: '1700000200.000200' },
+        actions: [
+          {
+            action_id: 'involute_change_priority',
+            selected_option: { value: `${createdIssue!.id}:4` },
+          },
+        ],
+      },
+      mockFetcher,
+    );
+    const updatedAfterViewer = await prisma.issue.findUnique({ where: { id: createdIssue!.id } });
+    expect(updatedAfterViewer!.priority).toBe(1);
+  });
+});
