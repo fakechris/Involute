@@ -26,12 +26,13 @@ services:
     command:
       - >
         set -e;
-        pnpm --filter @lumenopen/involute-server exec prisma migrate deploy;
+        cd /app/packages/server;
+        pnpm exec prisma migrate deploy;
         if [ "${SEED_DATABASE:-false}" = "true" ]; then
-          pnpm --filter @lumenopen/involute-server exec prisma db seed;
+          pnpm exec prisma db seed;
         fi;
         if [ -n "${ADMIN_EMAIL_ALLOWLIST:-}" ]; then
-          pnpm --filter @lumenopen/involute-server exec tsx prisma/bootstrap-admin.ts;
+          pnpm exec tsx prisma/bootstrap-admin.ts;
         fi
     environment:
       ADMIN_EMAIL_ALLOWLIST: ${ADMIN_EMAIL_ALLOWLIST:-}
@@ -66,6 +67,9 @@ services:
       INVOLUTE_SECRET_KEY: ${INVOLUTE_SECRET_KEY:-}
       INVOLUTE_WEBHOOK_URL: ${INVOLUTE_WEBHOOK_URL:-}
       INVOLUTE_WEBHOOK_SECRET: ${INVOLUTE_WEBHOOK_SECRET:-}
+      SLACK_CLIENT_ID: ${SLACK_CLIENT_ID:-}
+      SLACK_CLIENT_SECRET: ${SLACK_CLIENT_SECRET:-}
+      SLACK_SIGNING_SECRET: ${SLACK_SIGNING_SECRET:-}
       VIEWER_ASSERTION_SECRET: ${VIEWER_ASSERTION_SECRET:?Set VIEWER_ASSERTION_SECRET in .env.production}
     healthcheck:
       test:
