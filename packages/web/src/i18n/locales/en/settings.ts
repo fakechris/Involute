@@ -16,6 +16,7 @@ export const settings = {
   'settings.tab.extensions': 'Browser extensions',
   'settings.tab.github': 'GitHub',
   'settings.tab.gitlab': 'GitLab',
+  'settings.tab.slack': 'Slack',
   'settings.tab.members': 'Members',
   'settings.tab.teams': 'Teams',
   'settings.tab.security': 'Security',

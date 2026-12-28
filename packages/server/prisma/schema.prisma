@@ -192,6 +192,8 @@ model Team {
   githubConnections GitHubConnection[]
   /// GitLab instances this team connects to (INV-3494).
   gitlabConnections GitLabConnection[]
+  /// Slack channels routed to this team (INV-3838).
+  slackChannelRoutes SlackChannelRoute[]
   workDeletions   WorkDeletion[]
   importBatches   ImportBatch[]
 
@@ -315,6 +317,8 @@ model User {
   scheduledWork     WorkSchedule[]   @relation("WorkScheduleAgent")
   schedulesCreated  WorkSchedule[]   @relation("WorkScheduleCreator")
   importBatches     ImportBatch[]    @relation("ImportBatchActor")
+  slackInstallations SlackInstallation[] @relation("SlackInstallationInstaller")
+  slackUserLinks     SlackUserLink[]     @relation("SlackUserLinks")
 }
 
 /// A link between a team and one node of an outside organisation.
@@ -549,6 +553,7 @@ model Issue {
   // A schedule that fires rounds of work on this item (INV-1582).
   schedule          WorkSchedule?
   identifierAliases IssueIdentifierAlias[]
+  slackThreadLinks  SlackThreadLink[]
 }
 
 /// Semantic search vector of a work item (INV-927): one per item and model,
@@ -1902,4 +1907,101 @@ model GitHubApp {
   createdById           String?  @db.Uuid
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
+}
+
+/// One connected Slack workspace (INV-3838). Keyed by slackTeamId so a single
+/// Involute deployment can connect multiple Slack workspaces. Bot tokens are
+/// sealed with INVOLUTE_SECRET_KEY (secret-box.ts).
+model SlackInstallation {
+  id                String    @id @default(uuid()) @db.Uuid
+  slackTeamId       String    @unique
+  slackTeamName     String
+  botUserId         String?
+  botTokenEncrypted String?
+  scopes            String[]  @default([])
+  /// ACTIVE | DISCONNECTED
+  status            String    @default("ACTIVE")
+  lastError         String?
+  installedById     String?   @db.Uuid
+  installedBy       User?     @relation("SlackInstallationInstaller", fields: [installedById], references: [id], onDelete: SetNull)
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  userLinks         SlackUserLink[]
+  channelRoutes     SlackChannelRoute[]
+  threadLinks       SlackThreadLink[]
+}
+
+/// Explicit personal link between one Slack workspace member and one Involute
+/// user (INV-3838). Separate from UserIdentity so disconnecting Slack never
+/// disrupts sign-in; never auto-matched by email or display name.
+model SlackUserLink {
+  id             String            @id @default(uuid()) @db.Uuid
+  installationId String            @db.Uuid
+  installation   SlackInstallation @relation(fields: [installationId], references: [id], onDelete: Cascade)
+  slackTeamId    String
+  slackUserId    String
+  userId         String            @db.Uuid
+  user           User              @relation("SlackUserLinks", fields: [userId], references: [id], onDelete: Cascade)
+  dmChannelId    String?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  @@unique([slackTeamId, slackUserId])
+  @@unique([installationId, userId])
+  @@index([userId])
+}
+
+/// Outbound notification route from an Involute team (and optional project) to
+/// a Slack channel (INV-3838). Private teams require explicit opt-in via
+/// allowPrivateSummary.
+model SlackChannelRoute {
+  id                  String            @id @default(uuid()) @db.Uuid
+  installationId      String            @db.Uuid
+  installation        SlackInstallation @relation(fields: [installationId], references: [id], onDelete: Cascade)
+  teamId              String            @db.Uuid
+  team                Team              @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  projectId           String?           @db.Uuid
+  channelId           String
+  channelName         String
+  eventTypes          String[]          @default([])
+  filterQuery         String?
+  allowPrivateSummary Boolean           @default(false)
+  enabled             Boolean           @default(true)
+  createdById         String?           @db.Uuid
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
+
+  @@unique([installationId, channelId, teamId])
+  @@index([teamId])
+}
+
+/// Bidirectional link between a Slack thread and an Involute work item (INV-3838).
+model SlackThreadLink {
+  id             String            @id @default(uuid()) @db.Uuid
+  installationId String            @db.Uuid
+  installation   SlackInstallation @relation(fields: [installationId], references: [id], onDelete: Cascade)
+  channelId      String
+  threadTs       String
+  issueId        String            @db.Uuid
+  issue          Issue             @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  syncComments   Boolean           @default(true)
+  createdById    String?           @db.Uuid
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  @@unique([installationId, channelId, threadTs])
+  @@index([issueId])
+}
+
+/// Inbound Slack event deduplication ledger (INV-3838) so Slack retries after
+/// transient timeouts never create duplicate work or comments.
+model SlackInboundEvent {
+  id          String   @id @default(uuid()) @db.Uuid
+  eventId     String   @unique
+  slackTeamId String
+  eventType   String
+  receivedAt  DateTime @default(now())
+
+  @@index([slackTeamId])
 }

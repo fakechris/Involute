@@ -80,6 +80,7 @@ import {
 import { markConnectionBroken } from './github-connections.js';
 import { githubWebhookSecret, instanceAppTokenSource, loadInstanceApp, onGitHubConfigured as onGitHubAppConfigured } from './github-app.js';
 import { handleGitHubAppRoute } from './github-app-routes.js';
+import { handleSlackApiRoute, handleSlackAuthRoute } from './slack/routes.js';
 import { resolveGitHubToken } from './github-credentials.js';
 
 loadServerEnvironment();
@@ -483,6 +484,63 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
       semanticIndex,
       viewerAssertionSecret,
     };
+
+    if (request.method === 'GET' && pathname.startsWith('/auth/slack/')) {
+      handleSlackAuthRoute(
+        {
+          prisma,
+          appOrigin: options.appOrigin ?? environment.appOrigin,
+          allowAdminFallback: mcpAuth.allowAdminFallback ?? false,
+          authToken: mcpAuth.authToken,
+          viewerAssertionSecret: mcpAuth.viewerAssertionSecret ?? null,
+        },
+        request,
+        response,
+      )
+        .then((handled) => {
+          if (!handled && !response.headersSent) {
+            response.statusCode = 404;
+            response.end();
+          }
+        })
+        .catch((error: unknown) => {
+          console.error('[slack] OAuth callback failed:', error);
+          if (!response.headersSent) {
+            response.statusCode = 500;
+            response.end('Internal server error');
+          }
+        });
+      return;
+    }
+
+    if (request.method === 'POST' && pathname.startsWith('/api/slack/')) {
+      handleSlackApiRoute(
+        {
+          prisma,
+          appOrigin: options.appOrigin ?? environment.appOrigin,
+          allowAdminFallback: mcpAuth.allowAdminFallback ?? false,
+          authToken: mcpAuth.authToken,
+          viewerAssertionSecret: mcpAuth.viewerAssertionSecret ?? null,
+        },
+        request,
+        response,
+      )
+        .then((handled) => {
+          if (!handled && !response.headersSent) {
+            response.statusCode = 404;
+            response.end();
+          }
+        })
+        .catch((error: unknown) => {
+          console.error('[slack] API request failed:', error);
+          if (!response.headersSent) {
+            response.statusCode = 500;
+            response.setHeader('content-type', 'application/json; charset=utf-8');
+            response.end(JSON.stringify({ error: 'Internal server error' }));
+          }
+        });
+      return;
+    }
 
     if (request.method === 'GET' && pathname.startsWith('/auth/github-app/')) {
       handleGitHubAppRoute(

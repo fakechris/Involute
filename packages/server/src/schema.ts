@@ -253,6 +253,17 @@ import { attachmentBatcher } from './attachment-batcher.js';
 import { reviewDeliveryBatcher } from './review-delivery.js';
 import { pullRequestBatcher } from './pull-requests.js';
 import { hasSecretKey } from './secret-box.js';
+import {
+  confirmSlackUserLink,
+  disconnectSlackInstallation,
+  getSlackEnvConfig,
+  inspectSlackLinkToken,
+  loadSlackSetup,
+  removeSlackChannelRoute,
+  removeSlackUserLink,
+  startSlackInstall,
+  upsertSlackChannelRoute,
+} from './slack/service.js';
 
 const WORK_SCHEDULE_HUMAN_MESSAGE = 'Only a person sets, pauses or removes a schedule; the agent runs its rounds (INV-1582).';
 import { uncommitWork } from './work-uncommit.js';
@@ -540,6 +551,10 @@ const typeDefs = /* GraphQL */ `
     githubSetup: GitHubSetup!
     """How teams connect GitLab instances (INV-3494)."""
     gitlabSetup: GitLabSetup!
+    """Multi-workspace Slack integration setup, routes, and personal links (INV-3838)."""
+    slackSetup: SlackSetup!
+    """Inspect a signed Slack personal link token before confirming (INV-3838)."""
+    slackLinkPreview(token: String!): SlackLinkPreview!
     "The repositories a team connection can read, live from GitHub (INV-1677)."
     githubConnectionRepositories(connectionId: String!): [GitHubRepository!]!
     users: UserConnection!
@@ -678,6 +693,12 @@ const typeDefs = /* GraphQL */ `
     githubConnectionRemove(id: String!): GitHubConnectionRemovePayload!
     gitlabConnectionConnect(input: GitLabConnectionConnectInput!): GitLabConnectionPayload!
     gitlabConnectionRemove(id: String!): GitLabConnectionRemovePayload!
+    slackInstallStart: SlackInstallStartPayload!
+    slackInstallationDisconnect(id: String!): SlackInstallationPayload!
+    slackChannelRouteUpsert(input: SlackChannelRouteInput!): SlackChannelRoutePayload!
+    slackChannelRouteRemove(id: String!): SlackDeletePayload!
+    slackUserLinkConfirm(token: String!): SlackUserLinkPayload!
+    slackUserLinkRemove(id: String!): SlackDeletePayload!
     "Create or change a field definition (INV-1503): Admin for the workspace, team Owner for a team or project. A new version; values stay."
     fieldDefinitionSet(input: FieldDefinitionSetInput!): FieldDefinitionPayload!
     "Deactivate a field definition (INV-1503); values stay on items and return on reactivation."
@@ -3480,6 +3501,115 @@ const typeDefs = /* GraphQL */ `
   }
 
   "How this deployment connects to GitLab instances, self-hosted or gitlab.com (INV-3494)."
+  type SlackSetup {
+    configured: Boolean!
+    secretKeyConfigured: Boolean!
+    canInstallWorkspace: Boolean!
+    eventsUrl: String!
+    interactionsUrl: String!
+    commandsUrl: String!
+    callbackUrl: String!
+    installations: [SlackInstallationInfo!]!
+    routes: [SlackChannelRouteInfo!]!
+    myLinks: [SlackUserLinkInfo!]!
+    manageableTeams: [SlackTeamRef!]!
+  }
+
+  type SlackTeamRef {
+    id: String!
+    key: String!
+    name: String!
+    visibility: TeamVisibility!
+  }
+
+  type SlackInstallationInfo {
+    id: String!
+    slackTeamId: String!
+    slackTeamName: String!
+    botUserId: String
+    scopes: [String!]!
+    status: String!
+    lastError: String
+    routeCount: Int!
+    userLinkCount: Int!
+    createdAt: DateTime!
+    updatedAt: DateTime!
+  }
+
+  type SlackChannelRouteInfo {
+    id: String!
+    installationId: String!
+    slackTeamName: String!
+    teamId: String!
+    teamKey: String!
+    teamName: String!
+    teamVisibility: TeamVisibility!
+    projectId: String
+    channelId: String!
+    channelName: String!
+    eventTypes: [String!]!
+    filterQuery: String
+    allowPrivateSummary: Boolean!
+    enabled: Boolean!
+  }
+
+  type SlackUserLinkInfo {
+    id: String!
+    installationId: String!
+    slackTeamId: String!
+    slackTeamName: String!
+    slackUserId: String!
+    createdAt: DateTime!
+  }
+
+  type SlackLinkPreview {
+    slackTeamId: String!
+    slackTeamName: String!
+    slackUserId: String!
+  }
+
+  input SlackChannelRouteInput {
+    installationId: String!
+    teamId: String!
+    projectId: String
+    channelId: String!
+    channelName: String!
+    eventTypes: [String!]!
+    filterQuery: String
+    allowPrivateSummary: Boolean
+    enabled: Boolean
+  }
+
+  type SlackInstallStartPayload {
+    success: Boolean!
+    message: String
+    url: String
+  }
+
+  type SlackInstallationPayload {
+    success: Boolean!
+    message: String
+    installation: SlackInstallationInfo
+  }
+
+  type SlackChannelRoutePayload {
+    success: Boolean!
+    message: String
+    route: SlackChannelRouteInfo
+  }
+
+  type SlackUserLinkPayload {
+    success: Boolean!
+    message: String
+    link: SlackUserLinkInfo
+  }
+
+  type SlackDeletePayload {
+    success: Boolean!
+    message: String
+    removed: Boolean!
+  }
+
   type GitLabSetup {
     secretKeyConfigured: Boolean!
     "Where GitLab projects send their webhooks."
@@ -4208,6 +4338,55 @@ const resolvers = {
         viewerCanCreateApp: !app && context.viewer.globalRole === 'ADMIN' && context.viewer.actorKind === 'HUMAN',
         teams: await githubTeamsFor(context),
       };
+    },
+    slackSetup: async (_parent: unknown, _args: unknown, context: GraphQLContext) => {
+      const appOrigin = await resolveEffectiveOrigin(context.prisma);
+      const setup = await loadSlackSetup(context.prisma, context, { ...getSlackEnvConfig(), appOrigin });
+      return {
+        ...setup,
+        installations: setup.installations.map((inst) => ({
+          id: inst.id,
+          slackTeamId: inst.slackTeamId,
+          slackTeamName: inst.slackTeamName,
+          botUserId: inst.botUserId,
+          scopes: inst.scopes,
+          status: inst.status,
+          lastError: inst.lastError,
+          routeCount: inst._count.channelRoutes,
+          userLinkCount: inst._count.userLinks,
+          createdAt: inst.createdAt,
+          updatedAt: inst.updatedAt,
+        })),
+        routes: setup.routes.map((route) => ({
+          id: route.id,
+          installationId: route.installationId,
+          slackTeamName: route.installation.slackTeamName,
+          teamId: route.teamId,
+          teamKey: route.team.key,
+          teamName: route.team.name,
+          teamVisibility: route.team.visibility,
+          projectId: route.projectId,
+          channelId: route.channelId,
+          channelName: route.channelName,
+          eventTypes: route.eventTypes,
+          filterQuery: route.filterQuery,
+          allowPrivateSummary: route.allowPrivateSummary,
+          enabled: route.enabled,
+        })),
+        myLinks: setup.myLinks.map((link) => ({
+          id: link.id,
+          installationId: link.installationId,
+          slackTeamId: link.slackTeamId,
+          slackTeamName: link.installation.slackTeamName,
+          slackUserId: link.slackUserId,
+          createdAt: link.createdAt,
+        })),
+      };
+    },
+    slackLinkPreview: async (_parent: unknown, args: { token: string }, context: GraphQLContext) => {
+      if (!context.viewer) throw createValidationError('Sign in to Involute to link your Slack account.');
+      const appOrigin = await resolveEffectiveOrigin(context.prisma);
+      return inspectSlackLinkToken(context.prisma, args.token, { ...getSlackEnvConfig(), appOrigin });
     },
     gitlabSetup: async (_parent: unknown, _args: unknown, context: GraphQLContext) => {
       if (!context.viewer) throw createValidationError('Sign in to see how this deployment connects to GitLab.');
@@ -6636,6 +6815,107 @@ const resolvers = {
         await assertCanManageTeam(context.prisma, context, connection.teamId);
         await context.prisma.gitHubConnection.delete({ where: { id: connection.id } });
         return { success: true as const, removed: true };
+      }, { success: false as const, removed: false }),
+    slackInstallStart: async (_parent: unknown, _args: unknown, context: GraphQLContext) =>
+      runMutationWithReason(async () => {
+        const appOrigin = await resolveEffectiveOrigin(context.prisma);
+        const { url } = startSlackInstall(context, { ...getSlackEnvConfig(), appOrigin });
+        return { success: true as const, url };
+      }, { success: false as const, url: null }),
+    slackInstallationDisconnect: async (_parent: unknown, args: { id: string }, context: GraphQLContext) =>
+      runMutationWithReason(async () => {
+        const inst = await disconnectSlackInstallation(context.prisma, context, args.id);
+        return {
+          success: true as const,
+          installation: {
+            id: inst.id,
+            slackTeamId: inst.slackTeamId,
+            slackTeamName: inst.slackTeamName,
+            botUserId: inst.botUserId,
+            scopes: inst.scopes,
+            status: inst.status,
+            lastError: inst.lastError,
+            routeCount: 0,
+            userLinkCount: 0,
+            createdAt: inst.createdAt,
+            updatedAt: inst.updatedAt,
+          },
+        };
+      }, { success: false as const, installation: null }),
+    slackChannelRouteUpsert: async (
+      _parent: unknown,
+      args: {
+        input: {
+          installationId: string;
+          teamId: string;
+          projectId?: string | null;
+          channelId: string;
+          channelName: string;
+          eventTypes: string[];
+          filterQuery?: string | null;
+          allowPrivateSummary?: boolean | null;
+          enabled?: boolean | null;
+        };
+      },
+      context: GraphQLContext,
+    ) =>
+      runMutationWithReason(async () => {
+        const route = await upsertSlackChannelRoute(context.prisma, context, {
+          installationId: args.input.installationId,
+          teamId: args.input.teamId,
+          projectId: args.input.projectId,
+          channelId: args.input.channelId,
+          channelName: args.input.channelName,
+          eventTypes: args.input.eventTypes,
+          filterQuery: args.input.filterQuery,
+          allowPrivateSummary: args.input.allowPrivateSummary ?? false,
+          enabled: args.input.enabled ?? true,
+        });
+        return {
+          success: true as const,
+          route: {
+            id: route.id,
+            installationId: route.installationId,
+            slackTeamName: route.installation.slackTeamName,
+            teamId: route.teamId,
+            teamKey: route.team.key,
+            teamName: route.team.name,
+            teamVisibility: route.team.visibility,
+            projectId: route.projectId,
+            channelId: route.channelId,
+            channelName: route.channelName,
+            eventTypes: route.eventTypes,
+            filterQuery: route.filterQuery,
+            allowPrivateSummary: route.allowPrivateSummary,
+            enabled: route.enabled,
+          },
+        };
+      }, { success: false as const, route: null }),
+    slackChannelRouteRemove: async (_parent: unknown, args: { id: string }, context: GraphQLContext) =>
+      runMutationWithReason(async () => {
+        const removed = await removeSlackChannelRoute(context.prisma, context, args.id);
+        return { success: true as const, removed };
+      }, { success: false as const, removed: false }),
+    slackUserLinkConfirm: async (_parent: unknown, args: { token: string }, context: GraphQLContext) =>
+      runMutationWithReason(async () => {
+        const appOrigin = await resolveEffectiveOrigin(context.prisma);
+        const link = await confirmSlackUserLink(context.prisma, context, args.token, { ...getSlackEnvConfig(), appOrigin });
+        return {
+          success: true as const,
+          link: {
+            id: link.id,
+            installationId: link.installationId,
+            slackTeamId: link.slackTeamId,
+            slackTeamName: link.installation.slackTeamName,
+            slackUserId: link.slackUserId,
+            createdAt: link.createdAt,
+          },
+        };
+      }, { success: false as const, link: null }),
+    slackUserLinkRemove: async (_parent: unknown, args: { id: string }, context: GraphQLContext) =>
+      runMutationWithReason(async () => {
+        const removed = await removeSlackUserLink(context.prisma, context, args.id);
+        return { success: true as const, removed };
       }, { success: false as const, removed: false }),
     gitlabConnectionConnect: async (_parent: unknown, args: { input: { teamId: string; baseUrl: string; token: string } }, context: GraphQLContext) =>
       runMutationWithReason(async () => {
