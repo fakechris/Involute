@@ -130,6 +130,17 @@ describe('the project work sits under', () => {
     expect((await place(deep.id)).repository).toBeNull();
   });
 
+  it('moves work from another code host into a project saved before hosts were recorded', async () => {
+    const actor = writeActorFromViewer(human, 'test');
+    const hosted = await createIssue(prisma, { teamId: team.id, commitmentStatus: 'COMMITTED', acceptance: 'a', title: 'Warehouse', kind: 'PROJECT', repository: 'group/warehouse', repositoryProvider: 'gitlab', repositoryHost: 'gitlab.example.test' }, actor);
+    const issue = await createIssue(prisma, { teamId: team.id, commitmentStatus: 'COMMITTED', acceptance: 'a', title: 'Scan shelves', parentId: hosted.id, repository: 'group/warehouse', repositoryProvider: 'gitlab', repositoryHost: 'gitlab.example.test' }, actor);
+    await prisma.issue.update({ where: { id: bound.id }, data: { repositoryProvider: null, repositoryHost: null } });
+
+    expect(await move(issue.id, { parentId: bound.identifier, repository: 'acme/shop', cascadeRepository: true })).toEqual({ success: true, message: null });
+    expect(await prisma.issue.findUniqueOrThrow({ where: { id: issue.id }, select: { parentId: true, repository: true, repositoryProvider: true, repositoryHost: true } }))
+      .toEqual({ parentId: bound.id, repository: 'acme/shop', repositoryProvider: 'github', repositoryHost: 'github.com' });
+  });
+
   it('says so when the place to move to is not there', async () => {
     const answer = await move(deep.id, { parentId: 'INV-99999' });
     expect(answer.success).toBe(false);

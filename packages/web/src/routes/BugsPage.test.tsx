@@ -1,4 +1,5 @@
 import { useQuery } from '@apollo/client/react';
+import { BUGS_PAGE_QUERY } from '../board/queries';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -178,6 +179,11 @@ function LocationState() {
 }
 
 describe('BugsPage', () => {
+  it('asks for the project of each bug, which the project filter reads', () => {
+    const source = BUGS_PAGE_QUERY.loc?.source.body ?? '';
+    expect(source.slice(source.indexOf('issues('), source.indexOf('pageInfo'))).toContain('workProject');
+  });
+
   it('renders the regression rate and delivery distributions (INV-752)', () => {
     render(<MemoryRouter><BugsPage /></MemoryRouter>);
     expect(screen.getByLabelText('Triage and SLA')).toHaveTextContent('25%Regression rate: 1 of 4 items Done in the last 30 days');

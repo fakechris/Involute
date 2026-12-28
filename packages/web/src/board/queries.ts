@@ -1182,6 +1182,7 @@ export const BUGS_PAGE_QUERY = gql`
         }
         priority
         severity
+        workProject { identifier title repository }
         repository
         repositoryProvider
         repositoryHost

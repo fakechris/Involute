@@ -1,4 +1,5 @@
 import { reserveWorkIdempotency, hashIdempotencyRequest, completeWorkIdempotency } from './idempotency.js';
+import { DEFAULT_GITHUB_HOST } from '@lumenopen/involute-shared';
 import { resolveRepositoryFields } from './repository-identity.js';
 import { allocateNextIssueIdentifier } from './identifier-alias.js';
 import { assertProjectNotFrozen } from './project-freeze.js';
@@ -349,7 +350,10 @@ export async function updateIssue(
       // Moving into another project's repository keeps that project's code host,
       // so a self-hosted one is not taken for github.com.
       if (nextParent.repository && input.repository === nextParent.repository && !input.repositoryProvider && !input.repositoryHost) {
-        input = { ...input, repositoryProvider: nextParent.repositoryProvider, repositoryHost: nextParent.repositoryHost };
+        // A project saved before code hosts were recorded has none: it is on github.com,
+        // and saying so keeps the moved work from holding on to its old host.
+        const provider = nextParent.repositoryProvider ?? 'github';
+        input = { ...input, repositoryProvider: provider, repositoryHost: nextParent.repositoryHost ?? (provider === 'github' ? DEFAULT_GITHUB_HOST : null) };
       }
     }
     const existingIssue = await transaction.issue.findUnique({

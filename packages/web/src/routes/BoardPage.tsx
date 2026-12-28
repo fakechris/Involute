@@ -2340,6 +2340,13 @@ export function BoardPage() {
         const change = fieldChange(issue, input, returnedIssue.revision, fieldNames);
         if (change) recordFieldGesture([change]);
       }
+      if ('parentId' in input) {
+        // The work under it moved along, on the server: read it again, then let go of
+        // the older copies this session holds of it.
+        void Promise.resolve(refetch()).then(() => setIssueOverrides((current) =>
+          Object.fromEntries(Object.entries(current).filter(([id]) => id === issue.id || inFlightUpdatesRef.current.has(id))),
+        )).catch(() => undefined);
+      }
       return merged;
     } catch (mutationIssue) {
       setIssueOverrides((currentOverrides) =>
