@@ -22,7 +22,8 @@ import { FilterChip, FilterMenu, FilterSearch, SavedViewControl, SortControl } f
 import { PageBody, PageToolbar } from '../components/layout';
 import { ProjectBadge } from '../components/ProjectBadge';
 import { BulkActionBar, EmptyState, LoadingState } from '../components/status';
-import { WorkFilterBar, useWorkFilters } from '../components/WorkFilterBar';
+import { WorkFilterBar, type useWorkFilters } from '../components/WorkFilterBar';
+import type { WorkFilters } from '../work/work-filters';
 import { Btn } from '../components/Primitives';
 import { newViewId } from '../lib/view-id';
 import { Checkbox, Select } from '../components/controls';
@@ -42,6 +43,12 @@ interface BacklogPageProps {
   onVisibleIssuesChange: (issues: IssueSummary[]) => void;
   /** The Board's project combobox, shown in the toolbar's `projects` slot. */
   projectFilter?: ReactNode | undefined;
+  /** The project the list is on; a saved view records it. */
+  projectKey?: string | null | undefined;
+  /** Type, kind, priority, owner and text, shared with the Board through the address. */
+  workFilterState: ReturnType<typeof useWorkFilters>;
+  /** Puts a saved view's project and shared filters on. */
+  onApplyScope: (scope: { workFilters: WorkFilters; projectKey?: string | null | undefined }) => void;
   /** Notices from the Board (partial load, save errors), under the toolbar. */
   notices?: ReactNode | undefined;
   /** The Board's first page is still loading. */
@@ -61,6 +68,9 @@ export function BacklogPage({
   setSelectedIds,
   onVisibleIssuesChange,
   projectFilter,
+  projectKey = null,
+  workFilterState,
+  onApplyScope,
   notices,
   loading = false,
   onBulkStateChange,
@@ -69,7 +79,6 @@ export function BacklogPage({
   const t = useT();
   const [targetStateId, setTargetStateId] = useState('');
   const [saving, setSaving] = useState(false);
-  const workFilterState = useWorkFilters();
   const teamKey = selectedTeam?.key ?? null;
   const [viewState, setViewState] = useState<BacklogViewState>(() => readStoredBacklogViewState(teamKey));
   const [savedViews, setSavedViews] = useState<SavedBacklogView[]>(() => readSavedBacklogViews(teamKey));
@@ -113,6 +122,7 @@ export function BacklogPage({
       }
 
       setViewState(detail.state);
+      onApplyScope(detail.state);
       setActiveSavedViewId(detail.viewId ?? '');
     }
 
@@ -121,7 +131,7 @@ export function BacklogPage({
     return () => {
       window.removeEventListener(APPLY_BACKLOG_VIEW_EVENT, handleApplyBacklogView as EventListener);
     };
-  }, []);
+  }, [onApplyScope]);
 
   useEffect(() => {
     writeStoredBacklogViewState(teamKey, viewState);
@@ -186,6 +196,7 @@ export function BacklogPage({
 
   function resetViewState() {
     setViewState(getDefaultBacklogViewState());
+    workFilterState.clearFilters();
     setActiveSavedViewId('');
   }
 
@@ -204,7 +215,7 @@ export function BacklogPage({
     const nextView: SavedBacklogView = {
       id: createSavedViewId(),
       name: trimmedName,
-      state: viewState,
+      state: { ...viewState, projectKey, workFilters: workFilterState.filters },
     };
     const nextSavedViews = [nextView, ...savedViews].slice(0, 12);
     setSavedViews(nextSavedViews);
@@ -224,6 +235,7 @@ export function BacklogPage({
 
     if (nextView) {
       setViewState(nextView.state);
+      onApplyScope(nextView.state);
     }
   }
 
@@ -269,7 +281,13 @@ export function BacklogPage({
           </button>
         )}
       />
-      <WorkFilterBar {...workFilterState} />
+      <WorkFilterBar
+        {...workFilterState}
+        setFilter={(key, value) => {
+          workFilterState.setFilter(key, value);
+          setActiveSavedViewId('');
+        }}
+      />
       {onSupersededFilter ? <Btn variant="subtle" size="sm" onClick={onSupersededFilter}>{t('board.page.supersededOpen')}</Btn> : null}
       <FilterMenu
         label={t('board.page.states')}

@@ -2,6 +2,7 @@ import type { BoardGroupBy, BoardIssueGroup, FieldDefinitionSummary, IssueSummar
 import { priorityLabel, stateLabel, t } from '../i18n';
 import { readLocalStorageValue } from '../lib/storage';
 import { newViewId } from '../lib/view-id';
+import { NO_WORK_FILTERS, normalizeWorkFilters, type WorkFilters } from '../work/work-filters';
 import { readPendingSavedViews, savedViewsStorageKey, writePendingSavedViews } from '../lib/saved-views-account';
 
 export type BoardSortField = 'identifier' | 'title' | 'updatedAt' | 'createdAt' | 'priority';
@@ -18,6 +19,8 @@ export interface BoardViewState {
   stateIds: string[];
   viewMode: BoardViewMode;
   projectKey?: string | null;
+  /** Type, kind, priority, owner and text. While the board is open they live in the address; a saved view records them. */
+  workFilters: WorkFilters;
 }
 
 export interface SavedBoardView {
@@ -49,6 +52,7 @@ const DEFAULT_BOARD_VIEW_STATE: BoardViewState = {
   stateIds: [],
   viewMode: 'board',
   projectKey: null,
+  workFilters: NO_WORK_FILTERS,
 };
 
 export const APPLY_BOARD_VIEW_EVENT = 'involute:apply-board-view';
@@ -113,6 +117,7 @@ function normalizeBoardViewState(value: unknown): BoardViewState {
     projectKey: typeof candidate.projectKey === 'string' && candidate.projectKey.trim()
       ? candidate.projectKey.trim()
       : null,
+    workFilters: normalizeWorkFilters(candidate.workFilters),
   };
 }
 

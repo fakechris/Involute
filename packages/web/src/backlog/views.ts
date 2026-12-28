@@ -1,5 +1,6 @@
 import type { IssueSummary, TeamSummary, UserSummary } from '../board/types';
 import { readLocalStorageValue } from '../lib/storage';
+import { NO_WORK_FILTERS, normalizeWorkFilters, type WorkFilters } from '../work/work-filters';
 import { readPendingSavedViews, savedViewsStorageKey, writePendingSavedViews } from '../lib/saved-views-account';
 
 export type BacklogSortField =
@@ -18,6 +19,10 @@ export interface BacklogViewState {
   sortDirection: BacklogSortDirection;
   sortField: BacklogSortField;
   stateIds: string[];
+  /** Type, kind, priority, owner and text. While the backlog is open they live in the address; a saved view records them. */
+  workFilters: WorkFilters;
+  /** The project the view was saved on; null for all projects, absent for a view saved before this was recorded. */
+  projectKey?: string | null;
 }
 
 export interface SavedBacklogView {
@@ -46,6 +51,7 @@ const DEFAULT_BACKLOG_VIEW_STATE: BacklogViewState = {
   sortDirection: 'asc',
   sortField: 'identifier',
   stateIds: [],
+  workFilters: NO_WORK_FILTERS,
 };
 
 export const APPLY_BACKLOG_VIEW_EVENT = 'involute:apply-backlog-view';
@@ -99,6 +105,8 @@ function normalizeBacklogViewState(value: unknown): BacklogViewState {
     stateIds: Array.isArray(candidate.stateIds)
       ? candidate.stateIds.filter((entry): entry is string => typeof entry === 'string')
       : [],
+    workFilters: normalizeWorkFilters(candidate.workFilters),
+    ...(candidate.projectKey === null || typeof candidate.projectKey === 'string' ? { projectKey: candidate.projectKey } : {}),
   };
 }
 

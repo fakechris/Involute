@@ -1,40 +1,15 @@
 import { useSearchParams } from 'react-router-dom';
 import type { WorkKind } from '../work/types';
 import { kindLabel, priorityLabel, useT, workTypeLabel } from '../i18n';
+import { NO_WORK_FILTERS, readWorkFilters, WORK_FILTER_KEYS, WORK_FILTER_TYPES, writeWorkFilters, type WorkFilters } from '../work/work-filters';
 import { Select, TextInput } from './controls';
 
-/**
- * The filters a person reaches for when deciding a batch (INV-1077): type,
- * kind, priority, owner and text. Shared by /in-review and /candidates, kept
- * in the URL so a filtered list can be shared, and compiled to IQL so the
- * server does the filtering (pagination and "Select all" stay honest).
- */
-export interface WorkFilters {
-  type: '' | 'bug' | 'feature' | 'improvement' | 'research' | 'untyped';
-  kind: '' | 'ISSUE' | 'MILESTONE' | 'EPIC' | 'DECISION' | 'PROJECT';
-  priority: '' | '1' | '2' | '3' | '4' | '0';
-  owner: '' | 'me' | 'none';
-  q: string;
-}
+export { normalizeWorkFilters, readWorkFilters, WORK_FILTER_KEYS, type WorkFilters } from '../work/work-filters';
 
-export const WORK_FILTER_KEYS = ['type', 'kind', 'priority', 'owner', 'q'] as const;
 const KEYS = WORK_FILTER_KEYS;
-const TYPES = ['bug', 'feature', 'improvement', 'research'];
+const TYPES = WORK_FILTER_TYPES;
 
-export function readWorkFilters(params: URLSearchParams): WorkFilters {
-  const pick = <T extends string>(key: string, allowed: readonly string[]): T => {
-    const value = (params.get(key) ?? '').trim();
-    return (allowed.includes(value) ? value : '') as T;
-  };
-  return {
-    type: pick('type', [...TYPES, 'untyped']),
-    kind: pick('kind', ['ISSUE', 'MILESTONE', 'EPIC', 'DECISION', 'PROJECT']),
-    priority: pick('priority', ['0', '1', '2', '3', '4']),
-    owner: pick('owner', ['me', 'none']),
-    q: (params.get('q') ?? '').trim(),
-  };
-}
-
+/** The shared filters of /in-review, /candidates, the board and the backlog, compiled to IQL so the server filters. */
 export function hasWorkFilters(filters: WorkFilters): boolean {
   return KEYS.some((key) => filters[key] !== '');
 }
@@ -71,7 +46,7 @@ export function useWorkFilters(onChange?: () => void) {
   function clearFilters() {
     setParams((previous) => {
       const next = new URLSearchParams(previous);
-      for (const key of KEYS) next.delete(key);
+      writeWorkFilters(next, NO_WORK_FILTERS);
       return next;
     });
     onChange?.();

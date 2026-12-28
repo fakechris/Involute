@@ -2,6 +2,7 @@ import type { ApolloClient } from '@apollo/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { readSavedBoardViews, writeSavedBoardViews, type BoardViewState } from '../board/views';
+import { NO_WORK_FILTERS } from '../work/work-filters';
 import { SAVED_VIEW_DELETE_MUTATION, SAVED_VIEW_UPSERT_MUTATION } from '../work/queries';
 import { setSavedViewsAccount, takeUnsyncedSavedViews } from './saved-views-account';
 import { SAVED_VIEWS_MIGRATED_KEY, startSavedViewsSync } from './saved-views-sync';
@@ -9,7 +10,7 @@ import { isViewUuid } from './view-id';
 
 type ServerView = { id: string; ownerId: string; name: string; kind: string; visibility: 'PRIVATE' | 'TEAM'; stateJson: string };
 
-const BOARD_STATE: BoardViewState = { assigneeIds: [], groupBy: 'status', labelIds: [], query: '', sortDirection: 'desc', sortField: 'updatedAt', stateIds: [], viewMode: 'board', projectKey: null };
+const BOARD_STATE: BoardViewState = { assigneeIds: [], groupBy: 'status', labelIds: [], query: '', sortDirection: 'desc', sortField: 'updatedAt', stateIds: [], viewMode: 'board', projectKey: null, workFilters: NO_WORK_FILTERS };
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const serverView = (id: string, name: string): ServerView => ({ id, ownerId: 'user-a', name, kind: 'board', visibility: 'PRIVATE', stateJson: JSON.stringify(BOARD_STATE) });
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));

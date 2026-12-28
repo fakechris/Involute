@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { setSavedViewsAccount } from '../lib/saved-views-account';
@@ -31,7 +31,11 @@ describe('ViewsPage saved views (INV-1005)', () => {
   });
   afterEach(() => { cleanup(); setSavedViewsAccount(null); mutations.forEach((fn) => fn.mockClear()); });
 
-  const renderPage = () => render(<MemoryRouter><ViewsPage /></MemoryRouter>);
+  function Address() {
+    const location = useLocation();
+    return <output aria-label="Address">{location.pathname + location.search}</output>;
+  }
+  const renderPage = () => render(<MemoryRouter><ViewsPage /><Address /></MemoryRouter>);
 
   it('shares a private view with the team through savedViewUpsert', async () => {
     renderPage();
@@ -61,7 +65,7 @@ describe('ViewsPage saved views (INV-1005)', () => {
   });
 
   it('carries a Backlog view\'s filters into the Backlog it opens (INV-1941)', () => {
-    const state = { assigneeIds: [], labelIds: [], query: 'state:ready', sortDirection: 'desc', sortField: 'updatedAt', stateIds: [] };
+    const state = { assigneeIds: [], labelIds: [], query: 'state:ready', sortDirection: 'desc', sortField: 'updatedAt', stateIds: [], workFilters: { type: 'bug', kind: '', priority: '1', owner: '', q: '' }, projectKey: 'OPS-3' };
     window.localStorage.setItem('involute.backlog.savedViews.user-1.INV', JSON.stringify([
       { id: '22222222-2222-4222-8222-222222222222', name: 'Ready backlog', state, visibility: 'PRIVATE' },
     ]));
@@ -70,6 +74,8 @@ describe('ViewsPage saved views (INV-1005)', () => {
     fireEvent.click(within(card).getByRole('button', { name: /Ready backlog/ }));
     // The Backlog is not mounted yet, so an apply event would be lost: it reads storage on entry.
     expect(JSON.parse(window.localStorage.getItem('involute.backlog.viewState.INV') ?? 'null')).toEqual(state);
+    // Type, kind, priority, owner, text and the project live in the address.
+    expect(screen.getByLabelText('Address')).toHaveTextContent('/backlog?project=OPS-3&type=bug&priority=1');
   });
 });
 
