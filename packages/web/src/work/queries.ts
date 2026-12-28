@@ -210,6 +210,7 @@ export const GRAPH_PROJECTS_QUERY = gql`
       projectsWithoutRepository {
         identifier
         name
+        totalCount
       }
     }
   }
@@ -716,8 +717,8 @@ export const ISSUE_SNOOZE_MUTATION = gql`
 // in the candidate's repository, fetched per kind so a large project's issues
 // cannot crowd them out of one page.
 export const PLACEMENT_OPTIONS_QUERY = gql`
-  query PlacementOptions($repository: String!) {
-    projects: issues(first: 20, filter: { repository: { eq: $repository }, kind: PROJECT, commitmentStatus: COMMITTED }) {
+  query PlacementOptions($repository: String, $under: String) {
+    projects: issues(first: 20, filter: { repository: { eq: $repository }, under: $under, kind: PROJECT, commitmentStatus: COMMITTED }) {
       nodes {
         id
         identifier
@@ -725,7 +726,7 @@ export const PLACEMENT_OPTIONS_QUERY = gql`
         kind
       }
     }
-    milestones: issues(first: 200, filter: { repository: { eq: $repository }, kind: MILESTONE, commitmentStatus: COMMITTED }) {
+    milestones: issues(first: 200, filter: { repository: { eq: $repository }, under: $under, kind: MILESTONE, commitmentStatus: COMMITTED }) {
       nodes {
         id
         identifier
@@ -736,7 +737,7 @@ export const PLACEMENT_OPTIONS_QUERY = gql`
         }
       }
     }
-    epics: issues(first: 200, filter: { repository: { eq: $repository }, kind: EPIC, commitmentStatus: COMMITTED }) {
+    epics: issues(first: 200, filter: { repository: { eq: $repository }, under: $under, kind: EPIC, commitmentStatus: COMMITTED }) {
       nodes {
         id
         identifier

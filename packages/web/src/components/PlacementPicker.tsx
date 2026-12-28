@@ -61,9 +61,12 @@ export function PlacementPicker({
   const t = useT();
   const placeable = projects.filter((project) => project.identifier);
   const repository = value?.repository ?? '';
-  const { data, loading } = useQuery<PlacementOptionsQueryData, { repository: string }>(PLACEMENT_OPTIONS_QUERY, {
-    variables: { repository },
-    skip: !repository,
+  const project = findPlacementProject(placeable, value);
+  // A project without a repository (INV-1918) is asked for by the hierarchy instead.
+  const under = repository ? undefined : (value?.project ?? project?.identifier ?? undefined);
+  const { data, loading } = useQuery<PlacementOptionsQueryData, { repository?: string; under?: string }>(PLACEMENT_OPTIONS_QUERY, {
+    variables: under ? { under } : { repository },
+    skip: !repository && !under,
   });
   const containers = [...(data?.milestones?.nodes ?? []), ...(data?.epics?.nodes ?? [])].filter(
     (option) =>
@@ -73,15 +76,13 @@ export function PlacementPicker({
       // A labelled current parent is already listed once.
       !(value?.parentLabel && option.id === value.parentId),
   );
-  // A project without a repository (INV-1918) offers No milestone only.
-  const project = findPlacementProject(placeable, value);
   // A remembered milestone may have been finished or removed since.
   const knownLocation =
     !value || value.parentLabel || value.parentId === project?.identifier || containers.some((option) => option.id === value.parentId);
   const stale = autoCorrect && Boolean(data) && !loading && !knownLocation && Boolean(project?.identifier);
   useEffect(() => {
-    if (stale && project?.identifier) onChange({ repository, parentId: project.identifier });
-  }, [stale, project?.identifier, repository, onChange]);
+    if (stale && project?.identifier) onChange({ repository, parentId: project.identifier, ...(under ? { project: under } : {}) });
+  }, [stale, project?.identifier, repository, under, onChange]);
 
   if (placeable.length === 0) {
     return (
@@ -120,7 +121,7 @@ export function PlacementPicker({
           aria-label={t('placement.location')}
           value={value?.parentId ?? ''}
           disabled={disabled || (!repository && !project)}
-          onChange={(event) => onChange({ repository, parentId: event.target.value })}
+          onChange={(event) => onChange({ repository, parentId: event.target.value, ...(under ? { project: under } : {}) })}
         >
           {!repository && !project ? <option value="">{t('placement.chooseProjectFirst')}</option> : null}
           {value?.parentLabel ? <option value={value.parentId}>{value.parentLabel}</option> : null}

@@ -252,6 +252,7 @@ import { effectiveProvider } from './repository-identity.js';
 import { attachmentBatcher } from './attachment-batcher.js';
 import { reviewDeliveryBatcher } from './review-delivery.js';
 import { pullRequestBatcher } from './pull-requests.js';
+import { loadWorkProjects, resolveUnderFilter, workProjectBatcher, type WorkProject } from './work-project.js';
 import { hasSecretKey } from './secret-box.js';
 import {
   confirmSlackUserLink,
@@ -323,7 +324,7 @@ interface BugSummaryResultShape {
   closedCount: number;
   byPriority: Array<{ priority: number; count: number }>;
   bySeverity: Array<{ severity: IssueSeverity | null; count: number }>;
-  byRepository: Array<{ repository: string | null; openCount: number; closedCount: number }>;
+  byRepository: Array<{ repository: string | null; project: WorkProject | null; openCount: number; closedCount: number }>;
   byTypeLabel: Array<{ label: string; count: number }>;
   unclaimedOpenCount: number;
   oldestOpenAgeDays: number | null;
@@ -1481,6 +1482,8 @@ const typeDefs = /* GraphQL */ `
     "Whether the viewer may change this work: an Editor or Owner of its team, an Admin, a bound agent, or an editor share (INV-832). A team Viewer gets false (INV-2158)."
     viewerCanWrite: Boolean!
     project: Project
+    "The PROJECT this work sits under (itself for a PROJECT), with or without a repository; null when it has none the viewer can read."
+    workProject: WorkProject
     cycle: Cycle
     projectId: String
     cycleId: String
@@ -2573,6 +2576,13 @@ const typeDefs = /* GraphQL */ `
     pageInfo: PageInfo!
   }
 
+  type WorkProject {
+    id: ID!
+    identifier: String!
+    title: String!
+    repository: String
+  }
+
   type CandidateProjectSummary {
     repository: String!
     totalCount: Int!
@@ -2595,6 +2605,8 @@ const typeDefs = /* GraphQL */ `
   type ProjectWithoutRepository {
     identifier: String!
     name: String!
+    "Committed work in it, the project itself included, as totalCount counts for the others."
+    totalCount: Int!
   }
 
   type ProjectSummaryResult {
@@ -2667,6 +2679,8 @@ const typeDefs = /* GraphQL */ `
     priority: IntComparator
     repository: StringComparator
     updatedAt: DateTimeComparator
+    "Identifier or id: that item and everything below it. A project without a repository is filtered this way (INV-1918)."
+    under: String
   }
 
   input ReadyWorkFilter {
@@ -2761,6 +2775,8 @@ const typeDefs = /* GraphQL */ `
 
   type BugRepositoryCount {
     repository: String
+    "Set when repository is null and the bugs sit under a project without one (INV-1918)."
+    project: WorkProject
     openCount: Int!
     closedCount: Int!
   }
@@ -4461,7 +4477,7 @@ const resolvers = {
         ? await compileIqlWhere(context.prisma, parseIqlOrThrow(args.query), { viewerId: context.viewer?.id ?? null, readableWhere: buildReadableIssueWhere(context) })
         : { where: undefined, sort: null };
       const where = combineIssueWhere(
-        combineIssueWhere(buildIssueWhere(args.filter, context.viewer?.id ?? null), buildReadableIssueWhere(context)),
+        combineIssueWhere(buildIssueWhere(await resolveUnderFilter(context.prisma, args.filter), context.viewer?.id ?? null), buildReadableIssueWhere(context)),
         compiled.where,
       );
       const rows = await context.prisma.issue.groupBy({ by: ['stateId'], ...(where ? { where } : {}), _count: { _all: true } });
@@ -4562,7 +4578,7 @@ const resolvers = {
         : { where: undefined, sort: null };
       const baseWhere = combineIssueWhere(
         combineIssueWhere(
-          buildIssueWhere(args.filter, context.viewer?.id ?? null),
+          buildIssueWhere(await resolveUnderFilter(context.prisma, args.filter), context.viewer?.id ?? null),
           buildReadableIssueWhere(context),
         ),
         compiled.where,
@@ -4634,8 +4650,7 @@ const resolvers = {
       const where: Prisma.IssueWhereInput = {
         commitmentStatus: 'CANDIDATE',
         supersededById: null,
-        ...(teamKey ? { team: { is: { key: teamKey } } } : {}),
-        ...(readableWhere ? readableWhere : {}),
+        AND: [teamKey ? { team: { is: { key: teamKey } } } : {}, readableWhere ?? {}],
       };
 
       const groups = await context.prisma.issue.groupBy({
@@ -4682,7 +4697,7 @@ const resolvers = {
         identifier: string | null;
         totalCount: number;
       }>;
-      projectsWithoutRepository: Array<{ identifier: string; name: string }>;
+      projectsWithoutRepository: Array<{ identifier: string; name: string; totalCount: number }>;
     }> => {
       const readableWhere = buildReadableIssueWhere(context);
       const teamKey = args.teamFilter?.key?.eq;
@@ -4695,8 +4710,8 @@ const resolvers = {
 
       const where: Prisma.IssueWhereInput = {
         commitmentStatus: 'COMMITTED',
-        ...teamClause,
-        ...(readableWhere ? readableWhere : {}),
+        // Both can name the team: side by side the second would replace the first.
+        AND: [teamClause, readableWhere ?? {}],
       };
 
       const groups = await context.prisma.issue.groupBy({
@@ -4710,8 +4725,7 @@ const resolvers = {
           commitmentStatus: 'COMMITTED',
           kind: 'PROJECT',
           repository: { not: null },
-          ...teamClause,
-          ...(readableWhere ? readableWhere : {}),
+          AND: [teamClause, readableWhere ?? {}],
         },
         select: {
           id: true,
@@ -4726,12 +4740,19 @@ const resolvers = {
           commitmentStatus: 'COMMITTED',
           kind: 'PROJECT',
           repository: null,
-          ...teamClause,
-          ...(readableWhere ? readableWhere : {}),
+          AND: [teamClause, readableWhere ?? {}],
         },
-        select: { identifier: true, title: true },
+        select: { id: true, identifier: true, title: true },
         orderBy: { title: 'asc' },
       });
+      // A tree without a repository has none anywhere in it (INV-1918), so its
+      // work is among the items without one, grouped by the project above them.
+      const unboundWork = unboundProjectNodes.length > 0
+        ? await context.prisma.issue.findMany({ where: { AND: [where, { repository: null }] }, select: { id: true, kind: true, parentId: true } })
+        : [];
+      const unboundProjectOf = await loadWorkProjects(context.prisma, unboundWork, readableWhere);
+      const unboundCounts = new Map<string, number>();
+      for (const project of unboundProjectOf.values()) unboundCounts.set(project.id, (unboundCounts.get(project.id) ?? 0) + 1);
 
       const projectMap = new Map(
         projectNodes
@@ -4773,6 +4794,7 @@ const resolvers = {
         projectsWithoutRepository: unboundProjectNodes.map((project) => ({
           identifier: project.identifier,
           name: project.title,
+          totalCount: unboundCounts.get(project.id) ?? 0,
         })),
       };
     },
@@ -4823,7 +4845,7 @@ const resolvers = {
         : teamKeyIn && teamKeyIn.length > 0
           ? { team: { is: { key: { in: teamKeyIn } } } }
           : {};
-      return loadIncidentSummary(context.prisma, { ...teamClause, ...(readableWhere ?? {}) });
+      return loadIncidentSummary(context.prisma, { AND: [teamClause, readableWhere ?? {}] });
     },
     deliveryLatency: async (
       _parent: unknown,
@@ -4871,7 +4893,7 @@ const resolvers = {
           : {};
 
       const now = new Date();
-      const metrics = await loadBugMetrics(context.prisma, { ...teamClause, ...(readableWhere ? readableWhere : {}) }, now);
+      const metrics = await loadBugMetrics(context.prisma, { AND: [teamClause, readableWhere ?? {}] }, now);
       const emptyWeeks = [...buildBugWeekBuckets().entries()].map(([weekStart, count]) => ({ weekStart, count }));
       const bugLabel = await context.prisma.issueLabel.findFirst({
         where: { name: { equals: BUG_LABEL_NAME, mode: 'insensitive' } },
@@ -4897,8 +4919,7 @@ const resolvers = {
       const baseWhere: Prisma.IssueWhereInput = {
         commitmentStatus: 'COMMITTED',
         labels: { some: { id: bugLabel.id } },
-        ...teamClause,
-        ...(readableWhere ? readableWhere : {}),
+        AND: [teamClause, readableWhere ?? {}],
       };
       const openWhere: Prisma.IssueWhereInput = {
         ...baseWhere,
@@ -4911,10 +4932,13 @@ const resolvers = {
       const trendCutoff = startOfUtcWeek(now);
       trendCutoff.setUTCDate(trendCutoff.getUTCDate() - (BUG_TREND_WEEKS - 1) * 7);
 
-      const [openBugs, closedRepoGroups, recentCreations, duplicateGroups] = await Promise.all([
+      const [openBugs, closedRepoGroups, closedWithoutRepository, recentCreations, duplicateGroups] = await Promise.all([
         context.prisma.issue.findMany({
           where: openWhere,
           select: {
+            id: true,
+            kind: true,
+            parentId: true,
             createdAt: true,
             priority: true,
             severity: true,
@@ -4927,6 +4951,10 @@ const resolvers = {
           by: ['repository'],
           where: closedWhere,
           _count: { _all: true },
+        }),
+        context.prisma.issue.findMany({
+          where: { ...closedWhere, repository: null },
+          select: { id: true, kind: true, parentId: true },
         }),
         context.prisma.issue.findMany({
           where: { ...baseWhere, createdAt: { gte: trendCutoff } },
@@ -4981,18 +5009,33 @@ const resolvers = {
       const repoClosedCounts = new Map<string | null, number>(
         closedRepoGroups.map((group) => [group.repository, group._count._all]),
       );
-      const repositories = new Set<string | null>([...repoOpenCounts.keys(), ...repoClosedCounts.keys()]);
-      const byRepository = [...repositories]
-        .map((repository) => ({
-          repository,
-          openCount: repoOpenCounts.get(repository) ?? 0,
-          closedCount: repoClosedCounts.get(repository) ?? 0,
-        }))
-        .sort((a, b) => {
-          if (a.repository === null) return 1;
-          if (b.repository === null) return -1;
-          return a.repository.localeCompare(b.repository);
-        });
+      const repositories = new Set<string>([...repoOpenCounts.keys(), ...repoClosedCounts.keys()].filter((repository): repository is string => repository !== null));
+      // Bugs without a repository are counted under the project they sit in
+      // (INV-1918); only those in no project at all stay together as null.
+      const openWithoutRepository = openBugs.filter((bug) => bug.repository === null);
+      const projectOf = await loadWorkProjects(context.prisma, [...openWithoutRepository, ...closedWithoutRepository], readableWhere);
+      const unbound = new Map<string | null, { project: WorkProject | null; openCount: number; closedCount: number }>();
+      const countUnbound = (id: string, count: 'openCount' | 'closedCount') => {
+        const project = projectOf.get(id) ?? null;
+        const entry = unbound.get(project?.id ?? null) ?? { project, openCount: 0, closedCount: 0 };
+        entry[count] += 1;
+        unbound.set(project?.id ?? null, entry);
+      };
+      for (const bug of openWithoutRepository) countUnbound(bug.id, 'openCount');
+      for (const bug of closedWithoutRepository) countUnbound(bug.id, 'closedCount');
+      const byRepository: BugSummaryResultShape['byRepository'] = [
+        ...[...repositories]
+          .sort((a, b) => a.localeCompare(b))
+          .map((repository) => ({
+            repository,
+            project: null,
+            openCount: repoOpenCounts.get(repository) ?? 0,
+            closedCount: repoClosedCounts.get(repository) ?? 0,
+          })),
+        ...[...unbound.values()]
+          .sort((a, b) => Number(!a.project) - Number(!b.project) || (a.project?.title ?? '').localeCompare(b.project?.title ?? ''))
+          .map((entry) => ({ repository: null, ...entry })),
+      ];
 
       const byTypeLabel = [...typeLabelCounts.entries()]
         .map(([label, count]) => ({ label, count }))
@@ -7776,6 +7819,14 @@ const resolvers = {
         incidents: incidents.sort((a, b) => order.get(a.id)! - order.get(b.id)!),
       };
     },
+    workProject: (parent: IssueParent, _args: Record<string, never>, context: GraphQLContext) => {
+      let batcher = WORK_PROJECT_BATCHERS.get(context);
+      if (!batcher) {
+        batcher = workProjectBatcher(context.prisma, buildReadableIssueWhere(context));
+        WORK_PROJECT_BATCHERS.set(context, batcher);
+      }
+      return batcher({ id: parent.id, kind: parent.kind, parentId: parent.parentId ?? null });
+    },
     pullRequests: (parent: IssueParent, _args: Record<string, never>, context: GraphQLContext) => {
       let batcher = PULL_REQUEST_BATCHERS.get(context);
       if (!batcher) {
@@ -8767,5 +8818,6 @@ async function viewerInTeam(context: GraphQLContext, teamId: string): Promise<bo
 
 /** One pull-request read per GraphQL request (INV-1703). */
 const PULL_REQUEST_BATCHERS = new WeakMap<object, ReturnType<typeof pullRequestBatcher>>();
+const WORK_PROJECT_BATCHERS = new WeakMap<object, ReturnType<typeof workProjectBatcher>>();
 const ATTACHMENT_BATCHERS = new WeakMap<object, ReturnType<typeof attachmentBatcher>>();
 const REVIEW_DELIVERY_BATCHERS = new WeakMap<object, ReturnType<typeof reviewDeliveryBatcher>>();

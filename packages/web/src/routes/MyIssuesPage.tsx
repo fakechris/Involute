@@ -61,13 +61,13 @@ export function MyIssuesPage() {
 
   const allIssues = data?.issues.nodes ?? [];
   const projects = useMemo(
-    () => projectsFromCounts(allIssues.map((issue) => ({ repository: issue.repository, count: 1 }))),
+    () => projectsFromCounts(allIssues.map((issue) => ({ repository: issue.repository, project: issue.workProject, count: 1 }))),
     [allIssues],
   );
   const myIssues = useMemo(() => {
     return allIssues.filter((issue) =>
       (!filterStateType || issue.state.type === filterStateType) &&
-      matchesProject(issue.repository, project) &&
+      matchesProject(issue.repository, project, issue.workProject) &&
       matchesWorkFilters(
         {
           title: issue.title,

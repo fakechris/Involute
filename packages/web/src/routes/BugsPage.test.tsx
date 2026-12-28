@@ -24,7 +24,8 @@ const bugsPageData = {
     ],
     byRepository: [
       { repository: 'fakechris/Involute', openCount: 2, closedCount: 2 },
-      { repository: null, openCount: 1, closedCount: 0 },
+      { repository: null, project: { identifier: 'INV-200', title: 'Internal project' }, openCount: 1, closedCount: 0 },
+      { repository: null, project: null, openCount: 0, closedCount: 1 },
     ],
     byTypeLabel: [{ label: 'ui', count: 2 }],
     unclaimedOpenCount: 2,
@@ -279,6 +280,8 @@ describe('BugsPage', () => {
 
     const byProject = screen.getByLabelText('Bugs by project');
     expect(within(byProject).getByText('fakechris/Involute')).toBeInTheDocument();
+    // A project without a repository keeps its own row (INV-1918).
+    expect(within(byProject).getByText('Internal project')).toBeInTheDocument();
     expect(within(byProject).getByText('No project')).toBeInTheDocument();
 
     const byType = screen.getByLabelText('Open bugs by label');

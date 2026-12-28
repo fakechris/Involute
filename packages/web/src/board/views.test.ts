@@ -67,6 +67,22 @@ describe('groupIssuesBy', () => {
     expect(groups[1]?.issues.map((i) => i.id)).toEqual(['2', '3']);
   });
 
+  it('groups and filters work in a project without a repository by that project (INV-1918)', () => {
+    const loyalty = { identifier: 'INV-5', title: 'Loyalty programme', repository: null };
+    const issues = [
+      makeIssue('1', 'fakechris/Involute'),
+      { ...makeIssue('2', null), workProject: loyalty },
+      makeIssue('3', null),
+    ];
+
+    const groups = groupIssuesBy(issues, 'project', null, [], []);
+    expect(groups.map((g) => [g.label, g.issues.map((i) => i.id)])).toEqual([['Involute', ['1']], ['Loyalty programme', ['2']], ['No Project', ['3']]]);
+    // Creating in the group goes into that project.
+    expect(groups[1]?.meta).toEqual({ repository: null, project: 'INV-5' });
+
+    expect(applyBoardViewState(issues, { ...getDefaultBoardViewState(), projectKey: 'INV-5' }, []).map((i) => i.id)).toEqual(['2']);
+  });
+
   it('handles empty issues list cleanly when grouping by project', () => {
     const groups = groupIssuesBy([], 'project', null, [], []);
     expect(groups).toEqual([]);

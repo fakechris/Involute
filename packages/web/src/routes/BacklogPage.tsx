@@ -408,8 +408,8 @@ export function BacklogPage({
                       </button>
                     </td>
                     <td>
-                      {issue.repository ? (
-                        <ProjectBadge repository={issue.repository} />
+                      {issue.repository || issue.workProject ? (
+                        <ProjectBadge repository={issue.repository} name={issue.workProject?.title} />
                       ) : (
                         <span className="backlog-table__none">—</span>
                       )}

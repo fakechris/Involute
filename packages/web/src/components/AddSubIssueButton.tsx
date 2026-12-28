@@ -5,7 +5,7 @@ import { useT } from '../i18n';
 import { childPlacement } from '../work/placement';
 
 interface AddSubIssueButtonProps {
-  issue: { id: string; identifier: string; title: string; kind?: string | null; repository?: string | null };
+  issue: { id: string; identifier: string; title: string; kind?: string | null; repository?: string | null; workProject?: { identifier: string } | null };
 }
 
 /** Create issue, already placed under this item (INV-744). */
