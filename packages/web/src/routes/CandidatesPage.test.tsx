@@ -622,6 +622,23 @@ describe('CandidatesPage', () => {
     });
   });
 
+  it('says when a proposal was revised while the person’s text about it was waiting', () => {
+    const show = (acceptance: string) => {
+      queryDataHolder.current = { issues: { nodes: [{ ...candidateItems[0], acceptance }], pageInfo: { endCursor: null, hasNextPage: false } }, teams: { nodes: mockTeams } };
+      return render(<MemoryRouter><CandidatesPage /></MemoryRouter>);
+    };
+    const first = show('Deploy verified');
+    fireEvent.change(screen.getByLabelText('Acceptance for INV-40'), { target: { value: 'Deploy verified twice' } });
+    first.unmount();
+
+    show('Deploy verified by the smoke test');
+    expect(screen.getByLabelText('Acceptance for INV-40')).toHaveValue('Deploy verified twice');
+    expect(screen.getByText(/Someone changed this after you started writing: Acceptance/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show their text' }));
+    expect(screen.getByLabelText('Acceptance for INV-40')).toHaveValue('Deploy verified by the smoke test');
+    queryDataHolder.current = null;
+  });
+
   describe('placement before commit (INV-719)', () => {
     it('shows where a placed candidate lives and asks for a parent when it has none', () => {
       render(<MemoryRouter><CandidatesPage /></MemoryRouter>);

@@ -227,8 +227,18 @@ export function IssueDetailDrawer({
     }
   }
 
+  /** A refused save can mean someone else saved first: read their text, so the form says what a second save would replace. */
+  async function showingLatest<T>(saving: Promise<T>): Promise<T> {
+    try {
+      return await saving;
+    } catch (failure) {
+      await Promise.resolve(refetchContract()).catch(() => undefined);
+      throw failure;
+    }
+  }
+
   async function commitDescription() {
-    if (description !== savedDescription) await onDescriptionSave(activeIssue, description);
+    if (description !== savedDescription) await showingLatest(onDescriptionSave(activeIssue, description));
     drafts.dropDescription();
     setIsEditingDescription(false);
   }
@@ -501,23 +511,22 @@ export function IssueDetailDrawer({
                 committed={(contract?.commitmentStatus ?? activeIssue.commitmentStatus) === 'COMMITTED'}
                 saving={savingState}
                 readOnly={readOnly}
-                onSave={(changes) => onContractSave(activeIssue, changes)}
+                onSave={(changes) => showingLatest(onContractSave(activeIssue, changes))}
                 amendment={contract?.pendingContractAmendment ?? null}
                 onAcceptAmendment={amendmentDecisions.accept}
                 onRejectAmendment={amendmentDecisions.reject}
               />
             ) : null}
             {/* Delivery authorization and changes awaiting approval (INV-1023), same as the issue and work pages. */}
-            <fieldset className="observation-fieldset" disabled={readOnly}>
-              <WorkFiles
-                key={`files-${activeIssue.id}`}
-                workId={activeIssue.id}
-                files={(detailIssue && detailIssue.id === activeIssue.id ? detailIssue.attachments : null) ?? activeIssue.attachments ?? []}
-                onChanged={() => void refetchContract()}
-              />
-              {/* What was delivered, where a person can open it (INV-1673). */}
-              <WorkLinks key={`links-${activeIssue.id}`} workId={activeIssue.id} />
-            </fieldset>
+            <WorkFiles
+              key={`files-${activeIssue.id}`}
+              workId={activeIssue.id}
+              files={(detailIssue && detailIssue.id === activeIssue.id ? detailIssue.attachments : null) ?? activeIssue.attachments ?? []}
+              readOnly={readOnly}
+              onChanged={() => void refetchContract()}
+            />
+            {/* What was delivered, where a person can open it (INV-1673). */}
+            <WorkLinks key={`links-${activeIssue.id}`} workId={activeIssue.id} />
 
             <DeliverySection key={`delivery-${activeIssue.id}`} workId={activeIssue.id} compact />
             <div className="issue-panel__section" style={{ display: 'flex', gap: 6 }}>

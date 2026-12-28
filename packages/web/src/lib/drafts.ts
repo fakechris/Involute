@@ -55,6 +55,19 @@ export function clearAllDrafts(): void {
   }
 }
 
+const OWNER_KEY = 'involute.draftOwner';
+
+/** Another person signed in on this tab, without a sign-out here first: they do not find the last one's text. */
+export function keepDraftsOf(viewerId: string): void {
+  try {
+    const owner = window.sessionStorage.getItem(OWNER_KEY);
+    if (owner !== null && owner !== viewerId) clearAllDrafts();
+    window.sessionStorage.setItem(OWNER_KEY, viewerId);
+  } catch {
+    // No storage, so no draft to keep apart.
+  }
+}
+
 /**
  * Like useState, for a form's unsaved text. `key` names the thing the form is
  * about; when it changes the state is that thing's draft in the same render,

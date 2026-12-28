@@ -1,4 +1,5 @@
 import { useDraft } from '../lib/drafts';
+import { applyTextChange, type TextChange } from './RichTextEditor';
 
 /** A description being written, and the one it replaces. */
 interface DescriptionDraft {
@@ -26,7 +27,13 @@ export function useIssueDrafts(issueId: string | null, saved: { title: string; d
     descriptionUnsaved: descriptionDraft !== null,
     /** Someone else saved a description after this draft was started. */
     descriptionChangedMeanwhile: descriptionDraft !== null && descriptionDraft.replaces !== saved.description && descriptionDraft.text !== saved.description,
-    setDescription: (text: string) => setDescriptionDraft((current) => ({ text, replaces: current?.replaces ?? saved.description })),
+    setDescription: (change: TextChange) => setDescriptionDraft((current) => {
+      const before = current?.text ?? saved.description;
+      const text = applyTextChange(change, before);
+      // An upload that ends after the draft was saved or dropped does not start a new one.
+      if (typeof change === 'function' && text === before) return current;
+      return { text, replaces: current?.replaces ?? saved.description };
+    }),
     dropDescription: () => setDescriptionDraft(null),
     comment,
     setComment,

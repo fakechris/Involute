@@ -116,6 +116,17 @@ describe('ReportBugDialog (INV-749)', () => {
     expect(screen.queryByRole('button', { name: 'Start empty' })).not.toBeInTheDocument();
   });
 
+  it('adds text carried over from a new issue to the report that is waiting', () => {
+    const dialog = (isOpen: boolean, carried = {}) => <MemoryRouter><ReportBugDialog {...defaultProps} isOpen={isOpen} {...carried} /></MemoryRouter>;
+    const { rerender } = render(dialog(true));
+    fillRequired();
+    rerender(dialog(false));
+    rerender(dialog(true, { initialTitle: 'Totals are wrong', initialDescription: 'Seen on Monday' }));
+    expect(screen.getByLabelText('Bug title')).toHaveValue('Crash on drag');
+    expect(screen.getByLabelText('Steps to reproduce')).toHaveValue('1. Drag a card');
+    expect(screen.getByLabelText('Bug description')).toHaveValue('Totals are wrong\n\nSeen on Monday');
+  });
+
   it('says which fields the submit button is waiting for', () => {
     renderDialog();
     expect(screen.getByText('Still needed: Title, Steps to reproduce, Priority, Where it belongs')).toBeInTheDocument();

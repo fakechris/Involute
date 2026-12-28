@@ -14,7 +14,6 @@ import { Badge, BulkActionBar, EmptyState, InlineError, LoadingState } from '../
 import { filtersToIql, joinIql, useWorkFilters, WorkFilterBar } from '../components/WorkFilterBar';
 import { useListKeys } from '../components/useListKeys';
 import { isForbiddenError } from '../lib/apollo';
-import { useDraft } from '../lib/drafts';
 import { failureText, refusal, type Failure } from '../lib/failure';
 import { recordReviewGesture } from '../undo/review-gesture';
 import { useUndoRefresh } from '../undo/useUndoRefresh';
@@ -97,7 +96,8 @@ export function InReviewPage() {
   useEffect(() => {
     setSelectedIds([]);
   }, [filterIql, selectedProject]);
-  const [bulkReason, setBulkReason] = useDraft('review:selected', '');
+  // About the items selected now, so it is not kept for the next selection.
+  const [bulkReason, setBulkReason] = useState('');
   const [bulkError, setBulkError] = useState<Failure | null>(null);
   const [pendingAction, setPendingAction] = useState<'accept' | 'reject' | null>(null);
   // One item at a time (INV-790): accept or return a single card.

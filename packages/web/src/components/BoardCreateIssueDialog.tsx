@@ -9,7 +9,7 @@ import { DialogShell } from './DialogShell';
 import { RestoredDraftNote } from './DraftNote';
 import { PlacementPicker } from './PlacementPicker';
 import { Btn } from './Primitives';
-import { RichTextEditor } from './RichTextEditor';
+import { RichTextEditor, type TextChange } from './RichTextEditor';
 
 export type CreatableKind = 'ISSUE' | 'EPIC' | 'DECISION';
 
@@ -34,7 +34,7 @@ interface BoardCreateIssueDialogProps {
   onPlacementChange: (placement: CreatePlacement | null) => void;
   onCreateMoreChange: (value: boolean) => void;
   onClose: () => void;
-  onDescriptionChange: (value: string) => void;
+  onDescriptionChange: (change: TextChange) => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   onTeamChange: (teamKey: string) => void;
   onTitleChange: (value: string) => void;

@@ -43,6 +43,8 @@ export const candidates = {
   'candidates.batch.needsOwner': '{{identifier}} needs an owner',
   'candidates.batch.chooseOwner': 'Choose one for the whole selection.',
   'candidates.batch.ownOwner': 'Owner already set',
+  'candidates.card.changedMeanwhile': 'Someone changed this after you started writing: {{fields}}. Your text is shown, and committing replaces theirs.',
+  'candidates.card.useTheirs': 'Show their text',
   'candidates.card.needsParent': 'Needs a parent',
   'candidates.card.needsFields.title': 'Committing needs the required fields: {{fields}}.',
   'candidates.card.needsFields': 'Needs fields',
