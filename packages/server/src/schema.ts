@@ -71,6 +71,7 @@ import {
 } from './admin-settings.js';
 import { RATE_LIMIT_UNAVAILABLE_MESSAGE, rateLimitDiagnostics, saveRateLimitSettings } from './rate-limit-settings.js';
 import {
+  fetchLlmProviderModels,
   loadLlmProviderSettingsView,
   saveLlmProviderSettings,
   testLlmProviderConnection,
@@ -756,6 +757,8 @@ const typeDefs = /* GraphQL */ `
     llmProviderSettingsUpdate(input: LlmProviderSettingsUpdateInput!): LlmProviderSettingsPayload!
     """Run one 16-token connectivity probe against the draft or saved LLM provider (INV-3858). Admins only, rate-limited."""
     llmProviderTest(input: LlmProviderTestInput!): LlmProviderTestPayload!
+    """Fetch live model IDs from the draft or saved LLM provider endpoint (INV-3858). Admins only, rate-limited."""
+    llmProviderModels(input: LlmProviderTestInput!): LlmProviderModelsPayload!
     """Create a team; the creator becomes its Owner (INV-848). Admins, or members when allowed."""
     teamCreate(input: TeamCreateInput!): TeamLifecyclePayload!
     """Rename a team or change its visibility. Team Owner or Admin."""
@@ -4149,6 +4152,14 @@ const typeDefs = /* GraphQL */ `
     message: String
   }
 
+  type LlmProviderModelsPayload {
+    success: Boolean!
+    ok: Boolean!
+    source: String!
+    models: [String!]!
+    message: String
+  }
+
   type WorkspaceSettingsPayload {
     success: Boolean!
     message: String
@@ -5817,6 +5828,23 @@ const resolvers = {
           message: result.message,
         };
       }, { ok: false, latencyMs: null, model: null, success: false as const }),
+    llmProviderModels: async (
+      _parent: unknown,
+      args: { input: LlmProviderTestInput },
+      context: GraphQLContext,
+    ) =>
+      runMutationWithReason(async () => {
+        assertSettingsAdmin(context);
+        const actorKey = context.viewer?.id ?? 'trusted-system';
+        const result = await fetchLlmProviderModels(context.prisma, args.input, actorKey);
+        return {
+          success: true as const,
+          ok: result.ok,
+          source: result.source,
+          models: result.models,
+          message: result.message,
+        };
+      }, { ok: false, source: 'preset', models: [] as string[], success: false as const }),
     workspaceSettingsUpdate: async (
       _parent: unknown,
       args: { input: { approvedDomains?: string[] | null; defaultTeamIds?: string[] | null; membersCanCreateTeams?: boolean | null; membersCanInvite?: boolean | null } },

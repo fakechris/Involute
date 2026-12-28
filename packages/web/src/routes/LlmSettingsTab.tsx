@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@apollo/client/react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 
 import { Btn } from '../components/Primitives';
 import { Checkbox, Field, Select, TextInput } from '../components/controls';
@@ -9,6 +9,7 @@ import { useT } from '../i18n';
 import { loadErrorMessage } from '../lib/load-errors';
 import { NoticeLine, type Notice } from './WorkspaceSettingsTabs';
 import {
+  LLM_PROVIDER_MODELS_MUTATION,
   LLM_PROVIDER_SETTINGS_QUERY,
   LLM_PROVIDER_SETTINGS_UPDATE_MUTATION,
   LLM_PROVIDER_TEST_MUTATION,
@@ -60,8 +61,10 @@ function LlmSettingsForm({
   const [auth, setAuth] = useState(settings.auth);
   const [apiKey, setApiKey] = useState('');
   const [clearApiKey, setClearApiKey] = useState(false);
+  const [liveModels, setLiveModels] = useState<string[]>([]);
   const [notice, setNotice] = useState<Notice>(null);
   const [testNotice, setTestNotice] = useState<Notice>(null);
+  const [modelsNotice, setModelsNotice] = useState<Notice>(null);
 
   const [saveSettings, { loading: saving }] = useMutation<{
     llmProviderSettingsUpdate: {
@@ -81,17 +84,79 @@ function LlmSettingsForm({
     };
   }>(LLM_PROVIDER_TEST_MUTATION);
 
+  const [fetchModels, { loading: refreshingModels }] = useMutation<{
+    llmProviderModels: {
+      success: boolean;
+      ok: boolean;
+      source: string;
+      models: string[];
+      message?: string | null;
+    };
+  }>(LLM_PROVIDER_MODELS_MUTATION);
+
   const selectedPreset = settings.presets.find((p) => p.id === provider) ?? null;
   const isCustom = provider === 'custom';
 
-  function handleProviderChange(next: string) {
-    setProvider(next);
-    setTestNotice(null);
-    const preset = settings.presets.find((p) => p.id === next);
-    if (preset) {
-      setWire(preset.wire);
-      setAuth(preset.auth);
+  const availableModels = useMemo(() => {
+    const out: string[] = [];
+    const seen = new Set<string>();
+    for (const id of [...liveModels, ...(selectedPreset?.suggestedModels ?? [])]) {
+      if (id && !seen.has(id)) {
+        seen.add(id);
+        out.push(id);
+      }
     }
+    return out;
+  }, [liveModels, selectedPreset]);
+
+  function handleProviderChange(next: string) {
+    const prevPreset = settings.presets.find((p) => p.id === provider);
+    const prevKnown = new Set<string>([
+      ...liveModels,
+      ...(prevPreset?.suggestedModels ?? []),
+      ...(prevPreset ? [prevPreset.model] : []),
+    ]);
+    setProvider(next);
+    setLiveModels([]);
+    setModelsNotice(null);
+    setTestNotice(null);
+    const nextPreset = settings.presets.find((p) => p.id === next);
+    if (nextPreset) {
+      setWire(nextPreset.wire);
+      setAuth(nextPreset.auth);
+    }
+    if (model.trim() && prevKnown.has(model.trim())) {
+      setModel('');
+    }
+  }
+
+  async function handleRefreshModels() {
+    setModelsNotice(null);
+    const res = await fetchModels({
+      variables: {
+        input: {
+          provider,
+          model: model.trim() || null,
+          baseUrl: baseUrl.trim() || null,
+          wire,
+          auth,
+          ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
+        },
+      },
+    });
+    const payload = res.data?.llmProviderModels;
+    if (!payload?.success || !payload.ok) {
+      setModelsNotice({
+        ok: false,
+        text: payload?.message ?? t('admin.llm.refreshModelsFailed'),
+      });
+      return;
+    }
+    setLiveModels(payload.models);
+    setModelsNotice({
+      ok: true,
+      text: payload.message ?? `${payload.models.length}`,
+    });
   }
 
   async function handleSave(event: React.FormEvent) {
@@ -181,13 +246,40 @@ function LlmSettingsForm({
           onChange={(e) => handleProviderChange(e.target.value)}
         >
           {settings.presets.map((p) => (
-            <option key={p.id} value={p.id}>{p.label}</option>
+            <option key={p.id} value={p.id}>{`${p.label} · ${p.model}`}</option>
           ))}
           <option value="custom">{t('admin.llm.providerCustom')}</option>
         </Select>
       </Field>
 
-      <Field label={t('admin.llm.model')} hint={t('admin.llm.modelHint', { model: selectedPreset?.model ?? settings.effectiveModel })}>
+      <Field
+        label={t('admin.llm.model')}
+        hint={t('admin.llm.modelHint', { model: selectedPreset?.model ?? settings.effectiveModel })}
+      >
+        <div className="form-inline">
+          <Select
+            aria-label={t('admin.llm.modelSelect')}
+            value={availableModels.includes(model) ? model : ''}
+            onChange={(e) => setModel(e.target.value)}
+          >
+            <option value="">
+              {selectedPreset
+                ? t('admin.llm.modelUseDefault', { model: selectedPreset.model })
+                : t('admin.llm.modelSelectPlaceholder')}
+            </option>
+            {availableModels.map((candidate) => (
+              <option key={candidate} value={candidate}>{candidate}</option>
+            ))}
+          </Select>
+          <Btn
+            type="button"
+            size="md"
+            onClick={() => void handleRefreshModels()}
+            disabled={refreshingModels || saving || testing}
+          >
+            {refreshingModels ? t('admin.llm.refreshingModels') : t('admin.llm.refreshModels')}
+          </Btn>
+        </div>
         <TextInput
           aria-label={t('admin.llm.model')}
           list="involute-llm-model-list"
@@ -197,10 +289,11 @@ function LlmSettingsForm({
           spellCheck={false}
         />
         <datalist id="involute-llm-model-list">
-          {(selectedPreset?.suggestedModels ?? []).map((suggested) => (
+          {availableModels.map((suggested) => (
             <option key={suggested} value={suggested} />
           ))}
         </datalist>
+        <NoticeLine notice={modelsNotice} />
       </Field>
 
       <Field
@@ -279,10 +372,10 @@ function LlmSettingsForm({
       <p className="settings-section__sub">{t('admin.llm.securityNote')}</p>
 
       <div className="form-actions">
-        <Btn type="submit" variant="accent" size="md" disabled={saving || testing}>
+        <Btn type="submit" variant="accent" size="md" disabled={saving || testing || refreshingModels}>
           {saving ? t('admin.llm.saving') : t('admin.llm.save')}
         </Btn>
-        <Btn type="button" size="md" onClick={() => void handleTest()} disabled={testing || saving}>
+        <Btn type="button" size="md" onClick={() => void handleTest()} disabled={testing || saving || refreshingModels}>
           {testing ? t('admin.llm.testing') : t('admin.llm.test')}
         </Btn>
       </div>

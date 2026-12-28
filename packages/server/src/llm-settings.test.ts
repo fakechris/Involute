@@ -2,7 +2,9 @@ import { createYoga } from 'graphql-yoga';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  LLM_PROVIDER_PRESETS,
   checkLlmExtractRateLimit,
+  fetchLlmProviderModels,
   loadLlmProviderSettingsView,
   resolveEffectiveLlmConfig,
   saveLlmProviderSettings,
@@ -201,6 +203,7 @@ describe('Workspace LLM provider settings & security', () => {
 
     const queryDoc = '{ llmProviderSettings { provider configured } }';
     const testDoc = 'mutation { llmProviderTest(input: { provider: "openai", apiKey: "sk-x" }) { success ok message } }';
+    const modelsDoc = 'mutation { llmProviderModels(input: { provider: "openai", apiKey: "sk-x" }) { success ok source models message } }';
     const updateDoc = 'mutation { llmProviderSettingsUpdate(input: { provider: "openai" }) { success message } }';
 
     // 1. Unauthenticated caller refused
@@ -210,6 +213,9 @@ describe('Workspace LLM provider settings & security', () => {
     const unauthTest = await runGql(testDoc, null);
     expect(unauthTest.errors?.length).toBeGreaterThan(0);
 
+    const unauthModels = await runGql(modelsDoc, null);
+    expect(unauthModels.errors?.length).toBeGreaterThan(0);
+
     // 2. Non-admin MEMBER refused
     const memberViewer = { id: 'u-member', actorKind: 'HUMAN', globalRole: 'MEMBER' } as GraphQLContext['viewer'];
     const memberQ = await runGql(queryDoc, memberViewer);
@@ -217,6 +223,9 @@ describe('Workspace LLM provider settings & security', () => {
 
     const memberUpdate = await runGql(updateDoc, memberViewer);
     expect(memberUpdate.errors?.length).toBeGreaterThan(0);
+
+    const memberModels = await runGql(modelsDoc, memberViewer);
+    expect(memberModels.errors?.length).toBeGreaterThan(0);
 
     // 3. AGENT actor refused even if role were ADMIN
     const agentViewer = { id: 'u-agent', actorKind: 'AGENT', globalRole: 'ADMIN' } as GraphQLContext['viewer'];
@@ -229,8 +238,83 @@ describe('Workspace LLM provider settings & security', () => {
     expect(adminQ.errors).toBeUndefined();
     expect((adminQ.data?.llmProviderSettings as { provider: string }).provider).toBeTruthy();
 
-    // Verify loadLlmProviderSettingsView returns presets
+    // Verify loadLlmProviderSettingsView returns up-to-date LumenBox presets
     const view = await loadLlmProviderSettingsView(prisma, TEST_ENV);
     expect(view.presets.some((p) => p.id === 'minimax')).toBe(true);
+    expect(LLM_PROVIDER_PRESETS.anthropic.model).toBe('claude-opus-5');
+    expect(LLM_PROVIDER_PRESETS.openai.model).toBe('gpt-5.1');
+    expect(LLM_PROVIDER_PRESETS.minimax.suggestedModels).toContain('MiniMax-M3.1-Flash-Preview');
+  });
+
+  it('fetches live models from OpenAI and Anthropic /models endpoints and falls back cleanly on error', async () => {
+    const prisma = createFakePrisma();
+    const calls: Array<{ url: string; headers: Record<string, string> }> = [];
+    const fakeFetch = vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push({ url, headers: (init?.headers ?? {}) as Record<string, string> });
+      if (url.includes('api.openai.com')) {
+        return new Response(
+          JSON.stringify({ data: [{ id: 'gpt-5.2' }, { id: 'gpt-5.1' }, { id: 'gpt-5.2' }] }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (url.includes('api.anthropic.com')) {
+        return new Response(
+          JSON.stringify({ data: [{ id: 'claude-opus-5' }, { id: 'claude-sonnet-5' }] }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      return new Response('not found', { status: 404 });
+    });
+
+    const openai = await fetchLlmProviderModels(
+      prisma,
+      { provider: 'openai', apiKey: 'sk-openai-live' },
+      'admin-models-1',
+      TEST_ENV,
+      fakeFetch,
+    );
+    expect(openai.ok).toBe(true);
+    expect(openai.source).toBe('live');
+    expect(openai.models).toEqual(['gpt-5.2', 'gpt-5.1']);
+    expect(calls[0]?.url).toBe('https://api.openai.com/v1/models');
+    expect(calls[0]?.headers.authorization).toBe('Bearer sk-openai-live');
+
+    const anthropic = await fetchLlmProviderModels(
+      prisma,
+      { provider: 'anthropic', apiKey: 'sk-ant-live' },
+      'admin-models-1',
+      TEST_ENV,
+      fakeFetch,
+    );
+    expect(anthropic.ok).toBe(true);
+    expect(anthropic.source).toBe('live');
+    expect(anthropic.models).toEqual(['claude-opus-5', 'claude-sonnet-5']);
+    expect(calls[1]?.url).toBe('https://api.anthropic.com/v1/models');
+    expect(calls[1]?.headers['x-api-key']).toBe('sk-ant-live');
+    expect(calls[1]?.headers['anthropic-version']).toBe('2023-06-01');
+
+    // Graceful fallback when endpoint does not expose /v1/models
+    const fallback = await fetchLlmProviderModels(
+      prisma,
+      { provider: 'minimax', apiKey: 'sk-minimax-live' },
+      'admin-models-1',
+      TEST_ENV,
+      fakeFetch,
+    );
+    expect(fallback.ok).toBe(false);
+    expect(fallback.source).toBe('preset');
+    expect(fallback.models).toEqual(LLM_PROVIDER_PRESETS.minimax.suggestedModels);
+    expect(fallback.message).toMatch(/HTTP 404/);
+
+    // SSRF guard still applies to live model fetch
+    const ssrf = await fetchLlmProviderModels(
+      prisma,
+      { provider: 'custom', baseUrl: 'http://127.0.0.1:8080/v1', apiKey: 'sk-x' },
+      'admin-models-1',
+      TEST_ENV,
+      fakeFetch,
+    );
+    expect(ssrf.ok).toBe(false);
+    expect(ssrf.message).toMatch(/https/i);
   });
 });

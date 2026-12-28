@@ -98,6 +98,17 @@
   gap: 8px;
 }
 
+.form-inline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.form-inline > .ui-control {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 /* ---------- .control base: TextInput / TextArea / Select ---------- */
 
 /* :is(element.class) (0,1,1) beats the older `.field-stack select`-style rules. */

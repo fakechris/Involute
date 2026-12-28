@@ -212,7 +212,7 @@ const administration: Array<[string, string, string[]]> = [
   ['Workspace and team access or membership configuration belongs to human administrators.', 'INV-846', ['teamMembershipRemove', 'teamMembershipUpsert', 'teamTriageRotationUpdate', 'teamUpdateAccess', 'teamArchive', 'teamCreate', 'teamJoin', 'teamLeave', 'teamUnarchive', 'teamUpdate', 'workspaceSettingsUpdate', 'workShareRemove', 'workShareUpsert']],
   ['Dedicated taxonomy configuration lives in Settings; agents select catalog values, and work_propose can also create named labels.', 'INV-795', ['cycleCreate', 'cycleDelete', 'cycleUpdate', 'labelCreate', 'labelUpdate', 'labelDelete', 'workflowStateCreate', 'workflowStateUpdate', 'workflowStateDelete']],
   ['Server rate limits are an administrator\'s operational setting.', 'INV-2406', ['rateLimitSettingsUpdate']],
-  ['Workspace LLM provider credentials and connection probes belong to human administrators.', 'INV-3858', ['llmProviderSettingsUpdate', 'llmProviderTest']],
+  ['Workspace LLM provider credentials and connection probes belong to human administrators.', 'INV-3858', ['llmProviderSettingsUpdate', 'llmProviderTest', 'llmProviderModels']],
   ['Integration credentials and operational replay are administrative controls.', 'INV-796', ['webhookCreate', 'webhookDelete', 'webhookRotateSecret', 'webhookUpdate', 'opsSyncDeadLetterClear', 'opsInboundReplay']],
 ];
 for (const [reason, decision, names] of administration) for (const name of names) MCP_EXEMPTIONS[name] = { gate: 'administration', reason, decision };
