@@ -207,6 +207,28 @@ describe('App board UI', () => {
     ));
   });
 
+  it('asks for the work under a project that has no repository, and names it (INV-1918)', async () => {
+    renderTestApp({
+      data: {
+        ...boardQueryResult,
+        projectSummary: {
+          totalCount: 5,
+          noRepositoryCount: 3,
+          projects: [{ repository: 'acme/shop', name: 'Shop', identifier: 'INV-10', totalCount: 2 }],
+          projectsWithoutRepository: [{ identifier: 'INV-20', name: 'Loyalty programme', totalCount: 3 }],
+        },
+      },
+      loading: false,
+    });
+    fireEvent.click(await screen.findByRole('button', { name: /^Loyalty programme/ }));
+    await waitFor(() => expect(apolloMocks.useQuery).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ variables: expect.objectContaining({ first: 200, filter: { commitmentStatus: 'COMMITTED', team: { key: { eq: 'INV' } }, under: 'INV-20' } }) }),
+    ));
+    fireEvent.click(screen.getByRole('button', { name: /^Filter/ }));
+    expect(await screen.findByRole('button', { name: 'Remove Project: Loyalty programme' })).toBeInTheDocument();
+  });
+
   it('loads the next page only when the user explicitly asks for more issues', async () => {
     const fetchMore = vi.fn().mockResolvedValue(undefined);
 

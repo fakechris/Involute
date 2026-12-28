@@ -68,6 +68,7 @@ const BOARD_ISSUE_SELECTION = `
           title
           kind
         }
+        workProject { identifier title repository }
         bugSla {
           status
           remainingMs
@@ -140,6 +141,7 @@ export const BOARD_PAGE_QUERY = gql(`
       projectsWithoutRepository {
         identifier
         name
+        totalCount
       }
     }
     teams {
@@ -310,6 +312,7 @@ export const ISSUE_UPDATE_MUTATION = gql`
           title
           kind
         }
+        workProject { identifier title repository }
         projectId
         cycleId
         provenance {
@@ -435,6 +438,7 @@ export const ISSUE_UNDELETE_MUTATION = gql`
           title
           kind
         }
+        workProject { identifier title repository }
         projectId
         cycleId
         provenance {
@@ -727,6 +731,7 @@ export const ISSUE_PAGE_QUERY = gql`
         title
         kind
       }
+      workProject { identifier title repository }
       projectId
       cycleId
       project { id name color }
@@ -965,6 +970,7 @@ export const ISSUE_CREATE_MUTATION = gql`
           title
           kind
         }
+        workProject { identifier title repository }
         projectId
         cycleId
         provenance {
@@ -1078,6 +1084,7 @@ export const BUGS_PAGE_QUERY = gql`
       }
       byRepository {
         repository
+        project { identifier title }
         openCount
         closedCount
       }

@@ -325,7 +325,7 @@ describe('App issue creation', () => {
     expect(createIssue.mock.calls[0]![0].variables.input).toMatchObject({ title: '不做：自动同步定价页', kind: 'DECISION', parentId: 'INV-79' });
   });
 
-  it('creates an issue in a project with no repository, at No milestone (INV-1918)', async () => {
+  it('creates an issue in a project with no repository, at No milestone or a milestone of it (INV-1918)', async () => {
     const createIssue = mockCreate();
     renderApp(
       {
@@ -355,7 +355,9 @@ describe('App issue creation', () => {
     const location = within(dialog).getByLabelText('Location') as HTMLSelectElement;
     expect(location).toBeEnabled();
     expect(location.value).toBe('INV-5');
-    expect(within(location).getAllByRole('option').map((option) => option.textContent)).toEqual(['No milestone']);
+    const places = within(location).getAllByRole('option').map((option) => option.textContent);
+    expect(places[0]).toBe('No milestone');
+    expect(places.length).toBeGreaterThan(1);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create issue' }));
 
     await waitFor(() =>
@@ -366,6 +368,7 @@ describe('App issue creation', () => {
     expect(JSON.parse(window.localStorage.getItem('involute.createPlacement.INV') ?? 'null')).toEqual({
       repository: '',
       parentId: 'INV-5',
+      project: 'INV-5',
     });
   });
 

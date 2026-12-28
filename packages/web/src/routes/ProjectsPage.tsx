@@ -618,7 +618,7 @@ export function ProjectsPage() {
                     )}
                     <div className="projects-card__links">
                       <Link
-                        to={`/?project=${encodeURIComponent(project.repository || project.title)}`}
+                        to={`/?project=${encodeURIComponent(project.repository || project.identifier)}`}
                         className="ui-action ui-action--subtle ui-action--sm"
                         onClick={(e) => e.stopPropagation()}
                         title={t('projects.list.openOnBoardTitle', { title: project.title })}
@@ -626,7 +626,7 @@ export function ProjectsPage() {
                         {t('projects.list.boardLink')}
                       </Link>
                       <Link
-                        to={`/graph?project=${encodeURIComponent(project.repository || project.title)}`}
+                        to={`/graph?project=${encodeURIComponent(project.repository || project.identifier)}`}
                         className="ui-action ui-action--subtle ui-action--sm"
                         onClick={(e) => e.stopPropagation()}
                         title={t('projects.list.openOnGraphTitle', { title: project.title })}
@@ -684,10 +684,10 @@ function ProjectDetailView({
         hint={<ProjectStateBadge project={project} />}
         actions={(
           <>
-            <Btn variant="subtle" size="sm" onClick={() => navigate(`/?project=${encodeURIComponent(project.repository || project.title)}`)}>
+            <Btn variant="subtle" size="sm" onClick={() => navigate(`/?project=${encodeURIComponent(project.repository || project.identifier)}`)}>
               {t('projects.detail.openOnBoard')}
             </Btn>
-            <Btn variant="subtle" size="sm" onClick={() => navigate(`/graph?project=${encodeURIComponent(project.repository || project.title)}`)}>
+            <Btn variant="subtle" size="sm" onClick={() => navigate(`/graph?project=${encodeURIComponent(project.repository || project.identifier)}`)}>
               {t('projects.list.graphLink')}
             </Btn>
             <Btn variant="subtle" size="sm" onClick={() => navigate(`/work/${project.id}`)}>

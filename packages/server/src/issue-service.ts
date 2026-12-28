@@ -51,6 +51,7 @@ import { enqueueCommentEvents } from './comment-events.js';
 import { enqueueWorkEvent } from './event-outbox.js';
 import { openAgentRequestsForMentions } from './agent-request-from-mention.js';
 import { answerNeedInfoByComment } from './need-info-service.js';
+import { findWorkByIdOrIdentifier } from './context-service.js';
 import { notifyMentionedHumans } from './mention-notifications.js';
 import { assertNodeHierarchy, getContainsDescendantIds, lockWorkGraph } from './graph-integrity.js';
 import { orderWorkflowStates } from './workflow-state-order.js';
@@ -339,6 +340,18 @@ export async function updateIssue(
     const hint = await transaction.issue.findUnique({ where: { id }, select: { teamId: true } });
     if (!hint) throw createNotFoundError(ISSUE_NOT_FOUND_MESSAGE);
     await lockWorkGraph(transaction, hint.teamId);
+    // The new parent may be named by its identifier, as on create (INV-744):
+    // the pickers know a project by the identifier people read.
+    const nextParent = typeof input.parentId === 'string' ? await findWorkByIdOrIdentifier(transaction, input.parentId.trim()) : null;
+    if (typeof input.parentId === 'string' && !nextParent) throw createNotFoundError(PARENT_ISSUE_NOT_FOUND_MESSAGE);
+    if (nextParent) {
+      input = { ...input, parentId: nextParent.id };
+      // Moving into another project's repository keeps that project's code host,
+      // so a self-hosted one is not taken for github.com.
+      if (nextParent.repository && input.repository === nextParent.repository && !input.repositoryProvider && !input.repositoryHost) {
+        input = { ...input, repositoryProvider: nextParent.repositoryProvider, repositoryHost: nextParent.repositoryHost };
+      }
+    }
     const existingIssue = await transaction.issue.findUnique({
       where: {
         id,
@@ -719,36 +732,22 @@ export async function updateIssue(
         data.parent = {
           disconnect: true,
         };
-      } else if (input.parentId !== undefined) {
-        if (input.parentId === id) {
+      } else if (nextParent) {
+        if (nextParent.id === id) {
           throw createValidationError(PARENT_ISSUE_SELF_REFERENCE_MESSAGE);
         }
 
-        const parentIssue = await transaction.issue.findUnique({
-          where: {
-            id: input.parentId,
-          },
-          select: {
-            id: true,
-            teamId: true,
-          },
-        });
-
-        if (!parentIssue) {
-          throw createNotFoundError(PARENT_ISSUE_NOT_FOUND_MESSAGE);
-        }
-
-        if (parentIssue.teamId !== existingIssue.teamId) {
+        if (nextParent.teamId !== existingIssue.teamId) {
           throw createValidationError(PARENT_ISSUE_TEAM_MISMATCH_MESSAGE);
         }
 
-        await assertNoParentCycle(transaction, id, parentIssue.id);
-        await assertNoWorkLinkCycle(transaction, 'CONTAINS', parentIssue.id, id);
+        await assertNoParentCycle(transaction, id, nextParent.id);
+        await assertNoWorkLinkCycle(transaction, 'CONTAINS', nextParent.id, id);
 
-        nextParentId = parentIssue.id;
+        nextParentId = nextParent.id;
         data.parent = {
           connect: {
-            id: parentIssue.id,
+            id: nextParent.id,
           },
         };
       }

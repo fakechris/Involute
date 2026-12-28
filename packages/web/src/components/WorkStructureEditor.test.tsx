@@ -7,7 +7,7 @@ import { currentPlacement, WorkStructureEditor } from './WorkStructureEditor';
 type StructuredWork = Parameters<typeof WorkStructureEditor>[0]['work'];
 
 vi.mock('@apollo/client/react', () => ({
-  useQuery: vi.fn((document: { loc?: { source?: { body?: string } } }, options?: { skip?: boolean; variables?: { repository?: string } }) => {
+  useQuery: vi.fn((document: { loc?: { source?: { body?: string } } }, options?: { skip?: boolean; variables?: { repository?: string; under?: string } }) => {
     const body = document.loc?.source?.body ?? '';
     if (body.includes('query GraphProjects')) {
       return {
@@ -18,6 +18,7 @@ vi.mock('@apollo/client/react', () => ({
               { repository: 'acme/app', name: 'App', identifier: 'INV-10', totalCount: 3 },
               { repository: 'acme/other', name: 'Other', identifier: 'INV-20', totalCount: 1 },
             ],
+            projectsWithoutRepository: [{ identifier: 'INV-30', name: 'Loyalty', totalCount: 4 }],
           },
         },
         loading: false,
@@ -25,6 +26,12 @@ vi.mock('@apollo/client/react', () => ({
     }
     if (body.includes('query PlacementOptions') && !options?.skip) {
       const repo = options?.variables?.repository;
+      if (options?.variables?.under === 'INV-30') {
+        return {
+          data: { projects: { nodes: [] }, milestones: { nodes: [{ id: 'm-30', identifier: 'INV-31', title: 'Points', kind: 'MILESTONE', state: { type: 'STARTED' } }] }, epics: { nodes: [] } },
+          loading: false,
+        };
+      }
       return {
         data: {
           projects: { nodes: [] },
@@ -78,7 +85,24 @@ describe('structure editing of committed work (INV-791)', () => {
     fireEvent.change(location, { target: { value: 'm-1' } });
     expect(onUpdate).toHaveBeenLastCalledWith({ parentId: 'm-1' });
     fireEvent.change(screen.getByLabelText('Project'), { target: { value: 'acme/other' } });
-    expect(onUpdate).toHaveBeenLastCalledWith({ parentId: 'INV-20', repository: 'acme/other' });
+    expect(onUpdate).toHaveBeenLastCalledWith({ parentId: 'INV-20', repository: 'acme/other', cascadeRepository: true });
+  });
+
+  it('moves the work into a project without a repository, and out of one of its milestones (INV-1918)', () => {
+    const onUpdate = renderEditor();
+    fireEvent.change(screen.getByLabelText('Project'), { target: { value: 'project:INV-30' } });
+    expect(onUpdate).toHaveBeenLastCalledWith({ parentId: 'INV-30', repository: null, cascadeRepository: true });
+    cleanup();
+
+    const back = renderEditor({ ...issue, repository: null, workProject: { identifier: 'INV-30' }, parent: { id: 'm-30', identifier: 'INV-31', title: 'Points', kind: 'MILESTONE' } });
+    expect((screen.getByLabelText('Project') as HTMLSelectElement).value).toBe('project:INV-30');
+    const location = screen.getByLabelText('Location') as HTMLSelectElement;
+    expect(location.selectedOptions[0]?.textContent).toBe('In INV-31 — Points');
+    fireEvent.change(location, { target: { value: 'INV-30' } });
+    // Inside the same project nothing but the place changes.
+    expect(back).toHaveBeenLastCalledWith({ parentId: 'INV-30' });
+    fireEvent.change(screen.getByLabelText('Project'), { target: { value: 'acme/app' } });
+    expect(back).toHaveBeenLastCalledWith({ parentId: 'INV-10', repository: 'acme/app', cascadeRepository: true });
   });
 
   it('changes priority and kind', () => {
@@ -163,9 +187,10 @@ describe('structure editing of committed work (INV-791)', () => {
 });
 
 describe('currentPlacement for a project without a repository (INV-1918)', () => {
-  it('shows work directly under such a project as No milestone, and nothing deeper', () => {
+  it('shows work directly under such a project as No milestone, and deeper work by the project above it', () => {
     const base = { id: 'w1', identifier: 'INV-4', title: 'Loose issue', kind: 'ISSUE', repository: null } as unknown as Parameters<typeof currentPlacement>[0];
-    expect(currentPlacement({ ...base, parent: { id: 'p1', identifier: 'INV-3', title: 'Loose', kind: 'PROJECT' } } as typeof base)).toEqual({ repository: '', parentId: 'INV-3' });
+    expect(currentPlacement({ ...base, parent: { id: 'p1', identifier: 'INV-3', title: 'Loose', kind: 'PROJECT' } } as typeof base)).toEqual({ repository: '', parentId: 'INV-3', project: 'INV-3' });
+    expect(currentPlacement({ ...base, workProject: { identifier: 'INV-3' }, parent: { id: 'm1', identifier: 'INV-9', title: 'M', kind: 'MILESTONE' } } as typeof base)).toEqual({ repository: '', parentId: 'm1', project: 'INV-3' });
     expect(currentPlacement({ ...base, parent: { id: 'm1', identifier: 'INV-9', title: 'M', kind: 'MILESTONE' } } as typeof base)).toBeNull();
     expect(currentPlacement({ ...base, parent: null } as typeof base)).toBeNull();
   });
