@@ -17,7 +17,7 @@ import { Message, formatDateTime, useLocale, useT, type PlainMessageKey, type Tr
 import { fetchSessionState, type SessionViewer } from '../lib/session';
 import { changeErrorMessage } from '../lib/load-errors';
 import { recordReviewGesture } from '../undo/review-gesture';
-import { recordCommitGesture, recordFinalDecision, undoStatusGesture } from '../undo/status-undo';
+import { recordCommitGesture, recordFinalDecision, undoStatusGesture, type CommitUndoItem } from '../undo/status-undo';
 import { useUndoRefresh } from '../undo/useUndoRefresh';
 import { ATTENTION_PAGE_QUERY, CONTRACT_AMENDMENT_REOPEN_MUTATION, WORK_COMMIT_MUTATION, WORK_CONTEXT_PAGE_QUERY, WORK_REVIEW_MUTATION, WORK_UNCOMMIT_MUTATION } from '../work/queries';
 import { ISSUE_UPDATE_MUTATION } from '../board/queries';
@@ -169,6 +169,17 @@ function buildSections(items: AttentionItemNode[], t: Translate): Section[] {
 
 type Armed = { id: string; action: 'accept' } | null;
 
+/** Work decided in one press, undone in one press. */
+interface DecidedTogether {
+  reviews: Parameters<typeof recordReviewGesture>[0];
+  commits: CommitUndoItem[];
+}
+
+function recordTogether({ reviews, commits }: DecidedTogether): void {
+  recordCommitGesture(commits);
+  if (reviews.length) recordReviewGesture(reviews);
+}
+
 /**
  * Needs you (INV-1092): everything waiting on this person's decision, in one
  * list. J/K move, the decision is made on the right without leaving the page,
@@ -255,7 +266,8 @@ export function AttentionPage() {
   }, [allItems]);
 
   // One decision, by key or by the batch bar. Returns why it was refused, or null.
-  async function accept(item: AttentionItemNode): Promise<string | null> {
+  // With `batch`, what was decided is collected for one undo entry instead of recorded on its own.
+  async function accept(item: AttentionItemNode, batch?: DecidedTogether): Promise<string | null> {
     if (item.kind === 'CONTRACT_AMENDMENT') {
       if (!item.actions.includes('ACCEPT')) return t('attention.accept.outOfDate');
       return amendmentDecisions.accept(item.subjectId);
@@ -264,7 +276,9 @@ export function AttentionPage() {
       try {
         const result = await runReview({ variables: { id: item.work.id, input: { decision: 'ACCEPTED', expectedRevision: item.work.revision } } });
         if (!result.data?.workReview.success) return result.data?.workReview.message ?? t('attention.accept.workFailed');
-        recordReviewGesture([{ review: result.data.workReview, decision: 'ACCEPTED' }]);
+        const review = { review: result.data.workReview, decision: 'ACCEPTED' as const };
+        if (batch) batch.reviews.push(review);
+        else recordReviewGesture([review]);
         return null;
       } catch (failure) {
         return changeErrorMessage(failure, t('attention.accept.sendFailed'));
@@ -285,7 +299,9 @@ export function AttentionPage() {
         const committed = result.data?.workCommit.issue;
         if (!result.data?.workCommit.success || !committed) return result.data?.workCommit.message ?? t('attention.accept.commitFailed');
         if (committed.revision) {
-          recordCommitGesture([commitUndoItem(work, committed.revision, { acceptance: work.acceptance ?? '', assigneeId, priority: work.priority ?? null })]);
+          const commit = commitUndoItem(work, committed.revision, { acceptance: work.acceptance ?? '', assigneeId, priority: work.priority ?? null });
+          if (batch) batch.commits.push(commit);
+          else recordCommitGesture([commit]);
         }
         return null;
       } catch (failure) {
@@ -311,16 +327,18 @@ export function AttentionPage() {
     setBatchPending(true);
     const results: Array<{ id: string; label: string; message: string | null }> = [];
     let stopped = false;
+    const together: DecidedTogether = { reviews: [], commits: [] };
     for (const item of entries) {
       const label = item.work?.identifier ?? item.reason;
       if (stopped) {
         results.push({ id: item.id, label, message: t('attention.pack.notDone') });
         continue;
       }
-      const message = await accept(item);
+      const message = await accept(item, together);
       results.push({ id: item.id, label, message });
       if (message) stopped = true;
     }
+    recordTogether(together);
     setBatchResults(results);
     setPackConfirm(null);
     setBatchPending(false);
@@ -402,9 +420,11 @@ export function AttentionPage() {
   async function runBatch() {
     setBatchPending(true);
     const results: Array<{ id: string; label: string; message: string | null }> = [];
+    const together: DecidedTogether = { reviews: [], commits: [] };
     for (const item of batchable) {
-      results.push({ id: item.id, label: item.work?.identifier ?? item.reason, message: await accept(item) });
+      results.push({ id: item.id, label: item.work?.identifier ?? item.reason, message: await accept(item, together) });
     }
+    recordTogether(together);
     setBatchResults(results);
     setSelectedIds([]);
     setBatchPending(false);

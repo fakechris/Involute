@@ -295,6 +295,7 @@ function RejectedWorkList({ teamKey }: { teamKey: string | null }) {
   >(REJECTED_WORK_QUERY, {
     variables: { filter: { commitmentStatus: 'REJECTED', ...(teamKey ? { team: { key: { eq: teamKey } } } : {}) } },
   });
+  useUndoRefresh(refetch);
   const items = data?.issues.nodes ?? [];
   if (error) return <InlineError>{t('candidates.rejected.loadFailed')}</InlineError>;
   if (loading && items.length === 0) return <LoadingState>{t('candidates.rejected.loading')}</LoadingState>;

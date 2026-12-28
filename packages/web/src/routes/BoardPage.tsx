@@ -458,18 +458,20 @@ export function BoardPage() {
   const [selectedIssueId, setSelectedIssueId] = useState<string | null>(null);
   const [focusedIssueId, setFocusedIssueId] = useState<string | null>(null);
   const [selectedIssueIds, setSelectedIssueIds] = useState<string[]>([]);
-  // The card under the pointer: keys act on it, and on the focused card only when the
-  // pointer is elsewhere or the arrows moved the focus since.
-  const hoveredIssueIdRef = useRef<string | null>(null);
+  // Where the pointer is: keys act on the card under it, and on the focused card
+  // only when the pointer is elsewhere or the arrows moved the focus since. The
+  // card is looked up when a key is pressed, since scrolling brings another one
+  // under a pointer that stands still.
+  const pointerRef = useRef<{ x: number; y: number; target: EventTarget | null } | null>(null);
   useEffect(() => {
     let last: { x: number; y: number } | null = null;
     const onMove = (event: PointerEvent) => {
       // Scrolling sends moves with the pointer standing still; those choose nothing.
       if (last && last.x === event.screenX && last.y === event.screenY) return;
       last = { x: event.screenX, y: event.screenY };
-      hoveredIssueIdRef.current = (event.target instanceof Element ? event.target.closest<HTMLElement>('[data-issue-id]')?.dataset.issueId : null) ?? null;
+      pointerRef.current = { x: event.clientX, y: event.clientY, target: event.target };
     };
-    const onLeave = () => { hoveredIssueIdRef.current = null; };
+    const onLeave = () => { pointerRef.current = null; };
     window.addEventListener('pointermove', onMove, { passive: true });
     document.documentElement.addEventListener('pointerleave', onLeave);
     return () => {
@@ -2854,7 +2856,9 @@ export function BoardPage() {
       }
       if (isElementTarget && target.closest('button, a[href], input, select, textarea, summary, [role="button"], [role="link"], [role="checkbox"], [role="radio"], [role="switch"]') && (event.key === ' ' || event.key === 'Enter')) return;
 
-      const hovered = hoveredIssueIdRef.current;
+      const pointer = pointerRef.current;
+      const under = pointer ? document.elementFromPoint?.(pointer.x, pointer.y) ?? pointer.target : null;
+      const hovered = under instanceof Element ? under.closest<HTMLElement>('[data-issue-id]')?.dataset.issueId : undefined;
       const currentIssueId = hovered && boardVisibleIssues.some((issue) => issue.id === hovered) ? hovered : focusedIssueId;
       // The highlight follows, so the person sees which card the key is about.
       if (currentIssueId !== focusedIssueId && !['Meta', 'Control', 'Shift', 'Alt'].includes(event.key)) setFocusedIssueId(currentIssueId);
@@ -2910,7 +2914,7 @@ export function BoardPage() {
 
       if (event.key === 'j' || event.key === 'ArrowDown') {
         event.preventDefault();
-        hoveredIssueIdRef.current = null;
+        pointerRef.current = null;
         const nextIssue = boardVisibleIssues[Math.min(boardVisibleIssues.length - 1, safeIndex + 1)];
         setFocusedIssueId(nextIssue?.id ?? currentIssueId);
         if (peekIssueId && nextIssue) {
@@ -2922,7 +2926,7 @@ export function BoardPage() {
 
       if (event.key === 'k' || event.key === 'ArrowUp') {
         event.preventDefault();
-        hoveredIssueIdRef.current = null;
+        pointerRef.current = null;
         const nextIssue = boardVisibleIssues[Math.max(0, safeIndex - 1)];
         setFocusedIssueId(nextIssue?.id ?? currentIssueId);
         if (peekIssueId && nextIssue) {
@@ -3017,7 +3021,11 @@ export function BoardPage() {
       };
       await applyFieldToIssues(
         ids,
-        (issue) => ({ labelIds: labelsAfter(issue) }),
+        (issue) => {
+          const labelIds = labelsAfter(issue);
+          const before = issue.labels.nodes.map((label) => label.id);
+          return labelIds.length === before.length && labelIds.every((id) => before.includes(id)) ? null : { labelIds };
+        },
         (issue) => ({ ...issue, labels: { nodes: labelsAfter(issue).flatMap((id) => [...labels, ...issue.labels.nodes].find((label) => label.id === id) ?? []) } }),
       );
       return;
@@ -3030,8 +3038,17 @@ export function BoardPage() {
         return;
       }
       const repository = placement.repository || null;
+      // Work already there keeps its place in a milestone or epic, and work under
+      // something else that is moving goes along with it.
+      const there = new Set(group.issues.map((issue) => issue.id));
+      const moving = new Set(ids);
+      const parentOf = new Map(visibleIssues.map((issue) => [issue.id, issue.parent?.id ?? null]));
+      const movesAlong = (id: string) => {
+        for (let parent = parentOf.get(id); parent; parent = parentOf.get(parent)) if (moving.has(parent)) return true;
+        return false;
+      };
       await applyFieldToIssues(
-        ids,
+        ids.filter((id) => !there.has(id) && !movesAlong(id)),
         (issue) => ({ parentId: placement.parentId, ...(repository !== (issue.repository || null) ? { repository, cascadeRepository: true } : {}) }),
         (issue) => issue,
       );
@@ -3755,7 +3772,10 @@ export function BoardPage() {
           onDragStart={(event) => {
             const draggedId = String(event.active.id);
             const draggedIssue = visibleIssues.find((item) => item.id === draggedId);
-            dragSourceGroupRef.current = (event.active.data?.current as { groupId?: string } | undefined)?.groupId ?? null;
+            // By touch or keyboard a card shown in several groups does not say which copy
+            // was picked up, so then nothing is taken off it, only added.
+            const shownIn = issueGroups.filter((group) => group.issues.some((issue) => issue.id === draggedId));
+            dragSourceGroupRef.current = shownIn.length === 1 ? shownIn[0]!.id : null;
             snapshotDragSelection(draggedId);
             setActiveIssueId(draggedId);
             setDragOriginStateId(draggedIssue?.state.id ?? null);

@@ -47,6 +47,19 @@ describe('undo takes back the last decision', () => {
     expect(mutationFor(WORK_REJECT_MUTATION)).toHaveBeenCalledWith({ variables: { id: 'i-33', input: { expectedRevision: 5, resolution: 'WONT_DO', reason: 'Not now' } } });
   });
 
+  it('keeps the decision when the server cannot be reached, so the next undo is still about it', async () => {
+    mutationFor(WORK_RESTORE_MUTATION).mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue({ data: { workRestore: { success: true, issue: { id: 'i-33', revision: 5 } } } });
+    act(() => recordCommitGesture([commit]));
+    act(() => recordDecisionGesture([{ issueId: 'i-33', identifier: 'APP-33', decision: 'DECLINED', phase: 'decided', revision: 4, resolution: 'WONT_DO' }]));
+    await undo();
+    expect(screen.getByRole('status')).toHaveTextContent('Could not reach the server; try again.');
+
+    await undo();
+    expect(mutationFor(WORK_RESTORE_MUTATION)).toHaveBeenCalledTimes(2);
+    expect(undoCommit).not.toHaveBeenCalled();
+    expect(screen.getByRole('status')).toHaveTextContent('APP-33 returned to candidates');
+  });
+
   it.each([
     ['ACCEPTED', 'APP-16 accepted'],
     ['REJECTED', 'APP-16 returned for changes'],

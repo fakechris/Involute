@@ -81,6 +81,20 @@ describe('board field keys (INV-1087)', () => {
     expect(await screen.findByRole('dialog', { name: 'Set priority · INV-1' })).toBeInTheDocument();
   });
 
+  it('looks up the card under a still pointer when the key is pressed, since scrolling moves the cards', async () => {
+    installUpdate();
+    await renderBoard();
+    act(() => { fireEvent(screen.getByTestId('issue-card-issue-1'), new MouseEvent('pointermove', { bubbles: true, screenX: 40, screenY: 60, clientX: 40, clientY: 60 })); });
+    // The list scrolled: INV-2 is where INV-1 was.
+    document.elementFromPoint = () => screen.getByTestId('issue-card-issue-2');
+    try {
+      press('p');
+      expect(await screen.findByRole('dialog', { name: 'Set priority · INV-2' })).toBeInTheDocument();
+    } finally {
+      Reflect.deleteProperty(document, 'elementFromPoint');
+    }
+  });
+
   it('S over two selected issues moves both in one undo entry, typing to filter', async () => {
     const update = installUpdate();
     await renderBoard();

@@ -1,3 +1,4 @@
+import { CombinedGraphQLErrors } from '@apollo/client/errors';
 import { useMutation } from '@apollo/client/react';
 import { useEffect, useRef } from 'react';
 
@@ -45,13 +46,21 @@ export function DecisionUndoHost() {
 
     const applied: Array<{ issueId: string; revision: number }> = [];
     const conflicts: string[] = [];
+    const retryable: string[] = [];
     for (const item of items) {
-      const revision = await reverse(item).catch(() => null);
-      if (revision === null) conflicts.push(item.identifier);
-      else applied.push({ issueId: item.issueId, revision });
+      try {
+        const revision = await reverse(item);
+        if (revision === null) conflicts.push(item.identifier);
+        else applied.push({ issueId: item.issueId, revision });
+      } catch (failure) {
+        // The server said no, or it never answered: then keep the decision, so the
+        // next undo tries it again instead of taking back an older one.
+        if (CombinedGraphQLErrors.is(failure)) conflicts.push(item.identifier);
+        else retryable.push(item.issueId);
+      }
     }
     window.dispatchEvent(new CustomEvent<IssueUndoAppliedDetail>(ISSUE_UNDO_APPLIED_EVENT, { detail: { issues, issueIds: items.map((item) => item.issueId) } }));
-    return { applied, conflicts };
+    return { applied, conflicts, retryable };
   };
 
   useEffect(() => registerDecisionUndoApply((items) => applyRef.current(items)), []);

@@ -3,6 +3,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { NeedsYouNavLink } from '../components/NeedsYouNavLink';
+import { getStatusUndoSnapshot, resetStatusUndo } from '../undo/status-undo';
 import { AttentionPage, formatWait, groupHeading, orderPack, packSummary, suggestedDecisions } from './AttentionPage';
 import type { AttentionItemNode, CandidateWork } from '../work/types';
 
@@ -334,6 +335,23 @@ describe('Needs you (INV-1092)', () => {
     press('a');
     await waitFor(() => expect(mutations.WorkCommit).toHaveBeenCalledTimes(1));
     expect(mutations.WorkCommit!.mock.calls[0]![0].variables.id).toBe('c-1');
+  });
+
+  it('undoes a batch accepted in one press with one undo', async () => {
+    resetStatusUndo();
+    nodes = [
+      node('WORK_REVIEW', 'w-1', work('w-1', 'INV-20'), ago(2 * HOUR)),
+      node('WORK_REVIEW', 'w-2', work('w-2', 'INV-21'), ago(HOUR)),
+    ];
+    mutation('WorkReview').mockImplementation(async ({ variables }: { variables: { id: string } }) => ({
+      data: { workReview: { success: true, issue: { id: variables.id, identifier: variables.id === 'w-1' ? 'INV-20' : 'INV-21', revision: 3 }, decision: null, undoStateId: 'state-review' } },
+    }));
+    renderPage();
+    for (const id of ['INV-20', 'INV-21']) fireEvent.click(screen.getByLabelText(`Select ${id}`));
+    fireEvent.click(screen.getByRole('button', { name: /^Accept.* 2$/ }));
+    await waitFor(() => expect(getStatusUndoSnapshot().undo).toHaveLength(1));
+    expect(getStatusUndoSnapshot().undo[0]).toMatchObject({ decisions: [{ identifier: 'INV-20' }, { identifier: 'INV-21' }] });
+    resetStatusUndo();
   });
 
   it('commits a batch and reports each refusal by item', async () => {

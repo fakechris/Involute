@@ -179,6 +179,8 @@ export interface DecisionUndoEntry {
 export interface DecisionUndoApplyResult {
   applied: Array<{ issueId: string; revision: number }>;
   conflicts: string[];
+  /** Issue ids the request never reached the server for (network); they stay on the stack. */
+  retryable?: string[];
 }
 
 export type DecisionUndoApply = (items: DecisionUndoItem[]) => Promise<DecisionUndoApplyResult>;
@@ -774,18 +776,25 @@ async function performDecisions(
       return [{ ...item, phase: item.phase === 'decided' ? 'undone' as const : 'decided' as const, revision: next.revision }];
     }),
   };
+  const retryable = new Set(result.retryable ?? []);
+  const retry: DecisionUndoEntry = { id: entryId(), decisions: entry.decisions.filter((item) => retryable.has(item.issueId)) };
   const gestureArrived = snapshot.undo.length > poppedUndo.length || snapshot.redo.length !== poppedRedo.length;
-  const undo = direction === 'redo' && reversed.decisions.length > 0 && !gestureArrived
-    ? [...snapshot.undo, reversed].slice(-STATUS_UNDO_LIMIT)
-    : snapshot.undo;
-  const redo = direction === 'undo' && reversed.decisions.length > 0 && !gestureArrived
-    ? [...snapshot.redo, reversed].slice(-STATUS_UNDO_LIMIT)
-    : snapshot.redo;
+  let undo = snapshot.undo;
+  let redo = snapshot.redo;
+  if (!gestureArrived) {
+    if (direction === 'redo' && reversed.decisions.length > 0) undo = [...undo, reversed].slice(-STATUS_UNDO_LIMIT);
+    if (direction === 'undo' && reversed.decisions.length > 0) redo = [...redo, reversed].slice(-STATUS_UNDO_LIMIT);
+    if (retry.decisions.length > 0) {
+      if (direction === 'undo') undo = [...undo, retry].slice(-STATUS_UNDO_LIMIT);
+      else redo = [...redo, retry].slice(-STATUS_UNDO_LIMIT);
+    }
+  }
   showToast(
     {
       entry: reversed.decisions.length > 0 ? reversed : { id: entry.id, decisions: [] },
       action: reversed.decisions.length > 0 ? (direction === 'undo' ? 'redo' : 'undo') : 'none',
       conflicts: result.conflicts,
+      ...(retry.decisions.length > 0 ? { message: t('issue.undo.unreachable') } : {}),
     },
     { undo, redo },
   );

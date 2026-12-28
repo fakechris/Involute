@@ -14,6 +14,7 @@ describe('undo keeps the person on their page', () => {
   beforeEach(() => resetStatusUndo());
 
   it('stays on In Review for a decision, and opens the board only for a state change', async () => {
+    apolloMocks.useMutation.mockImplementation(() => [vi.fn().mockResolvedValue({ data: undefined })]);
     renderApp(App, { data: boardQueryResult, loading: false }, ['/in-review']);
     const base = apolloMocks.useQuery.getMockImplementation() as (document: unknown, options: unknown) => object;
     apolloMocks.useQuery.mockImplementation((document: unknown, options: unknown) => ({ refetch: vi.fn().mockResolvedValue(undefined), ...base(document, options) }));
