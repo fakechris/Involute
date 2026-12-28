@@ -56,6 +56,11 @@ export function beforePatch(issue: IssueSummary, after: IssueFieldPatch): IssueF
       case 'title': before.title = issue.title; break;
       case 'description': before.description = issue.description ?? null; break;
       case 'parentId': before.parentId = issue.parent?.id ?? null; break;
+      // Moving to another project can change the repository with it, for the work under it too.
+      case 'repository':
+        before.repository = issue.repository ?? null;
+        if (after.cascadeRepository) before.cascadeRepository = true;
+        break;
       case 'kind': if (issue.kind) before.kind = issue.kind as NonNullable<IssueFieldPatch['kind']>; break;
       case 'snoozedUntil': before.snoozedUntil = (issue as { snoozedUntil?: string | null }).snoozedUntil ?? null; break;
       // Undoing a cancel reopens the work, which clears its resolution (INV-1118).
@@ -101,7 +106,9 @@ function describe(patch: IssueFieldPatch, names: FieldNames): string {
       case 'kind': parts.push(t('issue.undo.kindSet', { kind: String(value) })); break;
       case 'snoozedUntil': parts.push(value ? t('issue.undo.snoozed') : t('issue.undo.unsnoozed')); break;
       case 'resolution': parts.push(t('issue.undo.closedAs', { resolution: resolutionLabel(String(value)) ?? String(value) })); break;
-      case 'reason': break;
+      case 'reason': case 'cascadeRepository': break;
+      // Said by the move under another parent that carries it.
+      case 'repository': if (!('parentId' in patch)) parts.push(t('issue.undo.fieldUpdated', { field: t('review.page.repository') })); break;
       case 'attributes': parts.push(t('issue.undo.fieldUpdated', { field: Object.keys(value as Record<string, unknown>).join(', ') })); break;
       default: parts.push(t('issue.undo.fieldUpdated', { field: String(key) })); break;
     }

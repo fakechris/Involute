@@ -405,7 +405,7 @@ export function BacklogPage({
               </thead>
               <tbody>
                 {filteredIssues.map((issue) => (
-                  <tr key={issue.id} id={`backlog-row-${issue.id}`} className={focusedIssueId === issue.id ? 'backlog-table__focused' : undefined}>
+                  <tr key={issue.id} id={`backlog-row-${issue.id}`} data-issue-id={issue.id} className={focusedIssueId === issue.id ? 'backlog-table__focused' : undefined}>
                     <td>
                       {onBulkStateChange ? (
                         <Checkbox

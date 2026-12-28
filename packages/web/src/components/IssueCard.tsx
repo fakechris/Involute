@@ -20,7 +20,9 @@ interface IssueCardProps {
   onSelect?: (issue: IssueSummary) => void;
   onToggleSelected?: (issue: IssueSummary) => void;
   sortable?: boolean;
-  onNativeDragStart?: (payload: Html5BoardDragPayload) => void;
+  onNativeDragStart?: (payload: Html5BoardDragPayload, groupId?: string) => void;
+  /** The group this card is shown in, when the board is not grouped by state: a drop on it means that group. */
+  groupId?: string | undefined;
   onNativeDragEnd?: () => void;
   onFilterProject?: ((projectKey: string) => void) | undefined;
 }
@@ -58,6 +60,7 @@ export function IssueCard({
   onSelect,
   onToggleSelected,
   sortable = true,
+  groupId,
   onNativeDragEnd,
   onNativeDragStart,
   onFilterProject,
@@ -77,6 +80,7 @@ export function IssueCard({
       issue,
       type: 'issue-card',
       stateId: issue.state.id,
+      groupId,
     },
     disabled: !sortable,
   });
@@ -94,6 +98,7 @@ export function IssueCard({
       className={`issue-card${isDragging ? ' issue-card--dragging' : ''}${isSelected ? ' issue-card--selected' : ''}${isFocused ? ' issue-card--focused' : ''}${reviewDeliveryMissing(issue.reviewDelivery) ? ' issue-card--review-missing' : ''}`}
       aria-label={`${issue.identifier} ${issue.title}`}
       data-testid={`issue-card-${issue.id}`}
+      data-issue-id={issue.id}
       data-issue-identifier={issue.identifier}
       data-state-name={issue.state.name}
       data-focused={isFocused ? 'true' : 'false'}
@@ -113,7 +118,7 @@ export function IssueCard({
           createHtml5BoardDragPayload(payload.issueId, payload.stateId),
         );
         event.dataTransfer.setData('text/plain', issue.id);
-        onNativeDragStart?.(payload);
+        onNativeDragStart?.(payload, groupId);
       }}
       onDragEnd={() => {
         window.setTimeout(() => {

@@ -629,6 +629,8 @@ export interface BoardIssueGroup {
     repository?: string | null;
     /** The project's identifier, when it has no repository (INV-1918). */
     project?: string;
+    /** The field a group stands for when the board is grouped by a team field; null in the group without a value. */
+    attribute?: { key: string; value: string | boolean | null };
   };
 }
 

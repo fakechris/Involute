@@ -167,6 +167,7 @@ import { PageBody, PageHeader, PageToolbar } from '../components/layout';
 import { FilterChip, FilterMenu, FilterSearch, SavedViewControl, SortControl } from '../components/filters';
 import { BulkActionBar, EmptyState, InlineError, LoadingState, SegmentedControl } from '../components/status';
 import { WORK_FILTER_KEYS, WorkFilterBar, filtersToIql, hasWorkFilters, joinIql, useWorkFilters } from '../components/WorkFilterBar';
+import { toggleLabelId } from '../work/labels';
 import { writeWorkFilters, type WorkFilters } from '../work/work-filters';
 import { isWorkIdentifier } from '../work/work-reference';
 import { projectsFromSummary } from './work-filter-match';
@@ -384,6 +385,7 @@ export function BoardPage() {
     : undefined;
   const queryData = retainedBoardData ?? data ?? previousData;
   const inFlightUpdatesRef = useRef<Set<string>>(new Set());
+  const dragSourceGroupRef = useRef<string | null>(null);
   const lastHandledDropRef = useRef<{ issueId: string; targetStateId: string; timestamp: number } | null>(null);
   // IQL can depend on graph joins and viewer identity unavailable locally.
   // Re-check membership on the server after mutations instead of admitting
@@ -454,6 +456,25 @@ export function BoardPage() {
   const [selectedIssueId, setSelectedIssueId] = useState<string | null>(null);
   const [focusedIssueId, setFocusedIssueId] = useState<string | null>(null);
   const [selectedIssueIds, setSelectedIssueIds] = useState<string[]>([]);
+  // The card under the pointer: keys act on it, and on the focused card only when the
+  // pointer is elsewhere or the arrows moved the focus since.
+  const hoveredIssueIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    let last: { x: number; y: number } | null = null;
+    const onMove = (event: PointerEvent) => {
+      // Scrolling sends moves with the pointer standing still; those choose nothing.
+      if (last && last.x === event.screenX && last.y === event.screenY) return;
+      last = { x: event.screenX, y: event.screenY };
+      hoveredIssueIdRef.current = (event.target instanceof Element ? event.target.closest<HTMLElement>('[data-issue-id]')?.dataset.issueId : null) ?? null;
+    };
+    const onLeave = () => { hoveredIssueIdRef.current = null; };
+    window.addEventListener('pointermove', onMove, { passive: true });
+    document.documentElement.addEventListener('pointerleave', onLeave);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      document.documentElement.removeEventListener('pointerleave', onLeave);
+    };
+  }, []);
   const pickerTargetsRef = useRef<string[]>([]);
   pickerTargetsRef.current = selectedIssueIds.length > 0 ? selectedIssueIds : focusedIssueId ? [focusedIssueId] : [];
   useEffect(() => {
@@ -2721,10 +2742,12 @@ export function BoardPage() {
 
     const issue = visibleIssues.find((item) => item.id === issueId);
 
-    // Dropped on a priority group (INV-791): the drop sets the priority.
-    const overPriority = (event.over?.data.current as { priority?: unknown } | undefined)?.priority;
-    if (issue && typeof overPriority === 'number') {
-      if (overPriority !== issue.priority) await persistStructureChange(issue, { priority: overPriority }).catch(() => undefined);
+    // Grouped by anything but state, the columns are not states: the drop sets the
+    // grouped field, and never the state of the card it landed on.
+    if (boardViewState.groupBy !== 'status') {
+      const groupId = (event.over?.data.current as { groupId?: unknown } | undefined)?.groupId;
+      const group = issueGroups.find((candidate) => candidate.id === groupId);
+      if (group) await applyGroupDrop(issueId, group);
       return;
     }
 
@@ -2808,9 +2831,14 @@ export function BoardPage() {
       }
       if (isElementTarget && target.closest('button, a[href], input, select, textarea, summary, [role="button"], [role="link"], [role="checkbox"], [role="radio"], [role="switch"]') && (event.key === ' ' || event.key === 'Enter')) return;
 
+      const hovered = hoveredIssueIdRef.current;
+      const currentIssueId = hovered && boardVisibleIssues.some((issue) => issue.id === hovered) ? hovered : focusedIssueId;
+      // The highlight follows, so the person sees which card the key is about.
+      if (currentIssueId !== focusedIssueId && !['Meta', 'Control', 'Shift', 'Alt'].includes(event.key)) setFocusedIssueId(currentIssueId);
+
       // Copy the focused issue's identifier (⌘.) or link (⌘⇧, or ⌘⇧C) (INV-1087).
-      if ((event.metaKey || event.ctrlKey) && focusedIssueId) {
-        const focused = boardVisibleIssues.find((issue) => issue.id === focusedIssueId);
+      if ((event.metaKey || event.ctrlKey) && currentIssueId) {
+        const focused = boardVisibleIssues.find((issue) => issue.id === currentIssueId);
         if (focused && event.key === '.' && !event.shiftKey) {
           event.preventDefault();
           void navigator.clipboard?.writeText(focused.identifier);
@@ -2828,7 +2856,7 @@ export function BoardPage() {
       }
 
       const fieldKeys: Record<string, 'state' | 'priority' | 'assignee' | 'label'> = { s: 'state', p: 'priority', a: 'assignee', l: 'label' };
-      const targetIds = selectedIssueIds.length > 0 ? selectedIssueIds : focusedIssueId ? [focusedIssueId] : [];
+      const targetIds = selectedIssueIds.length > 0 ? selectedIssueIds : currentIssueId ? [currentIssueId] : [];
       if (!event.shiftKey && fieldKeys[event.key] && targetIds.length > 0) {
         event.preventDefault();
         if (refuseReadOnlyRef.current()) return;
@@ -2842,10 +2870,10 @@ export function BoardPage() {
         void applyFieldToIssues(targetIds, (issue) => (issue.assignee?.id === viewerId ? null : { assigneeId: viewerId }), (issue) => ({ ...issue, assignee: users.find((user) => user.id === viewerId) ?? issue.assignee }));
         return;
       }
-      if (event.key === ' ' && focusedIssueId) {
+      if (event.key === ' ' && currentIssueId) {
         event.preventDefault();
         setPeekAsideNote(null);
-        setPeekIssueId((current) => (current ? null : focusedIssueId));
+        setPeekIssueId((current) => (current ? null : currentIssueId));
         return;
       }
       if (event.key === 'Escape' && peekIssueId) {
@@ -2854,13 +2882,14 @@ export function BoardPage() {
         return;
       }
 
-      const currentIndex = boardVisibleIssues.findIndex((issue) => issue.id === focusedIssueId);
+      const currentIndex = boardVisibleIssues.findIndex((issue) => issue.id === currentIssueId);
       const safeIndex = currentIndex >= 0 ? currentIndex : 0;
 
       if (event.key === 'j' || event.key === 'ArrowDown') {
         event.preventDefault();
+        hoveredIssueIdRef.current = null;
         const nextIssue = boardVisibleIssues[Math.min(boardVisibleIssues.length - 1, safeIndex + 1)];
-        setFocusedIssueId(nextIssue?.id ?? focusedIssueId);
+        setFocusedIssueId(nextIssue?.id ?? currentIssueId);
         if (peekIssueId && nextIssue) {
           setPeekAsideNote(null);
           setPeekIssueId(nextIssue.id);
@@ -2870,8 +2899,9 @@ export function BoardPage() {
 
       if (event.key === 'k' || event.key === 'ArrowUp') {
         event.preventDefault();
+        hoveredIssueIdRef.current = null;
         const nextIssue = boardVisibleIssues[Math.max(0, safeIndex - 1)];
-        setFocusedIssueId(nextIssue?.id ?? focusedIssueId);
+        setFocusedIssueId(nextIssue?.id ?? currentIssueId);
         if (peekIssueId && nextIssue) {
           setPeekAsideNote(null);
           setPeekIssueId(nextIssue.id);
@@ -2879,9 +2909,9 @@ export function BoardPage() {
         return;
       }
 
-      if (event.key === 'x' && focusedIssueId) {
+      if (event.key === 'x' && currentIssueId) {
         event.preventDefault();
-        const focusedIssue = boardVisibleIssues.find((issue) => issue.id === focusedIssueId);
+        const focusedIssue = boardVisibleIssues.find((issue) => issue.id === currentIssueId);
 
         if (focusedIssue) {
           toggleIssueSelection(focusedIssue);
@@ -2895,9 +2925,9 @@ export function BoardPage() {
         return;
       }
 
-      if ((event.key === 'Enter' || event.key === 'o') && focusedIssueId) {
+      if ((event.key === 'Enter' || event.key === 'o') && currentIssueId) {
         event.preventDefault();
-        const focusedIssue = boardVisibleIssues.find((issue) => issue.id === focusedIssueId);
+        const focusedIssue = boardVisibleIssues.find((issue) => issue.id === currentIssueId);
 
         if (focusedIssue) {
           openIssue(focusedIssue);
@@ -2917,6 +2947,73 @@ export function BoardPage() {
       window.removeEventListener('keydown', handleBoardKeyboardShortcuts);
     };
   }, [boardVisibleIssues, focusedIssueId, isBacklogView, isCreateOpen, selectedIssueId, picker, selectedIssueIds, viewerId, peekIssueId, users]);
+
+  /** A card dropped on a group: it, and what is selected with it, takes that group's value of the grouped field. */
+  async function applyGroupDrop(issueId: string, group: BoardIssueGroup) {
+    const now = Date.now();
+    const last = lastHandledDropRef.current;
+    if (last && last.issueId === issueId && now - last.timestamp < 1000) return;
+    lastHandledDropRef.current = { issueId, targetStateId: group.id, timestamp: now };
+    const sourceId = dragSourceGroupRef.current;
+    if (sourceId === group.id || refuseReadOnly()) return;
+
+    const ids = draggedIssuesRef.current.length > 1 ? draggedIssuesRef.current.map((issue) => issue.id) : [issueId];
+    const meta = group.meta ?? {};
+    if (meta.priority !== undefined) {
+      const priority = meta.priority;
+      await applyFieldToIssues(ids, (issue) => (issue.priority === priority ? null : { priority }), (issue) => ({ ...issue, priority }));
+      return;
+    }
+    if (meta.assigneeId !== undefined) {
+      const assigneeId = meta.assigneeId;
+      const assignee = users.find((user) => user.id === assigneeId) ?? null;
+      await applyFieldToIssues(ids, (issue) => ((issue.assignee?.id ?? null) === assigneeId ? null : { assigneeId }), (issue) => ({ ...issue, assignee }));
+      return;
+    }
+    if (meta.attribute) {
+      const { key, value } = meta.attribute;
+      await applyFieldToIssues(
+        ids,
+        (issue) => ((issue.attributes?.[key] ?? null) === value ? null : { attributes: { [key]: value } }),
+        (issue) => {
+          const attributes = { ...(issue.attributes ?? {}) };
+          if (value === null) delete attributes[key];
+          else attributes[key] = value;
+          return { ...issue, attributes };
+        },
+      );
+      return;
+    }
+    if (boardViewState.groupBy === 'label') {
+      // Out of the label it was dragged from, into the one it was dropped on; "No label" takes them all off.
+      const from = issueGroups.find((candidate) => candidate.id === sourceId)?.meta?.labelId;
+      const labelsAfter = (issue: IssueSummary) => {
+        if (!meta.labelId) return [];
+        const kept = issue.labels.nodes.map((label) => label.id).filter((id) => id !== from);
+        return kept.includes(meta.labelId) ? kept : toggleLabelId(kept, meta.labelId, true, labels);
+      };
+      await applyFieldToIssues(
+        ids,
+        (issue) => ({ labelIds: labelsAfter(issue) }),
+        (issue) => ({ ...issue, labels: { nodes: labelsAfter(issue).flatMap((id) => [...labels, ...issue.labels.nodes].find((label) => label.id === id) ?? []) } }),
+      );
+      return;
+    }
+    if (boardViewState.groupBy === 'project') {
+      const projectKey = meta.repository ?? meta.project;
+      const placement = projectKey ? noMilestonePlacement(placeableProjects, projectKey) : null;
+      if (!placement) {
+        setMutationError(t(projectKey ? 'board.page.dropUnknownProject' : 'board.page.dropNoProject'));
+        return;
+      }
+      const repository = placement.repository || null;
+      await applyFieldToIssues(
+        ids,
+        (issue) => ({ parentId: placement.parentId, ...(repository !== (issue.repository || null) ? { repository, cascadeRepository: true } : {}) }),
+        (issue) => issue,
+      );
+    }
+  }
 
   async function handleNativeDropIssue(payload: Html5BoardDragPayload, targetStateId: string) {
     const issue = visibleIssues.find((item) => item.id === payload.issueId);
@@ -2986,7 +3083,7 @@ export function BoardPage() {
   }
 
   function handleDragOver(event: DragOverEvent) {
-    setDragPreviewStateId(getDropTargetStateId(event));
+    setDragPreviewStateId(boardViewState.groupBy === 'status' ? getDropTargetStateId(event) : null);
   }
 
   const peekIssue = peekIssueId ? boardVisibleIssues.find((issue) => issue.id === peekIssueId) ?? null : null;
@@ -3538,7 +3635,7 @@ export function BoardPage() {
     <main ref={boardMainRef} className="board-page" tabIndex={-1}>
       {picker ? (
         <QuickPicker
-          title={`${t(pickerTitles[picker.kind])}${picker.targetIds.length > 1 ? t('board.quickPicker.issueCount', { count: picker.targetIds.length }) : ''}`}
+          title={`${t(pickerTitles[picker.kind])}${picker.targetIds.length > 1 ? t('board.quickPicker.issueCount', { count: picker.targetIds.length }) : ` · ${boardVisibleIssues.find((issue) => issue.id === picker.targetIds[0])?.identifier ?? ''}`}`}
           options={pickerOptions(picker.kind, picker.targetIds)}
           onPick={(option) => applyPick(picker.kind, picker.targetIds, option)}
           onClose={() => setPicker(null)}
@@ -3635,6 +3732,7 @@ export function BoardPage() {
           onDragStart={(event) => {
             const draggedId = String(event.active.id);
             const draggedIssue = visibleIssues.find((item) => item.id === draggedId);
+            dragSourceGroupRef.current = (event.active.data?.current as { groupId?: string } | undefined)?.groupId ?? null;
             snapshotDragSelection(draggedId);
             setActiveIssueId(draggedId);
             setDragOriginStateId(draggedIssue?.state.id ?? null);
@@ -3693,11 +3791,11 @@ export function BoardPage() {
               onSelectIssue={openIssue}
               onToggleIssueSelection={toggleIssueSelection}
               onInlineCreate={handleInlineCreate}
-              onNativeDragStart={(payload) => {
+              onNativeDragStart={(payload, groupId) => {
+                dragSourceGroupRef.current = groupId ?? null;
                 snapshotDragSelection(payload.issueId);
                 setActiveIssueId(payload.issueId);
                 setDragOriginStateId(payload.stateId);
-                setDragPreviewStateId(payload.stateId);
                 setMutationError(null);
               }}
               onNativeDragEnd={() => {
@@ -3705,13 +3803,7 @@ export function BoardPage() {
                 setDragPreviewStateId(null);
                 setDragOriginStateId(null);
               }}
-              onNativeDropIssue={(payload, targetStateId) => {
-                void handleNativeDropIssue(payload, targetStateId);
-              }}
-              onNativeDropPriority={(payload, priority) => {
-                const dropped = visibleIssues.find((item) => item.id === payload.issueId);
-                if (dropped && dropped.priority !== priority) void persistStructureChange(dropped, { priority }).catch(() => undefined);
-              }}
+              onNativeDropGroup={(payload, group) => void applyGroupDrop(payload.issueId, group)}
               onFilterProject={handleSelectProject}
             />
           ) : (
@@ -3763,11 +3855,13 @@ export function BoardPage() {
                       onSelect={openIssue}
                       onToggleSelected={toggleIssueSelection}
                       onFilterProject={handleSelectProject}
-                      onNativeDragStart={(payload) => {
+                      groupId={group.id}
+                      onNativeDragStart={(payload, groupId) => {
+                        dragSourceGroupRef.current = groupId ?? null;
                         snapshotDragSelection(payload.issueId);
                         setActiveIssueId(payload.issueId);
                         setDragOriginStateId(payload.stateId);
-                        setDragPreviewStateId(payload.stateId);
+                        setDragPreviewStateId(boardViewState.groupBy === 'status' ? payload.stateId : null);
                         setMutationError(null);
                       }}
                       onNativeDragEnd={() => {

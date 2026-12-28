@@ -58,11 +58,27 @@ describe('board field keys (INV-1087)', () => {
     await renderBoard();
     await focusCard('issue-1');
     press('p');
-    const picker = await screen.findByRole('dialog', { name: 'Set priority' });
-    fireEvent.keyDown(within(picker).getByLabelText('Set priority filter'), { key: '2' });
+    const picker = await screen.findByRole('dialog', { name: 'Set priority · INV-1' });
+    fireEvent.keyDown(within(picker).getByLabelText('Set priority · INV-1 filter'), { key: '2' });
     await waitFor(() => expect(update).toHaveBeenCalledWith({ variables: { id: 'issue-1', input: { priority: 2, expectedRevision: 1 } } }));
-    expect(screen.queryByRole('dialog', { name: 'Set priority' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Set priority · INV-1' })).not.toBeInTheDocument();
     expect(getStatusUndoSnapshot().undo).toHaveLength(1);
+  });
+
+  it('keys act on the card under the pointer, and on the focused one again once J or K moves', async () => {
+    installUpdate();
+    await renderBoard();
+    await focusCard('issue-1');
+    act(() => { fireEvent(screen.getByTestId('issue-card-issue-2'), new MouseEvent('pointermove', { bubbles: true, screenX: 40, screenY: 60 })); });
+    press('p');
+    const picker = await screen.findByRole('dialog', { name: 'Set priority · INV-2' });
+    expect(screen.getByTestId('issue-card-issue-2')).toHaveAttribute('data-focused', 'true');
+    fireEvent.keyDown(within(picker).getByLabelText(/filter$/), { key: 'Escape' });
+
+    // The arrows win over a pointer that has not moved since.
+    await focusCard('issue-1');
+    press('p');
+    expect(await screen.findByRole('dialog', { name: 'Set priority · INV-1' })).toBeInTheDocument();
   });
 
   it('S over two selected issues moves both in one undo entry, typing to filter', async () => {
@@ -85,9 +101,9 @@ describe('board field keys (INV-1087)', () => {
     const update = installUpdate();
     await renderBoard();
     press('a');
-    const assign = await screen.findByRole('dialog', { name: 'Assign to' });
-    fireEvent.keyDown(within(assign).getByLabelText('Assign to filter'), { key: 'Escape' });
-    expect(screen.queryByRole('dialog', { name: 'Assign to' })).not.toBeInTheDocument();
+    const assign = await screen.findByRole('dialog', { name: /^Assign to · INV-/ });
+    fireEvent.keyDown(within(assign).getByLabelText(/filter$/), { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: /^Assign to · INV-/ })).not.toBeInTheDocument();
     expect(update).not.toHaveBeenCalled();
 
     await focusCard('issue-2'); // INV-2 is unassigned
@@ -95,8 +111,8 @@ describe('board field keys (INV-1087)', () => {
     await waitFor(() => expect(update).toHaveBeenCalledWith({ variables: { id: 'issue-2', input: { assigneeId: 'user-1', expectedRevision: 1 } } }));
 
     press('l');
-    const labels = await screen.findByRole('dialog', { name: 'Toggle label' });
-    const filter = within(labels).getByLabelText('Toggle label filter');
+    const labels = await screen.findByRole('dialog', { name: 'Toggle label · INV-2' });
+    const filter = within(labels).getByLabelText(/filter$/);
     fireEvent.change(filter, { target: { value: 'feature' } });
     fireEvent.keyDown(filter, { key: 'Enter' });
     await waitFor(() => expect(update).toHaveBeenLastCalledWith({ variables: { id: 'issue-2', input: { labelIds: ["label-bug", "label-feature"], expectedRevision: 2 } } }));
@@ -120,11 +136,11 @@ describe('board field keys (INV-1087)', () => {
     box.focus();
     fireEvent.keyDown(box, { key: 'p' });
     box.remove();
-    expect(screen.queryByRole('dialog', { name: 'Set priority' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Set priority · INV-1' })).not.toBeInTheDocument();
 
     press('g');
     press('p'); // g p goes to Projects, not the priority picker
-    expect(screen.queryByRole('dialog', { name: 'Set priority' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Set priority · INV-1' })).not.toBeInTheDocument();
     expect(update).not.toHaveBeenCalled();
   });
 

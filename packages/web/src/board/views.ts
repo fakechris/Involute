@@ -450,11 +450,11 @@ export function groupableFields(definitions: FieldDefinitionSummary[]): FieldDef
 /** One group per option (list order), Yes / No, or person, then the items with no value. */
 function groupByField(issues: IssueSummary[], definition: FieldDefinitionSummary | undefined, key: string, users: UserSummary[]): BoardIssueGroup[] {
   const valueOf = (issue: IssueSummary) => issue.attributes?.[key];
-  const buckets: Array<{ id: string; label: string; match: (value: unknown) => boolean }> = [];
+  const buckets: Array<{ id: string; label: string; match: (value: unknown) => boolean; value?: boolean }> = [];
   if (definition?.type === 'ENUM') {
     for (const option of definition.options) buckets.push({ id: option.value, label: option.label, match: (value) => value === option.value });
   } else if (definition?.type === 'BOOLEAN') {
-    buckets.push({ id: 'true', label: t('common.yes'), match: (value) => value === true }, { id: 'false', label: t('common.no'), match: (value) => value === false });
+    buckets.push({ id: 'true', label: t('common.yes'), match: (value) => value === true, value: true }, { id: 'false', label: t('common.no'), match: (value) => value === false, value: false });
   } else {
     const seen = [...new Set(issues.map(valueOf).filter((value): value is string => typeof value === 'string'))];
     for (const id of seen) {
@@ -462,10 +462,10 @@ function groupByField(issues: IssueSummary[], definition: FieldDefinitionSummary
       buckets.push({ id, label: user?.name ?? user?.email ?? id, match: (value) => value === id });
     }
   }
-  const groups = buckets.map((bucket) => ({ id: `attr-${key}-${bucket.id}`, label: bucket.label, issues: issues.filter((issue) => bucket.match(valueOf(issue))) }))
+  const groups: BoardIssueGroup[] = buckets.map((bucket) => ({ id: `attr-${key}-${bucket.id}`, label: bucket.label, issues: issues.filter((issue) => bucket.match(valueOf(issue))), meta: { attribute: { key, value: bucket.value ?? bucket.id } } }))
     .filter((group) => group.issues.length > 0 || definition?.type !== 'USER_REF');
   const unset = issues.filter((issue) => !buckets.some((bucket) => bucket.match(valueOf(issue))));
-  if (unset.length) groups.push({ id: `attr-${key}-none`, label: t('board.group.noValue', { field: definition?.label ?? key }), issues: unset });
+  if (unset.length) groups.push({ id: `attr-${key}-none`, label: t('board.group.noValue', { field: definition?.label ?? key }), issues: unset, meta: { attribute: { key, value: null } } });
   return groups;
 }
 

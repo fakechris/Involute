@@ -134,8 +134,8 @@ describe('App backlog controls', () => {
     expect(rows[0]).toHaveClass('backlog-table__focused');
 
     fireEvent.keyDown(window, { key: 'p' });
-    const picker = await screen.findByRole('dialog', { name: 'Set priority' });
-    fireEvent.keyDown(within(picker).getByLabelText('Set priority filter'), { key: 'Escape' });
+    const picker = await screen.findByRole('dialog', { name: /^Set priority · INV-/ });
+    fireEvent.keyDown(within(picker).getByLabelText(/filter$/), { key: 'Escape' });
     fireEvent.click(within(rows[1]!).getByRole('checkbox'));
     fireEvent.keyDown(window, { key: 'x' });
     expect(within(rows[0]!).getByRole('checkbox')).toBeChecked();

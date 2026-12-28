@@ -309,6 +309,12 @@ function RejectedWorkList({ teamKey }: { teamKey: string | null }) {
   );
 }
 
+/** Who owns a proposal before anyone chooses: the person already on it, or the only one there is. */
+function startingOwner(candidate: CandidateWork, humans: WorkUserSummary[]): string {
+  const assigned = candidate.assignee && candidate.assignee.actorKind !== 'AGENT' && candidate.assignee.actorKind !== 'SERVICE' ? candidate.assignee.id : '';
+  return assigned || (humans.length === 1 ? humans[0]!.id : '');
+}
+
 /** Text typed on a proposal's card and not sent: its contract, and why it is declined. */
 type CandidateDraft = Partial<Record<'acceptance' | 'outcome' | 'scope' | 'constraints' | 'verification' | 'reason', string>>;
 const EMPTY_CANDIDATE_DRAFT: CandidateDraft = {};
@@ -439,7 +445,10 @@ export function CandidateCard({
   const reason = draft.reason ?? '';
   const [targetStateId, setTargetStateId] = useState('');
   const startStates = states.filter((state) => state.type === 'UNSTARTED' || state.type === 'STARTED' || state.type === 'REVIEW' || state.type === 'BACKLOG');
-  const [assigneeId, setAssigneeId] = useState(candidate.assignee?.id ?? humans[0]?.id ?? '');
+  // Nobody is picked for the person: the first name on the list used to become the
+  // owner of whatever was committed in a hurry.
+  const [assigneeId, setAssigneeId] = useState(startingOwner(candidate, humans));
+  const missingOwner = !assigneeId;
   // Rejecting says why first (INV-1118): a resolution, then the reason.
   const [resolution, setResolution] = useState<WorkResolution | ''>('');
   const [error, setError] = useState<Failure | null>(null);
@@ -681,6 +690,11 @@ export function CandidateCard({
             {t('candidates.card.needsParent')}
           </Badge>
         ) : null}
+        {missingOwner ? (
+          <Badge tone="danger" title={t('candidates.card.commitNeedOwner')}>
+            {t('candidates.card.needsOwner')}
+          </Badge>
+        ) : null}
         {missingFields.length > 0 ? (
           <Badge tone="danger" title={t('candidates.card.needsFields.title', { fields: missingFields.join(', ') })}>
             {t('candidates.card.needsFields')}
@@ -758,6 +772,7 @@ export function CandidateCard({
         <label className="observation-field">
           <span>{t('candidates.card.owner')}</span>
           <Select
+            id={`owner-${candidate.id}`}
             size="sm"
             aria-label={t('candidates.card.ownerFor', { identifier: candidate.identifier })}
             value={assigneeId}
@@ -834,10 +849,10 @@ export function CandidateCard({
       {error ? <InlineError>{failureText(error)}</InlineError> : null}
       <div className="observation-card__actions">
         {(() => {
-          const blocked = readOnly || pendingAction !== null || snoozed || (missingParent && !parentChoice) || needsPriority || missingFields.length > 0 || unfixable.length > 0;
+          const blocked = readOnly || pendingAction !== null || snoozed || (missingParent && !parentChoice) || missingOwner || needsPriority || missingFields.length > 0 || unfixable.length > 0;
           commitRef.current = () => {
             if (!blocked) void handleCommit();
-            else document.getElementById(`acceptance-${candidate.id}`)?.focus();
+            else document.getElementById(missingOwner && acceptance.trim() ? `owner-${candidate.id}` : `acceptance-${candidate.id}`)?.focus();
           };
           snoozeRef.current = () => {
             if (!readOnly && pendingAction === null && !snoozed) void handleSnooze(7);
@@ -847,11 +862,13 @@ export function CandidateCard({
         <Btn
           variant="accent"
           icon={<IcoCheck size={12} />}
-          disabled={readOnly || pendingAction !== null || snoozed || (missingParent && !parentChoice) || needsPriority || missingFields.length > 0 || unfixable.length > 0}
+          disabled={readOnly || pendingAction !== null || snoozed || (missingParent && !parentChoice) || missingOwner || needsPriority || missingFields.length > 0 || unfixable.length > 0}
           {...(unfixable.length
             ? { title: commitBlockerText(unfixable[0]!) }
             : missingParent && !parentChoice
             ? { title: t('candidates.card.commitNeedParent') }
+            : missingOwner
+            ? { title: t('candidates.card.commitNeedOwner') }
             : needsPriority
               ? { title: t('candidates.card.commitNeedPriority') }
               : missingFields.length
@@ -1023,12 +1040,6 @@ export function CandidatesPage() {
     return Array.from(unique.values());
   }, [humansByTeam]);
 
-  useEffect(() => {
-    if (!bulkAssigneeId && allHumans.length > 0 && allHumans[0]) {
-      setBulkAssigneeId(allHumans[0].id);
-    }
-  }, [allHumans, bulkAssigneeId]);
-
   const candidates = useMemo(
     () => (data?.issues.nodes ?? []).filter((candidate) => !candidate.hasPendingDeliveryChange && (!bugsOnly || isBugCandidate(candidate))),
     [data?.issues.nodes, bugsOnly],
@@ -1184,6 +1195,15 @@ export function CandidatesPage() {
       return;
     }
     setAcceptanceMissing([]);
+    const ownerless = bulkAssigneeId ? [] : candidates.filter((c) => selectedIds.includes(c.id) && !startingOwner(c, humansByTeam.get(c.team.id) ?? []));
+    if (ownerless.length > 0) {
+      setBulkError(
+        `${t('candidates.batch.resultColon', { committed: 0, failed: ownerless.length })} ${ownerless
+          .map((c) => t('candidates.batch.needsOwner', { identifier: c.identifier }))
+          .join(' · ')}. ${t('candidates.batch.chooseOwner')}`,
+      );
+      return;
+    }
     // A parent, a required field or a state commit refuses (INV-2193): stop
     // here and say which, instead of committing some and failing the rest.
     const selectedBlocked = candidates
@@ -1213,8 +1233,7 @@ export function CandidatesPage() {
     for (let i = 0; i < toCommit.length; i++) {
       const candidate = toCommit[i];
       if (!candidate) continue;
-      const teamHumans = humansByTeam.get(candidate.team.id) ?? [];
-      const assigneeId = bulkAssigneeId || candidate.assignee?.id || teamHumans[0]?.id || allHumans[0]?.id;
+      const assigneeId = bulkAssigneeId || startingOwner(candidate, humansByTeam.get(candidate.team.id) ?? []);
       const acceptance = (candidate.acceptance ?? '').trim();
 
       try {
@@ -1537,6 +1556,7 @@ export function CandidatesPage() {
                 onChange={(e) => setBulkAssigneeId(e.target.value)}
                 aria-label={t('candidates.page.batchOwner')}
               >
+                <option value="">{t('candidates.batch.ownOwner')}</option>
                 {allHumans.map((u) => (
                   <option key={u.id} value={u.id}>
                     {u.name ?? u.email ?? u.id}
