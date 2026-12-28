@@ -6,7 +6,7 @@ import { MarkdownRenderer } from '../components/MarkdownRenderer';
 import { AgentRequestActions } from '../components/AgentRequestActions';
 import { ContractAmendmentPanel, useContractAmendmentDecisions } from '../components/ContractAmendmentPanel';
 import { DELIVERY_DECIDE_MUTATION, DeliveryChangeQueue } from '../components/DeliveryPanel';
-import { HumanReviewSection } from '../components/HumanReviewSection';
+import { FinishedWorkReview, REVIEW_ACCEPT_EVENT, REVIEW_RETURN_EVENT, type ReviewOutcome } from '../components/FinishedWorkReview';
 import { PageBody, PageHeader } from '../components/layout';
 import { Btn } from '../components/Primitives';
 import { ListRow } from '../components/list';
@@ -17,7 +17,7 @@ import { Message, formatDateTime, useLocale, useT, type PlainMessageKey, type Tr
 import { fetchSessionState, type SessionViewer } from '../lib/session';
 import { changeErrorMessage } from '../lib/load-errors';
 import { recordReviewGesture } from '../undo/review-gesture';
-import { recordCommitGesture, recordFinalDecision, undoStatusGesture, type CommitUndoItem } from '../undo/status-undo';
+import { announceGesture, recordCommitGesture, recordFinalDecision, undoStatusGesture, type CommitUndoItem } from '../undo/status-undo';
 import { useUndoRefresh } from '../undo/useUndoRefresh';
 import { ATTENTION_PAGE_QUERY, CONTRACT_AMENDMENT_REOPEN_MUTATION, WORK_COMMIT_MUTATION, WORK_CONTEXT_PAGE_QUERY, WORK_REVIEW_MUTATION, WORK_UNCOMMIT_MUTATION } from '../work/queries';
 import { ISSUE_UPDATE_MUTATION } from '../board/queries';
@@ -68,6 +68,8 @@ interface Section {
 
 export type AttentionView = 'kind' | 'tree';
 const VIEW_STORAGE_KEY = 'involute.todo.view';
+/** Where styles/app.css puts the list above the decision. */
+const NARROW_SCREEN = '(max-width: 900px)';
 
 /** Group header kind chip (INV-1385): a project reads as success, a milestone as accent. */
 const KIND_TONE: Partial<Record<WorkKind, BadgeTone>> = {
@@ -110,8 +112,8 @@ export function orderPack(items: AttentionItemNode[]): AttentionItemNode[] {
   return ordered;
 }
 
-/** One pack per work tree (nearest EPIC/MILESTONE, else PROJECT); packs with anything overdue first, then the oldest. */
-function buildPacks(items: AttentionItemNode[], t: Translate): Section[] {
+/** One pack per work tree (nearest EPIC/MILESTONE, else PROJECT); packs with anything overdue first, then the oldest. An item already decided is not counted. */
+function buildPacks(items: AttentionItemNode[], t: Translate, heldId: string | null): Section[] {
   const packs = new Map<string, AttentionItemNode[]>();
   for (const item of items) {
     const key = item.groupKey ?? '';
@@ -123,11 +125,11 @@ function buildPacks(items: AttentionItemNode[], t: Translate): Section[] {
       const group = entries.find((entry) => entry.group)?.group ?? null;
       const oldest = [...entries].sort((a, b) => a.since.localeCompare(b.since))[0]!.since;
       return {
-        count: entries.length,
+        count: entries.filter((entry) => entry.id !== heldId).length,
         groups: [{ items: ordered, key, label: null, kind: null }],
         key: `pack:${key}`,
         oldestSince: oldest,
-        summary: packSummary(entries),
+        summary: packSummary(entries.filter((entry) => entry.id !== heldId)),
         title: group ? `${group.identifier} ${group.title}` : t('attention.pack.notPlaced'),
         kind: group?.kind ?? null,
         overdue: entries.some((entry) => entry.overdue),
@@ -149,7 +151,7 @@ export function suggestedDecisions(items: AttentionItemNode[]): AttentionItemNod
 }
 
 /** Sections in fixed order; inside one, items under the same EPIC/MILESTONE sit together, longest wait first. */
-function buildSections(items: AttentionItemNode[], t: Translate): Section[] {
+function buildSections(items: AttentionItemNode[], t: Translate, heldId: string | null): Section[] {
   return SECTIONS.flatMap(({ kind, title }) => {
     const ofKind = items.filter((item) => item.kind === kind).sort((a, b) => a.since.localeCompare(b.since));
     if (ofKind.length === 0) return [];
@@ -163,11 +165,15 @@ function buildSections(items: AttentionItemNode[], t: Translate): Section[] {
       groups.get(key)!.items.push(item);
     }
     // Groups follow their oldest item; Map keeps first-seen order, which is that.
-    return [{ count: ofKind.length, groups: [...groups.values()], key: kind, oldestSince: ofKind[0]!.since, title: t(title) }];
+    const waiting = ofKind.filter((item) => item.id !== heldId);
+    return [{ count: waiting.length, groups: [...groups.values()], key: kind, oldestSince: waiting[0]?.since ?? null, title: t(title) }];
   });
 }
 
 type Armed = { id: string; action: 'accept' } | null;
+
+/** Finished work just decided: it keeps its place, with its result, until the person moves on. */
+type Held = { item: AttentionItemNode; outcome: ReviewOutcome } | null;
 
 /** Work decided in one press, undone in one press. */
 interface DecidedTogether {
@@ -203,14 +209,23 @@ export function AttentionPage() {
   });
   const refresh = () => refetch();
   useUndoRefresh(refresh);
-  const items = data?.attention.nodes ?? NO_ITEMS;
+  const loadedItems = data?.attention.nodes ?? NO_ITEMS;
+  const [heldState, setHeld] = useState<Held>(null);
+  // Undone: the server lists it again with a newer revision than the decision left.
+  const takenBack = Boolean(heldState && loadedItems.some((item) => item.id === heldState.item.id && (item.work?.revision ?? 0) > heldState.outcome.revision));
+  const held = takenBack ? null : heldState;
+  const heldId = held?.item.id ?? null;
+  const items = useMemo(
+    () => (held && !loadedItems.some((item) => item.id === held.item.id) ? [...loadedItems, held.item] : loadedItems),
+    [held, loadedItems],
+  );
   // By kind (decide one sort of thing in a row) or by work tree (decide one piece of work at once), remembered (INV-1094).
   const [view, setView] = useState<AttentionView>(() => (window.localStorage.getItem(VIEW_STORAGE_KEY) === 'tree' ? 'tree' : 'kind'));
   useEffect(() => {
     window.localStorage.setItem(VIEW_STORAGE_KEY, view);
   }, [view]);
   // Named in the language shown now, so the names are made again when it changes.
-  const sections = useMemo(() => (view === 'tree' ? buildPacks(items, t) : buildSections(items, t)), [items, view, t, locale]);
+  const sections = useMemo(() => (view === 'tree' ? buildPacks(items, t, heldId) : buildSections(items, t, heldId)), [items, heldId, view, t, locale]);
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set());
   function toggleGroup(groupKey: string) {
     setCollapsedGroups((current) => {
@@ -351,14 +366,19 @@ export function AttentionPage() {
       window.dispatchEvent(new CustomEvent(COMMIT_CANDIDATE_EVENT, { detail: { id: item.work?.id } }));
       return;
     }
-    if (item.kind !== 'CONTRACT_AMENDMENT' && item.kind !== 'WORK_REVIEW') {
+    if (item.kind === 'WORK_REVIEW') {
+      // The review beside the list accepts what it shows; that can be undone, so no second press.
+      window.dispatchEvent(new CustomEvent(REVIEW_ACCEPT_EVENT, { detail: { id: item.work?.id } }));
+      return;
+    }
+    if (item.kind !== 'CONTRACT_AMENDMENT') {
       setNotice(t('attention.decision.decideOnRight'));
       return;
     }
-    // Accepting finished work can be undone, a contract change cannot: the first press says which.
+    // A contract change cannot be undone, so the first press says so.
     if (!armed || armed.id !== item.id) {
       setArmed({ action: 'accept', id: item.id });
-      setNotice(t(item.kind === 'WORK_REVIEW' ? 'attention.notice.pressAgainReview' : 'attention.notice.pressAgain', { identifier: item.work?.identifier ?? t('attention.notice.thisItem') }));
+      setNotice(t('attention.notice.pressAgain', { identifier: item.work?.identifier ?? t('attention.notice.thisItem') }));
       return;
     }
     setArmed(null);
@@ -371,9 +391,14 @@ export function AttentionPage() {
     await refresh();
   }
 
+  function toggleSelected(id: string) {
+    if (id === heldId) return;
+    setSelectedIds((current) => (current.includes(id) ? current.filter((entry) => entry !== id) : [...current, id]));
+  }
+
   const listKeys = useListKeys(ordered, {
-    onToggle: (item) => setSelectedIds((current) => (current.includes(item.id) ? current.filter((id) => id !== item.id) : [...current, item.id])),
-    onSelectAll: () => setSelectedIds(ordered.map((item) => item.id)),
+    onToggle: (item) => toggleSelected(item.id),
+    onSelectAll: () => setSelectedIds(ordered.filter((item) => item.id !== heldId).map((item) => item.id)),
     onClear: () => setSelectedIds([]),
     onOpen: (item) => navigate(item.work ? `/work/${item.work.id}` : item.kind === 'GITHUB_DISCONNECTED' ? '/settings?tab=github' : '/ops'),
     onPrimary: (item) => void acceptFocused(item),
@@ -381,6 +406,10 @@ export function AttentionPage() {
       // C is the shell's create-issue key, so A is every item's main decision.
       if (key === 'a') {
         void acceptFocused(item);
+        return true;
+      }
+      if (key === 'r' && item.kind === 'WORK_REVIEW') {
+        window.dispatchEvent(new CustomEvent(REVIEW_RETURN_EVENT, { detail: { id: item.work?.id } }));
         return true;
       }
       if (key === 'r') {
@@ -412,6 +441,41 @@ export function AttentionPage() {
     setArmed(null);
     setNotice(null);
   }, [focused?.id]);
+
+  // On a narrow screen the decision sits under the list, so choosing an item goes to it.
+  // It comes after useListKeys, which first brings the chosen row into view.
+  const [reveal, setReveal] = useState(0);
+  useEffect(() => {
+    if (reveal && window.matchMedia?.(NARROW_SCREEN).matches) decisionPane.current?.scrollIntoView?.({ block: 'start' });
+  }, [reveal]);
+
+  // Moving to another item lets the decided one go; its message, with Undo, comes up instead.
+  const { focusedId: shownId } = listKeys;
+  useEffect(() => {
+    if (!heldState) return;
+    if (takenBack) {
+      setHeld(null);
+    } else if (shownId && shownId !== heldState.item.id) {
+      announceGesture(heldState.outcome.undoId);
+      setHeld(null);
+    }
+  }, [heldState, shownId, takenBack]);
+
+  // The next item still waiting, after the one in focus, else the first.
+  const focusedIndex = focused ? ordered.findIndex((item) => item.id === focused.id) : -1;
+  const waitingItems = ordered.filter((item) => item.id !== heldId);
+  const nextItem = ordered.slice(focusedIndex + 1).find((item) => item.id !== heldId) ?? waitingItems[0] ?? null;
+
+  function moveOn() {
+    if (nextItem) {
+      setFocusedId(nextItem.id);
+    } else {
+      announceGesture(held?.outcome.undoId ?? null);
+      setHeld(null);
+    }
+    decisionPane.current?.focus({ preventScroll: true });
+    setReveal((count) => count + 1);
+  }
 
   const selected = ordered.filter((item) => selectedIds.includes(item.id));
   const batchable = selected.filter((item) => BATCHABLE.has(item.kind));
@@ -553,7 +617,7 @@ export function AttentionPage() {
                                 <span className="attention-group__caret" aria-hidden="true">{isGroupCollapsed ? '▸' : '▾'}</span>
                                 <GroupLabel className="attention-group__heading" kind={group.kind} text={group.label} />
                                 <span className="attention-group__count">
-                                  {t.plural('attention.group.items', group.items.length)}
+                                  {t.plural('attention.group.items', group.items.filter((item) => item.id !== heldId).length)}
                                 </span>
                               </button>
                             ) : null}
@@ -565,15 +629,16 @@ export function AttentionPage() {
                                     data-list-key-id={item.id}
                                     aria-current={focused?.id === item.id ? 'true' : undefined}
                                     current={focused?.id === item.id}
-                                    alert={item.overdue}
-                                    onClick={() => listKeys.setFocusedId(item.id)}
+                                    alert={item.overdue && item.id !== heldId}
+                                    onClick={() => { listKeys.setFocusedId(item.id); setReveal((count) => count + 1); }}
                                     leading={
                                       <input
                                         type="checkbox"
                                         aria-label={t('board.card.select', { identifier: item.work?.identifier ?? item.reason })}
                                         checked={selectedIds.includes(item.id)}
+                                        disabled={item.id === heldId}
                                         onClick={(event) => event.stopPropagation()}
-                                        onChange={() => setSelectedIds((current) => (current.includes(item.id) ? current.filter((id) => id !== item.id) : [...current, item.id]))}
+                                        onChange={() => toggleSelected(item.id)}
                                       />
                                     }
                                     id={item.work?.identifier}
@@ -586,7 +651,9 @@ export function AttentionPage() {
                                         {(item.waitingOn ?? []).length > 0 ? (
                                           <Badge>{t('attention.item.waitingOn', { identifiers: (item.waitingOn ?? []).map((blocker) => blocker.identifier).join(', ') })}</Badge>
                                         ) : null}
-                                        {item.overdue ? <Badge tone="danger">{t('attention.item.overdue')}</Badge> : null}
+                                        {item.id === heldId && held ? (
+                                          <Badge tone="success">{t(held.outcome.decision === 'ACCEPTED' ? 'attention.item.accepted' : 'attention.item.returned')}</Badge>
+                                        ) : item.overdue ? <Badge tone="danger">{t('attention.item.overdue')}</Badge> : null}
                                         {item.wouldBeAutomatic ? <Badge title={item.wouldBeAutomatic}>{item.wouldBeAutomatic}</Badge> : null}
                                       </>
                                     }
@@ -613,6 +680,10 @@ export function AttentionPage() {
                 humans={focused.work ? humansByTeam.get(focused.work.team.id) ?? [] : []}
                 states={focused.work ? statesByTeam.get(focused.work.team.id) ?? [] : []}
                 refresh={refresh}
+                outcome={focused.id === heldId ? held?.outcome ?? null : null}
+                nextLabel={nextItem ? nextItem.work?.identifier ?? nextItem.reason : null}
+                onReviewed={(outcome) => setHeld({ item: focused, outcome })}
+                onNext={moveOn}
               />
             ) : (
               <EmptyState size="inline" title={t('attention.decision.choose')} />
@@ -674,12 +745,20 @@ function AttentionDecision({
   humans,
   states,
   refresh,
+  outcome,
+  nextLabel,
+  onReviewed,
+  onNext,
 }: {
   item: AttentionItemNode;
   viewer: SessionViewer | null;
   humans: WorkUserSummary[];
   states: Array<{ id: string; name: string; type: string }>;
   refresh: () => Promise<unknown>;
+  outcome: ReviewOutcome | null;
+  nextLabel: string | null;
+  onReviewed: (outcome: ReviewOutcome) => void;
+  onNext: () => void;
 }) {
   const t = useT();
   const header = item.work ? (
@@ -705,17 +784,7 @@ function AttentionDecision({
       ) : null;
     case 'WORK_REVIEW':
       return item.work ? (
-        <>
-          {header}
-          {item.work.description ? <MarkdownRenderer content={item.work.description} clamp={8} size="sm" className="observation-card__body" /> : null}
-          {item.work.acceptance ? (
-            <dl className="observation-contract observation-contract--stack">
-              <div className="observation-contract__row"><dt>{t('issue.contract.acceptance')}</dt><dd><MarkdownRenderer content={item.work.acceptance} size="sm" /></dd></div>
-            </dl>
-          ) : null}
-          <p><Link to={`/work/${item.work.id}`}>{t('attention.decision.runs')}</Link></p>
-          <HumanReviewSection work={item.work} onReviewed={refresh} />
-        </>
+        <FinishedWorkReview item={item} viewer={viewer} outcome={outcome} nextLabel={nextLabel} onDecided={onReviewed} onNext={onNext} refresh={refresh} />
       ) : null;
     case 'DELIVERY_CHANGE':
       return item.work ? (

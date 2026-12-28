@@ -142,6 +142,8 @@ describe('Needs you in Chinese', () => {
     // The first item is finished work: the person accepts it or sends it back.
     expect(screen.getByRole('region', { name: '人工评审' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '接受' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '退回…' }));
+    expect(screen.getByLabelText('需要改什么？')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '退回到就绪' })).toBeInTheDocument();
   });
 
