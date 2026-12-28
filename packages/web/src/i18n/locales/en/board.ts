@@ -223,6 +223,8 @@ export const board = {
   'board.page.labelAddFailed': 'We could not add the label to some selected issues. Please try again.',
   'board.page.labelRemoveFailed': 'We could not remove the label from some selected issues. Please try again.',
   'board.page.couldNotSave': 'Could not save.',
+  'board.page.noTeamTitle': 'No team yet',
+  'board.page.noTeam': 'Work is kept in a team, and there is none yet. An admin can create one in Workspace settings, under Teams.',
   'board.page.cannotEdit': 'You cannot edit this issue.',
   'board.page.stateNotOnBoard': 'That status is not on this board.',
   'board.page.cancelFromBoard': 'Cancel from the board, where a reason is required.',

@@ -495,6 +495,7 @@ export const COMMENT_CREATE_MUTATION = gql`
   mutation CommentCreate($input: CommentCreateInput!) {
     commentCreate(input: $input) {
       success
+      message
       comment {
         id
         body
@@ -513,6 +514,7 @@ export const ISSUE_DELETE_MUTATION = gql`
   mutation IssueDelete($id: String!, $expectedRevision: Int) {
     issueDelete(id: $id, expectedRevision: $expectedRevision) {
       success
+      message
       issueId
     }
   }
@@ -522,6 +524,7 @@ export const COMMENT_DELETE_MUTATION = gql`
   mutation CommentDelete($id: String!) {
     commentDelete(id: $id) {
       success
+      message
       commentId
     }
   }
@@ -540,6 +543,7 @@ export const ISSUE_DETAIL_QUERY = gql`
     issue(id: $id) {
       id
       revision
+      viewerCanWrite
       commitmentStatus
       attributes
       fieldDefinitions { key label description type required searchable options { value label archived } }
@@ -585,6 +589,7 @@ export const ISSUE_PAGE_QUERY = gql`
     issue(id: $id) {
       id
       identifier
+      viewerCanWrite
       autoAccept {
         outcome
         reasons

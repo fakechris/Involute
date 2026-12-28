@@ -3,7 +3,10 @@ import { useMutation } from '@apollo/client/react';
 
 import { COMMENT_CREATE_MUTATION } from '../board/queries';
 import type { CommentCreateMutationVariables } from '../board/types';
-import { useT, type PlainMessageKey } from '../i18n';
+import { useT } from '../i18n';
+import { failureText, refusal, type Failure } from '../lib/failure';
+import { useDraft } from '../lib/drafts';
+import { changeErrorMessage } from '../lib/load-errors';
 import { InlineError } from './status';
 
 /**
@@ -13,10 +16,10 @@ import { InlineError } from './status';
  */
 export function RespondToAgent({ workId, agent }: { workId: string; agent: { id: string; handle: string | null; name: string | null } }) {
   const t = useT();
-  const [body, setBody] = useState('');
-  const [error, setError] = useState<PlainMessageKey | null>(null);
+  const [body, setBody] = useDraft(`respond:${workId}:${agent.id}`, '');
+  const [error, setError] = useState<Failure | null>(null);
   const [sent, setSent] = useState(false);
-  const [runComment, state] = useMutation<{ commentCreate: { success: boolean } }, CommentCreateMutationVariables>(COMMENT_CREATE_MUTATION, {
+  const [runComment, state] = useMutation<{ commentCreate: { success: boolean; message?: string | null } }, CommentCreateMutationVariables>(COMMENT_CREATE_MUTATION, {
     // A person's word on the work closes the decision request in Needs you (INV-1092).
     refetchQueries: ['WorkContextPage', 'AttentionPage'],
   });
@@ -28,13 +31,13 @@ export function RespondToAgent({ workId, agent }: { workId: string; agent: { id:
     try {
       const result = await runComment({ variables: { input: { issueId: workId, body: `@${agent.handle} ${body.trim()}` } } });
       if (!result.data?.commentCreate.success) {
-        setError('attention.respond.failed');
+        setError(refusal(result.data?.commentCreate.message, 'attention.respond.failed'));
         return;
       }
       setBody('');
       setSent(true);
-    } catch {
-      setError('attention.respond.failed');
+    } catch (failure) {
+      setError({ text: changeErrorMessage(failure, t('attention.respond.failed')) });
     }
   }
 
@@ -53,7 +56,7 @@ export function RespondToAgent({ workId, agent }: { workId: string; agent: { id:
       {sent ? <span role="status">{t('attention.respond.sent', { handle: agent.handle })}</span> : null}
       {error ? (
         <InlineError>
-          {error ? t(error) : null}
+          {failureText(error)}
         </InlineError>
       ) : null}
     </div>

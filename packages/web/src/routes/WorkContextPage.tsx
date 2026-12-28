@@ -14,6 +14,7 @@ import { ContractAmendmentPanel, useContractAmendmentDecisions } from '../compon
 import { AgentRequestActions } from '../components/AgentRequestActions';
 import { RespondToAgent } from '../components/RespondToAgent';
 import { EvidenceAttachForm } from '../components/EvidenceAttachForm';
+import { readOnlyTeamMessage } from '../lib/load-errors';
 import { fetchSessionState, type SessionViewer } from '../lib/session';
 import { WORK_CONTEXT_PAGE_QUERY } from '../work/queries';
 import { HumanReviewSection } from '../components/HumanReviewSection';
@@ -181,6 +182,7 @@ export function WorkContextPage() {
   }
 
   const work = bundle.work;
+  const readOnly = work.viewerCanWrite === false;
 
   return (
     <div className="observation-page">
@@ -210,6 +212,7 @@ export function WorkContextPage() {
         )}
       />
       <PageBody width="default" className="work-context">
+        {readOnly ? <p className="page-note page-note--wrap" role="note">{readOnlyTeamMessage()}</p> : null}
         <DeliverySection workId={work.id} />
         {work.commitmentStatus === 'CANDIDATE' ? (
           <section className="work-context__section">
@@ -232,11 +235,13 @@ export function WorkContextPage() {
           </div>
           {/* Decide a proposed change before reviewing against the old terms (INV-869). */}
           {work.pendingContractAmendment ? (
-            <ContractAmendmentPanel
-              amendment={work.pendingContractAmendment}
-              onAccept={amendmentDecisions.accept}
-              onReject={amendmentDecisions.reject}
-            />
+            <fieldset className="observation-fieldset" disabled={readOnly}>
+              <ContractAmendmentPanel
+                amendment={work.pendingContractAmendment}
+                onAccept={amendmentDecisions.accept}
+                onReject={amendmentDecisions.reject}
+              />
+            </fieldset>
           ) : null}
           <dl className="observation-contract observation-contract--stack">
             <ContractField label={t('graph.context.kind')} value={kindLabel(work.kind)} />
@@ -254,15 +259,23 @@ export function WorkContextPage() {
         <RelatedList label={t('graph.context.blocks')} items={bundle.blocks} onOpen={(workId) => navigate(`/work/${workId}`)} />
         <section className="work-context__section">
           <h2>{t('issue.section.claim')}</h2>
-          <ClaimControl workId={bundle.work.id} claim={bundle.claim} />
+          <fieldset className="observation-fieldset" disabled={readOnly}>
+            <ClaimControl workId={bundle.work.id} claim={bundle.claim} />
+          </fieldset>
         </section>
         {work.deliveryRootId ? <Link to={`/work/${work.deliveryRootId}`}>{t('graph.context.reviewDelivery')}</Link> : null}
         {work.state.type === 'REVIEW' && !work.deliveryRootId ? (
-          <HumanReviewSection work={work} onReviewed={() => refetch()} />
+          <fieldset className="observation-fieldset" disabled={readOnly}>
+            <HumanReviewSection work={work} onReviewed={() => refetch()} />
+          </fieldset>
         ) : null}
         <section className="work-context__section">
           <h2>{t('graph.context.runs')}</h2>
-          {latestAgent ? <RespondToAgent workId={bundle.work.id} agent={latestAgent} /> : null}
+          {latestAgent ? (
+            <fieldset className="observation-fieldset" disabled={readOnly}>
+              <RespondToAgent workId={bundle.work.id} agent={latestAgent} />
+            </fieldset>
+          ) : null}
           {bundle.runs.length === 0 ? (
             <EmptyState size="inline" title={t('graph.context.noRuns')} />
           ) : (
@@ -347,7 +360,9 @@ export function WorkContextPage() {
                   ) : null}
                   {item.summary ? <MarkdownRenderer content={item.summary} size="sm" className="work-context__summary" /> : null}
                   {item.retractedAt ? null : <EvidenceVerificationStatus evidence={item} />}
-                  <RetractEvidence evidence={item} onRetracted={() => void refetch()} />
+                  <fieldset className="observation-fieldset" disabled={readOnly}>
+                    <RetractEvidence evidence={item} onRetracted={() => void refetch()} />
+                  </fieldset>
                   <span className="observation-card__meta">{t('graph.context.runId', { id: item.runId ?? '—' })}</span>
                   <span className="observation-card__meta">{t('graph.context.actorId', { id: item.actorId ?? '—' })}</span>
                   <span className="observation-card__meta">{formatWhen(item.createdAt)}</span>

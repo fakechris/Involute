@@ -24,4 +24,10 @@ describe('WorkFiles', () => {
     }));
     expect(onChanged).toHaveBeenCalled();
   });
+
+  it('opens files for someone who may only read, and adds none', () => {
+    render(<WorkFiles workId="issue-1" readOnly files={[{ id: 'a', filename: 'shot.png', mimeType: 'image/png', size: 2048, url: '/uploads/shot.png' }]} />);
+    expect(screen.getByRole('button', { name: 'Add file' })).toBeDisabled();
+    for (const open of screen.getAllByRole('button', { name: 'shot.png' })) expect(open).toBeEnabled();
+  });
 });

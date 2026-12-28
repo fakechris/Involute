@@ -94,6 +94,7 @@ export function InReviewPage() {
   useEffect(() => {
     setSelectedIds([]);
   }, [filterIql, selectedProject]);
+  // About the items selected now, so it is not kept for the next selection.
   const [bulkReason, setBulkReason] = useState('');
   const [bulkError, setBulkError] = useState<Failure | null>(null);
   const [pendingAction, setPendingAction] = useState<'accept' | 'reject' | null>(null);

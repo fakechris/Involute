@@ -222,6 +222,8 @@ export const board: Record<keyof typeof english, MessageTemplate> = {
   'board.page.labelAddFailed': '没能给部分所选工单加上标签。请重试。',
   'board.page.labelRemoveFailed': '没能从部分所选工单移除标签。请重试。',
   'board.page.couldNotSave': '无法保存。',
+  'board.page.noTeamTitle': '还没有团队',
+  'board.page.noTeam': '工作要放在团队里，现在还没有团队。管理员可以在「工作区设置」的「团队」里创建一个。',
   'board.page.cannotEdit': '你不能修改这张工单。',
   'board.page.stateNotOnBoard': '这个状态不在看板上。',
   'board.page.cancelFromBoard': '请在看板上取消，那里需要填写原因。',

@@ -108,7 +108,7 @@ export const issue = {
 
   // Failures and notes on the issue page (routes/IssuePage.tsx).
   'issue.page.saveFailed': 'We could not save the issue changes. Please try again.',
-  'issue.page.conflict': 'The issue changed while you were editing. The latest version was reloaded; review it and retry.',
+  'issue.page.commentFailed': 'We could not post the comment. Please try again.',
   'issue.page.deleteFailed': 'We could not delete the issue. Please try again.',
   'issue.page.commentDeleteFailed': 'We could not delete the comment. Please try again.',
   'issue.page.overturnedBy': 'Overturned by {{reference}} {{title}}',
@@ -142,6 +142,13 @@ export const issue = {
   'issue.claim.release': 'Release',
   'issue.claim.releaseClaim': 'Release claim',
   'issue.claim.releaseFailed': 'Could not release the claim.',
+
+  // Text typed and not saved (components/DraftNote.tsx).
+  'issue.draft.titleUnsaved': 'This title is not saved. The saved title is “{{title}}”.',
+  'issue.draft.saveTitle': 'Save title',
+  'issue.draft.discard': 'Discard',
+  'issue.draft.descriptionChanged': 'Someone changed the description after you started writing. Saving replaces their version; Cancel shows it.',
+  'issue.draft.contractChanged': 'Someone changed this after you started writing: {{fields}}. Saving replaces their version; Cancel shows it.',
 
   // The work contract (components/ContractSection.tsx).
   'issue.contract.title': 'Contract',

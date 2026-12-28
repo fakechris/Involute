@@ -23,7 +23,10 @@ import { ProjectBadge } from './ProjectBadge';
 import { RefusalNotice } from './RefusalNotice';
 import { WorkStructureEditor, type StructureUpdate } from './WorkStructureEditor';
 import { toggleLabelId } from '../work/labels';
+import { readOnlyTeamMessage } from '../lib/load-errors';
+import { DraftNote, UnsavedTitleNote } from './DraftNote';
 import { RichTextEditor } from './RichTextEditor';
+import { useIssueDrafts } from './useIssueDrafts';
 import { AGENTS_QUERY, ISSUE_DETAIL_QUERY } from '../board/queries';
 import { useContractAmendmentDecisions } from './ContractAmendmentPanel';
 import { Select } from './controls';
@@ -48,6 +51,7 @@ interface IssueDetailDrawerProps {
   onClose: () => void;
   returnFocusFallback?: RefObject<HTMLElement | null> | undefined;
   onStateChange: (issue: IssueSummary, stateId: string) => Promise<void>;
+  /** These throw when nothing was saved, so the text stays where it was typed. */
   onTitleSave: (issue: IssueSummary, title: string) => Promise<void>;
   onDescriptionSave: (issue: IssueSummary, description: string) => Promise<void>;
   /** Saves contract fields (outcome … verification); absent where the drawer is read-only. */
@@ -73,7 +77,7 @@ export function IssueDetailDrawer({
   team,
   labels,
   users,
-  savingState,
+  savingState: isSaving,
   errorMessage,
   errorNext,
   onClose,
@@ -98,18 +102,10 @@ export function IssueDetailDrawer({
   const t = useT();
   const navigate = useNavigate();
   const [selectedStateId, setSelectedStateId] = useState<string>('');
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
-  // The reader's own words in the description editor; a description that
-  // arrives late must not overwrite them (INV-1470).
-  const descriptionDirtyRef = useRef(false);
-  // Which issue the editor state belongs to: another issue starts clean.
-  const descriptionIssueRef = useRef<string | null>(null);
   const [selectedLabelIds, setSelectedLabelIds] = useState<string[]>([]);
   const [selectedAssigneeId, setSelectedAssigneeId] = useState('');
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [isEditingDescription, setIsEditingDescription] = useState(false);
-  const [commentBody, setCommentBody] = useState('');
   const isSavingTitleRef = useRef(false);
   const titleTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const cancelTitleRef = useRef(false);
@@ -142,7 +138,7 @@ export function IssueDetailDrawer({
   // proposed to it (INV-896, INV-1470): the board list carries none of them,
   // and this is where people open work.
   const { data: detailData, loading: detailLoading, refetch: refetchContract } = useQuery<
-    { issue: (ContractValues & { id: string; description?: string | null; commitmentStatus?: IssueSummary['commitmentStatus']; pendingContractAmendment?: ContractAmendmentSummary | null; attributes?: Record<string, FieldValue> | null; fieldDefinitions?: FieldDefinitionSummary[]; attachments?: IssueSummary['attachments'] }) | null },
+    { issue: (ContractValues & { id: string; description?: string | null; viewerCanWrite?: boolean; commitmentStatus?: IssueSummary['commitmentStatus']; pendingContractAmendment?: ContractAmendmentSummary | null; attributes?: Record<string, FieldValue> | null; fieldDefinitions?: FieldDefinitionSummary[]; attachments?: IssueSummary['attachments'] }) | null },
     { id: string }
   >(ISSUE_DETAIL_QUERY, {
     variables: { id: issue?.id ?? '' },
@@ -160,37 +156,22 @@ export function IssueDetailDrawer({
   const fetchedDescription =
     detailIssue && detailIssue.id === issue?.id ? detailIssue.description ?? '' : '';
   // The body is still on its way: nobody has it yet (INV-1470).
-  const descriptionPending = !description && issue?.description === undefined && detailLoading;
+  const descriptionPending = !fetchedDescription && issue?.description === undefined && detailLoading;
+  // The caller's own copy is the authority: the issue page always carries one,
+  // and the board grows one after a save. Otherwise the body arrives with the
+  // open issue's own query, and what the reader is writing outranks it (INV-1470).
+  const savedDescription = (issue?.description !== undefined ? issue.description : fetchedDescription) ?? '';
+  const drafts = useIssueDrafts(issue?.id ?? null, { title: issue?.title ?? '', description: savedDescription });
+  const { title, description, comment: commentBody } = drafts;
 
   useEffect(() => {
     setSelectedStateId(issue?.state.id ?? '');
   }, [issue?.id, issue?.state.id]);
 
   useEffect(() => {
-    setTitle(issue?.title ?? '');
     setIsEditingTitle(false);
-  }, [issue?.id, issue?.title]);
-
-  useEffect(() => {
-    if (descriptionIssueRef.current !== (issue?.id ?? null)) {
-      descriptionIssueRef.current = issue?.id ?? null;
-      descriptionDirtyRef.current = false;
-    }
-    // The caller's own copy is the authority: the issue page always carries
-    // one, and the board grows one after a save. It changes when the server
-    // says so.
-    if (issue?.description !== undefined) {
-      setDescription(issue.description ?? '');
-      return;
-    }
-    // Otherwise the body arrives with the open issue's own query, and a draft
-    // in the editor outranks it (INV-1470).
-    if (descriptionDirtyRef.current) {
-      // What the reader is writing wins over a body that arrives late.
-      return;
-    }
-    setDescription(fetchedDescription);
-  }, [issue?.id, issue?.description, fetchedDescription]);
+    setIsEditingDescription(false);
+  }, [issue?.id]);
 
   useEffect(() => {
     setSelectedLabelIds(issue?.labels.nodes.map((label) => label.id) ?? []);
@@ -199,10 +180,6 @@ export function IssueDetailDrawer({
   useEffect(() => {
     setSelectedAssigneeId(issue?.assignee?.id ?? '');
   }, [issue?.id, issue?.assignee?.id]);
-
-  useEffect(() => {
-    setCommentBody('');
-  }, [issue?.id]);
 
   const states = useMemo(() => team?.states.nodes ?? [], [team]);
 
@@ -220,6 +197,10 @@ export function IssueDetailDrawer({
   }
 
   const activeIssue = issue;
+  // A team Viewer reads this and cannot change it: every control says so by being
+  // disabled, instead of failing after the person has done the work.
+  const readOnly = (detailIssue?.id === activeIssue.id ? detailIssue.viewerCanWrite : undefined) === false || (team ? team.viewerCanWrite === false : false);
+  const savingState = isSaving || readOnly;
   // Only the contract of the issue on screen: a query still answering for the previous one is ignored.
   const contract = detailData?.issue?.id === activeIssue.id ? detailData.issue : null;
 
@@ -231,27 +212,35 @@ export function IssueDetailDrawer({
     const nextTitle = title.trim();
 
     if (!nextTitle || nextTitle === activeIssue.title) {
-      setTitle(activeIssue.title);
+      drafts.dropTitle();
       return;
     }
 
     isSavingTitleRef.current = true;
 
     try {
+      // A refused save throws: the title stays in the field, marked as unsaved.
       await onTitleSave(activeIssue, nextTitle);
+      drafts.dropTitle();
     } finally {
       isSavingTitleRef.current = false;
     }
   }
 
-  async function commitDescription() {
-    if (description === (activeIssue.description ?? fetchedDescription)) {
-      descriptionDirtyRef.current = false;
-      return;
+  /** A refused save can mean someone else saved first: read their text, so the form says what a second save would replace. */
+  async function showingLatest<T>(saving: Promise<T>): Promise<T> {
+    try {
+      return await saving;
+    } catch (failure) {
+      await Promise.resolve(refetchContract()).catch(() => undefined);
+      throw failure;
     }
+  }
 
-    await onDescriptionSave(activeIssue, description);
-    descriptionDirtyRef.current = false;
+  async function commitDescription() {
+    if (description !== savedDescription) await showingLatest(onDescriptionSave(activeIssue, description));
+    drafts.dropDescription();
+    setIsEditingDescription(false);
   }
 
   const parentSummary = activeIssue.parent
@@ -274,8 +263,7 @@ export function IssueDetailDrawer({
   }
 
   function cancelDescription() {
-    descriptionDirtyRef.current = false;
-    setDescription(activeIssue.description ?? fetchedDescription);
+    drafts.dropDescription();
     setIsEditingDescription(false);
   }
 
@@ -370,7 +358,7 @@ export function IssueDetailDrawer({
                   type="button"
                   className="ui-action ui-action--subtle"
                   aria-label={t('issue.detail.previousIssue')}
-                  disabled={!previousIssue || savingState}
+                  disabled={!previousIssue || isSaving}
                   onClick={onPreviousIssue}
                 >
                   {t('issue.detail.prev')}
@@ -379,7 +367,7 @@ export function IssueDetailDrawer({
                   type="button"
                   className="ui-action ui-action--subtle"
                   aria-label={t('issue.detail.nextIssue')}
-                  disabled={!nextIssue || savingState}
+                  disabled={!nextIssue || isSaving}
                   onClick={onNextIssue}
                 >
                   {t('issue.detail.next')}
@@ -413,6 +401,7 @@ export function IssueDetailDrawer({
 
         {/* A refused save says why right under the header, where the person just acted (INV-1534). */}
         {errorMessage ? <RefusalNotice placement="panel" message={errorMessage} next={errorNext} /> : null}
+        {readOnly ? <p className="page-note page-note--wrap page-note--panel" role="note">{readOnlyTeamMessage()}</p> : null}
 
         <div className="issue-panel__body">
           <div className="issue-panel__main">
@@ -431,7 +420,7 @@ export function IssueDetailDrawer({
               rows={1}
               disabled={savingState}
               onFocus={() => setIsEditingTitle(true)}
-              onChange={(event) => setTitle(event.target.value)}
+              onChange={(event) => drafts.setTitle(event.target.value)}
               onBlur={() => {
                 setIsEditingTitle(false);
                 if (cancelTitleRef.current) return;
@@ -441,7 +430,7 @@ export function IssueDetailDrawer({
                 if (event.key === 'Escape' && layout === 'drawer') {
                   event.preventDefault();
                   cancelTitleRef.current = true;
-                  setTitle(activeIssue.title);
+                  drafts.dropTitle();
                   closeButtonRef.current?.focus();
                   cancelTitleRef.current = false;
                 } else if (event.key === 'Enter' && !event.shiftKey) {
@@ -453,35 +442,33 @@ export function IssueDetailDrawer({
             />
             </div>
             <span className="issue-panel__inline-hint" aria-live="polite">
-              {isEditingTitle ? t('issue.detail.titleHintEdit') : t('issue.detail.titleHintEditable')}
+              {readOnly ? null : isEditingTitle ? t('issue.detail.titleHintEdit') : t('issue.detail.titleHintEditable')}
             </span>
+            {drafts.titleUnsaved && !isEditingTitle && !savingState ? (
+              <UnsavedTitleNote saved={activeIssue.title} onSave={() => void commitTitle().catch(() => undefined)} onDiscard={drafts.dropTitle} />
+            ) : null}
 
             <div className="issue-panel__section">
               <label className="issue-panel__label">{t('issue.field.description')}</label>
-              {isEditingDescription ? (
+              {!readOnly && (isEditingDescription || drafts.descriptionUnsaved) ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }} onKeyDown={(event) => {
                   if (event.key !== 'Escape' || event.defaultPrevented || layout !== 'drawer') return;
                   event.preventDefault();
                   // A changed description is not thrown away on one key press (INV-2144).
-                  if (descriptionDirtyRef.current && !window.confirm(t('issue.detail.discardDescription'))) return;
+                  if (drafts.descriptionUnsaved && !window.confirm(t('issue.detail.discardDescription'))) return;
                   cancelDescription();
                   closeButtonRef.current?.focus();
                 }}>
                   <RichTextEditor
                     value={description}
-                    onChange={(value) => {
-                      descriptionDirtyRef.current = true;
-                      setDescription(value);
-                    }}
+                    onChange={drafts.setDescription}
                     placeholder={t('issue.field.descriptionPlaceholder')}
                     submitLabel={t('issue.action.save')}
                     disabled={savingState}
                     ariaLabel={t('issue.field.descriptionAria')}
-                    onSubmit={() => {
-                      setIsEditingDescription(false);
-                      void commitDescription().catch(() => undefined);
-                    }}
+                    onSubmit={() => void commitDescription().catch(() => undefined)}
                   />
+                  {drafts.descriptionChangedMeanwhile ? <DraftNote tone="warn">{t('issue.draft.descriptionChanged')}</DraftNote> : null}
                   <div style={{ display: 'flex', gap: 6 }}>
                     <button
                       type="button"
@@ -492,12 +479,14 @@ export function IssueDetailDrawer({
                 </div>
               ) : (
                 <div
-                  style={{ position: 'relative', cursor: 'pointer', minHeight: 32 }}
-                  onClick={() => setIsEditingDescription(true)}
-                  role="button"
-                  tabIndex={0}
-                  aria-label={t('issue.field.editDescription')}
-                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') setIsEditingDescription(true); }}
+                  style={{ position: 'relative', cursor: readOnly ? undefined : 'pointer', minHeight: 32 }}
+                  {...(readOnly ? {} : {
+                    onClick: () => setIsEditingDescription(true),
+                    role: 'button',
+                    tabIndex: 0,
+                    'aria-label': t('issue.field.editDescription'),
+                    onKeyDown: (e: KeyboardEvent<HTMLElement>) => { if (e.key === 'Enter' || e.key === ' ') setIsEditingDescription(true); },
+                  })}
                 >
                   {description ? (
                     <MarkdownRenderer content={description} />
@@ -517,10 +506,12 @@ export function IssueDetailDrawer({
                 where people actually open work; runs, evidence and audit stay on the full page. */}
             {onContractSave ? (
               <ContractSection
+                workId={activeIssue.id}
                 values={contract ?? activeIssue}
                 committed={(contract?.commitmentStatus ?? activeIssue.commitmentStatus) === 'COMMITTED'}
                 saving={savingState}
-                onSave={(changes) => onContractSave(activeIssue, changes)}
+                readOnly={readOnly}
+                onSave={(changes) => showingLatest(onContractSave(activeIssue, changes))}
                 amendment={contract?.pendingContractAmendment ?? null}
                 onAcceptAmendment={amendmentDecisions.accept}
                 onRejectAmendment={amendmentDecisions.reject}
@@ -531,6 +522,7 @@ export function IssueDetailDrawer({
               key={`files-${activeIssue.id}`}
               workId={activeIssue.id}
               files={(detailIssue && detailIssue.id === activeIssue.id ? detailIssue.attachments : null) ?? activeIssue.attachments ?? []}
+              readOnly={readOnly}
               onChanged={() => void refetchContract()}
             />
             {/* What was delivered, where a person can open it (INV-1673). */}
@@ -648,7 +640,7 @@ export function IssueDetailDrawer({
 
               <RichTextEditor
                 value={commentBody}
-                onChange={setCommentBody}
+                onChange={drafts.setComment}
                 mentionables={mentionables}
                 onMentionStart={() => setWantsMentions(true)}
                 placeholder={t('issue.action.commentPlaceholder')}
@@ -658,7 +650,7 @@ export function IssueDetailDrawer({
                 onSubmit={() => {
                   const nextBody = commentBody.trim();
                   if (!nextBody) return;
-                  void onCommentCreate(activeIssue, nextBody).then(() => setCommentBody('')).catch(() => undefined);
+                  void onCommentCreate(activeIssue, nextBody).then(() => drafts.setComment('')).catch(() => undefined);
                 }}
               />
             </div>
@@ -780,9 +772,9 @@ export function IssueDetailDrawer({
 
               <div className="issue-panel__property-group">
                 <span className="issue-panel__label">{t('issue.section.claim')}</span>
-                <p>
+                <fieldset className="observation-fieldset" disabled={readOnly}>
                   <ClaimControl workId={activeIssue.id} claim={activeIssue.claim} />
-                </p>
+                </fieldset>
               </div>
 
               {activeIssue.bugSla ? (
@@ -810,7 +802,9 @@ export function IssueDetailDrawer({
                     ? t.plural('issue.section.childCount', activeIssue.children.nodes.length)
                     : t('issue.section.noChildren')}
                 </p>
-                <AddSubIssueButton issue={activeIssue} />
+                <fieldset className="observation-fieldset" disabled={readOnly}>
+                  <AddSubIssueButton issue={activeIssue} />
+                </fieldset>
               </div>
             </div>
           </aside>

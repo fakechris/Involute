@@ -3,6 +3,7 @@ import { useMutation } from '@apollo/client/react';
 
 import { WORK_CLAIM_RELEASE_MUTATION } from '../board/queries';
 import { Message, useT, type PlainMessageKey } from '../i18n';
+import { changeErrorMessage } from '../lib/load-errors';
 import { InlineError } from './status';
 
 /** Why a release did not go through: the server's own words, or a message the app names by key. */
@@ -44,7 +45,7 @@ export function ClaimControl({ workId, claim }: { workId: string; claim: ClaimSu
       setOpen(false);
       setReason('');
     } catch (failure) {
-      setError(failure instanceof Error && failure.message ? { text: failure.message } : { key: 'issue.claim.releaseFailed' });
+      setError({ text: changeErrorMessage(failure, t('issue.claim.releaseFailed')) });
     }
   }
 

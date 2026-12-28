@@ -14,7 +14,10 @@ import { severityOptions } from '../board/severity';
 import { isTypeLabel } from '../work/labels';
 import { readLastPlacement, rememberPlacement, resolveInitialPlacement, type CreatePlacement, type PlaceableProject, type PlacementSource } from '../work/placement';
 import { Checkbox, Field, Select, TextArea, TextInput } from './controls';
+import { useDraft } from '../lib/drafts';
+import { changeErrorMessage } from '../lib/load-errors';
 import { DialogShell } from './DialogShell';
+import { RestoredDraftNote } from './DraftNote';
 import { PlacementPicker } from './PlacementPicker';
 import { Btn } from './Primitives';
 import { Message, useT } from '../i18n';
@@ -30,6 +33,16 @@ interface ReportIncidentDialogProps {
   onClose: () => void;
 }
 
+/** `placement` is absent until the person chooses one themselves. */
+interface IncidentDraft {
+  title: string;
+  impact: string;
+  severity: IssueSeverity | '';
+  placement?: CreatePlacement | null;
+  labelIds: string[];
+}
+const EMPTY_INCIDENT_DRAFT: IncidentDraft = { title: '', impact: '', severity: '', labelIds: [] };
+
 /**
  * Report an incident (Type: Incident, INV-1123). An incident has happened, so
  * like a placed bug it is committed at once — here In Progress, investigating,
@@ -38,17 +51,21 @@ interface ReportIncidentDialogProps {
  */
 export function ReportIncidentDialog({ isOpen, teamId, teamKey, projects, labels, boardRepository, onClose }: ReportIncidentDialogProps) {
   const t = useT();
-  const [title, setTitle] = useState('');
-  const [impact, setImpact] = useState('');
-  const [severity, setSeverity] = useState<IssueSeverity | ''>('');
-  const [placement, setPlacement] = useState<CreatePlacement | null>(null);
-  const [placementSource, setPlacementSource] = useState<PlacementSource | null>(null);
-  const [selectedLabelIds, setSelectedLabelIds] = useState<string[]>([]);
+  // What is typed outlives the dialog, as in Report bug.
+  const [draft, setDraft] = useDraft<IncidentDraft>(`incident:${teamKey}`, EMPTY_INCIDENT_DRAFT);
+  const { title, impact, severity, labelIds: selectedLabelIds } = draft;
+  const edit = (patch: Partial<IncidentDraft>) => setDraft((current) => ({ ...current, ...patch }));
+  const [restored, setRestored] = useState(false);
+  const [suggested, setSuggested] = useState<{ placement: CreatePlacement; source: PlacementSource } | null>(null);
+  const placement = draft.placement === undefined ? (suggested?.placement ?? null) : draft.placement;
+  const placementSource = draft.placement === undefined ? (suggested?.source ?? null) : null;
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [declared, setDeclared] = useState<{ identifier: string } | null>(null);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
   const projectsRef = useRef(projects);
   projectsRef.current = projects;
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
 
   const [runDeclare, declareState] = useMutation<IncidentDeclareMutationData, IncidentDeclareMutationVariables>(INCIDENT_DECLARE_MUTATION);
   const isSaving = declareState?.loading ?? false;
@@ -60,15 +77,13 @@ export function ReportIncidentDialog({ isOpen, teamId, teamKey, projects, labels
       last: readLastPlacement(teamKey),
       projects: projectsRef.current,
     });
-    setTitle('');
-    setImpact('');
-    setSeverity('');
-    setPlacement(initial?.placement ?? null);
-    setPlacementSource(initial?.source ?? null);
-    setSelectedLabelIds([]);
+    const kept = Boolean(draftRef.current.title.trim() || draftRef.current.impact.trim());
+    if (!kept) setDraft(EMPTY_INCIDENT_DRAFT);
+    setRestored(kept);
+    setSuggested(initial);
     setErrorMessage(null);
     setDeclared(null);
-  }, [isOpen, boardRepository, teamKey]);
+  }, [isOpen, boardRepository, teamKey, setDraft]);
 
   useEffect(() => {
     if (isOpen) titleInputRef.current?.focus();
@@ -80,12 +95,16 @@ export function ReportIncidentDialog({ isOpen, teamId, teamKey, projects, labels
 
   // Type is Incident by definition; the other Type labels do not apply.
   const extraLabels = labels.filter((label) => !isTypeLabel(label.name));
+  const needed = [
+    title.trim() ? null : t('bugs.common.title'),
+    impact.trim() ? null : t('bugs.incident.impact'),
+    severity ? null : t('bugs.incident.severity'),
+    placement ? null : t('placement.group'),
+  ].filter((field): field is string => Boolean(field));
   const canSubmit = Boolean(title.trim() && impact.trim() && severity && placement) && !isSaving;
 
   function toggleLabel(labelId: string) {
-    setSelectedLabelIds((current) =>
-      current.includes(labelId) ? current.filter((id) => id !== labelId) : [...current, labelId],
-    );
+    edit({ labelIds: selectedLabelIds.includes(labelId) ? selectedLabelIds.filter((id) => id !== labelId) : [...selectedLabelIds, labelId] });
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -114,9 +133,10 @@ export function ReportIncidentDialog({ isOpen, teamId, teamKey, projects, labels
         return;
       }
       rememberPlacement(teamKey, placement);
+      setDraft(EMPTY_INCIDENT_DRAFT);
       setDeclared({ identifier: payload.issue.identifier });
-    } catch {
-      setErrorMessage(t('bugs.incident.failed'));
+    } catch (failure) {
+      setErrorMessage(changeErrorMessage(failure, t('bugs.incident.failed')));
     }
   }
 
@@ -137,6 +157,8 @@ export function ReportIncidentDialog({ isOpen, teamId, teamKey, projects, labels
         <>
           {errorMessage ? (
             <p className="dialog-shell__error dialog-shell__footer-start" role="alert">{errorMessage}</p>
+          ) : needed.length > 0 ? (
+            <p className="observation-hint dialog-shell__footer-start">{t('common.form.stillNeeded', { fields: needed.join(t('common.form.separator')) })}</p>
           ) : null}
           <Btn variant="ghost" size="md" onClick={onClose}>{t('common.cancel')}</Btn>
           <Btn type="submit" variant="accent" size="md" disabled={!canSubmit} loading={isSaving}>
@@ -151,13 +173,21 @@ export function ReportIncidentDialog({ isOpen, teamId, teamKey, projects, labels
         </p>
       ) : (
         <>
+          {restored ? (
+            <RestoredDraftNote
+              onStartEmpty={() => {
+                setDraft(EMPTY_INCIDENT_DRAFT);
+                setRestored(false);
+              }}
+            />
+          ) : null}
           <Field label={t('bugs.common.title')} htmlFor="report-incident-title">
             <TextInput
               ref={titleInputRef}
               aria-label={t('bugs.incident.titleAria')}
               value={title}
               disabled={isSaving}
-              onChange={(event) => setTitle(event.target.value)}
+              onChange={(event) => edit({ title: event.target.value })}
             />
           </Field>
 
@@ -167,7 +197,7 @@ export function ReportIncidentDialog({ isOpen, teamId, teamKey, projects, labels
               placeholder={t('bugs.incident.impactPlaceholder')}
               value={impact}
               disabled={isSaving}
-              onChange={(event) => setImpact(event.target.value)}
+              onChange={(event) => edit({ impact: event.target.value })}
             />
           </Field>
 
@@ -178,7 +208,7 @@ export function ReportIncidentDialog({ isOpen, teamId, teamKey, projects, labels
                 title={t('bugs.incident.severityHint')}
                 value={severity}
                 disabled={isSaving}
-                onChange={(event) => setSeverity(event.target.value as IssueSeverity | '')}
+                onChange={(event) => edit({ severity: event.target.value as IssueSeverity | '' })}
               >
                 <option value="" disabled>
                   {t('bugs.incident.severityPlaceholder')}
@@ -197,10 +227,7 @@ export function ReportIncidentDialog({ isOpen, teamId, teamKey, projects, labels
             value={placement}
             source={placementSource}
             disabled={isSaving}
-            onChange={(next) => {
-              setPlacement(next);
-              setPlacementSource(null);
-            }}
+            onChange={(next) => edit({ placement: next })}
           />
 
           {extraLabels.length > 0 ? (
