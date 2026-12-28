@@ -471,28 +471,41 @@ export function recordCommitGesture(items: CommitUndoItem[]) {
 }
 
 /** Proposals declined, or work accepted or returned, in one gesture: the next undo takes back exactly these. */
-export function recordDecisionGesture(decisions: DecisionUndoItem[]) {
+export function recordDecisionGesture(decisions: DecisionUndoItem[], { quiet = false }: { quiet?: boolean } = {}): string | null {
   if (decisions.length === 0) {
-    return;
+    return null;
   }
   const entry: DecisionUndoEntry = { id: entryId(), decisions };
   emit({
     undo: [...snapshot.undo, entry].slice(-STATUS_UNDO_LIMIT),
     redo: [],
-    toast: { entry, action: 'undo', conflicts: [] },
+    toast: quiet ? null : { entry, action: 'undo', conflicts: [] },
   });
+  if (!quiet) scheduleToastDismiss();
+  return entry.id;
+}
+
+/**
+ * Shows the message of a decision that was recorded quietly, because the page
+ * showed its result in place, once the person moves on. Nothing when something
+ * else was done, or undone, since.
+ */
+export function announceGesture(entryIdentifier: string | null) {
+  const entry = snapshot.undo.at(-1);
+  if (!entry || entry.id !== entryIdentifier) return;
+  emit({ ...snapshot, toast: { entry, action: 'undo', conflicts: [] } });
   scheduleToastDismiss();
 }
 
 /** A decision that stands: the message says so, and so does the next undo. */
-export function recordFinalDecision(what: string) {
+export function recordFinalDecision(what: string, { quiet = false }: { quiet?: boolean } = {}) {
   const entry: FinalUndoEntry = { id: entryId(), final: t('issue.undo.final', { what }) };
   emit({
     undo: [...snapshot.undo, entry].slice(-STATUS_UNDO_LIMIT),
     redo: [],
-    toast: { entry, action: 'none', conflicts: [], message: entry.final },
+    toast: quiet ? null : { entry, action: 'none', conflicts: [], message: entry.final },
   });
-  scheduleToastDismiss();
+  if (!quiet) scheduleToastDismiss();
 }
 
 /** A deleted comment becomes one undo entry; undo posts its text again (INV-843). */

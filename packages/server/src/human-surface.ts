@@ -95,7 +95,7 @@ export const MUTATION_SURFACES: Record<string, HumanSurface> = {
   agentRequestReply: { kind: 'web', doc: 'AGENT_REQUEST_REPLY_MUTATION', components: ['components/AgentRequestActions.tsx'], label: 'Reply to agent', test: 'components/AgentRequestActions.test.tsx' },
   actorSetSuccessor: { kind: 'web', doc: 'ACTOR_SET_SUCCESSOR_MUTATION', components: ['components/ActorSuccessorControl.tsx'], label: 'Successor', test: 'components/AgentRequestActions.test.tsx' },
   bugReport: { kind: 'web', doc: 'BUG_REPORT_MUTATION', components: ['components/ReportBugDialog.tsx'], label: 'Report bug', test: 'components/ReportBugDialog.test.tsx' },
-  commentCreate: { kind: 'web', doc: 'COMMENT_CREATE_MUTATION', components: ['routes/IssuePage.tsx'], test: 'App.delete.test.tsx' },
+  commentCreate: { kind: 'web', doc: 'COMMENT_CREATE_MUTATION', components: ['routes/IssuePage.tsx', 'components/FinishedWorkReview.tsx'], test: 'App.delete.test.tsx' },
   commentDelete: { kind: 'web', doc: 'COMMENT_DELETE_MUTATION', components: ['routes/IssuePage.tsx'], test: 'App.delete.test.tsx' },
   contractAmendmentAccept: {
     kind: 'web',
@@ -200,8 +200,8 @@ export const MUTATION_SURFACES: Record<string, HumanSurface> = {
   workReview: {
     kind: 'web',
     doc: 'WORK_REVIEW_MUTATION',
-    // Needs you accepts by key and in batches (INV-1092).
-    components: ['components/HumanReviewSection.tsx', 'routes/InReviewPage.tsx', 'routes/AttentionPage.tsx'],
+    // Needs you decides finished work on one page, and accepts it in batches (INV-1092).
+    components: ['components/HumanReviewSection.tsx', 'components/FinishedWorkReview.tsx', 'routes/InReviewPage.tsx', 'routes/AttentionPage.tsx'],
     label: 'Human review',
     test: 'routes/InReviewPage.test.tsx',
   },

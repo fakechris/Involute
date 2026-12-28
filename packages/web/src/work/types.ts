@@ -1,5 +1,5 @@
 import type { WorkResolution } from '../components/CloseReasonDialog';
-import type { ContractAmendmentSummary, FieldDefinitionSummary, FieldValue, UserSummary, WorkflowStateSummary, WorkflowStateType } from '../board/types';
+import type { ContractAmendmentSummary, PullRequestLink, FieldDefinitionSummary, FieldValue, UserSummary, WorkflowStateSummary, WorkflowStateType } from '../board/types';
 
 export type CommitmentStatus = 'CANDIDATE' | 'COMMITTED' | 'REJECTED';
 export type WorkKind = 'ISSUE' | 'PROJECT' | 'MILESTONE' | 'DECISION' | 'EPIC';
@@ -448,6 +448,27 @@ export interface WorkContextPageQueryData {
 
 export interface WorkContextPageQueryVariables {
   id: string;
+}
+
+/** FINISHED_WORK_QUERY: what a person reads beside the work context before deciding. */
+export interface FinishedWorkQueryData {
+  issue: {
+    id: string;
+    viewerCanWrite: boolean;
+    openBlockers: Array<{ id: string; identifier: string; title: string }>;
+    pullRequests: PullRequestLink[];
+    comments: {
+      nodes: Array<{
+        id: string;
+        body: string;
+        createdAt: string;
+        user: { id: string; name: string | null; email: string | null } | null;
+        mentions?: Array<{ id: string; actor: { id: string } }>;
+      }>;
+      pageInfo?: { hasNextPage: boolean; endCursor: string | null };
+    };
+  } | null;
+  deliveryContext: { grant: { revision: number } | null } | null;
 }
 
 export interface WorkCommitMutationData {

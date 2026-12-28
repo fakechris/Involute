@@ -617,6 +617,58 @@ export const WORK_CONTEXT_PAGE_QUERY = gql`
   }
 `;
 
+/** What a person reads beside the work context before deciding finished work: the conversation, what blocks it, its pull requests. */
+export const FINISHED_WORK_QUERY = gql`
+  query FinishedWork($id: String!, $after: String) {
+    issue(id: $id) {
+      id
+      viewerCanWrite
+      openBlockers {
+        id
+        identifier
+        title
+      }
+      pullRequests {
+        repository
+        number
+        url
+        title
+        state
+        mergeSha
+        updatedAt
+      }
+      comments(first: 100, after: $after, orderBy: createdAt) {
+        nodes {
+          id
+          body
+          createdAt
+          user {
+            id
+            name
+            email
+          }
+          mentions {
+            id
+            actor {
+              id
+            }
+          }
+        }
+        pageInfo {
+          hasNextPage
+          endCursor
+        }
+      }
+    }
+    # A delivery package takes its parts with it, so its decision is final.
+    deliveryContext(id: $id) {
+      grant {
+        revision
+      }
+    }
+  }
+`;
+
 export const WORK_COMMIT_MUTATION = gql`
   mutation WorkCommit($id: String!, $input: WorkCommitInput!) {
     workCommit(id: $id, input: $input) {

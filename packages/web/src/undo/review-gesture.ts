@@ -8,8 +8,13 @@ type Review = NonNullable<WorkReviewMutationData['workReview']>;
  * Puts accepted or returned work on the undo stack, with the message that says
  * what happened. A delivery package takes its implementation units with it, so
  * the server names no state to go back to, and the message says it stands.
+ * `quiet`: the page shows the result itself. Returns the undo entry's id, or
+ * null when there is nothing to undo.
  */
-export function recordReviewGesture(reviews: Array<{ review: Review; decision: 'ACCEPTED' | 'REJECTED'; reason?: string }>): void {
+export function recordReviewGesture(
+  reviews: Array<{ review: Review; decision: 'ACCEPTED' | 'REJECTED'; reason?: string }>,
+  options: { quiet?: boolean } = {},
+): string | null {
   const items: DecisionUndoItem[] = [];
   const standing: string[] = [];
   for (const { review, decision, reason } of reviews) {
@@ -28,6 +33,6 @@ export function recordReviewGesture(reviews: Array<{ review: Review; decision: '
       ...(reason ? { reason } : {}),
     });
   }
-  if (standing.length) recordFinalDecision(t(reviews[0]!.decision === 'ACCEPTED' ? 'issue.undo.packageAccepted' : 'issue.undo.packageReturned', { who: standing.join(', ') }));
-  recordDecisionGesture(items);
+  if (standing.length) recordFinalDecision(t(reviews[0]!.decision === 'ACCEPTED' ? 'issue.undo.packageAccepted' : 'issue.undo.packageReturned', { who: standing.join(', ') }), options);
+  return recordDecisionGesture(items, options);
 }

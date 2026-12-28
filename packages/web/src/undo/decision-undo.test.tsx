@@ -5,7 +5,7 @@ import { ISSUE_UPDATE_MUTATION } from '../board/queries';
 import { WORK_REJECT_MUTATION, WORK_RESTORE_MUTATION, WORK_REVIEW_MUTATION } from '../work/queries';
 import { DecisionUndoHost } from './DecisionUndoHost';
 import { recordReviewGesture } from './review-gesture';
-import { recordCommitGesture, recordDecisionGesture, recordFinalDecision, redoStatusGesture, registerCommitUndoApply, resetStatusUndo, undoStatusGesture } from './status-undo';
+import { announceGesture, recordCommitGesture, recordDecisionGesture, recordFinalDecision, redoStatusGesture, registerCommitUndoApply, resetStatusUndo, undoStatusGesture } from './status-undo';
 import { StatusUndoToast } from './StatusUndoToast';
 
 const mutations = new Map<unknown, ReturnType<typeof vi.fn>>();
@@ -102,5 +102,14 @@ describe('undo takes back the last decision', () => {
   it('says a delivery package stands: its units were decided with it', () => {
     act(() => recordReviewGesture([{ review: { success: true, issue: { id: 'i-1', identifier: 'APP-1', revision: 3 }, decision: null, undoStateId: null }, decision: 'ACCEPTED' }]));
     expect(screen.getByRole('status')).toHaveTextContent('APP-1 accepted, with its implementation units. Undo does not take this back.');
+  });
+
+  it('keeps a decision the page already shows quiet until the person moves on (INV-1092)', () => {
+    let id: string | null = null;
+    act(() => { id = recordDecisionGesture([{ issueId: 'i-35', identifier: 'APP-35', decision: 'ACCEPTED', phase: 'decided', revision: 4, reviewStateId: 's-review' }], { quiet: true }); });
+    expect(id).not.toBeNull();
+    expect(screen.queryByText('APP-35 accepted')).toBeNull();
+    act(() => announceGesture(id!));
+    expect(screen.getByRole('status')).toHaveTextContent('APP-35 accepted');
   });
 });

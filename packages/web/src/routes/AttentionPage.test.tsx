@@ -61,7 +61,7 @@ function operationName(doc: { definitions: Array<{ name?: { value: string } }> }
 }
 
 vi.mock('@apollo/client/react', () => ({
-  useQuery: vi.fn((doc: { definitions: Array<{ name?: { value: string } }> }) => {
+  useQuery: vi.fn((doc: { definitions: Array<{ name?: { value: string } }> }, options?: { variables?: { id?: string } }) => {
     const name = operationName(doc);
     if (name === 'AttentionPage') {
       return {
@@ -84,6 +84,21 @@ vi.mock('@apollo/client/react', () => ({
       };
     }
     if (name === 'AttentionSummary') return { data: { attentionSummary: { total } }, loading: false };
+    if (name === 'FinishedWork') {
+      return {
+        data: {
+          issue: { id: options!.variables!.id, viewerCanWrite: true, openBlockers: [], pullRequests: [], comments: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } } },
+          deliveryContext: null,
+        },
+        loading: false,
+        refetch: vi.fn().mockResolvedValue(undefined),
+        fetchMore: vi.fn().mockResolvedValue(undefined),
+      };
+    }
+    const reviewed = name === 'WorkContextPage' ? nodes.find((entry) => entry.kind === 'WORK_REVIEW' && entry.work?.id === options?.variables?.id)?.work : null;
+    if (reviewed) {
+      return { data: { workContext: { work: reviewed, runs: [], evidence: [] } }, loading: false, refetch: vi.fn().mockResolvedValue(undefined) };
+    }
     if (name === 'WorkContextPage') {
       return {
         data: {
@@ -139,6 +154,7 @@ afterEach(() => cleanup());
 beforeEach(() => {
   vi.clearAllMocks();
   for (const key of Object.keys(mutations)) delete mutations[key];
+  window.sessionStorage.clear();
   mutation('WorkReview').mockResolvedValue({ data: { workReview: { decision: { decision: 'ACCEPTED', id: 'd1' }, issue: { id: 'w-review', identifier: 'INV-20', revision: 4 }, success: true } } });
   mutation('WorkCommit').mockResolvedValue({ data: { workCommit: { issue: { id: 'x', identifier: 'x', revision: 2 }, success: true } } });
   nodes = [
@@ -163,7 +179,7 @@ describe('Needs you (INV-1092)', () => {
 
     press('j');
 
-    expect(within(decision).getByRole('link', { name: 'INV-20' })).toBeInTheDocument();
+    expect(within(decision).getByRole('article', { name: 'Review INV-20' })).toBeInTheDocument();
     expect(reveal).toHaveBeenCalledWith({ block: 'nearest' });
     expect(decision.scrollTop).toBe(0);
     expect(list.scrollTop).toBe(70);
@@ -303,28 +319,65 @@ describe('Needs you (INV-1092)', () => {
     expect(decision.textContent).not.toContain('###');
   });
 
-  it('J moves to finished work; A asks once, then accepts it as the review mutation', async () => {
+  it('J moves to finished work; A accepts it in one press, and the item stays with its result until you move on (INV-1092)', async () => {
     renderPage();
     press('j');
     const decision = screen.getByLabelText('Decision');
     expect(within(decision).getByRole('region', { name: 'Human review' })).toBeInTheDocument();
 
-    press('a');
-    expect(screen.getByRole('status')).toHaveTextContent('Press A again to accept INV-20.');
-    expect(mutations.WorkReview).not.toHaveBeenCalled();
-
+    mutation('WorkReview').mockImplementation(async () => {
+      nodes = nodes.filter((entry) => entry.subjectId !== 'w-review');
+      return { data: { workReview: { decision: null, issue: { id: 'w-review', identifier: 'INV-20', revision: 4 }, success: true, undoStateId: 'state-review' } } };
+    });
     press('a');
     await waitFor(() => expect(mutations.WorkReview).toHaveBeenCalledWith({ variables: { id: 'w-review', input: { decision: 'ACCEPTED', expectedRevision: 3 } } }));
+    expect(await within(decision).findByText('Accepted. INV-20 is Done.')).toBeInTheDocument();
     expect(mockRefetch).toHaveBeenCalled();
+
+    // The queue still shows it, marked, but no longer counts it or lets a batch take it.
+    const list = within(screen.getByLabelText('Waiting on your decision'));
+    const row = list.getByText('INV-20').closest('li')!;
+    expect(within(row).getByText('Accepted')).toBeInTheDocument();
+    expect(within(row).getByLabelText('Select INV-20')).toBeDisabled();
+    expect(screen.getByText('4 waiting on your decision')).toBeInTheDocument();
+
+    // A second A does not decide the same work twice.
+    press('a');
+    expect(mutations.WorkReview).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(within(decision).getByRole('button', { name: /Next: INV-41/ }));
+    expect(list.queryByText('INV-20')).toBeNull();
+    expect(list.getByText('INV-41').closest('li')).toHaveAttribute('aria-current', 'true');
   });
 
-  it('Return to Ready on finished work sends it back through the review mutation (INV-2123)', async () => {
+  it('leaves work decided on its own out of a batch it was selected for (INV-1092)', async () => {
+    renderPage();
+    fireEvent.click(screen.getByLabelText('Select INV-20'));
+    fireEvent.click(screen.getByLabelText('Select INV-41'));
+    press('j');
+    press('a');
+    expect(await screen.findByText('Accepted. INV-20 is Done.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Accept, commit or approve 1' }));
+    await waitFor(() => expect(mutations.WorkCommit).toHaveBeenCalledTimes(1));
+    expect(mutations.WorkReview).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns finished work only with a reason (INV-2123, INV-1092)', async () => {
     renderPage();
     press('j');
     const review = within(screen.getByLabelText('Decision')).getByRole('region', { name: 'Human review' });
     expect(within(review).queryByRole('button', { name: 'Reject' })).toBeNull();
+    press('r');
+    const reason = within(review).getByLabelText('What should change?');
+    expect(reason).toHaveFocus();
     fireEvent.click(within(review).getByRole('button', { name: 'Return to Ready' }));
-    await waitFor(() => expect(mutations.WorkReview).toHaveBeenCalledWith(expect.objectContaining({ variables: expect.objectContaining({ input: expect.objectContaining({ decision: 'REJECTED' }) }) })));
+    expect(within(review).getByText('Write the reason first.')).toBeInTheDocument();
+    expect(mutations.WorkReview).not.toHaveBeenCalled();
+
+    fireEvent.change(reason, { target: { value: 'The empty state is missing.' } });
+    fireEvent.click(within(review).getByRole('button', { name: 'Return to Ready' }));
+    await waitFor(() => expect(mutations.WorkReview).toHaveBeenCalledWith({ variables: { id: 'w-review', input: { decision: 'REJECTED', expectedRevision: 3, reason: 'The empty state is missing.' } } }));
+    expect(await within(review).findByText(/Your reason: The empty state is missing\.$/)).toBeInTheDocument();
   });
 
   it('A on a candidate commits it at once through its card (commit can be undone)', async () => {
