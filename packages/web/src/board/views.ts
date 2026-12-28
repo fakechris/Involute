@@ -173,6 +173,15 @@ export function readStoredBoardViewState(teamKey: string | null): BoardViewState
   }
 }
 
+/**
+ * The board and the backlog share one project filter, kept with the board: a
+ * backlog view that names its project, or none, sets it, or the board's last
+ * project would come back on top of the view.
+ */
+export function storeProjectOfBacklogView(teamKey: string | null, projectKey: string | null | undefined): void {
+  if (projectKey !== undefined) writeStoredBoardViewState(teamKey, { ...readStoredBoardViewState(teamKey), projectKey });
+}
+
 export function writeStoredBoardViewState(teamKey: string | null, state: BoardViewState): void {
   if (typeof window === 'undefined' || !teamKey) {
     return;

@@ -170,6 +170,7 @@ import { writeWorkFilters, type WorkFilters } from '../work/work-filters';
 import { isWorkIdentifier } from '../work/work-reference';
 import { RefusalNotice, nextFor, type ShownRefusal } from '../components/RefusalNotice';
 import { boardRefreshKey, nextColumnLoad, readColumnLoads, useColumnIssues, useUnloadedByState, withColumnIssues, writeColumnLoads, type ColumnLoads } from '../board/column-loads';
+import { APPLY_BACKLOG_VIEW_EVENT, type ApplyBacklogViewDetail } from '../backlog/views';
 
 const ISSUE_PAGE_SIZE = 200;
 export const BOARD_SEARCH_DEBOUNCE_MS = 250;
@@ -743,9 +744,17 @@ export function BoardPage() {
       applyViewScope({ workFilters: detail.state.workFilters, projectKey: detail.state.projectKey ?? null, query: detail.state.query });
     }
 
+    // A backlog view opened from here: its project takes the place of this one's.
+    function handleApplyBacklogView(event: Event) {
+      const projectKey = (event as CustomEvent<ApplyBacklogViewDetail>).detail?.state.projectKey;
+      if (projectKey !== undefined) setBoardViewState((current) => ({ ...current, projectKey }));
+    }
+
     window.addEventListener(APPLY_BOARD_VIEW_EVENT, handleApplyBoardView as EventListener);
+    window.addEventListener(APPLY_BACKLOG_VIEW_EVENT, handleApplyBacklogView);
 
     return () => {
+      window.removeEventListener(APPLY_BACKLOG_VIEW_EVENT, handleApplyBacklogView);
       window.removeEventListener(APPLY_BOARD_VIEW_EVENT, handleApplyBoardView as EventListener);
     };
   }, [applyViewScope]);
