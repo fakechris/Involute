@@ -19,6 +19,7 @@ import type { UserUpdateMutationData, UserUpdateMutationVariables } from '../boa
 import { ExtensionsTab } from './ExtensionsTab';
 import { GitHubSettingsTab } from './GitHubSettingsTab';
 import { GitLabSettingsTab } from './GitLabSettingsTab';
+import { SlackSettingsTab } from './SlackSettingsTab';
 
 const sections = {
   'profile': 'settings.tab.profile',
@@ -26,6 +27,7 @@ const sections = {
   'extensions': 'settings.tab.extensions',
   'github': 'settings.tab.github',
   'gitlab': 'settings.tab.gitlab',
+  'slack': 'settings.tab.slack',
   'members': 'settings.tab.members',
   'teams': 'settings.tab.teams',
   'security': 'settings.tab.security',
@@ -68,7 +70,7 @@ export function SettingsPage(appearance: Appearance) {
   });
   const groups = [
     group('settings.personal', ['profile', 'preferences', 'extensions']),
-    group('settings.integrations', ['github', 'gitlab']),
+    group('settings.integrations', ['github', 'gitlab', 'slack']),
     ...(isAdmin ? [
       group('settings.administration', ['members', 'teams', 'security']),
       group('settings.workflow', ['fields', 'labels', 'autonomy']),
@@ -91,6 +93,7 @@ export function SettingsPage(appearance: Appearance) {
       {tab === 'extensions' && <ExtensionsTab />}
       {tab === 'github' && <GitHubSettingsTab />}
       {tab === 'gitlab' && <GitLabSettingsTab />}
+      {tab === 'slack' && <SlackSettingsTab />}
       {tab === 'labels' && <LabelsTab />}
       {tab === 'members' && <AdminMembersTab />}
       {tab === 'teams' && <AdminTeamsTab />}

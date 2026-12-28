@@ -28,6 +28,7 @@ const UNTRANSLATED_ALLOWLIST = new Map<string, string>([
   ['auth.onboarding.connectRepository.meta', 'the name of the service; the row title says what it does'],
   ['settings.tab.github', 'the name of the service the tab configures'],
   ['settings.tab.gitlab', 'the name of the service the tab configures'],
+  ['settings.tab.slack', 'the name of the service the tab configures'],
   ['shell.recent.suffix', 'a separator and a name'],
   ['shell.tweaks.pixels', 'a number and its unit'],
   ['common.appName', 'the product\'s name'],

@@ -39,6 +39,10 @@ export interface ServerEnvironment {
   port: number;
   requireGoogleOAuth: boolean;
   sessionTtlSeconds: number;
+  slackClientId: string | null;
+  slackClientSecret: string | null;
+  slackScopes: string[];
+  slackSigningSecret: string | null;
   viewerAssertionSecret: string | null;
   webhookSecret: string | null;
   webhookUrls: string | null;
@@ -99,6 +103,13 @@ export function getServerEnvironment(env: NodeJS.ProcessEnv = process.env): Serv
   const feishuTrustContactEmail = parseFeishuTrustContactEmail(env.FEISHU_TRUST_CONTACT_EMAIL);
   const webhookSecret = env.INVOLUTE_WEBHOOK_SECRET?.trim() || null;
   const webhookUrls = env.INVOLUTE_WEBHOOK_URL?.trim() || null;
+  const slackClientId = env.SLACK_CLIENT_ID?.trim() || null;
+  const slackClientSecret = env.SLACK_CLIENT_SECRET?.trim() || null;
+  const slackSigningSecret = env.SLACK_SIGNING_SECRET?.trim() || null;
+  const slackScopes = (env.SLACK_SCOPES ?? '')
+    .split(/[\s,]+/)
+    .map((scope) => scope.trim())
+    .filter(Boolean);
   const notificationEmail: NotificationEmailEnvironment = {
     enabled: env.NOTIFICATION_EMAIL_ENABLED === 'true',
     from: env.NOTIFICATION_EMAIL_FROM?.trim() || null,
@@ -169,6 +180,10 @@ export function getServerEnvironment(env: NodeJS.ProcessEnv = process.env): Serv
     sessionTtlSeconds: Number.isFinite(sessionTtlSeconds) && sessionTtlSeconds > 0
       ? Math.trunc(sessionTtlSeconds)
       : 60 * 60 * 24 * 30,
+    slackClientId,
+    slackClientSecret,
+    slackScopes,
+    slackSigningSecret,
     viewerAssertionSecret: env.VIEWER_ASSERTION_SECRET?.trim() || null,
     webhookSecret,
     webhookUrls,
