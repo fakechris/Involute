@@ -69,6 +69,7 @@ export const QUERY_EXEMPTIONS: Record<string, { reason: string; decision: string
   viewer: { reason: 'The signed-in person; an agent is its credential (work_catalog actors).', decision: 'INV-846' },
   workspaceSettings: { reason: 'Sign-in and access policy are administration.', decision: 'INV-846' },
   rateLimitDiagnostics: { reason: 'Rate limits and who used them, for the Settings → Rate limits page; an agent meets the limit as a 429 with Retry-After.', decision: 'INV-2406' },
+  llmProviderSettings: { reason: 'Workspace LLM provider configuration and preset catalog for Settings → AI / LLM; admins only and never exposes plaintext API keys (INV-3858).', decision: 'INV-3858' },
   importBatches: { reason: 'Workspace admin list of native bundle import batches for review and rollback on /ops (INV-3493).', decision: 'INV-3493' },
   serverFeatures: { reason: 'Feature flags for the web shell.', decision: 'INV-795' },
   githubConnectionRepositories: { reason: 'The repositories a team connection can read, for the Settings → GitHub wizard.', decision: 'INV-1677' },
@@ -211,6 +212,7 @@ const administration: Array<[string, string, string[]]> = [
   ['Workspace and team access or membership configuration belongs to human administrators.', 'INV-846', ['teamMembershipRemove', 'teamMembershipUpsert', 'teamTriageRotationUpdate', 'teamUpdateAccess', 'teamArchive', 'teamCreate', 'teamJoin', 'teamLeave', 'teamUnarchive', 'teamUpdate', 'workspaceSettingsUpdate', 'workShareRemove', 'workShareUpsert']],
   ['Dedicated taxonomy configuration lives in Settings; agents select catalog values, and work_propose can also create named labels.', 'INV-795', ['cycleCreate', 'cycleDelete', 'cycleUpdate', 'labelCreate', 'labelUpdate', 'labelDelete', 'workflowStateCreate', 'workflowStateUpdate', 'workflowStateDelete']],
   ['Server rate limits are an administrator\'s operational setting.', 'INV-2406', ['rateLimitSettingsUpdate']],
+  ['Workspace LLM provider credentials and connection probes belong to human administrators.', 'INV-3858', ['llmProviderSettingsUpdate', 'llmProviderTest']],
   ['Integration credentials and operational replay are administrative controls.', 'INV-796', ['webhookCreate', 'webhookDelete', 'webhookRotateSecret', 'webhookUpdate', 'opsSyncDeadLetterClear', 'opsInboundReplay']],
 ];
 for (const [reason, decision, names] of administration) for (const name of names) MCP_EXEMPTIONS[name] = { gate: 'administration', reason, decision };

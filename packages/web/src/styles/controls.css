@@ -91,6 +91,13 @@
   gap: 14px;
 }
 
+.form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 /* ---------- .control base: TextInput / TextArea / Select ---------- */
 
 /* :is(element.class) (0,1,1) beats the older `.field-stack select`-style rules. */

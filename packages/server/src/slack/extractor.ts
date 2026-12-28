@@ -1,133 +1,17 @@
+import {
+  LLM_PROVIDER_PRESETS,
+  resolveEnvLlmConfig,
+  type LlmAuth,
+  type LlmProviderPreset,
+  type LlmWire,
+} from '../llm-settings.js';
 import type { SlackFetcher } from './client.js';
 
-export type SlackLlmWire = 'openai' | 'anthropic';
-export type SlackLlmAuth = 'bearer' | 'x-api-key';
+export type SlackLlmWire = LlmWire;
+export type SlackLlmAuth = LlmAuth;
+export type SlackLlmPreset = LlmProviderPreset;
 
-export interface SlackLlmPreset {
-  id: string;
-  label: string;
-  baseUrl: string;
-  model: string;
-  wire: SlackLlmWire;
-  auth: SlackLlmAuth;
-  keyEnv: string;
-}
-
-/**
- * Provider presets aligned with LumenBox's provider catalog so operators can
- * configure Slack extraction with a preset name (e.g. `minimax`, `deepseek`,
- * `anthropic`, `openai`, `openrouter`, `siliconflow`) or a `custom` endpoint.
- */
-export const SLACK_LLM_PRESETS: Record<string, SlackLlmPreset> = {
-  anthropic: {
-    id: 'anthropic',
-    label: 'Anthropic',
-    baseUrl: 'https://api.anthropic.com',
-    model: 'claude-haiku-4-5',
-    wire: 'anthropic',
-    auth: 'x-api-key',
-    keyEnv: 'ANTHROPIC_API_KEY',
-  },
-  minimax: {
-    id: 'minimax',
-    label: 'MiniMax (China)',
-    baseUrl: 'https://api.minimaxi.com/anthropic',
-    model: 'MiniMax-M3',
-    wire: 'anthropic',
-    auth: 'bearer',
-    keyEnv: 'MINIMAX_CODE_CN_API_KEY',
-  },
-  'minimax-global': {
-    id: 'minimax-global',
-    label: 'MiniMax (global)',
-    baseUrl: 'https://api.minimax.io/anthropic',
-    model: 'MiniMax-M3',
-    wire: 'anthropic',
-    auth: 'bearer',
-    keyEnv: 'MINIMAX_CODE_CN_API_KEY',
-  },
-  deepseek: {
-    id: 'deepseek',
-    label: 'DeepSeek',
-    baseUrl: 'https://api.deepseek.com/anthropic',
-    model: 'deepseek-chat',
-    wire: 'anthropic',
-    auth: 'bearer',
-    keyEnv: 'DEEPSEEK_API_KEY',
-  },
-  kimi: {
-    id: 'kimi',
-    label: 'Kimi (China)',
-    baseUrl: 'https://api.moonshot.cn/anthropic',
-    model: 'kimi-k2-turbo-preview',
-    wire: 'anthropic',
-    auth: 'bearer',
-    keyEnv: 'MOONSHOT_API_KEY',
-  },
-  'kimi-global': {
-    id: 'kimi-global',
-    label: 'Kimi (global)',
-    baseUrl: 'https://api.moonshot.ai/anthropic',
-    model: 'kimi-k2-turbo-preview',
-    wire: 'anthropic',
-    auth: 'bearer',
-    keyEnv: 'MOONSHOT_API_KEY',
-  },
-  glm: {
-    id: 'glm',
-    label: 'GLM (China)',
-    baseUrl: 'https://open.bigmodel.cn/api/anthropic',
-    model: 'glm-4.6',
-    wire: 'anthropic',
-    auth: 'bearer',
-    keyEnv: 'ZHIPU_API_KEY',
-  },
-  'glm-global': {
-    id: 'glm-global',
-    label: 'GLM (global · Z.ai)',
-    baseUrl: 'https://api.z.ai/api/anthropic',
-    model: 'glm-4.6',
-    wire: 'anthropic',
-    auth: 'bearer',
-    keyEnv: 'ZHIPU_API_KEY',
-  },
-  openai: {
-    id: 'openai',
-    label: 'OpenAI',
-    baseUrl: 'https://api.openai.com/v1',
-    model: 'gpt-4o-mini',
-    wire: 'openai',
-    auth: 'bearer',
-    keyEnv: 'OPENAI_API_KEY',
-  },
-  openrouter: {
-    id: 'openrouter',
-    label: 'OpenRouter',
-    baseUrl: 'https://openrouter.ai/api/v1',
-    model: 'openai/gpt-4o-mini',
-    wire: 'openai',
-    auth: 'bearer',
-    keyEnv: 'OPENROUTER_API_KEY',
-  },
-  siliconflow: {
-    id: 'siliconflow',
-    label: 'SiliconFlow (China)',
-    baseUrl: 'https://api.siliconflow.cn/v1',
-    model: 'deepseek-ai/DeepSeek-V3.2-Exp',
-    wire: 'openai',
-    auth: 'bearer',
-    keyEnv: 'SILICONFLOW_API_KEY',
-  },
-  'siliconflow-global': {
-    id: 'siliconflow-global',
-    label: 'SiliconFlow (global)',
-    baseUrl: 'https://api.siliconflow.com/v1',
-    model: 'deepseek-ai/DeepSeek-V3.2-Exp',
-    wire: 'openai',
-    auth: 'bearer',
-    keyEnv: 'SILICONFLOW_API_KEY',
-  },
-};
+export const SLACK_LLM_PRESETS: Record<string, SlackLlmPreset> = LLM_PROVIDER_PRESETS;
 
 export interface SlackLlmConfig {
   provider: string | null;
@@ -139,38 +23,14 @@ export interface SlackLlmConfig {
 }
 
 export function getSlackLlmConfig(env: NodeJS.ProcessEnv = process.env): SlackLlmConfig {
-  const requestedProvider = env.SLACK_LLM_PROVIDER?.trim().toLowerCase() || null;
-  const envBaseUrl = env.SLACK_LLM_BASE_URL?.trim().replace(/\/$/, '') || null;
-  const envModel = env.SLACK_LLM_MODEL?.trim() || null;
-  const envWireRaw = env.SLACK_LLM_WIRE?.trim().toLowerCase();
-  const envAuthRaw = env.SLACK_LLM_AUTH?.trim().toLowerCase();
-
-  const preset = requestedProvider ? SLACK_LLM_PRESETS[requestedProvider] : undefined;
-  if (preset) {
-    const apiKey = env.SLACK_LLM_API_KEY?.trim() || env[preset.keyEnv]?.trim() || null;
-    const wire: SlackLlmWire =
-      envWireRaw === 'openai' || envWireRaw === 'anthropic' ? envWireRaw : preset.wire;
-    const auth: SlackLlmAuth =
-      envAuthRaw === 'bearer' || envAuthRaw === 'x-api-key' ? envAuthRaw : preset.auth;
-    return {
-      provider: preset.id,
-      baseUrl: envBaseUrl || preset.baseUrl,
-      apiKey,
-      model: envModel || preset.model,
-      wire,
-      auth,
-    };
-  }
-
-  const wire: SlackLlmWire = envWireRaw === 'anthropic' ? 'anthropic' : 'openai';
-  const auth: SlackLlmAuth = envAuthRaw === 'x-api-key' ? 'x-api-key' : 'bearer';
+  const resolved = resolveEnvLlmConfig(env);
   return {
-    provider: requestedProvider ?? (envBaseUrl ? 'custom' : null),
-    baseUrl: envBaseUrl,
-    apiKey: env.SLACK_LLM_API_KEY?.trim() || null,
-    model: envModel || 'gpt-4o-mini',
-    wire,
-    auth,
+    provider: resolved.provider,
+    baseUrl: resolved.baseUrl,
+    apiKey: resolved.apiKey,
+    model: resolved.model,
+    wire: resolved.wire,
+    auth: resolved.auth,
   };
 }
 
