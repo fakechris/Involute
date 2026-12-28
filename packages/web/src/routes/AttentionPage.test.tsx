@@ -61,7 +61,7 @@ function operationName(doc: { definitions: Array<{ name?: { value: string } }> }
 }
 
 vi.mock('@apollo/client/react', () => ({
-  useQuery: vi.fn((doc: { definitions: Array<{ name?: { value: string } }> }) => {
+  useQuery: vi.fn((doc: { definitions: Array<{ name?: { value: string } }> }, options?: { variables?: { id?: string } }) => {
     const name = operationName(doc);
     if (name === 'AttentionPage') {
       return {
@@ -84,6 +84,21 @@ vi.mock('@apollo/client/react', () => ({
       };
     }
     if (name === 'AttentionSummary') return { data: { attentionSummary: { total } }, loading: false };
+    if (name === 'FinishedWork') {
+      return {
+        data: {
+          issue: { id: options!.variables!.id, viewerCanWrite: true, openBlockers: [], pullRequests: [], comments: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } } },
+          deliveryContext: null,
+        },
+        loading: false,
+        refetch: vi.fn().mockResolvedValue(undefined),
+        fetchMore: vi.fn().mockResolvedValue(undefined),
+      };
+    }
+    const reviewed = name === 'WorkContextPage' ? nodes.find((entry) => entry.kind === 'WORK_REVIEW' && entry.work?.id === options?.variables?.id)?.work : null;
+    if (reviewed) {
+      return { data: { workContext: { work: reviewed, runs: [], evidence: [] } }, loading: false, refetch: vi.fn().mockResolvedValue(undefined) };
+    }
     if (name === 'WorkContextPage') {
       return {
         data: {
@@ -164,7 +179,7 @@ describe('Needs you (INV-1092)', () => {
 
     press('j');
 
-    expect(within(decision).getByRole('link', { name: 'INV-20' })).toBeInTheDocument();
+    expect(within(decision).getByRole('article', { name: 'Review INV-20' })).toBeInTheDocument();
     expect(reveal).toHaveBeenCalledWith({ block: 'nearest' });
     expect(decision.scrollTop).toBe(0);
     expect(list.scrollTop).toBe(70);
@@ -333,6 +348,18 @@ describe('Needs you (INV-1092)', () => {
     fireEvent.click(within(decision).getByRole('button', { name: /Next: INV-41/ }));
     expect(list.queryByText('INV-20')).toBeNull();
     expect(list.getByText('INV-41').closest('li')).toHaveAttribute('aria-current', 'true');
+  });
+
+  it('leaves work decided on its own out of a batch it was selected for (INV-1092)', async () => {
+    renderPage();
+    fireEvent.click(screen.getByLabelText('Select INV-20'));
+    fireEvent.click(screen.getByLabelText('Select INV-41'));
+    press('j');
+    press('a');
+    expect(await screen.findByText('Accepted. INV-20 is Done.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Accept, commit or approve 1' }));
+    await waitFor(() => expect(mutations.WorkCommit).toHaveBeenCalledTimes(1));
+    expect(mutations.WorkReview).toHaveBeenCalledTimes(1);
   });
 
   it('returns finished work only with a reason (INV-2123, INV-1092)', async () => {

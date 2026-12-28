@@ -619,7 +619,7 @@ export const WORK_CONTEXT_PAGE_QUERY = gql`
 
 /** What a person reads beside the work context before deciding finished work: the conversation, what blocks it, its pull requests. */
 export const FINISHED_WORK_QUERY = gql`
-  query FinishedWork($id: String!) {
+  query FinishedWork($id: String!, $after: String) {
     issue(id: $id) {
       id
       viewerCanWrite
@@ -637,7 +637,7 @@ export const FINISHED_WORK_QUERY = gql`
         mergeSha
         updatedAt
       }
-      comments(first: 100, orderBy: createdAt) {
+      comments(first: 100, after: $after, orderBy: createdAt) {
         nodes {
           id
           body

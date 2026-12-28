@@ -3,8 +3,10 @@
  * lines of the acceptance a person can point at when they return it.
  */
 
-const FENCE = /^\s*(```|~~~)/;
+// The same marks MarkdownRenderer reads, so a fold never splits what it draws as one block.
+const FENCE = /^\s*```/;
 const HEADING = /^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$/;
+const TABLE_DIVIDER = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
 /** A report up to this many lines is short enough to show whole. */
 const FOLD_OVER_LINES = 18;
 /** Longer ones show about this many, up to the end of a block. */
@@ -24,37 +26,51 @@ function weight(line: string): number {
   return line.trim() ? Math.ceil(line.trim().length / LINE_CHARS) : 0;
 }
 
-/** Folds a long report at the end of a block, never inside a code block. */
-export function foldReport(text: string): FoldedReport {
-  const lines = text.trim().split(/\r?\n/);
-  const whole: FoldedReport = { shown: text.trim(), rest: '', headings: [] };
-  if (lines.reduce((sum, line) => sum + weight(line), 0) <= FOLD_OVER_LINES) return whole;
-
+/** Every line, with whether it stands inside a code block or a table, where a `#` or `-` is only text. */
+function readLines(text: string): Array<{ line: string; inside: boolean }> {
+  const lines = text.split(/\r?\n/);
   let inFence = false;
+  let inTable = false;
+  return lines.map((line, index) => {
+    if (FENCE.test(line)) {
+      inFence = !inFence;
+      return { line, inside: true };
+    }
+    if (inFence) return { line, inside: true };
+    const next = lines[index + 1] ?? '';
+    inTable = line.includes('|') && (inTable || (next.includes('-') && TABLE_DIVIDER.test(next)));
+    return { line, inside: inTable };
+  });
+}
+
+/** Folds a long report at the end of a block, never inside a code block or a table. */
+export function foldReport(text: string): FoldedReport {
+  const lines = readLines(text.trim());
+  const whole: FoldedReport = { shown: text.trim(), rest: '', headings: [] };
+  if (lines.reduce((sum, { line }) => sum + weight(line), 0) <= FOLD_OVER_LINES) return whole;
+
   let shown = 0;
   let cut = -1;
-  for (const [index, line] of lines.entries()) {
-    if (FENCE.test(line)) inFence = !inFence;
+  for (const [index, { line, inside }] of lines.entries()) {
     // A blank line or a heading ends the block before it.
-    if (!inFence && shown >= SHOWN_LINES && (!line.trim() || HEADING.test(line))) {
+    if (!inside && shown >= SHOWN_LINES && (!line.trim() || HEADING.test(line))) {
       cut = index;
       break;
     }
     shown += weight(line);
   }
   // One heading left alone above the fold belongs with what it introduces.
-  while (cut > 0 && (!lines[cut - 1]!.trim() || HEADING.test(lines[cut - 1]!))) cut -= 1;
+  while (cut > 0 && !lines[cut - 1]!.inside && (!lines[cut - 1]!.line.trim() || HEADING.test(lines[cut - 1]!.line))) cut -= 1;
   if (cut <= 0) return whole;
-  const rest = lines.slice(cut).join('\n').trim();
+  const join = (part: typeof lines) => part.map(({ line }) => line).join('\n').trim();
+  const rest = join(lines.slice(cut));
   if (!rest) return whole;
-  return { shown: lines.slice(0, cut).join('\n').trim(), rest, headings: reportHeadings(rest) };
+  return { shown: join(lines.slice(0, cut)), rest, headings: reportHeadings(rest) };
 }
 
 function reportHeadings(text: string): string[] {
-  let inFence = false;
-  return text.split('\n').flatMap((line) => {
-    if (FENCE.test(line)) inFence = !inFence;
-    const heading = inFence ? null : HEADING.exec(line);
+  return readLines(text).flatMap(({ line, inside }) => {
+    const heading = inside ? null : HEADING.exec(line);
     return heading ? [plainText(heading[1]!)] : [];
   });
 }
@@ -68,15 +84,27 @@ function plainText(text: string): string {
     .trim();
 }
 
-const LIST_ITEM = /^\s{0,3}(?:[-*+]|\d{1,3}[.)、])\s+(?:\[[ xX]\]\s+)?(.+)$/;
+const LIST_ITEM = /^(\s*)(?:[-*+]|\d{1,9}[.)])\s+(?:\[[ xX]\]\s+)?(.+)$/;
 
-/** The lines of an acceptance written as a list; none when it is prose. */
+/** The items of an acceptance written as a list, each with all of its text; none when it is prose. */
 export function acceptanceLines(acceptance: string | null | undefined): string[] {
-  let inFence = false;
-  const lines = (acceptance ?? '').split(/\r?\n/).flatMap((line) => {
-    if (FENCE.test(line)) inFence = !inFence;
-    const item = inFence ? null : LIST_ITEM.exec(line);
-    return item ? [plainText(item[1]!)] : [];
-  });
-  return lines.length > 1 ? lines : [];
+  const items: string[] = [];
+  let baseIndent = 0;
+  let open = false;
+  for (const { line, inside } of readLines(acceptance ?? '')) {
+    if (inside || !line.trim() || HEADING.test(line)) {
+      open = false;
+      continue;
+    }
+    const item = LIST_ITEM.exec(line);
+    if (item && (!items.length || item[1]!.length < baseIndent + 2)) {
+      if (!items.length) baseIndent = item[1]!.length;
+      items.push(item[2]!.trim());
+      open = true;
+    } else if (open || (item && items.length)) {
+      // The rest of the item, or a point under it, qualifies it.
+      items[items.length - 1] += item ? `; ${item[2]!.trim()}` : ` ${line.trim()}`;
+    }
+  }
+  return items.length > 1 ? items.map(plainText) : [];
 }

@@ -36,11 +36,28 @@ describe('foldReport (INV-1092)', () => {
   });
 });
 
+describe('foldReport and what the renderer draws as one block (INV-1092)', () => {
+  it('keeps a code block whole when it holds the other fence mark', () => {
+    const code = `\`\`\`\n${lines(9)}\n~~~\n${lines(3)}\n\n# not a heading\n${lines(6)}\n\`\`\``;
+    expect(foldReport(`${code}\n\nAfter`)).toEqual({ shown: code, rest: 'After', headings: [] });
+  });
+
+  it('keeps a table whole when a row starts like a heading', () => {
+    const table = `| Part | Level |\n|---|---|\n${Array.from({ length: 12 }, (_, index) => `| Row ${index} | Low |`).join('\n')}\n## Risks | High\n| Last | Low |`;
+    expect(foldReport(`${table}\n\n## After\n\n${lines(6)}`)).toEqual({ shown: table, rest: `## After\n\n${lines(6)}`, headings: ['After'] });
+  });
+});
+
 describe('acceptanceLines (INV-1092)', () => {
   it('reads the lines of a list, without their marks', () => {
     expect(acceptanceLines('1. Opens in **one** second\n2. Search still works')).toEqual(['Opens in one second', 'Search still works']);
     expect(acceptanceLines('- [ ] First\n- [x] `Second`')).toEqual(['First', 'Second']);
     expect(acceptanceLines('1、第一条\n2、第二条')).toEqual([]);
+  });
+
+  it('keeps the rest of an item and the points under it, which qualify it', () => {
+    expect(acceptanceLines('- Reject requests\n  only when their signature is invalid.\n- Keep valid requests working.')).toEqual(['Reject requests only when their signature is invalid.', 'Keep valid requests working.']);
+    expect(acceptanceLines('1. Works on\n   - iPhone\n   - iPad\n2. Loads fast\n\nNot part of it.')).toEqual(['Works on; iPhone; iPad', 'Loads fast']);
   });
 
   it('offers nothing to point at when the acceptance is prose or a single line', () => {

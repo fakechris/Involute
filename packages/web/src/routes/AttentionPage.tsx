@@ -123,20 +123,22 @@ function buildPacks(items: AttentionItemNode[], t: Translate, heldId: string | n
     .map(([key, entries]) => {
       const ordered = orderPack(entries);
       const group = entries.find((entry) => entry.group)?.group ?? null;
-      const oldest = [...entries].sort((a, b) => a.since.localeCompare(b.since))[0]!.since;
+      const oldest = (among: AttentionItemNode[]) => [...among].sort((a, b) => a.since.localeCompare(b.since))[0]?.since ?? null;
+      const waiting = entries.filter((entry) => entry.id !== heldId);
       return {
-        count: entries.filter((entry) => entry.id !== heldId).length,
+        count: waiting.length,
         groups: [{ items: ordered, key, label: null, kind: null }],
         key: `pack:${key}`,
-        oldestSince: oldest,
-        summary: packSummary(entries.filter((entry) => entry.id !== heldId)),
+        oldestSince: oldest(waiting),
+        summary: packSummary(waiting),
         title: group ? `${group.identifier} ${group.title}` : t('attention.pack.notPlaced'),
         kind: group?.kind ?? null,
-        overdue: entries.some((entry) => entry.overdue),
+        // The pack keeps its place while its decided item is still on screen.
+        place: { overdue: entries.some((entry) => entry.overdue), since: oldest(entries) ?? '' },
       };
     })
-    .sort((a, b) => Number(b.overdue) - Number(a.overdue) || (a.oldestSince ?? '').localeCompare(b.oldestSince ?? ''))
-    .map(({ overdue: _overdue, ...section }) => section);
+    .sort((a, b) => Number(b.place.overdue) - Number(a.place.overdue) || a.place.since.localeCompare(b.place.since))
+    .map(({ place: _place, ...section }) => section);
 }
 
 /** What a pack's one button may decide: no reason needed, nothing it waits on, nothing stale. Review stays a person's look. */
@@ -477,7 +479,7 @@ export function AttentionPage() {
     setReveal((count) => count + 1);
   }
 
-  const selected = ordered.filter((item) => selectedIds.includes(item.id));
+  const selected = ordered.filter((item) => selectedIds.includes(item.id) && item.id !== heldId);
   const batchable = selected.filter((item) => BATCHABLE.has(item.kind));
   const oneByOne = selected.length - batchable.length;
 
@@ -682,7 +684,10 @@ export function AttentionPage() {
                 refresh={refresh}
                 outcome={focused.id === heldId ? held?.outcome ?? null : null}
                 nextLabel={nextItem ? nextItem.work?.identifier ?? nextItem.reason : null}
-                onReviewed={(outcome) => setHeld({ item: focused, outcome })}
+                onReviewed={(outcome) => {
+                  setHeld({ item: focused, outcome });
+                  setSelectedIds((current) => current.filter((id) => id !== focused.id));
+                }}
                 onNext={moveOn}
               />
             ) : (

@@ -1,9 +1,9 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { SessionViewer } from '../lib/session';
-import { getStatusUndoSnapshot, resetStatusUndo } from '../undo/status-undo';
+import { getStatusUndoSnapshot, recordDecisionGesture, resetStatusUndo } from '../undo/status-undo';
 import type { AttentionItemNode } from '../work/types';
 import { FinishedWorkReview, type ReviewOutcome } from './FinishedWorkReview';
 
@@ -31,6 +31,7 @@ let issue: Record<string, unknown>;
 let grant: { revision: number } | null;
 let loadError: Error | undefined;
 const refetch = vi.fn();
+const fetchMore = vi.fn();
 const runReview = vi.fn();
 const createComment = vi.fn();
 const nameOf = (doc: { definitions: Array<{ name?: { value: string } }> }) => doc.definitions.find((entry) => entry.name)?.name?.value;
@@ -41,6 +42,7 @@ vi.mock('@apollo/client/react', () => ({
     loading: false,
     error: loadError,
     refetch,
+    fetchMore,
     data: loadError ? undefined : nameOf(doc) === 'WorkContextPage' ? { workContext: bundle } : nameOf(doc) === 'FinishedWork' ? { issue, deliveryContext: { grant } } : undefined,
   }),
   useMutation: (doc: Parameters<typeof nameOf>[0]) => [nameOf(doc) === 'WorkReview' ? runReview : createComment, { loading: false }],
@@ -62,6 +64,7 @@ beforeEach(() => {
   window.sessionStorage.clear();
   resetStatusUndo();
   refetch.mockResolvedValue(undefined);
+  fetchMore.mockResolvedValue(undefined);
   runReview.mockResolvedValue(accepted);
   createComment.mockResolvedValue({ data: { commentCreate: { success: true, message: null } } });
   loadError = undefined;
@@ -168,8 +171,10 @@ describe('Finished work on one page (INV-1092)', () => {
     expect(bar().queryByRole('button', { name: /Undo/ })).toBeNull();
   });
 
+  const gesture = (id: string) => recordDecisionGesture([{ issueId: id, identifier: id, decision: 'ACCEPTED', phase: 'decided', revision: 4, reviewStateId: 's-review' }], { quiet: true });
+
   it('shows the result with Undo and the next item in focus, and Finish on the last one', () => {
-    const outcome: ReviewOutcome = { decision: 'ACCEPTED', revision: 4, reason: '', final: false, undoId: 'u' };
+    const outcome: ReviewOutcome = { decision: 'ACCEPTED', revision: 4, reason: '', final: false, undoId: gesture('w-1') };
     const shown = render(view(outcome));
     expect(bar().getByText('Accepted. INV-7 is Done.')).toBeInTheDocument();
     expect(bar().getByText('Juniper is told.')).toBeInTheDocument();
@@ -178,6 +183,39 @@ describe('Finished work on one page (INV-1092)', () => {
     shown.rerender(view(outcome, null));
     press(/Finish/);
     expect(onNext).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes Undo away once something else was done, so it never takes back other work', () => {
+    render(view({ decision: 'ACCEPTED', revision: 4, reason: '', final: false, undoId: gesture('w-1') }));
+    expect(bar().getByRole('button', { name: /Undo/ })).toBeInTheDocument();
+    act(() => { gesture('w-2'); });
+    expect(bar().queryByRole('button', { name: /Undo/ })).toBeNull();
+  });
+
+  it('keeps what is typed while a comment is being sent', async () => {
+    let done: (value: unknown) => void = () => undefined;
+    createComment.mockReturnValue(new Promise((resolve) => { done = resolve; }));
+    render(view());
+    const box = screen.getByLabelText('Comment on this work');
+    fireEvent.change(box, { target: { value: 'First' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Comment' }));
+    fireEvent.change(box, { target: { value: 'Second' } });
+    await act(async () => done({ data: { commentCreate: { success: true, message: null } } }));
+    expect(box).toHaveValue('Second');
+  });
+
+  it('reads every page of comments before saying that someone waits for an answer', () => {
+    const asked = { id: 'c1', body: '@lin which one?', createdAt: AT, user: { id: 'dana', name: 'Dana', email: null }, mentions: [{ id: 'm', actor: { id: 'me' } }] };
+    issue.comments = { nodes: [asked], pageInfo: { hasNextPage: true, endCursor: 'cursor-1' } };
+    render(view());
+    expect(screen.queryByText(/mentioned you/)).toBeNull();
+    expect(screen.getByText(/Not all comments are loaded/)).toBeInTheDocument();
+    expect(fetchMore).toHaveBeenCalledWith(expect.objectContaining({ variables: { after: 'cursor-1' } }));
+    const { updateQuery } = fetchMore.mock.calls[0]![0] as { updateQuery: (previous: unknown, more: unknown) => { issue: { comments: { nodes: Array<{ id: string }>; pageInfo: { hasNextPage: boolean } } } } };
+    const answer = { ...asked, id: 'c2', user: { id: 'me', name: 'Lin', email: null }, mentions: [] };
+    const merged = updateQuery({ issue, deliveryContext: null }, { fetchMoreResult: { issue: { ...issue, comments: { nodes: [asked, answer], pageInfo: { hasNextPage: false, endCursor: null } } } } });
+    expect(merged.issue.comments.nodes.map((comment) => comment.id)).toEqual(['c1', 'c2']);
+    expect(merged.issue.comments.pageInfo.hasNextPage).toBe(false);
   });
 
   it('posts a comment and leaves the work where it is', async () => {
@@ -208,10 +246,13 @@ describe('Finished work on one page (INV-1092)', () => {
     expect(screen.queryByLabelText('Comment on this work')).toBeNull();
   });
 
-  it('says when the report could not be loaded and offers another try', () => {
+  it('decides nothing until the report could be loaded, and offers another try', () => {
     loadError = new Error('offline');
     render(view());
     expect(screen.getByText('Could not load the report, the evidence and the comments.')).toBeInTheDocument();
+    expect(bar().getByRole('button', { name: /Accept/ })).toBeDisabled();
+    expect(bar().getByRole('button', { name: /Return/ })).toBeDisabled();
+    expect(bar().getByText('You can decide once the report and the comments are loaded.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Try again|Retry/ }));
     expect(refetch).toHaveBeenCalledTimes(2);
   });

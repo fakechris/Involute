@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@apollo/client/react';
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 
 import { COMMENT_CREATE_MUTATION } from '../board/queries';
@@ -10,7 +10,7 @@ import { failureText, refusal, type Failure } from '../lib/failure';
 import { changeErrorMessage, readOnlyTeamMessage } from '../lib/load-errors';
 import type { SessionViewer } from '../lib/session';
 import { recordReviewGesture } from '../undo/review-gesture';
-import { undoStatusGesture } from '../undo/status-undo';
+import { getStatusUndoSnapshot, subscribeStatusUndo, undoStatusGesture } from '../undo/status-undo';
 import { useUndoRefresh } from '../undo/useUndoRefresh';
 import { formatWait } from '../work/attention-text';
 import { FINISHED_WORK_QUERY, WORK_CONTEXT_PAGE_QUERY, WORK_REVIEW_MUTATION } from '../work/queries';
@@ -33,7 +33,7 @@ import { PullRequestBadge, PullRequestList } from './PullRequestLinks';
 import { EvidenceVerificationStatus } from './ReviewEvidence';
 import { SafeImage } from './SafeImage';
 import { EmptyState, InlineError, LoadingState } from './status';
-import { WorkReferenceText } from './WorkReference';
+import { WorkReference, WorkReferenceText } from './WorkReference';
 
 /** A accepts and R returns the item in focus; the page owns the keys, this owns the decision. */
 export const REVIEW_ACCEPT_EVENT = 'involute:review-accept';
@@ -103,7 +103,7 @@ export function FinishedWorkReview({
   const t = useT();
   const listed = item.work!;
   const context = useQuery<WorkContextPageQueryData, WorkContextPageQueryVariables>(WORK_CONTEXT_PAGE_QUERY, { variables: { id: listed.id } });
-  const around = useQuery<FinishedWorkQueryData, { id: string }>(FINISHED_WORK_QUERY, { variables: { id: listed.id } });
+  const around = useQuery<FinishedWorkQueryData, { id: string; after?: string | null }>(FINISHED_WORK_QUERY, { variables: { id: listed.id } });
   async function reload() {
     await Promise.all([context.refetch(), around.refetch(), refresh()]);
   }
@@ -113,13 +113,22 @@ export function FinishedWorkReview({
   const bundle = loaded?.work.id === listed.id ? loaded : null;
   const work = bundle?.work ?? listed;
   const issue = around.data?.issue ?? null;
+  const comments = issue?.comments.nodes ?? [];
+  // The server hands out comments oldest first, a page at a time; who still waits for an answer shows in the newest.
+  const moreComments = issue?.comments.pageInfo?.hasNextPage ? issue.comments.pageInfo.endCursor : null;
+  const { fetchMore } = around;
+  useEffect(() => {
+    if (!moreComments) return;
+    void fetchMore({ variables: { after: moreComments }, updateQuery: withMoreComments }).catch(() => undefined);
+  }, [fetchMore, moreComments]);
   const loading = (context.loading && !context.data) || (around.loading && !around.data);
-  const failed = !loading && Boolean(context.error ?? around.error);
+  // Without the details nobody knows what is decided, nor whether it can be undone.
+  const unread = !bundle || !issue;
+  const failed = !loading && (unread || Boolean(context.error ?? around.error));
   const run = reportRun(bundle?.runs ?? []);
   const report = foldReport(run?.summary ?? '');
   const evidence = oneRowPerPullRequest((bundle?.evidence ?? []).filter((entry) => !entry.retractedAt));
   const pullRequests = issue?.pullRequests ?? [];
-  const comments = issue?.comments.nodes ?? [];
   const reader = actorName(run?.actor);
   const readOnly = (issue?.viewerCanWrite ?? listed.viewerCanWrite) === false;
   const isPackage = Boolean(around.data?.deliveryContext?.grant);
@@ -150,7 +159,9 @@ export function FinishedWorkReview({
   }, [decided]);
 
   const criteria = acceptanceLines(work.acceptance);
-  const cannotDecide = readOnly || loading || decided || pending !== null;
+  const cannotDecide = readOnly || loading || unread || decided || pending !== null;
+  // Undo takes back the last thing done; once that is something else, this result no longer offers it.
+  const lastDone = useSyncExternalStore(subscribeStatusUndo, getStatusUndoSnapshot).undo.at(-1)?.id;
 
   async function decide(decision: 'ACCEPTED' | 'REJECTED') {
     if (cannotDecide) return;
@@ -229,7 +240,7 @@ export function FinishedWorkReview({
     }
   }
 
-  const waiting = waitingMention(comments, viewer?.id);
+  const waiting = moreComments ? null : waitingMention(comments, viewer?.id);
   const failedEvidence = evidence.filter((entry) => entry.verifications?.[0]?.status === 'FAILED');
   const warnings: Array<{ key: string; text: ReactNode }> = [
     ...(waiting ? [{ key: 'mention', text: t('review.finished.warn.mention', { who: actorName(waiting.user) ?? t('graph.context.someone') }) }] : []),
@@ -249,7 +260,7 @@ export function FinishedWorkReview({
         <p className="finished-review__ask">{t('review.finished.ask')}</p>
         <h2 className="finished-review__title">{work.title}</h2>
         <p className="finished-review__facts">
-          <Link className="mono" to={`/issue/${listed.id}`}>{listed.identifier}</Link>
+          <span className="mono"><WorkReference reference={listed.identifier} /></span>
           <span>{t('review.finished.assignee', { who: actorName(listed.assignee) ?? t('review.finished.nobody') })}</span>
           <span title={formatDateTime(item.since)}>{t('review.page.waiting', { duration: formatWait(item.since) })}</span>
         </p>
@@ -358,7 +369,7 @@ export function FinishedWorkReview({
               </p>
             </div>
             <div className="finished-review__buttons">
-              {outcome.final ? null : <Btn size="md" variant="subtle" kbd="Z" onClick={() => void undoStatusGesture()}>{t('issue.undo.undo')}</Btn>}
+              {outcome.final || outcome.undoId !== lastDone ? null : <Btn size="md" variant="subtle" kbd="Z" onClick={() => void undoStatusGesture()}>{t('issue.undo.undo')}</Btn>}
               <Btn ref={nextButton} size="md" variant="accent" kbd="↵" onClick={onNext}>{nextLabel ? t('review.finished.next', { identifier: nextLabel }) : t('review.finished.finish')}</Btn>
             </div>
           </div>
@@ -403,6 +414,7 @@ export function FinishedWorkReview({
                 {folded && !returning ? <strong>{t('review.finished.stillFolded')} </strong> : null}
                 {needsReason ? <strong>{t('review.finished.reasonFirst')}</strong>
                   : armed ? <strong>{t('review.finished.pressAgain')}</strong>
+                  : failed && unread ? t('review.finished.sayUnread')
                   : isPackage ? t('review.finished.sayPackage')
                   : t(returning ? 'review.finished.sayReturn' : 'review.finished.sayAccept')}
               </p>
@@ -432,6 +444,13 @@ export function FinishedWorkReview({
 }
 
 type ReviewComment = NonNullable<FinishedWorkQueryData['issue']>['comments']['nodes'][number];
+
+function withMoreComments(previous: FinishedWorkQueryData, { fetchMoreResult }: { fetchMoreResult?: FinishedWorkQueryData }): FinishedWorkQueryData {
+  if (!previous.issue || !fetchMoreResult?.issue) return previous;
+  const known = new Set(previous.issue.comments.nodes.map((comment) => comment.id));
+  const more = fetchMoreResult.issue.comments;
+  return { ...previous, issue: { ...previous.issue, comments: { ...more, nodes: [...previous.issue.comments.nodes, ...more.nodes.filter((comment) => !known.has(comment.id))] } } };
+}
 
 /** The newest comment that names the viewer and that the viewer has said nothing after. */
 function waitingMention(comments: ReviewComment[], viewerId: string | undefined): ReviewComment | null {
@@ -470,7 +489,8 @@ function CommentBox({ issueId, onPosted }: { issueId: string; onPosted: () => Pr
   const [runCreate, { loading }] = useMutation<CommentCreateMutationData, CommentCreateMutationVariables>(COMMENT_CREATE_MUTATION);
 
   async function post() {
-    const text = body.trim();
+    const sent = body;
+    const text = sent.trim();
     if (!text || loading) return;
     setError(null);
     try {
@@ -483,7 +503,8 @@ function CommentBox({ issueId, onPosted }: { issueId: string; onPosted: () => Pr
       setError({ text: changeErrorMessage(failure, t('issue.page.commentFailed')) });
       return;
     }
-    setBody('');
+    // What was typed while it was sent is the next comment.
+    setBody((current) => (current === sent ? '' : current));
     await onPosted().catch(() => undefined);
   }
 

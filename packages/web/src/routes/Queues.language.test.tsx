@@ -64,10 +64,20 @@ function notice(id: string, type: string, payload: Record<string, unknown>): Not
 
 vi.mock('@apollo/client/react', () => ({
   useApolloClient: () => ({ query: vi.fn().mockResolvedValue({ data: { issuePreviews: [] } }) }),
-  useQuery: vi.fn(() => {
+  useQuery: vi.fn((doc: { definitions: Array<{ name?: { value: string } }> }, options?: { variables?: { id?: string } }) => {
     const base = { loading: false, error: undefined, refetch, fetchMore: vi.fn().mockResolvedValue(undefined) };
     if (queue === 'inbox') {
       return { ...base, data: { notifications: { nodes: notifications }, unreadNotificationCount: notifications.filter((entry) => !entry.readAt).length } };
+    }
+    const reviewed = attentionNodes.find((entry) => entry.work && entry.work.id === options?.variables?.id)?.work;
+    if (queue === 'attention' && reviewed) {
+      const name = doc.definitions.find((definition) => definition.name)?.name?.value;
+      return {
+        ...base,
+        data: name === 'FinishedWork'
+          ? { issue: { id: reviewed.id, viewerCanWrite: true, openBlockers: [], pullRequests: [], comments: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } } }, deliveryContext: null }
+          : { workContext: { work: reviewed, runs: [], evidence: [] } },
+      };
     }
     if (queue === 'attention') {
       return {
