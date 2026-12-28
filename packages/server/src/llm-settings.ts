@@ -84,7 +84,7 @@ export const LLM_SETTINGS_ID = 'workspace';
  */
 export interface LlmProviderModelsResult {
   ok: boolean;
-  source: 'live' | 'preset';
+  source: 'live' | 'catalog' | 'preset';
   models: string[];
   message: string;
 }
@@ -572,10 +572,90 @@ function parseModelIds(payload: unknown): string[] {
   return out;
 }
 
+const MODELS_DEV_URL = 'https://models.dev/api.json';
+const MODELS_DEV_TTL_MS = 10 * 60 * 1000;
+
+const MODELS_DEV_PROVIDER_MAP: Record<string, string> = {
+  anthropic: 'anthropic',
+  minimax: 'minimax-cn',
+  'minimax-global': 'minimax',
+  deepseek: 'deepseek',
+  kimi: 'moonshotai-cn',
+  'kimi-global': 'moonshotai',
+  glm: 'zhipuai',
+  'glm-global': 'zai',
+  openai: 'openai',
+  openrouter: 'openrouter',
+  siliconflow: 'siliconflow-cn',
+  'siliconflow-global': 'siliconflow',
+};
+
+let publicCatalogCache: { fetchedAt: number; data: Record<string, { models?: Record<string, { id?: string; release_date?: string }> }> } | null = null;
+
+export function resetPublicModelCatalogCacheForTests(): void {
+  publicCatalogCache = null;
+}
+
+async function fetchPublicCatalogModels(
+  providerId: string,
+  fetcher: LlmFetcher,
+): Promise<string[] | null> {
+  const catalogKey = MODELS_DEV_PROVIDER_MAP[providerId];
+  if (!catalogKey) return null;
+
+  let catalog =
+    publicCatalogCache && Date.now() - publicCatalogCache.fetchedAt < MODELS_DEV_TTL_MS
+      ? publicCatalogCache.data
+      : null;
+
+  if (!catalog) {
+    try {
+      const response = await fetcher(MODELS_DEV_URL, {
+        method: 'GET',
+        headers: { accept: 'application/json' },
+        signal: AbortSignal.timeout(12_000),
+      });
+      if (!response.ok) return null;
+      const json = (await response.json().catch(() => null)) as Record<
+        string,
+        { models?: Record<string, { id?: string; release_date?: string }> }
+      > | null;
+      if (!json || typeof json !== 'object') return null;
+      catalog = json;
+      publicCatalogCache = { fetchedAt: Date.now(), data: catalog };
+    } catch {
+      return null;
+    }
+  }
+
+  const entry = catalog[catalogKey] ?? catalog[catalogKey.replace(/-cn$/, '')];
+  const modelsObj = entry?.models;
+  if (!modelsObj || typeof modelsObj !== 'object') return null;
+
+  const sorted = Object.values(modelsObj)
+    .filter((m): m is { id: string; release_date?: string } => typeof m?.id === 'string' && m.id.trim().length > 0)
+    .sort((a, b) => String(b.release_date ?? '').localeCompare(String(a.release_date ?? '')));
+
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const m of sorted) {
+    const id = m.id.trim();
+    if (!seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+      if (out.length >= 200) break;
+    }
+  }
+  return out.length > 0 ? out : null;
+}
+
 /**
- * Queries the selected provider's live `/models` endpoint (OpenAI or Anthropic wire)
- * with draft or saved credentials, falling back cleanly to preset suggestions when
- * the endpoint does not expose a model listing API.
+ * Fetches model IDs for the selected provider:
+ * 1. When an API key is available (or OpenRouter's public `/models` endpoint is selected),
+ *    queries the provider's own `/models` (or `/v1/models`) endpoint directly.
+ * 2. When no API key is entered yet or the vendor endpoint does not expose `/models`,
+ *    falls back to the live public model catalog (`models.dev`) for all preset providers.
+ * 3. Falls back to built-in preset suggestions if neither live source is reachable.
  */
 export async function fetchLlmProviderModels(
   prisma: PrismaClient,
@@ -628,68 +708,82 @@ export async function fetchLlmProviderModels(
   const savedKeyForProvider =
     effective.provider === providerId || !effective.provider ? effective.apiKey : null;
   const apiKey = typedKey || savedKeyForProvider || envKeyForProvider(providerId, env);
-  if (!apiKey) {
+
+  const canQueryDirectWithoutKey = providerId === 'openrouter' && !input.baseUrl?.trim();
+  let directError: string | null = null;
+
+  if (apiKey || canQueryDirectWithoutKey) {
+    const headers: Record<string, string> = {
+      accept: 'application/json',
+      ...(apiKey
+        ? auth === 'x-api-key'
+          ? { 'x-api-key': apiKey }
+          : { authorization: `Bearer ${apiKey}` }
+        : {}),
+      ...(wire === 'anthropic' ? { 'anthropic-version': '2023-06-01' } : {}),
+    };
+
+    const url = buildModelsEndpointUrl(baseUrl, wire);
+    try {
+      const response = await fetcher(url, {
+        method: 'GET',
+        headers,
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (response.ok) {
+        const body = await response.json().catch(() => null);
+        const liveModels = parseModelIds(body);
+        if (liveModels.length > 0) {
+          return {
+            ok: true,
+            source: 'live',
+            models: liveModels,
+            message: `Loaded ${liveModels.length} models from provider.`,
+          };
+        }
+        directError = 'Provider returned an empty model list.';
+      } else {
+        const snippet = (await response.text().catch(() => '')).replace(/\s+/g, ' ').trim().slice(0, 140);
+        directError = snippet
+          ? `Provider returned HTTP ${response.status}: ${snippet}`
+          : `Provider returned HTTP ${response.status}.`;
+      }
+    } catch (error) {
+      directError = error instanceof Error ? error.message : 'Could not reach provider model list.';
+    }
+  }
+
+  // Tier 2: live public catalog (models.dev) so preset providers can always refresh
+  // their latest models even before an API key is entered or when /models is not exposed.
+  if (providerId in MODELS_DEV_PROVIDER_MAP) {
+    const catalogModels = await fetchPublicCatalogModels(providerId, fetcher);
+    if (catalogModels && catalogModels.length > 0) {
+      return {
+        ok: true,
+        source: 'catalog',
+        models: catalogModels,
+        message: `Loaded ${catalogModels.length} models from public catalog.`,
+      };
+    }
+  }
+
+  if (!apiKey && !canQueryDirectWithoutKey) {
     return {
       ok: false,
       source: 'preset',
       models: fallbackModels,
-      message: 'Enter or save an API key to fetch live models from this provider.',
+      message: 'Enter or save an API key to fetch live models from this custom endpoint.',
     };
   }
 
-  const headers: Record<string, string> = {
-    accept: 'application/json',
-    ...(auth === 'x-api-key'
-      ? { 'x-api-key': apiKey }
-      : { authorization: `Bearer ${apiKey}` }),
-    ...(wire === 'anthropic' ? { 'anthropic-version': '2023-06-01' } : {}),
+  return {
+    ok: false,
+    source: 'preset',
+    models: fallbackModels,
+    message: directError
+      ? `${directError} Showing built-in suggestions.`
+      : 'Could not fetch live models. Showing built-in suggestions.',
   };
-
-  const url = buildModelsEndpointUrl(baseUrl, wire);
-  try {
-    const response = await fetcher(url, {
-      method: 'GET',
-      headers,
-      signal: AbortSignal.timeout(15_000),
-    });
-
-    if (!response.ok) {
-      const snippet = (await response.text().catch(() => '')).replace(/\s+/g, ' ').trim().slice(0, 140);
-      return {
-        ok: false,
-        source: 'preset',
-        models: fallbackModels,
-        message: snippet
-          ? `Provider did not return a model list (HTTP ${response.status}: ${snippet}). Showing built-in suggestions.`
-          : `Provider did not return a model list (HTTP ${response.status}). Showing built-in suggestions.`,
-      };
-    }
-
-    const body = await response.json().catch(() => null);
-    const liveModels = parseModelIds(body);
-    if (liveModels.length === 0) {
-      return {
-        ok: false,
-        source: 'preset',
-        models: fallbackModels,
-        message: 'Provider returned an empty model list. Showing built-in suggestions.',
-      };
-    }
-
-    return {
-      ok: true,
-      source: 'live',
-      models: liveModels,
-      message: `Loaded ${liveModels.length} models from provider.`,
-    };
-  } catch (error) {
-    return {
-      ok: false,
-      source: 'preset',
-      models: fallbackModels,
-      message: error instanceof Error ? error.message : 'Could not fetch models from provider.',
-    };
-  }
 }
 
 /**
