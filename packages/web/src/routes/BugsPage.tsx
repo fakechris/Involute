@@ -115,13 +115,13 @@ export function BugsPage() {
   const [project, setProject] = useProjectParam();
   const workFilters = useWorkFilters();
   const projects = useMemo(
-    () => projectsFromCounts((summary?.byRepository ?? []).map((row) => ({ repository: row.repository, count: row.openCount }))),
+    () => projectsFromCounts((summary?.byRepository ?? []).map((row) => ({ repository: row.repository, project: row.project, count: row.openCount }))),
     [summary?.byRepository],
   );
   const visibleBugs = useMemo(
     () =>
       openBugs.filter((issue) =>
-        matchesProject(issue.repository, project) &&
+        matchesProject(issue.repository, project, issue.workProject) &&
         matchesWorkFilters(
           {
             title: issue.title,
@@ -234,8 +234,8 @@ export function BugsPage() {
                         </thead>
                         <tbody>
                           {summary.byRepository.map((row) => (
-                            <tr key={row.repository ?? '__none__'}>
-                              <td className="mono">{row.repository ?? t('project.none')}</td>
+                            <tr key={row.repository ?? row.project?.identifier ?? '__none__'}>
+                              <td className={row.repository ? 'mono' : undefined}>{row.repository ?? row.project?.title ?? t('project.none')}</td>
                               <td>{row.openCount}</td>
                               <td>{row.closedCount}</td>
                             </tr>

@@ -167,6 +167,7 @@ import { FilterChip, FilterMenu, FilterSearch, SavedViewControl, SortControl } f
 import { BulkActionBar, InlineError, LoadingState, SegmentedControl } from '../components/status';
 import { WORK_FILTER_KEYS, WorkFilterBar, filtersToIql, hasWorkFilters, joinIql, useWorkFilters } from '../components/WorkFilterBar';
 import { isWorkIdentifier } from '../work/work-reference';
+import { projectsFromSummary } from './work-filter-match';
 import { RefusalNotice, nextFor, type ShownRefusal } from '../components/RefusalNotice';
 import { boardRefreshKey, nextColumnLoad, readColumnLoads, useColumnIssues, useUnloadedByState, withColumnIssues, writeColumnLoads, type ColumnLoads } from '../board/column-loads';
 
@@ -307,6 +308,9 @@ export function BoardPage() {
     }
     return { eq: rawProjectKey };
   }, [rawProjectKey]);
+  // A project without a repository (INV-1918) is its identifier: the board
+  // then asks for the work under it. A repository is never written like one.
+  const underFilter = rawProjectKey && isWorkIdentifier(rawProjectKey) ? rawProjectKey : null;
 
   // Type / kind / priority / owner / text from the shared filter bar (URL
   // params, INV-1077) join the board's own query as IQL, so the server filters.
@@ -330,14 +334,14 @@ export function BoardPage() {
       ...(queryTeamKey ? { teamFilter: { key: { eq: queryTeamKey } } } : {}),
       ...(looksLikeIql(effectiveBoardQuery) ? { query: effectiveBoardQuery } : {}),
       filter: {
-        ...buildCommittedIssueFilter(queryTeamKey, repositoryFilter),
+        ...buildCommittedIssueFilter(queryTeamKey, repositoryFilter, underFilter),
         ...(effectiveBoardQuery && !looksLikeIql(effectiveBoardQuery) ? { text: effectiveBoardQuery } : {}),
         ...(boardViewState.stateIds.length ? { stateIds: boardViewState.stateIds } : {}),
         ...(boardViewState.assigneeIds.length ? { assigneeIds: boardViewState.assigneeIds } : {}),
         ...(boardViewState.labelIds.length ? { labelIds: boardViewState.labelIds } : {}),
       },
     }),
-    [queryTeamKey, repositoryFilter, effectiveBoardQuery, boardViewState.stateIds, boardViewState.assigneeIds, boardViewState.labelIds],
+    [queryTeamKey, repositoryFilter, underFilter, effectiveBoardQuery, boardViewState.stateIds, boardViewState.assigneeIds, boardViewState.labelIds],
   );
   const location = useLocation();
   const isBacklogView = location.pathname === '/backlog';
@@ -809,16 +813,8 @@ export function BoardPage() {
   }, [activeTeamKey, allIssues, selectedTeam?.key]);
 
   const availableProjects = useMemo(() => {
-    if (queryData?.projectSummary?.projects && queryData.projectSummary.projects.length > 0) {
-      return queryData.projectSummary.projects.map((p) => ({
-        id: p.identifier ?? p.repository,
-        identifier: p.identifier ?? p.repository,
-        name: p.repository,
-        title: p.name || p.repository,
-        key: p.repository,
-        issueCount: p.totalCount,
-      }));
-    }
+    const named = projectsFromSummary(queryData?.projectSummary);
+    if (named.length > 0) return named;
 
     const map = new Map<string, { id: string; identifier: string; name: string; title?: string; key: string; issueCount: number }>();
 
@@ -893,7 +889,7 @@ export function BoardPage() {
     }
 
     return projects.sort((a, b) => a.name.localeCompare(b.name));
-  }, [queryData?.projectSummary?.projects, visibleIssues]);
+  }, [queryData?.projectSummary, visibleIssues]);
 
   useEffect(() => {
     if (!projectInput) {
@@ -2271,6 +2267,13 @@ export function BoardPage() {
         const change = fieldChange(issue, input, returnedIssue.revision, fieldNames);
         if (change) recordFieldGesture([change]);
       }
+      if ('parentId' in input) {
+        // The work under it moved along, on the server: read it again, then let go of
+        // the older copies this session holds of it.
+        void Promise.resolve(refetch()).then(() => setIssueOverrides((current) =>
+          Object.fromEntries(Object.entries(current).filter(([id]) => id === issue.id || inFlightUpdatesRef.current.has(id))),
+        )).catch(() => undefined);
+      }
       return merged;
     } catch (mutationIssue) {
       setIssueOverrides((currentOverrides) =>
@@ -2588,7 +2591,7 @@ export function BoardPage() {
     // Inline create has no picker to catch a remembered milestone that has
     // since finished, so it goes in at project level ("No milestone").
     // A list grouped by project creates in that group's project, as in Linear.
-    const groupProject = groupMeta?.repository ? noMilestonePlacement(placeableProjects, groupMeta.repository) : null;
+    const groupProject = groupMeta?.repository || groupMeta?.project ? noMilestonePlacement(placeableProjects, (groupMeta.repository ?? groupMeta.project)!) : null;
     const resolved = initialPlacement(groupProject);
     const placement =
       resolved?.source === 'last'
@@ -3146,8 +3149,8 @@ export function BoardPage() {
       ) : null}
       {neighbourhoodId ? <NeighbourhoodTruncationHint identifier={neighbourhoodId} /> : null}
       {boardViewState.projectKey ? (
-        <FilterChip removeLabel={t('board.page.removeProject', { value: boardViewState.projectKey })} onRemove={() => handleSelectProject(null)}>
-          {t('board.summary.project', { value: boardViewState.projectKey })}
+        <FilterChip removeLabel={t('board.page.removeProject', { value: activeProject?.name ?? boardViewState.projectKey })} onRemove={() => handleSelectProject(null)}>
+          {t('board.summary.project', { value: activeProject?.name ?? boardViewState.projectKey })}
         </FilterChip>
       ) : null}
       {boardViewState.stateIds.map((stateId) => {

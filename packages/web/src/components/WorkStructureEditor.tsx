@@ -15,6 +15,8 @@ import { Select } from './controls';
 export interface StructureUpdate {
   parentId?: string | null;
   repository?: string | null;
+  /** Its sub-issues change repository with it: a tree has one repository, or none. */
+  cascadeRepository?: boolean;
   priority?: number;
   severity?: IssueSeverity | null;
   reproducibility?: BugReproducibility | null;
@@ -31,6 +33,8 @@ interface StructuredWork {
   foundInSha?: string | null;
   labels?: { nodes: Array<{ name: string }> } | null;
   repository?: string | null;
+  workProject?: { identifier: string } | null;
+  team?: { key: string } | null;
   parent?: { id: string; identifier: string; title: string; kind?: WorkKind | null } | null;
 }
 
@@ -44,8 +48,11 @@ const KINDS: WorkKind[] = ['ISSUE', 'EPIC', 'MILESTONE', 'DECISION'];
 /** Where the work sits now, in the picker's terms: its project for "No milestone". */
 export function currentPlacement(work: StructuredWork): CreatePlacement | null {
   if (!work.parent) return null;
-  // Work in a project without a repository (INV-1918) can only sit directly under it.
-  if (!work.repository) return work.parent.kind === 'PROJECT' ? { repository: '', parentId: work.parent.identifier } : null;
+  // A project without a repository (INV-1918) is known by its identifier.
+  if (!work.repository) {
+    if (work.parent.kind === 'PROJECT') return { repository: '', parentId: work.parent.identifier, project: work.parent.identifier };
+    return work.workProject ? { repository: '', parentId: work.parent.id, project: work.workProject.identifier } : null;
+  }
   if (work.parent.kind === 'PROJECT') return { repository: work.repository, parentId: work.parent.identifier };
   // The label of the parent is built in the component, so it can be read in the app's language.
   return { repository: work.repository, parentId: work.parent.id };
@@ -68,7 +75,8 @@ export function WorkStructureEditor({
   disabled?: boolean;
   onUpdate: (update: StructureUpdate) => void;
 }) {
-  const teamKey = readStoredTeamKey();
+  // Work moves within its own team, whichever team the shell shows.
+  const teamKey = work.team?.key ?? readStoredTeamKey();
   const t = useT();
   const { data } = useQuery<GraphProjectsQueryData>(GRAPH_PROJECTS_QUERY, {
     variables: teamKey ? { teamFilter: { key: { eq: teamKey } } } : {},
@@ -112,7 +120,8 @@ export function WorkStructureEditor({
           disabled={Boolean(disabled)}
           onChange={(next) => {
             if (!next || next.parentId === value?.parentId) return;
-            onUpdate({ parentId: next.parentId, ...(next.repository !== work.repository ? { repository: next.repository } : {}) });
+            const repository = next.repository || null;
+            onUpdate({ parentId: next.parentId, ...(repository !== (work.repository || null) ? { repository, cascadeRepository: true } : {}) });
           }}
         />
       ) : null}

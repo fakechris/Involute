@@ -52,6 +52,11 @@ describe('create placement (INV-744)', () => {
     });
     expect(childPlacement({ ...base, kind: 'MILESTONE' })).toEqual({ repository: 'fakechris/Involute', parentId: 'id-1' });
     expect(childPlacement({ ...base, kind: 'DECISION' })).toBeNull();
+    // In a project without a repository the project says where it is (INV-1918); in no project there is nowhere.
+    const loose = { ...base, repository: null, workProject: { identifier: 'INV-5' } };
+    expect(childPlacement({ ...loose, kind: 'ISSUE' })).toEqual({ repository: '', parentId: 'id-1', project: 'INV-5', parentLabel: 'Sub-issue of INV-1 — Parent' });
+    expect(childPlacement({ ...loose, kind: 'MILESTONE' })).toEqual({ repository: '', parentId: 'id-1', project: 'INV-5' });
+    expect(childPlacement({ ...base, kind: 'PROJECT', repository: null })).toEqual({ repository: '', parentId: 'INV-1', project: 'INV-1' });
     expect(childPlacement({ ...base, kind: 'ISSUE', repository: null })).toBeNull();
   });
 });
@@ -74,15 +79,19 @@ describe('projects with no repository (INV-1918)', () => {
   });
 
   it('places new work directly under the project, as No milestone', () => {
-    expect(projectPlacement(all[1])).toEqual({ repository: '', parentId: 'INV-5' });
+    expect(projectPlacement(all[1])).toEqual({ repository: '', parentId: 'INV-5', project: 'INV-5' });
     expect(projectPlacement(all[0])).toEqual({ repository: 'fakechris/Involute', parentId: 'INV-79' });
     expect(projectPlacement(undefined)).toBeNull();
     expect(findPlacementProject(all, { repository: '', parentId: 'INV-5' })).toBe(all[1]);
     expect(findPlacementProject(all, { repository: '', parentId: 'INV-404' })).toBeUndefined();
+    // A milestone of it is placed by the project it names.
+    expect(findPlacementProject(all, { repository: '', parentId: 'milestone-7', project: 'INV-5' })).toBe(all[1]);
+    // The board's project filter starts new work there too.
+    expect(resolveInitialPlacement({ boardRepository: 'INV-5', projects: all })).toEqual({ placement: { repository: '', parentId: 'INV-5', project: 'INV-5' }, source: 'board' });
   });
 
   it('starts from a remembered placement in such a project while it still exists', () => {
-    const last = { repository: '', parentId: 'INV-5' };
+    const last = { repository: '', parentId: 'milestone-7', project: 'INV-5' };
     expect(resolveInitialPlacement({ last, projects: all })).toEqual({ placement: last, source: 'last' });
     expect(resolveInitialPlacement({ last, projects: [all[0]!] })).toBeNull();
     rememberPlacement('INV', last);

@@ -195,6 +195,8 @@ export function IssueCard({
             <FollowUpDeadlineBadge deadline={issue.followUpDeadline} />
             <ProjectBadge
               repository={issue.repository}
+              name={issue.workProject?.title}
+              projectKey={issue.workProject?.identifier}
               onSelect={onFilterProject}
               className="issue-card__repo-badge"
               data-testid={`issue-repo-${issue.id}`}

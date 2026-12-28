@@ -328,7 +328,7 @@ export function IssueDetailDrawer({
             {/* Which project this is, at a glance (INV-1536). */}
             <ProjectBadge
               repository={activeIssue.repository}
-              name={!activeIssue.repository && activeIssue.parent?.kind === 'PROJECT' ? activeIssue.parent.title : null}
+              name={activeIssue.workProject?.title ?? (activeIssue.parent?.kind === 'PROJECT' ? activeIssue.parent.title : null)}
               emptyLabel={t('project.none')}
               data-testid="issue-panel-project"
             />

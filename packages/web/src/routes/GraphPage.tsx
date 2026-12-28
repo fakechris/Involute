@@ -1,3 +1,4 @@
+import { projectsFromSummary } from './work-filter-match';
 import { useQuery } from '@apollo/client/react';
 import { useCallback, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -128,15 +129,7 @@ function ProjectGraphPage() {
   const scale = chosenScale ?? (factWindow ? zoomForWindow(factWindow) : defaultZoom([...timeline.entries.values()], now));
 
   const projects = useMemo<AvailableProject[]>(
-    () =>
-      (projectsQuery.data?.projectSummary.projects ?? []).map((item) => ({
-        id: item.identifier ?? item.repository,
-        identifier: item.identifier ?? item.repository,
-        name: item.repository,
-        title: item.name || item.repository,
-        key: item.repository,
-        issueCount: item.totalCount,
-      })),
+    () => projectsFromSummary(projectsQuery.data?.projectSummary),
     [projectsQuery.data],
   );
 
@@ -167,12 +160,15 @@ function ProjectGraphPage() {
 
   const openIssue = useCallback((id: string) => navigate(`/issue/${id}`), [navigate]);
   // New work from a container row lands in it (INV-744); a project row means "No milestone".
-  const graphRepository = graph?.repository ?? null;
-  const createIn = graphRepository
+  const graphRepository = graph?.repository ?? '';
+  // Without a repository the project itself says where the row is (INV-1918).
+  const graphProject = graphRepository ? null : graph?.root?.identifier ?? null;
+  const createIn = graphRepository || graphProject
     ? (container: GraphNode) =>
         openCreateIssueSurface(navigate, '/graph', {
           repository: graphRepository,
           parentId: container.kind === 'PROJECT' ? container.identifier : container.id,
+          ...(graphProject ? { project: graphProject } : {}),
         })
     : null;
 

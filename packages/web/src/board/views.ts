@@ -326,7 +326,14 @@ export function applyBoardViewState(
             target.includes(issue.project.name.toLowerCase()))
         );
 
-        if (!directMatch && !repoMatch && !projectIdMatch && !parentMatch && !projectMatch) {
+        // The server already filtered by the hierarchy; a project without a
+        // repository is only recognised by what it says each item sits under (INV-1918).
+        const workProjectMatch = Boolean(
+          issue.workProject &&
+          (issue.workProject.identifier.toLowerCase() === target || issue.workProject.title.toLowerCase() === target),
+        );
+
+        if (!directMatch && !workProjectMatch && !repoMatch && !projectIdMatch && !parentMatch && !projectMatch) {
           return false;
         }
       }
@@ -475,35 +482,33 @@ export function groupIssuesBy(
   }
 
   if (groupBy === 'project') {
-    const projectMap = new Map<string, { repository: string; issues: IssueSummary[] }>();
+    // A project without a repository is grouped by the project itself (INV-1918).
+    const projectMap = new Map<string, { repository: string | null; label: string; issues: IssueSummary[] }>();
     const noProjectIssues: IssueSummary[] = [];
 
     for (const issue of issues) {
-      const repo = issue.repository?.trim();
-      if (!repo) {
+      const repo = issue.repository?.trim() || null;
+      const key = repo ?? issue.workProject?.identifier;
+      if (!key) {
         noProjectIssues.push(issue);
       } else {
-        if (!projectMap.has(repo)) {
-          projectMap.set(repo, { repository: repo, issues: [] });
+        if (!projectMap.has(key)) {
+          projectMap.set(key, { repository: repo, label: (repo ? repo.split('/')[1] ?? repo : issue.workProject?.title) || key, issues: [] });
         }
-        projectMap.get(repo)!.issues.push(issue);
+        projectMap.get(key)!.issues.push(issue);
       }
     }
 
-    const sortedProjects = Array.from(projectMap.entries()).sort((a, b) => {
-      const nameA = (a[0].includes('/') ? a[0].split('/')[1] : a[0]) ?? a[0];
-      const nameB = (b[0].includes('/') ? b[0].split('/')[1] : b[0]) ?? b[0];
-      return nameA.localeCompare(nameB, undefined, { sensitivity: 'base' });
-    });
+    const sortedProjects = Array.from(projectMap.entries()).sort((a, b) =>
+      a[1].label.localeCompare(b[1].label, undefined, { sensitivity: 'base' }));
     const groups: BoardIssueGroup[] = [];
 
-    for (const [repo, entry] of sortedProjects) {
-      const shortName = repo.includes('/') ? repo.split('/')[1] : repo;
+    for (const [key, entry] of sortedProjects) {
       groups.push({
-        id: `project-${repo}`,
-        label: shortName || repo,
+        id: `project-${key}`,
+        label: entry.label,
         issues: entry.issues,
-        meta: { repository: repo },
+        meta: { repository: entry.repository, ...(entry.repository ? {} : { project: key }) },
       });
     }
 

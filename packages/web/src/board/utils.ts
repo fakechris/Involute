@@ -37,6 +37,7 @@ export function buildCommittedIssueFilter(
     in?: string[];
     isNull?: boolean;
   } | null,
+  under?: string | null,
 ): NonNullable<BoardPageQueryVariables['filter']> {
   const filter: NonNullable<BoardPageQueryVariables['filter']> = {
     commitmentStatus: 'COMMITTED',
@@ -50,7 +51,9 @@ export function buildCommittedIssueFilter(
     };
   }
 
-  if (repositoryFilter) {
+  if (under) {
+    filter.under = under;
+  } else if (repositoryFilter) {
     filter.repository = repositoryFilter;
   }
 
