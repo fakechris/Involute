@@ -106,3 +106,15 @@ export const LLM_PROVIDER_TEST_MUTATION = gql`
     }
   }
 `;
+
+export const LLM_PROVIDER_MODELS_MUTATION = gql`
+  mutation LlmProviderModels($input: LlmProviderTestInput!) {
+    llmProviderModels(input: $input) {
+      success
+      ok
+      source
+      models
+      message
+    }
+  }
+`;

@@ -188,6 +188,7 @@ export const MUTATION_SURFACES: Record<string, HumanSurface> = {
   rateLimitSettingsUpdate: { kind: 'web', doc: 'RATE_LIMIT_SETTINGS_UPDATE_MUTATION', components: ['routes/RateLimitsTab.tsx'], label: 'Save rate limits', test: 'routes/RateLimitsTab.test.tsx' },
   llmProviderSettingsUpdate: { kind: 'web', doc: 'LLM_PROVIDER_SETTINGS_UPDATE_MUTATION', components: ['routes/LlmSettingsTab.tsx'], label: 'Save LLM settings', test: 'routes/LlmSettingsTab.test.tsx' },
   llmProviderTest: { kind: 'web', doc: 'LLM_PROVIDER_TEST_MUTATION', components: ['routes/LlmSettingsTab.tsx'], label: 'Test connection', test: 'routes/LlmSettingsTab.test.tsx' },
+  llmProviderModels: { kind: 'web', doc: 'LLM_PROVIDER_MODELS_MUTATION', components: ['routes/LlmSettingsTab.tsx'], label: 'Refresh models', test: 'routes/LlmSettingsTab.test.tsx' },
   workspaceSettingsUpdate: { kind: 'web', doc: 'WORKSPACE_SETTINGS_UPDATE_MUTATION', components: ['routes/AdministrationTabs.tsx'], label: 'Save security settings', test: 'routes/AdministrationTabs.test.tsx' },
   // Agents propose candidates; people create committed work directly (issueCreate)
   // or report bugs (bugReport). A person declares an incident through it

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { LlmSettingsTab } from './LlmSettingsTab';
 import {
+  LLM_PROVIDER_MODELS_MUTATION,
   LLM_PROVIDER_SETTINGS_QUERY,
   LLM_PROVIDER_SETTINGS_UPDATE_MUTATION,
   LLM_PROVIDER_TEST_MUTATION,
@@ -16,8 +17,8 @@ const PRESETS = [
     id: 'anthropic',
     label: 'Anthropic',
     baseUrl: 'https://api.anthropic.com',
-    model: 'claude-haiku-4-5',
-    suggestedModels: ['claude-haiku-4-5', 'claude-sonnet-4-5'],
+    model: 'claude-opus-5',
+    suggestedModels: ['claude-opus-5', 'claude-sonnet-5', 'claude-opus-4-6'],
     wire: 'anthropic',
     auth: 'x-api-key',
     keyEnv: 'ANTHROPIC_API_KEY',
@@ -28,7 +29,7 @@ const PRESETS = [
     label: 'MiniMax (China)',
     baseUrl: 'https://api.minimaxi.com/anthropic',
     model: 'MiniMax-M3',
-    suggestedModels: ['MiniMax-M3', 'MiniMax-M2.5'],
+    suggestedModels: ['MiniMax-M3.1-Flash-Preview', 'MiniMax-M3', 'MiniMax-M2'],
     wire: 'anthropic',
     auth: 'bearer',
     keyEnv: 'MINIMAX_CODE_CN_API_KEY',
@@ -47,7 +48,7 @@ const settingsMock = (overrides: Record<string, unknown> = {}) => ({
         baseUrl: null,
         wire: 'anthropic',
         auth: 'x-api-key',
-        effectiveModel: 'claude-haiku-4-5',
+        effectiveModel: 'claude-opus-5',
         effectiveBaseUrl: 'https://api.anthropic.com',
         hasSavedKey: false,
         hasEnvKey: false,
@@ -67,16 +68,43 @@ afterEach(() => {
 });
 
 describe('LlmSettingsTab', () => {
-  it('tests connection and saves provider settings with an encrypted API key', async () => {
+  it('refreshes live models, selects a model from the dropdown, tests connection, and saves settings', async () => {
     const mocks = [
       settingsMock(),
+      {
+        request: {
+          query: LLM_PROVIDER_MODELS_MUTATION,
+          variables: {
+            input: {
+              provider: 'minimax',
+              model: null,
+              baseUrl: null,
+              wire: 'anthropic',
+              auth: 'bearer',
+              apiKey: 'sk-test-minimax',
+            },
+          },
+        },
+        result: {
+          data: {
+            llmProviderModels: {
+              __typename: 'LlmProviderModelsPayload',
+              success: true,
+              ok: true,
+              source: 'live',
+              models: ['MiniMax-M3.1-Flash-Preview', 'MiniMax-M3'],
+              message: 'Loaded 2 models from provider.',
+            },
+          },
+        },
+      },
       {
         request: {
           query: LLM_PROVIDER_TEST_MUTATION,
           variables: {
             input: {
               provider: 'minimax',
-              model: 'MiniMax-M3',
+              model: 'MiniMax-M3.1-Flash-Preview',
               baseUrl: null,
               wire: 'anthropic',
               auth: 'bearer',
@@ -91,8 +119,8 @@ describe('LlmSettingsTab', () => {
               success: true,
               ok: true,
               latencyMs: 245,
-              model: 'MiniMax-M3',
-              message: 'Connected to MiniMax-M3 in 245 ms.',
+              model: 'MiniMax-M3.1-Flash-Preview',
+              message: 'Connected to MiniMax-M3.1-Flash-Preview in 245 ms.',
             },
           },
         },
@@ -104,7 +132,7 @@ describe('LlmSettingsTab', () => {
             input: {
               enabled: true,
               provider: 'minimax',
-              model: 'MiniMax-M3',
+              model: 'MiniMax-M3.1-Flash-Preview',
               baseUrl: null,
               wire: 'anthropic',
               auth: 'bearer',
@@ -122,11 +150,11 @@ describe('LlmSettingsTab', () => {
                 __typename: 'LlmProviderSettings',
                 enabled: true,
                 provider: 'minimax',
-                model: 'MiniMax-M3',
+                model: 'MiniMax-M3.1-Flash-Preview',
                 baseUrl: null,
                 wire: 'anthropic',
                 auth: 'bearer',
-                effectiveModel: 'MiniMax-M3',
+                effectiveModel: 'MiniMax-M3.1-Flash-Preview',
                 effectiveBaseUrl: 'https://api.minimaxi.com/anthropic',
                 hasSavedKey: true,
                 hasEnvKey: false,
@@ -142,10 +170,10 @@ describe('LlmSettingsTab', () => {
       },
       settingsMock({
         provider: 'minimax',
-        model: 'MiniMax-M3',
+        model: 'MiniMax-M3.1-Flash-Preview',
         wire: 'anthropic',
         auth: 'bearer',
-        effectiveModel: 'MiniMax-M3',
+        effectiveModel: 'MiniMax-M3.1-Flash-Preview',
         effectiveBaseUrl: 'https://api.minimaxi.com/anthropic',
         hasSavedKey: true,
         keySource: 'DATABASE',
@@ -165,15 +193,20 @@ describe('LlmSettingsTab', () => {
     const providerSelect = await screen.findByLabelText('Provider');
     fireEvent.change(providerSelect, { target: { value: 'minimax' } });
 
-    const modelInput = screen.getByLabelText('Model');
-    fireEvent.change(modelInput, { target: { value: 'MiniMax-M3' } });
-
     const keyInput = screen.getByLabelText('API key');
     fireEvent.change(keyInput, { target: { value: 'sk-test-minimax' } });
 
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh models' }));
+    await waitFor(() => {
+      expect(screen.getByText('Loaded 2 models from provider.')).toBeTruthy();
+    });
+
+    const modelSelect = screen.getByLabelText('Available models');
+    fireEvent.change(modelSelect, { target: { value: 'MiniMax-M3.1-Flash-Preview' } });
+
     fireEvent.click(screen.getByRole('button', { name: 'Test connection' }));
     await waitFor(() => {
-      expect(screen.getByText('Connected to MiniMax-M3 in 245 ms.')).toBeTruthy();
+      expect(screen.getByText('Connected to MiniMax-M3.1-Flash-Preview in 245 ms.')).toBeTruthy();
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'Save LLM settings' }));
@@ -182,17 +215,21 @@ describe('LlmSettingsTab', () => {
     });
   });
 
-  it('reveals wire and auth selectors when Custom endpoint is selected', async () => {
+  it('reveals wire and auth selectors when Custom endpoint is selected and clears stale preset model on switch', async () => {
     render(
       <MemoryRouter>
-        <MockedProvider mocks={[settingsMock()]}>
+        <MockedProvider mocks={[settingsMock({ model: 'claude-opus-5' })]}>
           <LlmSettingsTab />
         </MockedProvider>
       </MemoryRouter>,
     );
 
     const providerSelect = await screen.findByLabelText('Provider');
+    expect((screen.getByPlaceholderText('claude-opus-5') as HTMLInputElement).value).toBe('claude-opus-5');
     expect(screen.queryByLabelText('API protocol')).toBeNull();
+
+    fireEvent.change(providerSelect, { target: { value: 'minimax' } });
+    expect((screen.getByPlaceholderText('MiniMax-M3') as HTMLInputElement).value).toBe('');
 
     fireEvent.change(providerSelect, { target: { value: 'custom' } });
     expect(screen.getByLabelText('API protocol')).toBeTruthy();

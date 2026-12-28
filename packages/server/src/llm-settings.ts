@@ -82,13 +82,20 @@ export const LLM_SETTINGS_ID = 'workspace';
  * Provider presets aligned with LumenBox's provider catalog so operators can
  * configure Involute's workspace LLM in Settings -> AI / LLM or via env vars.
  */
+export interface LlmProviderModelsResult {
+  ok: boolean;
+  source: 'live' | 'preset';
+  models: string[];
+  message: string;
+}
+
 export const LLM_PROVIDER_PRESETS: Record<string, LlmProviderPreset> = {
   anthropic: {
     id: 'anthropic',
     label: 'Anthropic',
     baseUrl: 'https://api.anthropic.com',
-    model: 'claude-haiku-4-5',
-    suggestedModels: ['claude-haiku-4-5', 'claude-sonnet-4-5', 'claude-opus-4-6'],
+    model: 'claude-opus-5',
+    suggestedModels: ['claude-opus-5', 'claude-sonnet-5', 'claude-opus-4-6', 'claude-haiku-4-5'],
     wire: 'anthropic',
     auth: 'x-api-key',
     keyEnv: 'ANTHROPIC_API_KEY',
@@ -98,7 +105,7 @@ export const LLM_PROVIDER_PRESETS: Record<string, LlmProviderPreset> = {
     label: 'MiniMax (China)',
     baseUrl: 'https://api.minimaxi.com/anthropic',
     model: 'MiniMax-M3',
-    suggestedModels: ['MiniMax-M3', 'MiniMax-M2.5'],
+    suggestedModels: ['MiniMax-M3.1-Flash-Preview', 'MiniMax-M3', 'MiniMax-M2'],
     wire: 'anthropic',
     auth: 'bearer',
     keyEnv: 'MINIMAX_CODE_CN_API_KEY',
@@ -108,7 +115,7 @@ export const LLM_PROVIDER_PRESETS: Record<string, LlmProviderPreset> = {
     label: 'MiniMax (global)',
     baseUrl: 'https://api.minimax.io/anthropic',
     model: 'MiniMax-M3',
-    suggestedModels: ['MiniMax-M3', 'MiniMax-M2.5'],
+    suggestedModels: ['MiniMax-M3.1-Flash-Preview', 'MiniMax-M3', 'MiniMax-M2'],
     wire: 'anthropic',
     auth: 'bearer',
     keyEnv: 'MINIMAX_CODE_CN_API_KEY',
@@ -148,7 +155,7 @@ export const LLM_PROVIDER_PRESETS: Record<string, LlmProviderPreset> = {
     label: 'GLM (China)',
     baseUrl: 'https://open.bigmodel.cn/api/anthropic',
     model: 'glm-4.6',
-    suggestedModels: ['glm-4.6', 'glm-4.5'],
+    suggestedModels: ['glm-4.6', 'glm-4.5-air'],
     wire: 'anthropic',
     auth: 'bearer',
     keyEnv: 'ZHIPU_API_KEY',
@@ -158,7 +165,7 @@ export const LLM_PROVIDER_PRESETS: Record<string, LlmProviderPreset> = {
     label: 'GLM (global · Z.ai)',
     baseUrl: 'https://api.z.ai/api/anthropic',
     model: 'glm-4.6',
-    suggestedModels: ['glm-4.6', 'glm-4.5'],
+    suggestedModels: ['glm-4.6', 'glm-4.5-air'],
     wire: 'anthropic',
     auth: 'bearer',
     keyEnv: 'ZHIPU_API_KEY',
@@ -167,8 +174,8 @@ export const LLM_PROVIDER_PRESETS: Record<string, LlmProviderPreset> = {
     id: 'openai',
     label: 'OpenAI',
     baseUrl: 'https://api.openai.com/v1',
-    model: 'gpt-4o-mini',
-    suggestedModels: ['gpt-4o-mini', 'gpt-4.1-mini', 'gpt-4o'],
+    model: 'gpt-5.1',
+    suggestedModels: ['gpt-5.1', 'gpt-5.1-mini', 'gpt-4.1', 'gpt-4o'],
     wire: 'openai',
     auth: 'bearer',
     keyEnv: 'OPENAI_API_KEY',
@@ -177,8 +184,14 @@ export const LLM_PROVIDER_PRESETS: Record<string, LlmProviderPreset> = {
     id: 'openrouter',
     label: 'OpenRouter',
     baseUrl: 'https://openrouter.ai/api/v1',
-    model: 'openai/gpt-4o-mini',
-    suggestedModels: ['openai/gpt-4o-mini', 'anthropic/claude-haiku-4.5'],
+    model: 'openai/gpt-5.1',
+    suggestedModels: [
+      'openai/gpt-5.1',
+      'anthropic/claude-sonnet-4.5',
+      'deepseek/deepseek-chat',
+      'qwen/qwen3-coder',
+      'xiaomi/mimo-7b',
+    ],
     wire: 'openai',
     auth: 'bearer',
     keyEnv: 'OPENROUTER_API_KEY',
@@ -188,7 +201,13 @@ export const LLM_PROVIDER_PRESETS: Record<string, LlmProviderPreset> = {
     label: 'SiliconFlow (China)',
     baseUrl: 'https://api.siliconflow.cn/v1',
     model: 'deepseek-ai/DeepSeek-V3.2-Exp',
-    suggestedModels: ['deepseek-ai/DeepSeek-V3.2-Exp', 'Qwen/Qwen2.5-72B-Instruct'],
+    suggestedModels: [
+      'deepseek-ai/DeepSeek-V3.2-Exp',
+      'Qwen/Qwen3-Coder-480B-A35B-Instruct',
+      'zai-org/GLM-4.6',
+      'moonshotai/Kimi-K2-Instruct',
+      'XiaomiMiMo/MiMo-7B-RL',
+    ],
     wire: 'openai',
     auth: 'bearer',
     keyEnv: 'SILICONFLOW_API_KEY',
@@ -198,7 +217,11 @@ export const LLM_PROVIDER_PRESETS: Record<string, LlmProviderPreset> = {
     label: 'SiliconFlow (global)',
     baseUrl: 'https://api.siliconflow.com/v1',
     model: 'deepseek-ai/DeepSeek-V3.2-Exp',
-    suggestedModels: ['deepseek-ai/DeepSeek-V3.2-Exp'],
+    suggestedModels: [
+      'deepseek-ai/DeepSeek-V3.2-Exp',
+      'Qwen/Qwen3-Coder-480B-A35B-Instruct',
+      'zai-org/GLM-4.6',
+    ],
     wire: 'openai',
     auth: 'bearer',
     keyEnv: 'SILICONFLOW_API_KEY',
@@ -311,7 +334,7 @@ export function resolveEnvLlmConfig(env: NodeJS.ProcessEnv = process.env): Effec
     provider: requestedProvider ?? (envBaseUrl ? 'custom' : null),
     baseUrl: envBaseUrl,
     apiKey,
-    model: envModel || 'gpt-4o-mini',
+    model: envModel || 'gpt-5.1',
     wire,
     auth,
     keySource: apiKey ? 'ENV' : 'NONE',
@@ -348,7 +371,7 @@ export async function resolveEffectiveLlmConfig(
   const wire = normalizeWire(row.wire, defaultWire);
   const auth = normalizeAuth(row.auth, defaultAuth);
   const baseUrl = row.baseUrl?.trim().replace(/\/$/, '') || preset?.baseUrl || null;
-  const model = row.model?.trim() || preset?.model || 'gpt-4o-mini';
+  const model = row.model?.trim() || preset?.model || 'gpt-5.1';
 
   let savedKey: string | null = null;
   if (row.apiKeyEncrypted) {
@@ -388,7 +411,7 @@ export async function loadLlmProviderSettingsView(
   const savedBaseUrl = row?.baseUrl?.trim().replace(/\/$/, '') || null;
   const savedModel = row?.model?.trim() || null;
   const effectiveBaseUrl = savedBaseUrl || preset?.baseUrl || envFallback.baseUrl || null;
-  const effectiveModel = savedModel || preset?.model || envFallback.model || 'gpt-4o-mini';
+  const effectiveModel = savedModel || preset?.model || envFallback.model || 'gpt-5.1';
   const hasSavedKey = Boolean(row?.apiKeyEncrypted);
   const hasEnvKey = Boolean(envKeyForProvider(providerId, env));
   const keySource: LlmKeySource = hasSavedKey ? 'DATABASE' : hasEnvKey ? 'ENV' : 'NONE';
@@ -474,11 +497,17 @@ export async function saveLlmProviderSettings(
 
 // Strict per-caller rate limiters so LLM endpoints cannot be spammed or drained.
 const testRateLimiter = new TokenBucketRateLimiter({ enabled: true, burst: 5, refillPerMinute: 10 });
+const modelsRateLimiter = new TokenBucketRateLimiter({ enabled: true, burst: 10, refillPerMinute: 20 });
 const extractUserRateLimiter = new TokenBucketRateLimiter({ enabled: true, burst: 5, refillPerMinute: 10 });
 const extractWorkspaceRateLimiter = new TokenBucketRateLimiter({ enabled: true, burst: 20, refillPerMinute: 30 });
 
 export function checkLlmTestRateLimit(actorKey: string): { allowed: boolean; retryAfterSeconds: number } {
   const decision = testRateLimiter.take(`llm-test:${actorKey}`);
+  return { allowed: decision.allowed, retryAfterSeconds: decision.retryAfterSeconds };
+}
+
+export function checkLlmModelsRateLimit(actorKey: string): { allowed: boolean; retryAfterSeconds: number } {
+  const decision = modelsRateLimiter.take(`llm-models:${actorKey}`);
   return { allowed: decision.allowed, retryAfterSeconds: decision.retryAfterSeconds };
 }
 
@@ -499,8 +528,168 @@ export function checkLlmExtractRateLimit(
 
 export function resetLlmRateLimitersForTests(): void {
   testRateLimiter.setLimits({ burst: 5, refillPerMinute: 10 });
+  modelsRateLimiter.setLimits({ burst: 10, refillPerMinute: 20 });
   extractUserRateLimiter.setLimits({ burst: 5, refillPerMinute: 10 });
   extractWorkspaceRateLimiter.setLimits({ burst: 20, refillPerMinute: 30 });
+}
+
+function buildModelsEndpointUrl(baseUrl: string, wire: LlmWire): string {
+  if (wire === 'anthropic') {
+    if (baseUrl.endsWith('/v1/messages')) {
+      return `${baseUrl.slice(0, -'/v1/messages'.length)}/v1/models`;
+    }
+    if (baseUrl.endsWith('/v1')) {
+      return `${baseUrl}/models`;
+    }
+    return `${baseUrl}/v1/models`;
+  }
+  if (baseUrl.endsWith('/chat/completions')) {
+    return `${baseUrl.slice(0, -'/chat/completions'.length)}/models`;
+  }
+  return `${baseUrl}/models`;
+}
+
+function parseModelIds(payload: unknown): string[] {
+  if (!payload || typeof payload !== 'object') return [];
+  const obj = payload as { data?: unknown; models?: unknown };
+  const list = Array.isArray(obj.data)
+    ? obj.data
+    : Array.isArray(obj.models)
+      ? obj.models
+      : [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of list) {
+    if (!item || typeof item !== 'object') continue;
+    const raw = (item as { id?: unknown; name?: unknown }).id ?? (item as { name?: unknown }).name;
+    if (typeof raw !== 'string') continue;
+    const id = raw.trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+    if (out.length >= 200) break;
+  }
+  return out;
+}
+
+/**
+ * Queries the selected provider's live `/models` endpoint (OpenAI or Anthropic wire)
+ * with draft or saved credentials, falling back cleanly to preset suggestions when
+ * the endpoint does not expose a model listing API.
+ */
+export async function fetchLlmProviderModels(
+  prisma: PrismaClient,
+  input: LlmProviderTestInput,
+  actorKey: string,
+  env: NodeJS.ProcessEnv = process.env,
+  fetcher: LlmFetcher = fetch,
+): Promise<LlmProviderModelsResult> {
+  const rate = checkLlmModelsRateLimit(actorKey);
+  const effective = await resolveEffectiveLlmConfig(prisma, env);
+  const providerId = normalizeProviderName(input.provider ?? effective.provider);
+  const preset = LLM_PROVIDER_PRESETS[providerId];
+  const fallbackModels = preset ? [...preset.suggestedModels] : [];
+
+  if (!rate.allowed) {
+    return {
+      ok: false,
+      source: 'preset',
+      models: fallbackModels,
+      message: `Too many model refresh requests. Try again in ${rate.retryAfterSeconds}s.`,
+    };
+  }
+
+  const rawBaseUrl = input.baseUrl?.trim() || preset?.baseUrl || effective.baseUrl || '';
+  if (!rawBaseUrl) {
+    return {
+      ok: false,
+      source: 'preset',
+      models: fallbackModels,
+      message: 'Enter a Base URL for the custom provider before refreshing models.',
+    };
+  }
+
+  let baseUrl: string;
+  try {
+    baseUrl = validateLlmBaseUrl(rawBaseUrl, env);
+  } catch (error) {
+    return {
+      ok: false,
+      source: 'preset',
+      models: fallbackModels,
+      message: error instanceof Error ? error.message : 'Invalid Base URL.',
+    };
+  }
+
+  const wire = normalizeWire(input.wire, preset?.wire ?? effective.wire);
+  const auth = normalizeAuth(input.auth, preset?.auth ?? effective.auth);
+
+  const typedKey = input.apiKey?.trim() || '';
+  const savedKeyForProvider =
+    effective.provider === providerId || !effective.provider ? effective.apiKey : null;
+  const apiKey = typedKey || savedKeyForProvider || envKeyForProvider(providerId, env);
+  if (!apiKey) {
+    return {
+      ok: false,
+      source: 'preset',
+      models: fallbackModels,
+      message: 'Enter or save an API key to fetch live models from this provider.',
+    };
+  }
+
+  const headers: Record<string, string> = {
+    accept: 'application/json',
+    ...(auth === 'x-api-key'
+      ? { 'x-api-key': apiKey }
+      : { authorization: `Bearer ${apiKey}` }),
+    ...(wire === 'anthropic' ? { 'anthropic-version': '2023-06-01' } : {}),
+  };
+
+  const url = buildModelsEndpointUrl(baseUrl, wire);
+  try {
+    const response = await fetcher(url, {
+      method: 'GET',
+      headers,
+      signal: AbortSignal.timeout(15_000),
+    });
+
+    if (!response.ok) {
+      const snippet = (await response.text().catch(() => '')).replace(/\s+/g, ' ').trim().slice(0, 140);
+      return {
+        ok: false,
+        source: 'preset',
+        models: fallbackModels,
+        message: snippet
+          ? `Provider did not return a model list (HTTP ${response.status}: ${snippet}). Showing built-in suggestions.`
+          : `Provider did not return a model list (HTTP ${response.status}). Showing built-in suggestions.`,
+      };
+    }
+
+    const body = await response.json().catch(() => null);
+    const liveModels = parseModelIds(body);
+    if (liveModels.length === 0) {
+      return {
+        ok: false,
+        source: 'preset',
+        models: fallbackModels,
+        message: 'Provider returned an empty model list. Showing built-in suggestions.',
+      };
+    }
+
+    return {
+      ok: true,
+      source: 'live',
+      models: liveModels,
+      message: `Loaded ${liveModels.length} models from provider.`,
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      source: 'preset',
+      models: fallbackModels,
+      message: error instanceof Error ? error.message : 'Could not fetch models from provider.',
+    };
+  }
 }
 
 /**
@@ -551,10 +740,12 @@ export async function testLlmProviderConnection(
 
   const wire = normalizeWire(input.wire, preset?.wire ?? effective.wire);
   const auth = normalizeAuth(input.auth, preset?.auth ?? effective.auth);
-  const model = input.model?.trim() || preset?.model || effective.model || 'gpt-4o-mini';
+  const model = input.model?.trim() || preset?.model || effective.model || 'gpt-5.1';
 
   const typedKey = input.apiKey?.trim() || '';
-  const apiKey = typedKey || effective.apiKey || envKeyForProvider(providerId, env);
+  const savedKeyForProvider =
+    effective.provider === providerId || !effective.provider ? effective.apiKey : null;
+  const apiKey = typedKey || savedKeyForProvider || envKeyForProvider(providerId, env);
   if (!apiKey) {
     return {
       ok: false,
