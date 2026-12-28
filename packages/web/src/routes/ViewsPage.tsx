@@ -15,6 +15,7 @@ import { Field, Select, TextInput } from '../components/controls';
 import { PageBody, PageHeader } from '../components/layout';
 import { Badge, EmptyState, InlineError } from '../components/status';
 import { useT } from '../i18n';
+import { NO_WORK_FILTERS, viewPath } from '../work/work-filters';
 
 interface ViewEntry {
   id: string;
@@ -142,7 +143,8 @@ export function ViewsPage() {
                     } else {
                       writeStoredBacklogViewState(teamKey, (v.view as SavedBacklogView).state);
                     }
-                    navigate(v.route);
+                    const { workFilters, projectKey } = v.view.state;
+                    navigate(v.kind === 'Board' ? viewPath('/', { workFilters, projectKey, query: v.view.state.query }) : viewPath('/backlog', { workFilters, projectKey }));
                   }}
                 >
                   <span className="views-card__title">
@@ -178,11 +180,11 @@ export function ViewsPage() {
             if (!newViewName.trim() || !teamKey) return;
             const id = `view-${Date.now()}`;
             if (newViewKind === 'Board') {
-              const next: SavedBoardView[] = [...boardViews, { id, name: newViewName.trim(), state: { groupBy: 'status', sortField: 'updatedAt', sortDirection: 'asc', query: '', assigneeIds: [], labelIds: [], stateIds: [], viewMode: 'board' } }];
+              const next: SavedBoardView[] = [...boardViews, { id, name: newViewName.trim(), state: { groupBy: 'status', sortField: 'updatedAt', sortDirection: 'asc', query: '', assigneeIds: [], labelIds: [], stateIds: [], viewMode: 'board', workFilters: NO_WORK_FILTERS } }];
               writeSavedBoardViews(teamKey, next);
               setBoardViews(next);
             } else {
-              const next: SavedBacklogView[] = [...backlogViews, { id, name: newViewName.trim(), state: { sortField: 'identifier', sortDirection: 'desc', query: '', assigneeIds: [], labelIds: [], stateIds: [] } }];
+              const next: SavedBacklogView[] = [...backlogViews, { id, name: newViewName.trim(), state: { sortField: 'identifier', sortDirection: 'desc', query: '', assigneeIds: [], labelIds: [], stateIds: [], workFilters: NO_WORK_FILTERS } }];
               writeSavedBacklogViews(teamKey, next);
               setBacklogViews(next);
             }

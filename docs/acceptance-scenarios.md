@@ -69,6 +69,7 @@ The scenarios below are the per-screen checks, each held by a unit test.
 | --- | --- | --- |
 | A drawer opens from a board card (INV-2116) | Tab stays in the drawer; Esc closes it and focus returns to the card | `packages/web/src/App.board-drawer.test.tsx` |
 | A board column is collapsed with the keyboard (INV-2117) | It can be expanded with the keyboard, focus kept on the toggle | `packages/web/src/components/Column.test.tsx` |
+| A view is saved with type, kind, priority, owner or text set, and opened later | Every filter comes back, on the board and the backlog | `packages/web/src/App.saved-view-filters.test.tsx`, `packages/web/src/routes/ViewsPage.test.tsx` |
 | Two panes scroll and J/K selects (INV-2105) | Only the decision pane resets; each pane scrolls on its own | `packages/web/src/routes/AttentionPage.test.tsx` |
 | A documented shortcut is pressed (INV-1945) | It does what the shortcuts list says | `packages/web/src/App.shortcuts.test.tsx`, `packages/web/src/App.palette.test.tsx` |
 
