@@ -151,6 +151,7 @@ import {
 import { BoardLoadMoreNotice } from '../components/BoardLoadMoreNotice';
 import { Column } from '../components/Column';
 import { InlineCreate } from '../components/InlineCreate';
+import { applyTextChange } from '../components/RichTextEditor';
 import { useDraft } from '../lib/drafts';
 import { IssueCard } from '../components/IssueCard';
 import { IssueDetailDrawer } from '../components/IssueDetailDrawer';
@@ -1643,6 +1644,7 @@ export function BoardPage() {
   }
 
   async function applyBulkStateChange(targetStateId = bulkTargetStateId, moving?: IssueSummary[], confirmed?: Record<string, CloseReason>): Promise<string[] | undefined> {
+    if (refuseReadOnly()) return undefined;
     if (!targetStateId) {
       return;
     }
@@ -2252,7 +2254,7 @@ export function BoardPage() {
     // Drags record their own status entry; everything else is one field entry (INV-839).
     record = true,
   ): Promise<IssueSummary | null> {
-    if (inFlightUpdatesRef.current.has(issue.id)) {
+    if (inFlightUpdatesRef.current.has(issue.id) || refuseReadOnly()) {
       return null;
     }
     inFlightUpdatesRef.current.add(issue.id);
@@ -2612,7 +2614,7 @@ export function BoardPage() {
   }
 
   async function handleInlineCreate(title: string, groupMeta?: BoardIssueGroup['meta']): Promise<boolean> {
-    if (!selectedTeam || !title.trim()) {
+    if (!selectedTeam || !title.trim() || refuseReadOnly()) {
       return false;
     }
     // Inline create has no picker to catch a remembered milestone that has
@@ -2625,7 +2627,12 @@ export function BoardPage() {
         ? projectPlacement(findPlacementProject(placeableProjects, resolved.placement))
         : (resolved?.placement ?? null);
     if (!placement) {
-      // Nowhere to put it yet: finish in the dialog, which asks for a project.
+      // Nowhere to put it yet: finish in the dialog, which asks for a project. One
+      // being written there stays, and this title stays where it was typed.
+      if (hasCreateText(createDraft)) {
+        openCreateDialog();
+        return false;
+      }
       openCreateDialog(null, title.trim());
       return true;
     }
@@ -3842,7 +3849,7 @@ export function BoardPage() {
         onClose={() => setIsCreateOpen(false)}
         onSubmit={(event) => void handleCreateIssueSubmit(event)}
         onTitleChange={(value) => editCreateDraft({ title: value })}
-        onDescriptionChange={(value) => editCreateDraft({ description: value })}
+        onDescriptionChange={(change) => setCreateDraft((current) => ({ ...current, description: applyTextChange(change, current.description) }))}
         restored={createRestored}
         onStartEmpty={() => {
           setCreateDraft(EMPTY_CREATE_DRAFT);

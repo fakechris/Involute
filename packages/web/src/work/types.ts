@@ -204,6 +204,7 @@ export interface WorkContextRequest {
 
 export interface WorkContextWork {
   id: string;
+  viewerCanWrite?: boolean;
   /** An agent's open proposal to change this committed contract (INV-869). */
   pendingContractAmendment?: ContractAmendmentSummary | null;
   identifier: string;

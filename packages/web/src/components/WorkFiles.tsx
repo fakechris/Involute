@@ -42,7 +42,7 @@ function isMarkdown(file: WorkFile): boolean {
  * Private files on a work item: thumbnails for pictures, a preview for
  * markdown, and a way to add another file that is already attached to the work.
  */
-export function WorkFiles({ workId, files, onChanged }: { workId: string; files: WorkFile[]; onChanged?: () => void }) {
+export function WorkFiles({ workId, files, readOnly = false, onChanged }: { workId: string; files: WorkFile[]; /** Files can be opened, not added. */ readOnly?: boolean; onChanged?: () => void }) {
   const t = useT();
   const inputRef = useRef<HTMLInputElement>(null);
   const [failure, setFailure] = useState<FileFailure | null>(null);
@@ -108,7 +108,7 @@ export function WorkFiles({ workId, files, onChanged }: { workId: string; files:
           if (file) void onPick(file);
         }}
       />
-      <Btn variant="ghost" disabled={state?.loading} onClick={() => inputRef.current?.click()}>{t('misc.files.add')}</Btn>
+      <Btn variant="ghost" disabled={readOnly || state?.loading} onClick={() => inputRef.current?.click()}>{t('misc.files.add')}</Btn>
       {failure ? <InlineError>{'server' in failure ? failure.server : t('misc.files.addFailed')}</InlineError> : null}
       {viewing ? <ImageViewer src={viewing.url} alt={viewing.filename} onClose={() => setViewing(null)} /> : null}
     </div>

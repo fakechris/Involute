@@ -27,7 +27,7 @@ import { RestoredDraftNote } from './DraftNote';
 import { PlacementPicker } from './PlacementPicker';
 import { DialogFields, applicableValues, missingRequiredFields, useApplicableFields, type FieldValues } from './DialogFields';
 import { Btn } from './Primitives';
-import { RichTextEditor } from './RichTextEditor';
+import { applyTextChange, RichTextEditor } from './RichTextEditor';
 import { Message, useT } from '../i18n';
 import type { PlainMessageKey } from '../i18n';
 
@@ -132,10 +132,18 @@ export function ReportBugDialog({ isOpen, teamId, teamKey, projects, labels, boa
       last: readLastPlacement(teamKey),
       projects: projectsRef.current,
     });
-    // Text carried over from the create dialog starts a new report; otherwise the last unsent one comes back.
-    const carried = Boolean(initialRef.current.title.trim() || initialRef.current.description.trim());
-    const kept = !carried && hasBugText(draftRef.current);
+    // The last unsent report comes back. Text carried over from the create dialog
+    // starts one, or joins the one that is waiting: neither is thrown away.
+    const kept = hasBugText(draftRef.current);
+    const { title: carriedTitle, description: carriedDescription } = initialRef.current;
     if (!kept) setDraft({ ...EMPTY_BUG_DRAFT, ...initialRef.current });
+    else if (carriedTitle.trim() || carriedDescription.trim()) {
+      setDraft((current) => ({
+        ...current,
+        title: current.title.trim() ? current.title : carriedTitle,
+        description: [current.description, current.title.trim() ? carriedTitle : '', carriedDescription].filter((part) => part.trim()).join('\n\n'),
+      }));
+    }
     setRestored(kept);
     setSuggested(initial);
     setErrorMessage(null);
@@ -311,7 +319,7 @@ export function ReportBugDialog({ isOpen, teamId, teamKey, projects, labels, boa
             <span className="field__label">{t('issue.field.description')}</span>
             <RichTextEditor
               value={description}
-              onChange={(value) => edit({ description: value })}
+              onChange={(change) => setDraft((current) => ({ ...current, description: applyTextChange(change, current.description) }))}
               disabled={isSaving}
               placeholder={t('bugs.report.descriptionPlaceholder')}
               ariaLabel={t('bugs.report.descriptionAria')}

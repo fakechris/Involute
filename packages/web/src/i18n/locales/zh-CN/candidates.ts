@@ -40,6 +40,8 @@ export const candidates: Record<keyof typeof english, MessageTemplate> = {
   'candidates.card.needsAcceptance.title': '承诺前需要验收标准；请填写这张卡片上的验收框。',
   'candidates.card.needsAcceptance': '需要验收标准',
   'candidates.card.needsParent.title': '承诺前需要上级；请在卡片上选择它归属的位置。',
+  'candidates.card.changedMeanwhile': '你开始写之后，有人改了：{{fields}}。这里显示的是你写的内容，承诺时会替换对方的版本。',
+  'candidates.card.useTheirs': '显示对方的内容',
   'candidates.card.needsParent': '需要上级',
   'candidates.card.needsFields.title': '承诺前需要填写必填字段：{{fields}}。',
   'candidates.card.needsFields': '需要填写字段',

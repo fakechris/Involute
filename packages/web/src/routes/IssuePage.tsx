@@ -921,15 +921,11 @@ export function IssuePage() {
             </div>
 
             {/* Private files on the work (INV-1003): research reports and other material that never enters git. */}
-            <fieldset className="observation-fieldset" disabled={readOnly}>
-              <WorkFiles workId={activeIssue.id} files={activeIssue.attachments ?? []} onChanged={() => void refetch()} />
-            </fieldset>
+            <WorkFiles workId={activeIssue.id} files={activeIssue.attachments ?? []} readOnly={readOnly} onChanged={() => void refetch()} />
 
             {/* Delivery authorization and changes awaiting approval (INV-1023): the same section as the work page. */}
             {/* What was delivered, where a person can open it (INV-1673). */}
-            <fieldset className="observation-fieldset" disabled={readOnly}>
-              <WorkLinks key={`links-${activeIssue.id}`} workId={activeIssue.id} />
-            </fieldset>
+            <WorkLinks key={`links-${activeIssue.id}`} workId={activeIssue.id} />
 
             <DeliverySection key={`delivery-${activeIssue.id}`} workId={activeIssue.id} compact />
 

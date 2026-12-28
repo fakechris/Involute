@@ -11,6 +11,7 @@ import { recordCommitGesture, recordFieldGesture, type CommitUndoItem } from '..
 import { selectCandidatesEventName } from '../undo/CommitUndoHost';
 import { IcoCheck, IcoClose } from '../components/Icons';
 import { PageBody, PageHeader, PageToolbar } from '../components/layout';
+import { DraftNote } from '../components/DraftNote';
 import { Btn } from '../components/Primitives';
 import { ProjectFilterCombobox, type AvailableProject } from '../components/ProjectFilterCombobox';
 import { Badge, BulkActionBar, EmptyState, InlineError, LoadingState } from '../components/status';
@@ -309,7 +310,18 @@ function RejectedWorkList({ teamKey }: { teamKey: string | null }) {
 }
 
 /** Text typed on a proposal's card and not sent: its contract, and why it is declined. */
-type CandidateDraft = Partial<Record<'acceptance' | 'outcome' | 'scope' | 'constraints' | 'verification' | 'reason', string>>;
+type CandidateField = 'acceptance' | 'outcome' | 'scope' | 'constraints' | 'verification';
+type CandidateDraft = Partial<Record<CandidateField | 'reason', string>> & {
+  /** What each contract field said when the person started on it. */
+  replaces?: Partial<Record<CandidateField, string>>;
+};
+const CANDIDATE_FIELD_LABELS: Array<[CandidateField, PlainMessageKey]> = [
+  ['outcome', 'issue.contract.outcome'],
+  ['scope', 'issue.contract.scope'],
+  ['constraints', 'issue.contract.constraints'],
+  ['verification', 'issue.contract.verification'],
+  ['acceptance', 'issue.contract.acceptance'],
+];
 const EMPTY_CANDIDATE_DRAFT: CandidateDraft = {};
 
 function RejectedWorkRow({
@@ -431,6 +443,21 @@ export function CandidateCard({
     verification: draft.verification ?? candidate.verification ?? '',
   };
   const reason = draft.reason ?? '';
+  const editField = (field: CandidateField, text: string) => setDraft((current) => ({
+    ...current,
+    [field]: text,
+    replaces: { ...current.replaces, [field]: current.replaces?.[field] ?? candidate[field] ?? '' },
+  }));
+  // An agent may revise a proposal while a person's text about it waits here.
+  const changedMeanwhile = CANDIDATE_FIELD_LABELS.filter(([field]) => draft[field] !== undefined && draft.replaces?.[field] !== undefined && draft.replaces[field] !== (candidate[field] ?? '') && draft[field] !== (candidate[field] ?? ''));
+  const takeTheirs = () => setDraft((current) => {
+    const next: CandidateDraft = { ...current, replaces: { ...current.replaces } };
+    for (const [field] of changedMeanwhile) {
+      delete next[field];
+      delete next.replaces![field];
+    }
+    return next;
+  });
   const [targetStateId, setTargetStateId] = useState('');
   const startStates = states.filter((state) => state.type === 'UNSTARTED' || state.type === 'STARTED' || state.type === 'REVIEW' || state.type === 'BACKLOG');
   const [assigneeId, setAssigneeId] = useState(candidate.assignee?.id ?? humans[0]?.id ?? '');
@@ -713,7 +740,7 @@ export function CandidateCard({
                 aria-label={t('candidates.card.fieldFor', { field: t(label), identifier: candidate.identifier })}
                 value={contract[field]}
                 rows={2}
-                onChange={(event) => setDraft((current) => ({ ...current, [field]: event.target.value }))}
+                onChange={(event) => editField(field, event.target.value)}
               />
             </label>
           ))}
@@ -724,10 +751,15 @@ export function CandidateCard({
             id={`acceptance-${candidate.id}`}
             aria-label={t('candidates.card.fieldFor', { field: t('issue.contract.acceptance'), identifier: candidate.identifier })}
             value={acceptance}
-            onChange={(event) => setDraft((current) => ({ ...current, acceptance: event.target.value }))}
+            onChange={(event) => editField('acceptance', event.target.value)}
             rows={3}
           />
         </label>
+        {changedMeanwhile.length > 0 ? (
+          <DraftNote tone="warn" actions={<Btn size="sm" variant="subtle" onClick={takeTheirs}>{t('candidates.card.useTheirs')}</Btn>}>
+            {t('candidates.card.changedMeanwhile', { fields: changedMeanwhile.map(([, label]) => t(label)).join(t('common.form.separator')) })}
+          </DraftNote>
+        ) : null}
         {startStates.length > 0 ? (
           <label className="observation-field">
             <span>{t('candidates.card.startsIn')}</span>

@@ -38,6 +38,8 @@ export const candidates = {
   'candidates.card.needsAcceptance.title': 'Committing needs acceptance criteria; fill the Acceptance box on this card.',
   'candidates.card.needsAcceptance': 'Needs acceptance',
   'candidates.card.needsParent.title': 'Committing needs a parent; choose where it belongs on this card.',
+  'candidates.card.changedMeanwhile': 'Someone changed this after you started writing: {{fields}}. Your text is shown, and committing replaces theirs.',
+  'candidates.card.useTheirs': 'Show their text',
   'candidates.card.needsParent': 'Needs a parent',
   'candidates.card.needsFields.title': 'Committing needs the required fields: {{fields}}.',
   'candidates.card.needsFields': 'Needs fields',

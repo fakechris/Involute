@@ -1,7 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
-import { clearAllDrafts, readDraft, useDraft } from './drafts';
+import { clearAllDrafts, readDraft, useDraft, keepDraftsOf, writeDraft } from './drafts';
 
 describe('useDraft', () => {
   it('keeps what was typed after the form is gone', () => {
@@ -50,5 +50,14 @@ describe('useDraft', () => {
     clearAllDrafts();
     expect(readDraft('comment:a', '')).toBe('');
     expect(window.sessionStorage.getItem('other')).toBe('kept');
+  });
+
+  it('does not hand one person’s text to the next one who signs in on this tab', () => {
+    keepDraftsOf('ana');
+    writeDraft('comment:1', 'Mine', '');
+    keepDraftsOf('ana');
+    expect(readDraft('comment:1', '')).toBe('Mine');
+    keepDraftsOf('ben');
+    expect(readDraft('comment:1', '')).toBe('');
   });
 });

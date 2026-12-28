@@ -1,6 +1,6 @@
 import { getServerBaseUrl } from './apollo';
 import { localeHeaders } from '../i18n';
-import { clearAllDrafts } from './drafts';
+import { clearAllDrafts, keepDraftsOf } from './drafts';
 
 const SIGN_IN_RETURN_KEY = 'involute.signInReturn';
 /** A sign-in takes minutes; an older saved page is from an abandoned one (INV-2147). */
@@ -47,6 +47,7 @@ export async function fetchSessionState(): Promise<SessionState> {
     }
 
     const payload = (await response.json()) as SessionState;
+    if (payload.viewer) keepDraftsOf(payload.viewer.id);
     return {
       ...payload,
       authProviders: payload.authProviders ?? [],
