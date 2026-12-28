@@ -1,4 +1,5 @@
 import '@testing-library/jest-dom/vitest';
+import { afterEach } from 'vitest';
 import { configure } from '@testing-library/react';
 
 // findBy* waits up to this long. The default 1 s is shorter than a large page's
@@ -14,3 +15,6 @@ configure({ asyncUtilTimeout: 3000 });
 // another locale changes nothing here.
 Object.defineProperty(navigator, 'language', { configurable: true, value: 'en-US' });
 Object.defineProperty(navigator, 'languages', { configurable: true, value: ['en-US', 'en'] });
+
+// Unsaved text is kept per tab (lib/drafts.ts); each test starts a new one.
+afterEach(() => globalThis.window?.sessionStorage.clear());

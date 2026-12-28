@@ -9,12 +9,13 @@ import { App } from './App';
 import { ACTIVE_TEAM_STORAGE_KEY } from './board/utils';
 import { type BoardViewState } from './board/views';
 import { getSavedViewsAccount, setSavedViewsAccount } from './lib/saved-views-account';
+import { NO_WORK_FILTERS } from './work/work-filters';
 import { SAVED_VIEW_UPSERT_MUTATION, SAVED_VIEWS_ACCOUNT_QUERY, SAVED_VIEWS_QUERY } from './work/queries';
 
 // INV-1196: the running app starts the saved-views server sync (INV-1005) once it knows who is signed in.
 type ServerView = { id: string; ownerId: string; name: string; kind: string; visibility: 'PRIVATE' | 'TEAM'; stateJson: string };
 
-const BOARD_STATE: BoardViewState = { assigneeIds: [], groupBy: 'status', labelIds: [], query: '', sortDirection: 'desc', sortField: 'updatedAt', stateIds: [], viewMode: 'board', projectKey: null };
+const BOARD_STATE: BoardViewState = { assigneeIds: [], groupBy: 'status', labelIds: [], query: '', sortDirection: 'desc', sortField: 'updatedAt', stateIds: [], viewMode: 'board', projectKey: null, workFilters: NO_WORK_FILTERS };
 const viewer = (id: string, name: string) => ({ id, email: `${id}@example.com`, name, globalRole: 'USER' as const });
 const signIn = (id: string, name: string) => mockSessionState({ authMode: 'session', authenticated: true, googleOAuthConfigured: true, viewer: viewer(id, name) });
 

@@ -7,6 +7,8 @@ import type { WorkEvidenceSummary, WorkRunSummary } from '../work/types';
 import { InlineError } from './status';
 import { useT } from '../i18n';
 import type { Translate } from '../i18n';
+import { useDraft } from '../lib/drafts';
+import { changeErrorMessage } from '../lib/load-errors';
 
 /**
  * What a reviewer needs before accepting (INV-790): what each run was bound to
@@ -100,7 +102,7 @@ export function EvidenceVerificationStatus({ evidence }: { evidence: WorkEvidenc
 export function RetractEvidence({ evidence, onRetracted }: { evidence: WorkEvidenceSummary; onRetracted: () => void }) {
   const t = useT();
   const [open, setOpen] = useState(false);
-  const [reason, setReason] = useState('');
+  const [reason, setReason] = useDraft(`evidence:${evidence.id}`, '');
   const [error, setError] = useState<string | null>(null);
   const [runRetract, state] = useMutation<
     { evidenceRetract: { success: boolean; message?: string | null } },
@@ -124,10 +126,11 @@ export function RetractEvidence({ evidence, onRetracted }: { evidence: WorkEvide
         setError(result.data?.evidenceRetract.message ?? t('delivery.evidence.retractFailed'));
         return;
       }
-    } catch {
-      setError(t('delivery.evidence.retractFailed'));
+    } catch (failure) {
+      setError(changeErrorMessage(failure, t('delivery.evidence.retractFailed')));
       return;
     }
+    setReason('');
     setOpen(false);
     onRetracted();
   }

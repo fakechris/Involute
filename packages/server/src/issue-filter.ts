@@ -57,6 +57,10 @@ export interface IssueFilterInput {
   state?: WorkflowStateFilterRefInput | null;
   team?: TeamFilterInput | null;
   updatedAt?: DateTimeComparatorInput | null;
+  /** An item (identifier or id) and everything below it; resolved to `ids` by resolveUnderFilter. */
+  under?: string | null;
+  /** Not in the API: what `under` covers. */
+  ids?: string[];
 }
 
 /** `1979` or `INV-1979`: a person looking for one item by its number. */
@@ -98,6 +102,7 @@ export function buildIssueWhere(
       ] });
     }
   }
+  if (filter?.ids) clauses.push({ id: { in: filter.ids } });
   if (filter?.stateIds?.length) clauses.push({ stateId: { in: filter.stateIds } });
   if (filter?.assigneeIds?.length) {
     clauses.push({ OR: [

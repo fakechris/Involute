@@ -290,6 +290,32 @@ describe('App issue creation', () => {
     expect((within(dialog).getByLabelText('Location') as HTMLSelectElement).value).toBe('INV-79');
   });
 
+  it('brings back what was typed when the dialog was closed by accident', async () => {
+    renderApp(placedState(), ['/?project=fakechris/Involute']);
+    fireEvent.click(await screen.findByRole('button', { name: 'Create issue' }));
+    let dialog = await screen.findByRole('dialog', { name: 'Create issue drawer' });
+    fireEvent.change(within(dialog).getByLabelText('Issue title'), { target: { value: 'Half written' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Close create issue drawer' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Create issue drawer' })).not.toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Create issue' }));
+    dialog = await screen.findByRole('dialog', { name: 'Create issue drawer' });
+    expect(within(dialog).getByLabelText('Issue title')).toHaveValue('Half written');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Start empty' }));
+    expect(within(dialog).getByLabelText('Issue title')).toHaveValue('');
+  });
+
+  it('puts the title back in the inline field when the server refuses it', async () => {
+    window.localStorage.setItem('involute.createPlacement.INV', JSON.stringify({ repository: 'fakechris/Involute', parentId: 'milestone-81' }));
+    const createIssue = mockCreate();
+    createIssue.mockResolvedValueOnce({ data: { issueCreate: { success: false, message: 'Parent issue not found.', issue: null } } });
+    const input = await openInlineCreate();
+    fireEvent.change(input, { target: { value: 'Inline issue' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(await screen.findByText('Parent issue not found.')).toBeInTheDocument();
+    await waitFor(() => expect(input).toHaveValue('Inline issue'));
+  });
+
   it('creates inline at project level rather than in a remembered milestone', async () => {
     window.localStorage.setItem('involute.createPlacement.INV', JSON.stringify({ repository: 'fakechris/Involute', parentId: 'milestone-81' }));
     const createIssue = mockCreate();
@@ -325,7 +351,7 @@ describe('App issue creation', () => {
     expect(createIssue.mock.calls[0]![0].variables.input).toMatchObject({ title: '不做：自动同步定价页', kind: 'DECISION', parentId: 'INV-79' });
   });
 
-  it('creates an issue in a project with no repository, at No milestone (INV-1918)', async () => {
+  it('creates an issue in a project with no repository, at No milestone or a milestone of it (INV-1918)', async () => {
     const createIssue = mockCreate();
     renderApp(
       {
@@ -355,7 +381,9 @@ describe('App issue creation', () => {
     const location = within(dialog).getByLabelText('Location') as HTMLSelectElement;
     expect(location).toBeEnabled();
     expect(location.value).toBe('INV-5');
-    expect(within(location).getAllByRole('option').map((option) => option.textContent)).toEqual(['No milestone']);
+    const places = within(location).getAllByRole('option').map((option) => option.textContent);
+    expect(places[0]).toBe('No milestone');
+    expect(places.length).toBeGreaterThan(1);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create issue' }));
 
     await waitFor(() =>
@@ -366,6 +394,7 @@ describe('App issue creation', () => {
     expect(JSON.parse(window.localStorage.getItem('involute.createPlacement.INV') ?? 'null')).toEqual({
       repository: '',
       parentId: 'INV-5',
+      project: 'INV-5',
     });
   });
 

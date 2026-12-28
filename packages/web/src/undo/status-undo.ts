@@ -1,5 +1,6 @@
 /** Session undo for status changes. One gesture is one entry. Refresh clears it. */
 import { t } from '../i18n';
+import type { WorkResolution } from '../work/resolution';
 import { formatFieldChanges, type FieldUndoChange } from './field-gesture';
 
 export const STATUS_UNDO_LIMIT = 50;
@@ -155,7 +156,45 @@ export interface CommentUndoApplyResult {
 
 export type CommentUndoApply = (items: CommentUndoItem[]) => Promise<CommentUndoApplyResult>;
 
-export type SessionUndoEntry = StatusUndoEntry | CommitUndoEntry | FieldUndoEntry | DeleteUndoEntry | LinkUndoEntry | CommentUndoEntry;
+/** One proposal declined, or one piece of finished work accepted or returned. */
+export interface DecisionUndoItem {
+  issueId: string;
+  identifier: string;
+  decision: 'DECLINED' | 'ACCEPTED' | 'RETURNED';
+  /** 'decided': undo takes the decision back; 'undone': redo makes it again. */
+  phase: 'decided' | 'undone';
+  revision: number;
+  reason?: string;
+  /** Why a proposal was declined; needed to decline it again. */
+  resolution?: WorkResolution;
+  /** The review state an accepted or returned item goes back to. */
+  reviewStateId?: string;
+}
+
+export interface DecisionUndoEntry {
+  id: string;
+  decisions: DecisionUndoItem[];
+}
+
+export interface DecisionUndoApplyResult {
+  applied: Array<{ issueId: string; revision: number }>;
+  conflicts: string[];
+  /** Issue ids the request never reached the server for (network); they stay on the stack. */
+  retryable?: string[];
+}
+
+export type DecisionUndoApply = (items: DecisionUndoItem[]) => Promise<DecisionUndoApplyResult>;
+
+/**
+ * A decision nothing takes back. It is on the stack so that undo right after it
+ * says so, instead of quietly undoing the decision before it.
+ */
+export interface FinalUndoEntry {
+  id: string;
+  final: string;
+}
+
+export type SessionUndoEntry = StatusUndoEntry | CommitUndoEntry | FieldUndoEntry | DeleteUndoEntry | LinkUndoEntry | CommentUndoEntry | DecisionUndoEntry | FinalUndoEntry;
 
 export interface CommitUndoApplyResult {
   applied: Array<{ issueId: string; revision: number }>;
@@ -186,6 +225,7 @@ let applyField: FieldUndoApply | null = null;
 let applyDelete: DeleteUndoApply | null = null;
 let applyLink: LinkUndoApply | null = null;
 let applyComment: CommentUndoApply | null = null;
+let applyDecision: DecisionUndoApply | null = null;
 const listeners = new Set<() => void>();
 let toastTimer: number | null = null;
 let chain: Promise<void> = Promise.resolve();
@@ -231,6 +271,7 @@ export function resetStatusUndo() {
   applyDelete = null;
   applyLink = null;
   applyComment = null;
+  applyDecision = null;
   chain = Promise.resolve();
   emit(EMPTY);
 }
@@ -258,6 +299,15 @@ export function registerCommentUndoApply(apply: CommentUndoApply) {
   return () => {
     if (applyComment === apply) {
       applyComment = null;
+    }
+  };
+}
+
+export function registerDecisionUndoApply(apply: DecisionUndoApply) {
+  applyDecision = apply;
+  return () => {
+    if (applyDecision === apply) {
+      applyDecision = null;
     }
   };
 }
@@ -322,6 +372,14 @@ export function formatCommitGesture(entry: CommitUndoEntry): string {
     : t('issue.undo.committed', { who });
 }
 
+export function formatDecisionGesture(entry: DecisionUndoEntry): string {
+  const who = whoText(entry.decisions.map((item) => item.identifier));
+  const first = entry.decisions[0];
+  if (first?.phase === 'undone') return first.decision === 'DECLINED' ? t('issue.undo.returnedToCandidates', { who }) : t('issue.undo.backInReview', { who });
+  if (first?.decision === 'ACCEPTED') return t('issue.undo.accepted', { who });
+  return first?.decision === 'RETURNED' ? t('issue.undo.returned', { who }) : t('issue.undo.declined', { who });
+}
+
 export function formatDeleteGesture(entry: DeleteUndoEntry): string {
   const who = whoText(entry.deletions.map((item) => item.identifier));
   const first = entry.deletions[0];
@@ -346,6 +404,8 @@ export function formatLinkGesture(entry: LinkUndoEntry): string {
 }
 
 function entrySize(entry: SessionUndoEntry): number {
+  if ('decisions' in entry) return entry.decisions.length;
+  if ('final' in entry) return 0;
   if ('comments' in entry) return entry.comments.length;
   if ('links' in entry) return entry.links.length;
   if ('deletions' in entry) return entry.deletions.length;
@@ -355,6 +415,8 @@ function entrySize(entry: SessionUndoEntry): number {
 }
 
 export function formatUndoEntry(entry: SessionUndoEntry): string {
+  if ('decisions' in entry) return formatDecisionGesture(entry);
+  if ('final' in entry) return entry.final;
   if ('comments' in entry) return formatCommentGesture(entry);
   if ('links' in entry) return formatLinkGesture(entry);
   if ('deletions' in entry) return formatDeleteGesture(entry);
@@ -371,6 +433,12 @@ export function formatStatusToast(toast: StatusUndoToast): string {
   const move = described ? formatUndoEntry(toast.entry) : '';
   const conflict = toast.conflicts.length > 0 ? t('issue.undo.conflict', { conflicts: toast.conflicts.join(', ') }) : '';
   return [toast.message, move, conflict].filter(Boolean).join(' ');
+}
+
+/** Only a state gesture is taken back by the board itself; everything else is undone on the page the person is on. */
+export function undoNeedsBoard(direction: 'undo' | 'redo'): boolean {
+  const top = snapshot[direction].at(-1);
+  return Boolean(top && 'changes' in top);
 }
 
 export function handleSessionUndoKey(event: KeyboardEvent): boolean {
@@ -398,6 +466,31 @@ export function recordCommitGesture(items: CommitUndoItem[]) {
     undo: [...snapshot.undo, entry].slice(-STATUS_UNDO_LIMIT),
     redo: [],
     toast: { entry, action: 'undo', conflicts: [] },
+  });
+  scheduleToastDismiss();
+}
+
+/** Proposals declined, or work accepted or returned, in one gesture: the next undo takes back exactly these. */
+export function recordDecisionGesture(decisions: DecisionUndoItem[]) {
+  if (decisions.length === 0) {
+    return;
+  }
+  const entry: DecisionUndoEntry = { id: entryId(), decisions };
+  emit({
+    undo: [...snapshot.undo, entry].slice(-STATUS_UNDO_LIMIT),
+    redo: [],
+    toast: { entry, action: 'undo', conflicts: [] },
+  });
+  scheduleToastDismiss();
+}
+
+/** A decision that stands: the message says so, and so does the next undo. */
+export function recordFinalDecision(what: string) {
+  const entry: FinalUndoEntry = { id: entryId(), final: t('issue.undo.final', { what }) };
+  emit({
+    undo: [...snapshot.undo, entry].slice(-STATUS_UNDO_LIMIT),
+    redo: [],
+    toast: { entry, action: 'none', conflicts: [], message: entry.final },
   });
   scheduleToastDismiss();
 }
@@ -540,6 +633,14 @@ async function perform(direction: 'undo' | 'redo') {
   const poppedRedo = direction === 'redo' ? source.slice(0, -1) : snapshot.redo;
   emit({ undo: poppedUndo, redo: poppedRedo, toast: snapshot.toast });
 
+  if ('final' in entry) {
+    showToast({ entry, action: 'none', conflicts: [], message: entry.final }, { undo: poppedUndo, redo: poppedRedo });
+    return;
+  }
+  if ('decisions' in entry) {
+    await performDecisions(entry, direction, poppedUndo, poppedRedo);
+    return;
+  }
   if ('items' in entry) {
     await performCommit(entry, direction, poppedUndo, poppedRedo);
     return;
@@ -644,6 +745,56 @@ async function performFields(
       entry: reversed.fields.length > 0 ? reversed : { id: entry.id, fields: [] },
       action: reversed.fields.length > 0 ? (direction === 'undo' ? 'redo' : 'undo') : 'none',
       conflicts: result.conflicts,
+    },
+    { undo, redo },
+  );
+}
+
+async function performDecisions(
+  entry: DecisionUndoEntry,
+  direction: 'undo' | 'redo',
+  poppedUndo: SessionUndoEntry[],
+  poppedRedo: SessionUndoEntry[],
+) {
+  const apply = applyDecision;
+  if (!apply) {
+    emit({
+      undo: direction === 'undo' ? [...snapshot.undo, entry].slice(-STATUS_UNDO_LIMIT) : snapshot.undo,
+      redo: direction === 'redo' ? [...snapshot.redo, entry].slice(-STATUS_UNDO_LIMIT) : snapshot.redo,
+      toast: { entry: { id: 'unavailable', changes: [] }, action: 'none', conflicts: [], message: t('issue.undo.notReady') },
+    });
+    scheduleToastDismiss();
+    return;
+  }
+  const result = await apply(entry.decisions);
+  const appliedById = new Map(result.applied.map((item) => [item.issueId, item]));
+  const reversed: DecisionUndoEntry = {
+    id: entryId(),
+    decisions: entry.decisions.flatMap((item) => {
+      const next = appliedById.get(item.issueId);
+      if (!next) return [];
+      return [{ ...item, phase: item.phase === 'decided' ? 'undone' as const : 'decided' as const, revision: next.revision }];
+    }),
+  };
+  const retryable = new Set(result.retryable ?? []);
+  const retry: DecisionUndoEntry = { id: entryId(), decisions: entry.decisions.filter((item) => retryable.has(item.issueId)) };
+  const gestureArrived = snapshot.undo.length > poppedUndo.length || snapshot.redo.length !== poppedRedo.length;
+  let undo = snapshot.undo;
+  let redo = snapshot.redo;
+  if (!gestureArrived) {
+    if (direction === 'redo' && reversed.decisions.length > 0) undo = [...undo, reversed].slice(-STATUS_UNDO_LIMIT);
+    if (direction === 'undo' && reversed.decisions.length > 0) redo = [...redo, reversed].slice(-STATUS_UNDO_LIMIT);
+    if (retry.decisions.length > 0) {
+      if (direction === 'undo') undo = [...undo, retry].slice(-STATUS_UNDO_LIMIT);
+      else redo = [...redo, retry].slice(-STATUS_UNDO_LIMIT);
+    }
+  }
+  showToast(
+    {
+      entry: reversed.decisions.length > 0 ? reversed : { id: entry.id, decisions: [] },
+      action: reversed.decisions.length > 0 ? (direction === 'undo' ? 'redo' : 'undo') : 'none',
+      conflicts: result.conflicts,
+      ...(retry.decisions.length > 0 ? { message: t('issue.undo.unreachable') } : {}),
     },
     { undo, redo },
   );

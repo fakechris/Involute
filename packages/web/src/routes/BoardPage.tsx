@@ -130,8 +130,8 @@ import { BootstrapErrorNotice } from '../components/BootstrapErrorNotice';
 import { SessionEndedContext } from '../components/SessionEndedNotice';
 import type { ContractValues } from '../components/ContractSection';
 import { isAuthenticationError } from '../lib/apollo';
-import { getBoardBootstrapErrorMessage } from '../lib/load-errors';
-import { saveFailureMessage } from '../lib/rate-limit';
+import { changeErrorMessage, getBoardBootstrapErrorMessage, readOnlyTeamMessage } from '../lib/load-errors';
+import { IssueUpdateRefused, isRevisionConflict } from '../lib/refusal';
 import { useDebouncedValue } from '../lib/use-debounced-value';
 import { writeStoredShellIssues, writeStoredShellTeams } from '../lib/app-shell-state';
 import { SAVED_VIEWS_ACCOUNT_EVENT } from '../lib/saved-views-account';
@@ -151,6 +151,8 @@ import {
 import { BoardLoadMoreNotice } from '../components/BoardLoadMoreNotice';
 import { Column } from '../components/Column';
 import { InlineCreate } from '../components/InlineCreate';
+import { applyTextChange } from '../components/RichTextEditor';
+import { useDraft } from '../lib/drafts';
 import { IssueCard } from '../components/IssueCard';
 import { IssueDetailDrawer } from '../components/IssueDetailDrawer';
 import { KanbanView } from '../components/KanbanView';
@@ -164,11 +166,15 @@ import { isSlashKey } from '../lib/keys';
 import { Select } from '../components/controls';
 import { PageBody, PageHeader, PageToolbar } from '../components/layout';
 import { FilterChip, FilterMenu, FilterSearch, SavedViewControl, SortControl } from '../components/filters';
-import { BulkActionBar, InlineError, LoadingState, SegmentedControl } from '../components/status';
+import { BulkActionBar, EmptyState, InlineError, LoadingState, SegmentedControl } from '../components/status';
 import { WORK_FILTER_KEYS, WorkFilterBar, filtersToIql, hasWorkFilters, joinIql, useWorkFilters } from '../components/WorkFilterBar';
+import { toggleLabelId } from '../work/labels';
+import { writeWorkFilters, type WorkFilters } from '../work/work-filters';
 import { isWorkIdentifier } from '../work/work-reference';
+import { projectsFromSummary } from './work-filter-match';
 import { RefusalNotice, nextFor, type ShownRefusal } from '../components/RefusalNotice';
 import { boardRefreshKey, nextColumnLoad, readColumnLoads, useColumnIssues, useUnloadedByState, withColumnIssues, writeColumnLoads, type ColumnLoads } from '../board/column-loads';
+import { APPLY_BACKLOG_VIEW_EVENT, type ApplyBacklogViewDetail } from '../backlog/views';
 
 const ISSUE_PAGE_SIZE = 200;
 export const BOARD_SEARCH_DEBOUNCE_MS = 250;
@@ -230,8 +236,20 @@ function normalizeIssueRef(ref: string): string {
   return isWorkIdentifier(trimmed) ? trimmed.toUpperCase() : trimmed;
 }
 
-function isRevisionConflict(message: string): boolean {
-  return message.includes('does not match expected_revision');
+/** A viewer's cards are not picked up at all. */
+const NO_SENSORS: ReturnType<typeof useSensors> = [];
+
+/** What someone has typed in the create dialog and not saved. */
+interface CreateDraft {
+  title: string;
+  description: string;
+  kind: CreatableKind;
+  attributes: Record<string, FieldValue>;
+}
+const EMPTY_CREATE_DRAFT: CreateDraft = { title: '', description: '', kind: 'ISSUE', attributes: {} };
+
+function hasCreateText(draft: CreateDraft): boolean {
+  return Boolean(draft.title.trim() || (draft.description.trim() && draft.description !== DECISION_TEMPLATE));
 }
 
 export function BoardPage() {
@@ -307,10 +325,13 @@ export function BoardPage() {
     }
     return { eq: rawProjectKey };
   }, [rawProjectKey]);
+  // A project without a repository (INV-1918) is its identifier: the board
+  // then asks for the work under it. A repository is never written like one.
+  const underFilter = rawProjectKey && isWorkIdentifier(rawProjectKey) ? rawProjectKey : null;
 
   // Type / kind / priority / owner / text from the shared filter bar (URL
   // params, INV-1077) join the board's own query as IQL, so the server filters.
-  const workFilterState = useWorkFilters();
+  const workFilterState = useWorkFilters(() => setActiveSavedBoardViewId(''));
   const typedBoardQuery = joinIql(boardViewState.query, filtersToIql(workFilterState.filters));
   // Each key typed in the search box used to ask the server at once: typing
   // 235 first asked for "2" — a full page of 200 items — and the answer for
@@ -330,14 +351,14 @@ export function BoardPage() {
       ...(queryTeamKey ? { teamFilter: { key: { eq: queryTeamKey } } } : {}),
       ...(looksLikeIql(effectiveBoardQuery) ? { query: effectiveBoardQuery } : {}),
       filter: {
-        ...buildCommittedIssueFilter(queryTeamKey, repositoryFilter),
+        ...buildCommittedIssueFilter(queryTeamKey, repositoryFilter, underFilter),
         ...(effectiveBoardQuery && !looksLikeIql(effectiveBoardQuery) ? { text: effectiveBoardQuery } : {}),
         ...(boardViewState.stateIds.length ? { stateIds: boardViewState.stateIds } : {}),
         ...(boardViewState.assigneeIds.length ? { assigneeIds: boardViewState.assigneeIds } : {}),
         ...(boardViewState.labelIds.length ? { labelIds: boardViewState.labelIds } : {}),
       },
     }),
-    [queryTeamKey, repositoryFilter, effectiveBoardQuery, boardViewState.stateIds, boardViewState.assigneeIds, boardViewState.labelIds],
+    [queryTeamKey, repositoryFilter, underFilter, effectiveBoardQuery, boardViewState.stateIds, boardViewState.assigneeIds, boardViewState.labelIds],
   );
   const location = useLocation();
   const isBacklogView = location.pathname === '/backlog';
@@ -366,6 +387,7 @@ export function BoardPage() {
     : undefined;
   const queryData = retainedBoardData ?? data ?? previousData;
   const inFlightUpdatesRef = useRef<Set<string>>(new Set());
+  const dragSourceGroupRef = useRef<string | null>(null);
   const lastHandledDropRef = useRef<{ issueId: string; targetStateId: string; timestamp: number } | null>(null);
   // IQL can depend on graph joins and viewer identity unavailable locally.
   // Re-check membership on the server after mutations instead of admitting
@@ -436,12 +458,33 @@ export function BoardPage() {
   const [selectedIssueId, setSelectedIssueId] = useState<string | null>(null);
   const [focusedIssueId, setFocusedIssueId] = useState<string | null>(null);
   const [selectedIssueIds, setSelectedIssueIds] = useState<string[]>([]);
+  // Where the pointer is: keys act on the card under it, and on the focused card
+  // only when the pointer is elsewhere or the arrows moved the focus since. The
+  // card is looked up when a key is pressed, since scrolling brings another one
+  // under a pointer that stands still.
+  const pointerRef = useRef<{ x: number; y: number; target: EventTarget | null } | null>(null);
+  useEffect(() => {
+    let last: { x: number; y: number } | null = null;
+    const onMove = (event: PointerEvent) => {
+      // Scrolling sends moves with the pointer standing still; those choose nothing.
+      if (last && last.x === event.screenX && last.y === event.screenY) return;
+      last = { x: event.screenX, y: event.screenY };
+      pointerRef.current = { x: event.clientX, y: event.clientY, target: event.target };
+    };
+    const onLeave = () => { pointerRef.current = null; };
+    window.addEventListener('pointermove', onMove, { passive: true });
+    document.documentElement.addEventListener('pointerleave', onLeave);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      document.documentElement.removeEventListener('pointerleave', onLeave);
+    };
+  }, []);
   const pickerTargetsRef = useRef<string[]>([]);
   pickerTargetsRef.current = selectedIssueIds.length > 0 ? selectedIssueIds : focusedIssueId ? [focusedIssueId] : [];
   useEffect(() => {
     const onPicker = (event: Event) => {
       const kind = (event as CustomEvent<{ kind: 'state' | 'priority' | 'assignee' | 'label' }>).detail?.kind;
-      if (kind && pickerTargetsRef.current.length > 0) setPicker({ kind, targetIds: pickerTargetsRef.current });
+      if (kind && pickerTargetsRef.current.length > 0 && !refuseReadOnlyRef.current()) setPicker({ kind, targetIds: pickerTargetsRef.current });
     };
     window.addEventListener(BOARD_PICKER_EVENT, onPicker);
     return () => window.removeEventListener(BOARD_PICKER_EVENT, onPicker);
@@ -459,13 +502,16 @@ export function BoardPage() {
   const [isReportBugOpen, setIsReportBugOpen] = useState(false);
   const [isReportIncidentOpen, setIsReportIncidentOpen] = useState(false);
   const [reportBugPrefill, setReportBugPrefill] = useState({ description: '', title: '' });
-  const [createTitle, setCreateTitle] = useState('');
-  const [createAttributes, setCreateAttributes] = useState<Record<string, FieldValue>>({});
-  const [createDescription, setCreateDescription] = useState('');
+  // What the create dialog holds. It outlives the dialog, so closing it by
+  // accident, or a refused save, does not lose what was typed.
+  const [createDraft, setCreateDraft] = useDraft<CreateDraft>('create', EMPTY_CREATE_DRAFT);
+  const { title: createTitle, description: createDescription, kind: createKind, attributes: createAttributes } = createDraft;
+  const editCreateDraft = (patch: Partial<CreateDraft>) => setCreateDraft((current) => ({ ...current, ...patch }));
+  /** The dialog opened with text left from last time, and says so. */
+  const [createRestored, setCreateRestored] = useState(false);
   const [createPlacement, setCreatePlacement] = useState<CreatePlacement | null>(null);
   const [placementSource, setPlacementSource] = useState<PlacementSource | null>(null);
   const [createMore, setCreateMore] = useState(false);
-  const [createKind, setCreateKind] = useState<CreatableKind>('ISSUE');
   const [createError, setCreateError] = useState<string | null>(null);
   const onPlacementChange = useCallback((placement: CreatePlacement | null) => {
     setCreatePlacement(placement);
@@ -568,6 +614,25 @@ export function BoardPage() {
     setActiveSavedBoardViewId('');
     replaceQueryParam(query);
   }, [replaceQueryParam]);
+
+  /** Puts a saved view's project, filters and query in the address in one update: two would overwrite each other. */
+  const applyViewScope = useCallback((scope: { workFilters: WorkFilters; projectKey?: string | null | undefined; query?: string }) => {
+    setResolvedMapping(null);
+    const { projectKey, query } = scope;
+    if (projectKey !== undefined) setBoardViewState((current) => ({ ...current, projectKey }));
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        writeWorkFilters(next, scope.workFilters);
+        if (projectKey) next.set('project', projectKey);
+        else if (projectKey === null) next.delete('project');
+        if (query?.trim()) next.set('query', query);
+        else if (query !== undefined) next.delete('query');
+        return next;
+      },
+      { replace: true },
+    );
+  }, [setSearchParams]);
 
   const clearAllFiltersRef = useRef<() => void>(() => undefined);
   const [collapsedColumns, setCollapsedColumns] = useState<Record<string, boolean>>(() => {
@@ -720,15 +785,23 @@ export function BoardPage() {
 
       setBoardViewState(detail.state);
       setActiveSavedBoardViewId(detail.viewId ?? '');
-      replaceQueryParam(detail.state.query);
+      applyViewScope({ workFilters: detail.state.workFilters, projectKey: detail.state.projectKey ?? null, query: detail.state.query });
+    }
+
+    // A backlog view opened from here: its project takes the place of this one's.
+    function handleApplyBacklogView(event: Event) {
+      const projectKey = (event as CustomEvent<ApplyBacklogViewDetail>).detail?.state.projectKey;
+      if (projectKey !== undefined) setBoardViewState((current) => ({ ...current, projectKey }));
     }
 
     window.addEventListener(APPLY_BOARD_VIEW_EVENT, handleApplyBoardView as EventListener);
+    window.addEventListener(APPLY_BACKLOG_VIEW_EVENT, handleApplyBacklogView);
 
     return () => {
+      window.removeEventListener(APPLY_BACKLOG_VIEW_EVENT, handleApplyBacklogView);
       window.removeEventListener(APPLY_BOARD_VIEW_EVENT, handleApplyBoardView as EventListener);
     };
-  }, [replaceQueryParam]);
+  }, [applyViewScope]);
 
   useEffect(() => {
     writeStoredBoardViewState(activeTeamKey, boardViewState);
@@ -741,6 +814,15 @@ export function BoardPage() {
     null;
   // Creating work is a write on the team; the server decides who may (INV-836).
   const canWriteTeam = selectedTeam?.viewerCanWrite ?? false;
+  const readOnlyTeam = selectedTeam?.viewerCanWrite === false;
+  const noTeamYet = Boolean(queryData) && teams.length === 0;
+  /** Says why this team's work cannot be changed here; true when it cannot. */
+  function refuseReadOnly(): boolean {
+    if (readOnlyTeam) setMutationError(readOnlyTeamMessage());
+    return readOnlyTeam;
+  }
+  const refuseReadOnlyRef = useRef(refuseReadOnly);
+  refuseReadOnlyRef.current = refuseReadOnly;
   const isTeamSwitching = Boolean(pendingTeamKey && pendingTeamKey !== activeTeamKey);
   const projectSummary = queryData?.projectSummary;
   const placeableProjects = useMemo(() => placementProjects(projectSummary), [projectSummary]);
@@ -754,11 +836,16 @@ export function BoardPage() {
       projects: placeableProjects,
     });
   const openCreateDialog = (context: CreatePlacement | null = null, title = '') => {
+    // Say why nothing opens instead of ignoring the key.
+    if (noTeamYet) {
+      setMutationError(t('board.page.noTeam'));
+      return;
+    }
+    if (refuseReadOnly()) return;
     const initial = initialPlacement(context);
-    setCreateAttributes({});
-    setCreateTitle(title);
-    setCreateDescription('');
-    setCreateKind('ISSUE');
+    const kept = !title && hasCreateText(createDraft);
+    if (!kept) setCreateDraft({ ...EMPTY_CREATE_DRAFT, title });
+    setCreateRestored(kept);
     setCreatePlacement(initial?.placement ?? null);
     setPlacementSource(initial?.source ?? null);
     setCreateError(null);
@@ -809,16 +896,8 @@ export function BoardPage() {
   }, [activeTeamKey, allIssues, selectedTeam?.key]);
 
   const availableProjects = useMemo(() => {
-    if (queryData?.projectSummary?.projects && queryData.projectSummary.projects.length > 0) {
-      return queryData.projectSummary.projects.map((p) => ({
-        id: p.identifier ?? p.repository,
-        identifier: p.identifier ?? p.repository,
-        name: p.repository,
-        title: p.name || p.repository,
-        key: p.repository,
-        issueCount: p.totalCount,
-      }));
-    }
+    const named = projectsFromSummary(queryData?.projectSummary);
+    if (named.length > 0) return named;
 
     const map = new Map<string, { id: string; identifier: string; name: string; title?: string; key: string; issueCount: number }>();
 
@@ -893,7 +972,7 @@ export function BoardPage() {
     }
 
     return projects.sort((a, b) => a.name.localeCompare(b.name));
-  }, [queryData?.projectSummary?.projects, visibleIssues]);
+  }, [queryData?.projectSummary, visibleIssues]);
 
   useEffect(() => {
     if (!projectInput) {
@@ -1149,7 +1228,11 @@ export function BoardPage() {
         setCreatedIssues((current) => current.filter((issue) => !deletedIds.includes(issue.id)));
         setSelectedIssueIds((current) => current.filter((id) => !deletedIds.includes(id)));
       }
-      if (!detail.issues.length) return;
+      if (!detail.issues.length) {
+        // A decision taken back (a commit, a decline) changes which work the board holds.
+        if (!deletedIds.length) void refetchRef.current?.();
+        return;
+      }
       // A restored issue is no longer deleted on this board; a server-filtered
       // board only admits ids the query returned, so ask again.
       setDeletedIssueIds((current) => current.filter((id) => !detail.issues.some((issue) => issue.id === id)));
@@ -1613,6 +1696,7 @@ export function BoardPage() {
   }
 
   async function applyBulkStateChange(targetStateId = bulkTargetStateId, moving?: IssueSummary[], confirmed?: Record<string, CloseReason>): Promise<string[] | undefined> {
+    if (refuseReadOnly()) return undefined;
     if (!targetStateId) {
       return;
     }
@@ -2222,7 +2306,7 @@ export function BoardPage() {
     // Drags record their own status entry; everything else is one field entry (INV-839).
     record = true,
   ): Promise<IssueSummary | null> {
-    if (inFlightUpdatesRef.current.has(issue.id)) {
+    if (inFlightUpdatesRef.current.has(issue.id) || refuseReadOnly()) {
       return null;
     }
     inFlightUpdatesRef.current.add(issue.id);
@@ -2235,8 +2319,6 @@ export function BoardPage() {
     setIssueOverrides((currentOverrides) =>
       replaceIssueOverride(currentOverrides, issue.id, optimisticIssue),
     );
-    // Why the server refused, when it said so.
-    let refusal: string | null = null;
 
     try {
       const result = await runIssueUpdate({
@@ -2247,10 +2329,10 @@ export function BoardPage() {
       });
 
       if (!result.data?.issueUpdate.success || !result.data.issueUpdate.issue) {
-        refusal = result.data?.issueUpdate.message ?? null;
+        const refusal = result.data?.issueUpdate.message ?? null;
         const next = result.data?.issueUpdate.next ?? null;
         setShownRefusal(refusal && next ? { message: refusal, next } : null);
-        throw new Error(refusal ?? t('common.mutation.failed'));
+        throw new IssueUpdateRefused(refusal, next);
       }
 
       const returnedIssue = result.data.issueUpdate.issue;
@@ -2271,12 +2353,19 @@ export function BoardPage() {
         const change = fieldChange(issue, input, returnedIssue.revision, fieldNames);
         if (change) recordFieldGesture([change]);
       }
+      if ('parentId' in input) {
+        // The work under it moved along, on the server: read it again, then let go of
+        // the older copies this session holds of it.
+        void Promise.resolve(refetch()).then(() => setIssueOverrides((current) =>
+          Object.fromEntries(Object.entries(current).filter(([id]) => id === issue.id || inFlightUpdatesRef.current.has(id))),
+        )).catch(() => undefined);
+      }
       return merged;
     } catch (mutationIssue) {
       setIssueOverrides((currentOverrides) =>
         replaceIssueOverride(currentOverrides, issue.id, previousOverride ?? null),
       );
-      setMutationError(refusal ?? saveFailureMessage(mutationIssue, t('board.page.saveChangesFailed')));
+      setMutationError(changeErrorMessage(mutationIssue, t('board.page.saveChangesFailed')));
       void refetch();
       throw mutationIssue;
     } finally {
@@ -2330,10 +2419,12 @@ export function BoardPage() {
       return;
     }
 
-    await persistIssueUpdate(issue, { title }, (current) => ({
+    const saved = await persistIssueUpdate(issue, { title }, (current) => ({
       ...current,
       title,
     }));
+    // Another save of this issue was still on its way, so this one was not sent.
+    if (!saved) throw new IssueUpdateRefused(null);
   }
 
   async function persistDescriptionChange(issue: IssueSummary, description: string) {
@@ -2341,10 +2432,11 @@ export function BoardPage() {
       return;
     }
 
-    await persistIssueUpdate(issue, { description }, (current) => ({
+    const saved = await persistIssueUpdate(issue, { description }, (current) => ({
       ...current,
       description,
     }));
+    if (!saved) throw new IssueUpdateRefused(null);
   }
 
   async function persistContractChange(issue: IssueSummary, changes: ContractValues) {
@@ -2424,7 +2516,7 @@ export function BoardPage() {
       });
 
       if (!result.data?.commentCreate.success || !result.data.commentCreate.comment) {
-        throw new Error(t('common.mutation.commentFailed'));
+        throw new IssueUpdateRefused(result.data?.commentCreate.message ?? null);
       }
 
       setIssueOverrides((currentOverrides) => {
@@ -2444,7 +2536,7 @@ export function BoardPage() {
       setIssueOverrides((currentOverrides) =>
         replaceIssueOverride(currentOverrides, issue.id, previousOverride ?? null),
       );
-      setMutationError(saveFailureMessage(mutationIssue, t('board.page.saveChangesFailed')));
+      setMutationError(changeErrorMessage(mutationIssue, t('issue.page.commentFailed')));
       throw mutationIssue;
     } finally {
       setIsSavingState(false);
@@ -2463,7 +2555,7 @@ export function BoardPage() {
       });
 
       if (!result.data?.issueDelete.success || !result.data.issueDelete.issueId) {
-        throw new Error(t('common.mutation.issueDeleteFailed'));
+        throw new IssueUpdateRefused(result.data?.issueDelete.message ?? null);
       }
 
       setDeletedIssueIds((currentIssueIds) =>
@@ -2476,9 +2568,9 @@ export function BoardPage() {
       setDragPreviewStateId(null);
       setDragOriginStateId(null);
       recordDeleteGesture([{ issueId: issue.id, identifier: issue.identifier, phase: 'deleted' }]);
-    } catch {
-      setMutationError(t('board.page.deleteFailed'));
-      throw new Error(t('board.page.deleteFailed'));
+    } catch (failure) {
+      setMutationError(changeErrorMessage(failure, t('board.page.deleteFailed')));
+      throw failure;
     } finally {
       setIsSavingState(false);
     }
@@ -2496,7 +2588,7 @@ export function BoardPage() {
       });
 
       if (!result.data?.commentDelete.success || !result.data.commentDelete.commentId) {
-        throw new Error(t('common.mutation.commentDeleteFailed'));
+        throw new IssueUpdateRefused(result.data?.commentDelete.message ?? null);
       }
 
       setIssueOverrides((currentOverrides) => {
@@ -2513,9 +2605,9 @@ export function BoardPage() {
       if (deleted) {
         recordCommentGesture([{ commentId, issueId: issue.id, issueIdentifier: issue.identifier, body: deleted.body, parentCommentId: null, phase: 'deleted' }]);
       }
-    } catch {
-      setMutationError(t('board.page.deleteCommentFailed'));
-      throw new Error(t('board.page.deleteCommentFailed'));
+    } catch (failure) {
+      setMutationError(changeErrorMessage(failure, t('board.page.deleteCommentFailed')));
+      throw failure;
     } finally {
       setIsSavingState(false);
     }
@@ -2564,9 +2656,8 @@ export function BoardPage() {
       ]);
       setFocusedIssueId(result.data.issueCreate.issue.id);
       recordDeleteGesture([{ issueId: result.data.issueCreate.issue.id, identifier: result.data.issueCreate.issue.identifier, phase: 'restored', origin: 'created' }]);
-      setCreateTitle('');
-      setCreateAttributes({});
-      setCreateDescription(createKind === 'DECISION' ? DECISION_TEMPLATE : '');
+      setCreateDraft({ ...EMPTY_CREATE_DRAFT, kind: createKind, description: createKind === 'DECISION' ? DECISION_TEMPLATE : '' });
+      setCreateRestored(false);
       if (createMore) {
         // Keep the placement for the next one, as Linear's "Create more" does.
         setPlacementSource(null);
@@ -2574,30 +2665,35 @@ export function BoardPage() {
         setSelectedIssueId(result.data.issueCreate.issue.id);
         setIsCreateOpen(false);
       }
-    } catch {
-      setCreateError(t('board.page.createFailed'));
+    } catch (failure) {
+      setCreateError(changeErrorMessage(failure, t('board.page.createFailed')));
     } finally {
       setIsSavingState(false);
     }
   }
 
-  async function handleInlineCreate(title: string, groupMeta?: BoardIssueGroup['meta']) {
-    if (!selectedTeam || !title.trim()) {
-      return;
+  async function handleInlineCreate(title: string, groupMeta?: BoardIssueGroup['meta']): Promise<boolean> {
+    if (!selectedTeam || !title.trim() || refuseReadOnly()) {
+      return false;
     }
     // Inline create has no picker to catch a remembered milestone that has
     // since finished, so it goes in at project level ("No milestone").
     // A list grouped by project creates in that group's project, as in Linear.
-    const groupProject = groupMeta?.repository ? noMilestonePlacement(placeableProjects, groupMeta.repository) : null;
+    const groupProject = groupMeta?.repository || groupMeta?.project ? noMilestonePlacement(placeableProjects, (groupMeta.repository ?? groupMeta.project)!) : null;
     const resolved = initialPlacement(groupProject);
     const placement =
       resolved?.source === 'last'
         ? projectPlacement(findPlacementProject(placeableProjects, resolved.placement))
         : (resolved?.placement ?? null);
     if (!placement) {
-      // Nowhere to put it yet: finish in the dialog, which asks for a project.
+      // Nowhere to put it yet: finish in the dialog, which asks for a project. One
+      // being written there stays, and this title stays where it was typed.
+      if (hasCreateText(createDraft)) {
+        openCreateDialog();
+        return false;
+      }
       openCreateDialog(null, title.trim());
-      return;
+      return true;
     }
 
     setMutationError(null);
@@ -2618,7 +2714,7 @@ export function BoardPage() {
 
       if (!result.data?.issueCreate.success || !result.data.issueCreate.issue) {
         setMutationError(result.data?.issueCreate.message ?? t('board.page.createFailed'));
-        return;
+        return false;
       }
 
       const newIssue = result.data.issueCreate.issue;
@@ -2632,8 +2728,10 @@ export function BoardPage() {
       ]);
       setFocusedIssueId(newIssue.id);
       recordDeleteGesture([{ issueId: newIssue.id, identifier: newIssue.identifier, phase: 'restored', origin: 'created' }]);
-    } catch {
-      setMutationError(t('board.page.createFailed'));
+      return true;
+    } catch (failure) {
+      setMutationError(changeErrorMessage(failure, t('board.page.createFailed')));
+      return false;
     } finally {
       setIsSavingState(false);
     }
@@ -2669,10 +2767,12 @@ export function BoardPage() {
 
     const issue = visibleIssues.find((item) => item.id === issueId);
 
-    // Dropped on a priority group (INV-791): the drop sets the priority.
-    const overPriority = (event.over?.data.current as { priority?: unknown } | undefined)?.priority;
-    if (issue && typeof overPriority === 'number') {
-      if (overPriority !== issue.priority) await persistStructureChange(issue, { priority: overPriority }).catch(() => undefined);
+    // Grouped by anything but state, the columns are not states: the drop sets the
+    // grouped field, and never the state of the card it landed on.
+    if (boardViewState.groupBy !== 'status') {
+      const groupId = (event.over?.data.current as { groupId?: unknown } | undefined)?.groupId;
+      const group = issueGroups.find((candidate) => candidate.id === groupId);
+      if (group) await applyGroupDrop(issueId, group);
       return;
     }
 
@@ -2756,9 +2856,16 @@ export function BoardPage() {
       }
       if (isElementTarget && target.closest('button, a[href], input, select, textarea, summary, [role="button"], [role="link"], [role="checkbox"], [role="radio"], [role="switch"]') && (event.key === ' ' || event.key === 'Enter')) return;
 
+      const pointer = pointerRef.current;
+      const under = pointer ? document.elementFromPoint?.(pointer.x, pointer.y) ?? pointer.target : null;
+      const hovered = under instanceof Element ? under.closest<HTMLElement>('[data-issue-id]')?.dataset.issueId : undefined;
+      const currentIssueId = hovered && boardVisibleIssues.some((issue) => issue.id === hovered) ? hovered : focusedIssueId;
+      // The highlight follows, so the person sees which card the key is about.
+      if (currentIssueId !== focusedIssueId && !['Meta', 'Control', 'Shift', 'Alt'].includes(event.key)) setFocusedIssueId(currentIssueId);
+
       // Copy the focused issue's identifier (⌘.) or link (⌘⇧, or ⌘⇧C) (INV-1087).
-      if ((event.metaKey || event.ctrlKey) && focusedIssueId) {
-        const focused = boardVisibleIssues.find((issue) => issue.id === focusedIssueId);
+      if ((event.metaKey || event.ctrlKey) && currentIssueId) {
+        const focused = boardVisibleIssues.find((issue) => issue.id === currentIssueId);
         if (focused && event.key === '.' && !event.shiftKey) {
           event.preventDefault();
           void navigator.clipboard?.writeText(focused.identifier);
@@ -2776,22 +2883,24 @@ export function BoardPage() {
       }
 
       const fieldKeys: Record<string, 'state' | 'priority' | 'assignee' | 'label'> = { s: 'state', p: 'priority', a: 'assignee', l: 'label' };
-      const targetIds = selectedIssueIds.length > 0 ? selectedIssueIds : focusedIssueId ? [focusedIssueId] : [];
+      const targetIds = selectedIssueIds.length > 0 ? selectedIssueIds : currentIssueId ? [currentIssueId] : [];
       if (!event.shiftKey && fieldKeys[event.key] && targetIds.length > 0) {
         event.preventDefault();
+        if (refuseReadOnlyRef.current()) return;
         setPeekIssueId(null);
         setPicker({ kind: fieldKeys[event.key]!, targetIds });
         return;
       }
       if (!event.shiftKey && event.key === 'i' && targetIds.length > 0 && viewerId) {
         event.preventDefault();
+        if (refuseReadOnlyRef.current()) return;
         void applyFieldToIssues(targetIds, (issue) => (issue.assignee?.id === viewerId ? null : { assigneeId: viewerId }), (issue) => ({ ...issue, assignee: users.find((user) => user.id === viewerId) ?? issue.assignee }));
         return;
       }
-      if (event.key === ' ' && focusedIssueId) {
+      if (event.key === ' ' && currentIssueId) {
         event.preventDefault();
         setPeekAsideNote(null);
-        setPeekIssueId((current) => (current ? null : focusedIssueId));
+        setPeekIssueId((current) => (current ? null : currentIssueId));
         return;
       }
       if (event.key === 'Escape' && peekIssueId) {
@@ -2800,13 +2909,14 @@ export function BoardPage() {
         return;
       }
 
-      const currentIndex = boardVisibleIssues.findIndex((issue) => issue.id === focusedIssueId);
+      const currentIndex = boardVisibleIssues.findIndex((issue) => issue.id === currentIssueId);
       const safeIndex = currentIndex >= 0 ? currentIndex : 0;
 
       if (event.key === 'j' || event.key === 'ArrowDown') {
         event.preventDefault();
+        pointerRef.current = null;
         const nextIssue = boardVisibleIssues[Math.min(boardVisibleIssues.length - 1, safeIndex + 1)];
-        setFocusedIssueId(nextIssue?.id ?? focusedIssueId);
+        setFocusedIssueId(nextIssue?.id ?? currentIssueId);
         if (peekIssueId && nextIssue) {
           setPeekAsideNote(null);
           setPeekIssueId(nextIssue.id);
@@ -2816,8 +2926,9 @@ export function BoardPage() {
 
       if (event.key === 'k' || event.key === 'ArrowUp') {
         event.preventDefault();
+        pointerRef.current = null;
         const nextIssue = boardVisibleIssues[Math.max(0, safeIndex - 1)];
-        setFocusedIssueId(nextIssue?.id ?? focusedIssueId);
+        setFocusedIssueId(nextIssue?.id ?? currentIssueId);
         if (peekIssueId && nextIssue) {
           setPeekAsideNote(null);
           setPeekIssueId(nextIssue.id);
@@ -2825,9 +2936,9 @@ export function BoardPage() {
         return;
       }
 
-      if (event.key === 'x' && focusedIssueId) {
+      if (event.key === 'x' && currentIssueId) {
         event.preventDefault();
-        const focusedIssue = boardVisibleIssues.find((issue) => issue.id === focusedIssueId);
+        const focusedIssue = boardVisibleIssues.find((issue) => issue.id === currentIssueId);
 
         if (focusedIssue) {
           toggleIssueSelection(focusedIssue);
@@ -2841,9 +2952,9 @@ export function BoardPage() {
         return;
       }
 
-      if ((event.key === 'Enter' || event.key === 'o') && focusedIssueId) {
+      if ((event.key === 'Enter' || event.key === 'o') && currentIssueId) {
         event.preventDefault();
-        const focusedIssue = boardVisibleIssues.find((issue) => issue.id === focusedIssueId);
+        const focusedIssue = boardVisibleIssues.find((issue) => issue.id === currentIssueId);
 
         if (focusedIssue) {
           openIssue(focusedIssue);
@@ -2863,6 +2974,86 @@ export function BoardPage() {
       window.removeEventListener('keydown', handleBoardKeyboardShortcuts);
     };
   }, [boardVisibleIssues, focusedIssueId, isBacklogView, isCreateOpen, selectedIssueId, picker, selectedIssueIds, viewerId, peekIssueId, users]);
+
+  /** A card dropped on a group: it, and what is selected with it, takes that group's value of the grouped field. */
+  async function applyGroupDrop(issueId: string, group: BoardIssueGroup) {
+    const now = Date.now();
+    const last = lastHandledDropRef.current;
+    if (last && last.issueId === issueId && now - last.timestamp < 1000) return;
+    lastHandledDropRef.current = { issueId, targetStateId: group.id, timestamp: now };
+    const sourceId = dragSourceGroupRef.current;
+    if (sourceId === group.id || refuseReadOnly()) return;
+
+    const ids = draggedIssuesRef.current.length > 1 ? draggedIssuesRef.current.map((issue) => issue.id) : [issueId];
+    const meta = group.meta ?? {};
+    if (meta.priority !== undefined) {
+      const priority = meta.priority;
+      await applyFieldToIssues(ids, (issue) => (issue.priority === priority ? null : { priority }), (issue) => ({ ...issue, priority }));
+      return;
+    }
+    if (meta.assigneeId !== undefined) {
+      const assigneeId = meta.assigneeId;
+      const assignee = users.find((user) => user.id === assigneeId) ?? null;
+      await applyFieldToIssues(ids, (issue) => ((issue.assignee?.id ?? null) === assigneeId ? null : { assigneeId }), (issue) => ({ ...issue, assignee }));
+      return;
+    }
+    if (meta.attribute) {
+      const { key, value } = meta.attribute;
+      await applyFieldToIssues(
+        ids,
+        (issue) => ((issue.attributes?.[key] ?? null) === value ? null : { attributes: { [key]: value } }),
+        (issue) => {
+          const attributes = { ...(issue.attributes ?? {}) };
+          if (value === null) delete attributes[key];
+          else attributes[key] = value;
+          return { ...issue, attributes };
+        },
+      );
+      return;
+    }
+    if (boardViewState.groupBy === 'label') {
+      // Out of the label it was dragged from, into the one it was dropped on; "No label" takes them all off.
+      const from = issueGroups.find((candidate) => candidate.id === sourceId)?.meta?.labelId;
+      const labelsAfter = (issue: IssueSummary) => {
+        if (!meta.labelId) return [];
+        const kept = issue.labels.nodes.map((label) => label.id).filter((id) => id !== from);
+        return kept.includes(meta.labelId) ? kept : toggleLabelId(kept, meta.labelId, true, labels);
+      };
+      await applyFieldToIssues(
+        ids,
+        (issue) => {
+          const labelIds = labelsAfter(issue);
+          const before = issue.labels.nodes.map((label) => label.id);
+          return labelIds.length === before.length && labelIds.every((id) => before.includes(id)) ? null : { labelIds };
+        },
+        (issue) => ({ ...issue, labels: { nodes: labelsAfter(issue).flatMap((id) => [...labels, ...issue.labels.nodes].find((label) => label.id === id) ?? []) } }),
+      );
+      return;
+    }
+    if (boardViewState.groupBy === 'project') {
+      const projectKey = meta.repository ?? meta.project;
+      const placement = projectKey ? noMilestonePlacement(placeableProjects, projectKey) : null;
+      if (!placement) {
+        setMutationError(t(projectKey ? 'board.page.dropUnknownProject' : 'board.page.dropNoProject'));
+        return;
+      }
+      const repository = placement.repository || null;
+      // Work already there keeps its place in a milestone or epic, and work under
+      // something else that is moving goes along with it.
+      const there = new Set(group.issues.map((issue) => issue.id));
+      const moving = new Set(ids);
+      const parentOf = new Map(visibleIssues.map((issue) => [issue.id, issue.parent?.id ?? null]));
+      const movesAlong = (id: string) => {
+        for (let parent = parentOf.get(id); parent; parent = parentOf.get(parent)) if (moving.has(parent)) return true;
+        return false;
+      };
+      await applyFieldToIssues(
+        ids.filter((id) => !there.has(id) && !movesAlong(id)),
+        (issue) => ({ parentId: placement.parentId, ...(repository !== (issue.repository || null) ? { repository, cascadeRepository: true } : {}) }),
+        (issue) => issue,
+      );
+    }
+  }
 
   async function handleNativeDropIssue(payload: Html5BoardDragPayload, targetStateId: string) {
     const issue = visibleIssues.find((item) => item.id === payload.issueId);
@@ -2887,6 +3078,7 @@ export function BoardPage() {
       return;
     }
     lastHandledDropRef.current = { issueId: payload.issueId, targetStateId, timestamp: now };
+    if (refuseReadOnly()) return;
 
     if (!issue || !targetState || payload.stateId === targetStateId) {
       return;
@@ -2931,7 +3123,7 @@ export function BoardPage() {
   }
 
   function handleDragOver(event: DragOverEvent) {
-    setDragPreviewStateId(getDropTargetStateId(event));
+    setDragPreviewStateId(boardViewState.groupBy === 'status' ? getDropTargetStateId(event) : null);
   }
 
   const peekIssue = peekIssueId ? boardVisibleIssues.find((issue) => issue.id === peekIssueId) ?? null : null;
@@ -3146,8 +3338,8 @@ export function BoardPage() {
       ) : null}
       {neighbourhoodId ? <NeighbourhoodTruncationHint identifier={neighbourhoodId} /> : null}
       {boardViewState.projectKey ? (
-        <FilterChip removeLabel={t('board.page.removeProject', { value: boardViewState.projectKey })} onRemove={() => handleSelectProject(null)}>
-          {t('board.summary.project', { value: boardViewState.projectKey })}
+        <FilterChip removeLabel={t('board.page.removeProject', { value: activeProject?.name ?? boardViewState.projectKey })} onRemove={() => handleSelectProject(null)}>
+          {t('board.summary.project', { value: activeProject?.name ?? boardViewState.projectKey })}
         </FilterChip>
       ) : null}
       {boardViewState.stateIds.map((stateId) => {
@@ -3251,7 +3443,7 @@ export function BoardPage() {
             onSave={() => {
               const name = window.prompt(t('board.page.viewNamePrompt'));
               if (!name) return;
-              const nextView: SavedBoardView = { id: crypto.randomUUID(), name, state: { ...boardViewState } };
+              const nextView: SavedBoardView = { id: crypto.randomUUID(), name, state: { ...boardViewState, projectKey: rawProjectKey, workFilters: workFilterState.filters } };
               const nextViews = [...savedBoardViews, nextView];
               setSavedBoardViews(nextViews);
               writeSavedBoardViews(activeTeamKey, nextViews);
@@ -3263,7 +3455,7 @@ export function BoardPage() {
               writeSavedBoardViews(activeTeamKey, nextViews);
               setActiveSavedBoardViewId('');
             }}
-            onClear={() => { resetBoardViewState(); setActiveSavedBoardViewId(''); }}
+            onClear={() => clearAllFiltersRef.current()}
           />
         </>
       ) : null}
@@ -3284,6 +3476,7 @@ export function BoardPage() {
 
   const notices = (
     <>
+      {readOnlyTeam ? <p className="page-note page-note--wrap page-note--panel" role="note">{readOnlyTeamMessage()}</p> : null}
       {error && retainedBoardData && !authenticationError && !iqlError ? (
         <InlineError>
           {t('board.page.staleData')}{' '}
@@ -3321,14 +3514,14 @@ export function BoardPage() {
 
   const bulkActionBar = (
     <BulkActionBar count={selectedIssueIds.length} onSelectAll={selectAllVisibleIssues} onClear={() => setSelectedIssueIds([])}>
-      <Select size="sm" aria-label={t('board.bulk.moveLabel')} value={bulkTargetStateId} onChange={(event) => setBulkTargetStateId(event.target.value)}>
+      <Select size="sm" disabled={readOnlyTeam} aria-label={t('board.bulk.moveLabel')} value={bulkTargetStateId} onChange={(event) => setBulkTargetStateId(event.target.value)}>
         <option value="">{t('board.bulk.moveTo')}</option>
         {teamStates.map((state) => (<option key={state.id} value={state.id}>{stateLabel(state)}</option>))}
       </Select>
       {bulkTargetStateId ? (
         <Btn variant="accent" disabled={isSavingState} onClick={() => void applyBulkStateChange()}>{t('board.bulk.applyToSelected')}</Btn>
       ) : null}
-      <Select size="sm" aria-label={t('board.bulk.assignLabel')} value={bulkAssigneeId} onChange={(event) => setBulkAssigneeId(event.target.value)}>
+      <Select size="sm" disabled={readOnlyTeam} aria-label={t('board.bulk.assignLabel')} value={bulkAssigneeId} onChange={(event) => setBulkAssigneeId(event.target.value)}>
         <option value="">{t('board.bulk.assignTo')}</option>
         <option value="unassigned">{t('assignee.unassigned')}</option>
         {users.map((user) => (<option key={user.id} value={user.id}>{user.name ?? user.email ?? user.id}</option>))}
@@ -3336,14 +3529,14 @@ export function BoardPage() {
       {bulkAssigneeId ? (
         <Btn variant="subtle" disabled={isSavingState} onClick={() => void applyBulkAssigneeChange()}>{t('board.bulk.applyAssignee')}</Btn>
       ) : null}
-      <Select size="sm" aria-label={t('board.bulk.addLabelLabel')} value={bulkLabelId} onChange={(event) => setBulkLabelId(event.target.value)}>
+      <Select size="sm" disabled={readOnlyTeam} aria-label={t('board.bulk.addLabelLabel')} value={bulkLabelId} onChange={(event) => setBulkLabelId(event.target.value)}>
         <option value="">{t('board.bulk.addLabelOption')}</option>
         {labels.map((label) => (<option key={label.id} value={label.id}>{label.name}</option>))}
       </Select>
       {bulkLabelId ? (
         <Btn variant="subtle" disabled={isSavingState} onClick={() => void applyBulkLabelAdd()}>{t('board.bulk.addLabel')}</Btn>
       ) : null}
-      <Select size="sm" aria-label={t('board.bulk.removeLabelLabel')} value={bulkRemoveLabelId} onChange={(event) => setBulkRemoveLabelId(event.target.value)}>
+      <Select size="sm" disabled={readOnlyTeam} aria-label={t('board.bulk.removeLabelLabel')} value={bulkRemoveLabelId} onChange={(event) => setBulkRemoveLabelId(event.target.value)}>
         <option value="">{t('board.bulk.removeLabelOption')}</option>
         {labels.map((label) => (<option key={label.id} value={label.id}>{label.name}</option>))}
       </Select>
@@ -3407,8 +3600,8 @@ export function BoardPage() {
       }
       return { ok: true, revision: returned.revision, description: returned.description ?? request.text };
     } catch (caught) {
-      const message = caught instanceof Error ? caught.message : t('board.page.couldNotSave');
-      const conflict = isRevisionConflict(message);
+      const conflict = caught instanceof IssueUpdateRefused && isRevisionConflict(caught.reason);
+      const message = changeErrorMessage(caught, t('board.page.couldNotSave'));
       return { ok: false, conflict, message, server: conflict ? await loadPeekServerCopy(request.issueId) : null };
     }
   }
@@ -3436,8 +3629,8 @@ export function BoardPage() {
       }
       return { revision: issue.revision, description: issue.description ?? peekSessionRef.current.drafts[issue.id]?.savedText ?? '' };
     } catch (caught) {
-      const message = caught instanceof Error ? caught.message : t('board.page.couldNotSave');
-      if (isRevisionConflict(message)) {
+      const message = changeErrorMessage(caught, t('board.page.couldNotSave'));
+      if (caught instanceof IssueUpdateRefused && isRevisionConflict(caught.reason)) {
         const server = await loadPeekServerCopy(issue.id);
         if (server) return server;
       }
@@ -3482,7 +3675,7 @@ export function BoardPage() {
     <main ref={boardMainRef} className="board-page" tabIndex={-1}>
       {picker ? (
         <QuickPicker
-          title={`${t(pickerTitles[picker.kind])}${picker.targetIds.length > 1 ? t('board.quickPicker.issueCount', { count: picker.targetIds.length }) : ''}`}
+          title={`${t(pickerTitles[picker.kind])}${picker.targetIds.length > 1 ? t('board.quickPicker.issueCount', { count: picker.targetIds.length }) : ` · ${boardVisibleIssues.find((issue) => issue.id === picker.targetIds[0])?.identifier ?? ''}`}`}
           options={pickerOptions(picker.kind, picker.targetIds)}
           onPick={(option) => applyPick(picker.kind, picker.targetIds, option)}
           onClose={() => setPicker(null)}
@@ -3548,6 +3741,9 @@ export function BoardPage() {
           setSelectedIds={setSelectedIssueIds}
           onVisibleIssuesChange={setBacklogVisibleIssues}
           projectFilter={projectFilter}
+          projectKey={rawProjectKey}
+          workFilterState={workFilterState}
+          onApplyScope={applyViewScope}
           notices={notices}
           loading={loading && !queryData}
           onBulkStateChange={(stateId, issues) => applyBulkStateChange(stateId, issues)}
@@ -3564,14 +3760,22 @@ export function BoardPage() {
         <PageBody>
           <LoadingState>{t('board.page.loading')}</LoadingState>
         </PageBody>
+      ) : noTeamYet ? (
+        <PageBody>
+          <EmptyState title={t('board.page.noTeamTitle')} body={t('board.page.noTeam')} />
+        </PageBody>
       ) : (
         <PageBody width="full" padding="none">
         <DndContext
-          sensors={sensors}
+          sensors={readOnlyTeam ? NO_SENSORS : sensors}
           collisionDetection={kanbanCollisionDetection}
           onDragStart={(event) => {
             const draggedId = String(event.active.id);
             const draggedIssue = visibleIssues.find((item) => item.id === draggedId);
+            // By touch or keyboard a card shown in several groups does not say which copy
+            // was picked up, so then nothing is taken off it, only added.
+            const shownIn = issueGroups.filter((group) => group.issues.some((issue) => issue.id === draggedId));
+            dragSourceGroupRef.current = shownIn.length === 1 ? shownIn[0]!.id : null;
             snapshotDragSelection(draggedId);
             setActiveIssueId(draggedId);
             setDragOriginStateId(draggedIssue?.state.id ?? null);
@@ -3629,12 +3833,12 @@ export function BoardPage() {
               selectedIssueIds={selectedIssueIds}
               onSelectIssue={openIssue}
               onToggleIssueSelection={toggleIssueSelection}
-              onInlineCreate={(title, meta) => void handleInlineCreate(title, meta)}
-              onNativeDragStart={(payload) => {
+              onInlineCreate={handleInlineCreate}
+              onNativeDragStart={(payload, groupId) => {
+                dragSourceGroupRef.current = groupId ?? null;
                 snapshotDragSelection(payload.issueId);
                 setActiveIssueId(payload.issueId);
                 setDragOriginStateId(payload.stateId);
-                setDragPreviewStateId(payload.stateId);
                 setMutationError(null);
               }}
               onNativeDragEnd={() => {
@@ -3642,13 +3846,7 @@ export function BoardPage() {
                 setDragPreviewStateId(null);
                 setDragOriginStateId(null);
               }}
-              onNativeDropIssue={(payload, targetStateId) => {
-                void handleNativeDropIssue(payload, targetStateId);
-              }}
-              onNativeDropPriority={(payload, priority) => {
-                const dropped = visibleIssues.find((item) => item.id === payload.issueId);
-                if (dropped && dropped.priority !== priority) void persistStructureChange(dropped, { priority }).catch(() => undefined);
-              }}
+              onNativeDropGroup={(payload, group) => void applyGroupDrop(payload.issueId, group)}
               onFilterProject={handleSelectProject}
             />
           ) : (
@@ -3687,7 +3885,7 @@ export function BoardPage() {
                   {inlineCreateGroupId === group.id && (
                     <InlineCreate
                       contextLabel={group.label}
-                      onSubmit={(title) => void handleInlineCreate(title, group.meta)}
+                      onSubmit={(title) => handleInlineCreate(title, group.meta)}
                       onCancel={() => setInlineCreateGroupId(null)}
                     />
                   )}
@@ -3700,11 +3898,13 @@ export function BoardPage() {
                       onSelect={openIssue}
                       onToggleSelected={toggleIssueSelection}
                       onFilterProject={handleSelectProject}
-                      onNativeDragStart={(payload) => {
+                      groupId={group.id}
+                      onNativeDragStart={(payload, groupId) => {
+                        dragSourceGroupRef.current = groupId ?? null;
                         snapshotDragSelection(payload.issueId);
                         setActiveIssueId(payload.issueId);
                         setDragOriginStateId(payload.stateId);
-                        setDragPreviewStateId(payload.stateId);
+                        setDragPreviewStateId(boardViewState.groupBy === 'status' ? payload.stateId : null);
                         setMutationError(null);
                       }}
                       onNativeDragEnd={() => {
@@ -3793,20 +3993,28 @@ export function BoardPage() {
         onCreateMoreChange={setCreateMore}
         createKind={createKind}
         onCreateKindChange={(kind) => {
-          setCreateKind(kind);
-          if (kind === 'DECISION' && !createDescription.trim()) setCreateDescription(DECISION_TEMPLATE);
-          if (kind !== 'DECISION' && createDescription === DECISION_TEMPLATE) setCreateDescription('');
+          const description =
+            kind === 'DECISION' && !createDescription.trim() ? DECISION_TEMPLATE
+            : kind !== 'DECISION' && createDescription === DECISION_TEMPLATE ? ''
+            : createDescription;
+          editCreateDraft({ kind, description });
         }}
         onClose={() => setIsCreateOpen(false)}
         onSubmit={(event) => void handleCreateIssueSubmit(event)}
-        onTitleChange={setCreateTitle}
-        onDescriptionChange={setCreateDescription}
+        onTitleChange={(value) => editCreateDraft({ title: value })}
+        onDescriptionChange={(change) => setCreateDraft((current) => ({ ...current, description: applyTextChange(change, current.description) }))}
+        restored={createRestored}
+        onStartEmpty={() => {
+          setCreateDraft(EMPTY_CREATE_DRAFT);
+          setCreateRestored(false);
+        }}
         attributes={createAttributes}
-        onAttributesChange={setCreateAttributes}
+        onAttributesChange={(attributes) => editCreateDraft({ attributes })}
         onTeamChange={(teamKey) => setPendingTeamKey(teamKey === activeTeamKey ? null : teamKey)}
         onReportBug={() => {
           // Bug from the create drawer: carry what was typed over to Report bug (INV-1132).
           setReportBugPrefill({ description: createDescription, title: createTitle });
+          setCreateDraft(EMPTY_CREATE_DRAFT);
           setIsCreateOpen(false);
           setIsReportBugOpen(true);
         }}

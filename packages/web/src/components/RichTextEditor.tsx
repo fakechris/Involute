@@ -8,9 +8,17 @@ import { applyMention, findMentionQuery, useMentionSuggest } from './useMentionS
 import { IcoClip, IcoLink } from './Icons';
 import { Btn, Kbd } from './Primitives';
 
+/** The next text, or how to get it from the text as it is by then. */
+export type TextChange = string | ((current: string) => string);
+
+export function applyTextChange(change: TextChange, current: string): string {
+  return typeof change === 'function' ? change(current) : change;
+}
+
 interface RichTextEditorProps {
   value: string;
-  onChange: (value: string) => void;
+  /** An upload answers later, when the editor may be gone or show another item: it then changes only the text it was dropped into. */
+  onChange: (change: TextChange) => void;
   onSubmit?: () => void;
   placeholder?: string;
   submitLabel?: string;
@@ -150,22 +158,10 @@ export function RichTextEditor({
           ? `![${attachment.filename}](${attachment.url})`
           : `[${attachment.filename}](${attachment.url})`;
 
-        requestAnimationFrame(() => {
-          const ta = textareaRef.current;
-          if (!ta) return;
-          const currentVal = ta.value;
-          const updated = currentVal.replace(uploadPlaceholder, markdownLink);
-          onChange(updated);
-        });
+        onChange((current) => current.replace(uploadPlaceholder, () => markdownLink));
       } catch {
         // Remove placeholder on error
-        requestAnimationFrame(() => {
-          const ta = textareaRef.current;
-          if (!ta) return;
-          const currentVal = ta.value;
-          const updated = currentVal.replace(uploadPlaceholder, t('misc.richText.uploadFailed', { name: file.name }));
-          onChange(updated);
-        });
+        onChange((current) => current.replace(uploadPlaceholder, () => t('misc.richText.uploadFailed', { name: file.name })));
       } finally {
         setUploadingCount((c) => c - 1);
       }

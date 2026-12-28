@@ -5,6 +5,8 @@ import { NEED_INFO_REQUEST_MUTATION, NEED_INFO_WITHDRAW_MUTATION } from '../boar
 import type { AgentRequestSummary, UserSummary } from '../board/types';
 import type { SessionViewer } from '../lib/session';
 import { useT } from '../i18n';
+import { readDraft, useDraft } from '../lib/drafts';
+import { changeErrorMessage } from '../lib/load-errors';
 import { Select } from './controls';
 import { InlineError } from './status';
 
@@ -32,9 +34,9 @@ export function NeedInfoControl({
   onChanged?: () => void;
 }) {
   const t = useT();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(() => Boolean(readDraft(`needinfo:${issueId}`, '')));
   const [targetId, setTargetId] = useState('');
-  const [question, setQuestion] = useState('');
+  const [question, setQuestion] = useDraft(`needinfo:${issueId}`, '');
   const [error, setError] = useState<string | null>(null);
   const [run, state] = useMutation<
     { needInfoRequest: { success: boolean; message?: string | null } },
@@ -64,8 +66,8 @@ export function NeedInfoControl({
       setQuestion('');
       setTargetId('');
       onChanged?.();
-    } catch {
-      setError(t('misc.needInfo.failed'));
+    } catch (failure) {
+      setError(changeErrorMessage(failure, t('misc.needInfo.failed')));
     }
   }
 
@@ -139,8 +141,8 @@ export function NeedInfoWithdrawButton({
         return;
       }
       onChanged?.();
-    } catch {
-      setError(t('misc.needInfo.withdrawFailed'));
+    } catch (failure) {
+      setError(changeErrorMessage(failure, t('misc.needInfo.withdrawFailed')));
     }
   }
 

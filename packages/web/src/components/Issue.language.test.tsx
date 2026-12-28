@@ -66,7 +66,8 @@ describe('the contract section in Chinese', () => {
   };
 
   it('names every field, the missing acceptance note and the editor in Chinese', () => {
-    render(<ContractSection values={values} committed saving={false} onSave={vi.fn().mockResolvedValue(undefined)} />);
+    render(<ContractSection
+        workId="issue-1" values={values} committed saving={false} onSave={vi.fn().mockResolvedValue(undefined)} />);
     const region = screen.getByRole('region', { name: '合同' });
 
     expect(within(region).getByRole('heading', { name: '合同' })).toBeInTheDocument();
@@ -87,6 +88,7 @@ describe('the contract section in Chinese', () => {
   it('refuses to clear acceptance on committed work, in Chinese', () => {
     render(
       <ContractSection
+        workId="issue-1"
         values={{ ...values, acceptance: '完成时成立' }}
         committed
         saving={false}

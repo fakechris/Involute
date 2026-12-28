@@ -2,6 +2,7 @@ import type { BoardGroupBy, BoardIssueGroup, FieldDefinitionSummary, IssueSummar
 import { priorityLabel, stateLabel, t } from '../i18n';
 import { readLocalStorageValue } from '../lib/storage';
 import { newViewId } from '../lib/view-id';
+import { NO_WORK_FILTERS, normalizeWorkFilters, type WorkFilters } from '../work/work-filters';
 import { readPendingSavedViews, savedViewsStorageKey, writePendingSavedViews } from '../lib/saved-views-account';
 
 export type BoardSortField = 'identifier' | 'title' | 'updatedAt' | 'createdAt' | 'priority';
@@ -18,6 +19,8 @@ export interface BoardViewState {
   stateIds: string[];
   viewMode: BoardViewMode;
   projectKey?: string | null;
+  /** Type, kind, priority, owner and text. While the board is open they live in the address; a saved view records them. */
+  workFilters: WorkFilters;
 }
 
 export interface SavedBoardView {
@@ -49,6 +52,7 @@ const DEFAULT_BOARD_VIEW_STATE: BoardViewState = {
   stateIds: [],
   viewMode: 'board',
   projectKey: null,
+  workFilters: NO_WORK_FILTERS,
 };
 
 export const APPLY_BOARD_VIEW_EVENT = 'involute:apply-board-view';
@@ -113,6 +117,7 @@ function normalizeBoardViewState(value: unknown): BoardViewState {
     projectKey: typeof candidate.projectKey === 'string' && candidate.projectKey.trim()
       ? candidate.projectKey.trim()
       : null,
+    workFilters: normalizeWorkFilters(candidate.workFilters),
   };
 }
 
@@ -166,6 +171,15 @@ export function readStoredBoardViewState(teamKey: string | null): BoardViewState
   } catch {
     return getDefaultBoardViewState();
   }
+}
+
+/**
+ * The board and the backlog share one project filter, kept with the board: a
+ * backlog view that names its project, or none, sets it, or the board's last
+ * project would come back on top of the view.
+ */
+export function storeProjectOfBacklogView(teamKey: string | null, projectKey: string | null | undefined): void {
+  if (projectKey !== undefined) writeStoredBoardViewState(teamKey, { ...readStoredBoardViewState(teamKey), projectKey });
 }
 
 export function writeStoredBoardViewState(teamKey: string | null, state: BoardViewState): void {
@@ -326,7 +340,14 @@ export function applyBoardViewState(
             target.includes(issue.project.name.toLowerCase()))
         );
 
-        if (!directMatch && !repoMatch && !projectIdMatch && !parentMatch && !projectMatch) {
+        // The server already filtered by the hierarchy; a project without a
+        // repository is only recognised by what it says each item sits under (INV-1918).
+        const workProjectMatch = Boolean(
+          issue.workProject &&
+          (issue.workProject.identifier.toLowerCase() === target || issue.workProject.title.toLowerCase() === target),
+        );
+
+        if (!directMatch && !workProjectMatch && !repoMatch && !projectIdMatch && !parentMatch && !projectMatch) {
           return false;
         }
       }
@@ -438,11 +459,11 @@ export function groupableFields(definitions: FieldDefinitionSummary[]): FieldDef
 /** One group per option (list order), Yes / No, or person, then the items with no value. */
 function groupByField(issues: IssueSummary[], definition: FieldDefinitionSummary | undefined, key: string, users: UserSummary[]): BoardIssueGroup[] {
   const valueOf = (issue: IssueSummary) => issue.attributes?.[key];
-  const buckets: Array<{ id: string; label: string; match: (value: unknown) => boolean }> = [];
+  const buckets: Array<{ id: string; label: string; match: (value: unknown) => boolean; value?: boolean }> = [];
   if (definition?.type === 'ENUM') {
     for (const option of definition.options) buckets.push({ id: option.value, label: option.label, match: (value) => value === option.value });
   } else if (definition?.type === 'BOOLEAN') {
-    buckets.push({ id: 'true', label: t('common.yes'), match: (value) => value === true }, { id: 'false', label: t('common.no'), match: (value) => value === false });
+    buckets.push({ id: 'true', label: t('common.yes'), match: (value) => value === true, value: true }, { id: 'false', label: t('common.no'), match: (value) => value === false, value: false });
   } else {
     const seen = [...new Set(issues.map(valueOf).filter((value): value is string => typeof value === 'string'))];
     for (const id of seen) {
@@ -450,10 +471,10 @@ function groupByField(issues: IssueSummary[], definition: FieldDefinitionSummary
       buckets.push({ id, label: user?.name ?? user?.email ?? id, match: (value) => value === id });
     }
   }
-  const groups = buckets.map((bucket) => ({ id: `attr-${key}-${bucket.id}`, label: bucket.label, issues: issues.filter((issue) => bucket.match(valueOf(issue))) }))
+  const groups: BoardIssueGroup[] = buckets.map((bucket) => ({ id: `attr-${key}-${bucket.id}`, label: bucket.label, issues: issues.filter((issue) => bucket.match(valueOf(issue))), meta: { attribute: { key, value: bucket.value ?? bucket.id } } }))
     .filter((group) => group.issues.length > 0 || definition?.type !== 'USER_REF');
   const unset = issues.filter((issue) => !buckets.some((bucket) => bucket.match(valueOf(issue))));
-  if (unset.length) groups.push({ id: `attr-${key}-none`, label: t('board.group.noValue', { field: definition?.label ?? key }), issues: unset });
+  if (unset.length) groups.push({ id: `attr-${key}-none`, label: t('board.group.noValue', { field: definition?.label ?? key }), issues: unset, meta: { attribute: { key, value: null } } });
   return groups;
 }
 
@@ -475,35 +496,33 @@ export function groupIssuesBy(
   }
 
   if (groupBy === 'project') {
-    const projectMap = new Map<string, { repository: string; issues: IssueSummary[] }>();
+    // A project without a repository is grouped by the project itself (INV-1918).
+    const projectMap = new Map<string, { repository: string | null; label: string; issues: IssueSummary[] }>();
     const noProjectIssues: IssueSummary[] = [];
 
     for (const issue of issues) {
-      const repo = issue.repository?.trim();
-      if (!repo) {
+      const repo = issue.repository?.trim() || null;
+      const key = repo ?? issue.workProject?.identifier;
+      if (!key) {
         noProjectIssues.push(issue);
       } else {
-        if (!projectMap.has(repo)) {
-          projectMap.set(repo, { repository: repo, issues: [] });
+        if (!projectMap.has(key)) {
+          projectMap.set(key, { repository: repo, label: (repo ? repo.split('/')[1] ?? repo : issue.workProject?.title) || key, issues: [] });
         }
-        projectMap.get(repo)!.issues.push(issue);
+        projectMap.get(key)!.issues.push(issue);
       }
     }
 
-    const sortedProjects = Array.from(projectMap.entries()).sort((a, b) => {
-      const nameA = (a[0].includes('/') ? a[0].split('/')[1] : a[0]) ?? a[0];
-      const nameB = (b[0].includes('/') ? b[0].split('/')[1] : b[0]) ?? b[0];
-      return nameA.localeCompare(nameB, undefined, { sensitivity: 'base' });
-    });
+    const sortedProjects = Array.from(projectMap.entries()).sort((a, b) =>
+      a[1].label.localeCompare(b[1].label, undefined, { sensitivity: 'base' }));
     const groups: BoardIssueGroup[] = [];
 
-    for (const [repo, entry] of sortedProjects) {
-      const shortName = repo.includes('/') ? repo.split('/')[1] : repo;
+    for (const [key, entry] of sortedProjects) {
       groups.push({
-        id: `project-${repo}`,
-        label: shortName || repo,
+        id: `project-${key}`,
+        label: entry.label,
         issues: entry.issues,
-        meta: { repository: repo },
+        meta: { repository: entry.repository, ...(entry.repository ? {} : { project: key }) },
       });
     }
 

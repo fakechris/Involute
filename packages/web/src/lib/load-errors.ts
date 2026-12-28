@@ -1,5 +1,8 @@
 import { t } from '../i18n';
 
+import { CombinedGraphQLErrors, ServerError, ServerParseError } from '@apollo/client/errors';
+
+import { IssueUpdateRefused, isRevisionConflict } from './refusal';
 import { getAuthTokenDetails, getServerBaseUrl, isAuthenticationError, isForbiddenError } from './apollo';
 import { saveFailureMessage } from './rate-limit';
 
@@ -35,9 +38,38 @@ export function readOnlyTeamMessage(): string {
   return t('common.readOnly.team');
 }
 
-/** The message for a failed change: no edit access, or the page's own fallback. */
+/** The request never got an answer: no connection, or the proxy in front of the server has none. */
+export function isUnreachableError(error: unknown): boolean {
+  if (ServerError.is(error) || ServerParseError.is(error)) return [502, 503, 504].includes(error.statusCode);
+  return error instanceof TypeError;
+}
+
+/** The server's refusal for someone who may read a team's work but not change it, in either language. */
+const TEAM_WRITE_REFUSED = /edit access to this team|编辑权限/;
+
+/**
+ * Why a change was not saved, in one place for every page, from most to least
+ * certain: the server's own reason, no edit access, an ended session, too many
+ * requests, no answer at all. Only when none of these is known does the page's
+ * general `fallback` show; it must not name a cause it cannot know.
+ */
 export function changeErrorMessage(error: unknown, fallback: string): string {
-  return isForbiddenError(error) ? readOnlyTeamMessage() : saveFailureMessage(error, fallback);
+  if (error instanceof IssueUpdateRefused && error.reason) {
+    return isRevisionConflict(error.reason) ? t('common.save.changedMeanwhile') : error.reason;
+  }
+  if (isForbiddenError(error)) {
+    // Not every refusal is about edit access to the team; the others say what they are about.
+    const said = CombinedGraphQLErrors.is(error) ? error.errors.find(({ extensions }) => extensions?.code === 'FORBIDDEN')?.message : null;
+    return said && !TEAM_WRITE_REFUSED.test(said) && !/^forbidden$/i.test(said) ? said : readOnlyTeamMessage();
+  }
+  if (isAuthenticationError(error)) return t('common.save.sessionEnded');
+  // A refusal the server threw instead of returning is still written for people.
+  if (CombinedGraphQLErrors.is(error)) {
+    const shown = error.errors.find(({ extensions }) => ['BAD_USER_INPUT', 'NOT_FOUND'].includes(String(extensions?.code)))?.message;
+    if (shown) return isRevisionConflict(shown) ? t('common.save.changedMeanwhile') : shown;
+  }
+  if (isUnreachableError(error)) return t('common.save.unreachable');
+  return saveFailureMessage(error, fallback);
 }
 
 /**

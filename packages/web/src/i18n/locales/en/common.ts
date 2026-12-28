@@ -31,6 +31,17 @@ export const common = {
   'common.load.sectionFailed': '{{section}} did not load. Sign in again to see it.',
   'common.readOnly.team': 'You can view this work but not change it. Ask a team owner for edit access.',
 
+  // Why a change was not saved, the same words on every page (lib/load-errors.ts).
+  'common.save.changedMeanwhile': 'Not saved: someone changed this after you opened it. Check the latest version, then try again.',
+  // A dialog that opens with text typed earlier and never sent (components/DraftNote.tsx).
+  'common.draft.restored': 'This is what you typed last time.',
+  'common.draft.startEmpty': 'Start empty',
+  // Beside a disabled submit button: the fields it waits for.
+  'common.form.stillNeeded': 'Still needed: {{fields}}',
+  'common.form.separator': ', ',
+  'common.save.sessionEnded': 'Not saved: your session ended. Sign in again; what you typed is kept in this tab.',
+  'common.save.unreachable': 'Not saved: the server could not be reached. Check your connection and try again; what you typed is kept.',
+
   // The server refused this browser's requests for sending too many (lib/rate-limit.ts).
   'common.rateLimit.saveRefused': {
     one: 'Not saved: this browser sent too many requests, so the server refuses them for now. Try again in a second.',
@@ -44,10 +55,6 @@ export const common = {
   // The failures a save ends in, and the fixed words a card carries. The
   // ratchet only counts JSX text, so these live in a module, not in markup.
   'common.mutation.contractNotSaved': 'Contract not saved',
-  'common.mutation.commentFailed': 'Comment mutation failed',
-  'common.mutation.commentDeleteFailed': 'Delete comment mutation failed',
-  'common.mutation.issueDeleteFailed': 'Delete issue mutation failed',
-  'common.mutation.failed': 'Mutation failed',
   'common.mutation.uploadFailed': 'Upload failed',
   'common.mutation.serverNoAnswer': 'The server did not answer.',
   'common.mutation.serverCopyChanged': 'The server copy changed.',

@@ -173,6 +173,8 @@ export interface IssueSummary {
   resolution?: WorkResolution | null;
   description?: string | null;
   repository?: string | null;
+  /** The PROJECT it sits under, which a repository cannot name when the project has none (INV-1918). */
+  workProject?: { identifier: string; title: string; repository: string | null } | null;
   /** Code host identity (INV-3494); null means GitHub on github.com. */
   repositoryProvider?: string | null;
   repositoryHost?: string | null;
@@ -303,7 +305,7 @@ export interface ProjectSummaryResult {
   noRepositoryCount: number;
   projects: ProjectSummaryItem[];
   /** INV-1918: projects with no repository, which still take new work. */
-  projectsWithoutRepository?: Array<{ identifier: string; name: string }>;
+  projectsWithoutRepository?: Array<{ identifier: string; name: string; totalCount?: number }>;
 }
 
 export interface BugReportMutationData {
@@ -379,7 +381,7 @@ export interface BugSummaryData {
   byPriority: Array<{ priority: number; count: number }>;
   /** Open bugs by severity, unjudged as null (INV-1115). */
   bySeverity?: Array<{ severity: IssueSeverity | null; count: number }>;
-  byRepository: Array<{ repository: string | null; openCount: number; closedCount: number }>;
+  byRepository: Array<{ repository: string | null; project?: { identifier: string; title: string } | null; openCount: number; closedCount: number }>;
   byTypeLabel: Array<{ label: string; count: number }>;
   unclaimedOpenCount: number;
   oldestOpenAgeDays: number | null;
@@ -558,6 +560,8 @@ export interface BoardPageQueryVariables {
       in?: string[];
       isNull?: boolean;
     };
+    /** An item (identifier or id) and everything below it (INV-1918). */
+    under?: string;
     commitmentStatus?: 'CANDIDATE' | 'COMMITTED' | 'REJECTED';
     /** Changed at or after this time (INV-1526). */
     updatedAt?: { gte: string };
@@ -623,6 +627,10 @@ export interface BoardIssueGroup {
     assigneeId?: string | null;
     labelId?: string;
     repository?: string | null;
+    /** The project's identifier, when it has no repository (INV-1918). */
+    project?: string;
+    /** The field a group stands for when the board is grouped by a team field; null in the group without a value. */
+    attribute?: { key: string; value: string | boolean | null };
   };
 }
 
@@ -701,6 +709,8 @@ export interface Html5BoardDragPayload {
 export interface CommentCreateMutationData {
   commentCreate: {
     success: boolean;
+    /** Why the server refused; null on success. */
+    message?: string | null;
     comment: CommentSummary | null;
   };
 }
@@ -728,6 +738,8 @@ export interface IssueUndeleteMutationVariables {
 export interface IssueDeleteMutationData {
   issueDelete: {
     success: boolean;
+    /** Why the server refused; null on success. */
+    message?: string | null;
     issueId: string | null;
   };
 }
@@ -741,6 +753,8 @@ export interface IssueDeleteMutationVariables {
 export interface CommentDeleteMutationData {
   commentDelete: {
     success: boolean;
+    /** Why the server refused; null on success. */
+    message?: string | null;
     commentId: string | null;
   };
 }

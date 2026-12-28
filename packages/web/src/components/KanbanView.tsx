@@ -16,10 +16,10 @@ interface KanbanViewProps {
   selectedIssueIds: string[];
   onSelectIssue: (issue: IssueSummary) => void;
   onToggleIssueSelection: (issue: IssueSummary) => void;
-  onInlineCreate: (title: string, groupMeta?: BoardIssueGroup['meta']) => void;
-  onNativeDropIssue?: ((payload: Html5BoardDragPayload, targetStateId: string) => void) | undefined;
-  onNativeDropPriority?: ((payload: Html5BoardDragPayload, priority: number) => void) | undefined;
-  onNativeDragStart?: ((payload: Html5BoardDragPayload) => void) | undefined;
+  onInlineCreate: (title: string, groupMeta?: BoardIssueGroup['meta']) => void | Promise<boolean>;
+  /** A card dropped on a column: it takes that column's value of the field the board is grouped by. */
+  onNativeDropGroup?: ((payload: Html5BoardDragPayload, group: BoardIssueGroup) => void) | undefined;
+  onNativeDragStart?: ((payload: Html5BoardDragPayload, groupId?: string) => void) | undefined;
   onNativeDragEnd?: (() => void) | undefined;
   onFilterProject?: ((projectKey: string) => void) | undefined;
 }
@@ -31,8 +31,7 @@ function KanbanColumn({
   onSelectIssue,
   onToggleIssueSelection,
   onInlineCreate,
-  onNativeDropIssue,
-  onNativeDropPriority,
+  onNativeDropGroup,
   onNativeDragStart,
   onNativeDragEnd,
   onFilterProject,
@@ -42,23 +41,20 @@ function KanbanColumn({
   selectedIssueIds: string[];
   onSelectIssue: (issue: IssueSummary) => void;
   onToggleIssueSelection: (issue: IssueSummary) => void;
-  onInlineCreate: (title: string) => void;
-  onNativeDropIssue?: ((payload: Html5BoardDragPayload, targetStateId: string) => void) | undefined;
-  onNativeDropPriority?: ((payload: Html5BoardDragPayload, priority: number) => void) | undefined;
-  onNativeDragStart?: ((payload: Html5BoardDragPayload) => void) | undefined;
+  onInlineCreate: (title: string) => void | Promise<boolean>;
+  /** A card dropped on a column: it takes that column's value of the field the board is grouped by. */
+  onNativeDropGroup?: ((payload: Html5BoardDragPayload, group: BoardIssueGroup) => void) | undefined;
+  onNativeDragStart?: ((payload: Html5BoardDragPayload, groupId?: string) => void) | undefined;
   onNativeDragEnd?: (() => void) | undefined;
   onFilterProject?: ((projectKey: string) => void) | undefined;
 }) {
   const t = useT();
   const [isCreating, setIsCreating] = useState(false);
-  const droppableId = group.meta?.stateId ?? group.id;
 
   const { isOver, setNodeRef } = useDroppable({
-    id: droppableId,
+    id: group.id,
     data: {
-      stateId: group.meta?.stateId ?? null,
-      // Priority groups (INV-791): dropping here sets the priority.
-      priority: group.meta?.priority ?? null,
+      groupId: group.id,
       title: group.label,
       type: 'column',
     },
@@ -114,14 +110,8 @@ function KanbanColumn({
               event.dataTransfer.getData('application/x-involute-issue'),
             );
             if (!payload) return;
-            if (group.meta?.priority !== undefined && onNativeDropPriority) {
-              event.preventDefault();
-              onNativeDropPriority(payload, group.meta.priority);
-              return;
-            }
-            if (!group.meta?.stateId) return;
             event.preventDefault();
-            onNativeDropIssue?.(payload, group.meta.stateId);
+            onNativeDropGroup?.(payload, group);
           }}
         >
           {isCreating && (
@@ -137,6 +127,7 @@ function KanbanColumn({
             <IssueCard
               key={issue.id}
               issue={issue}
+              groupId={group.id}
               isFocused={focusedIssueId === issue.id}
               isSelected={selectedIssueIds.includes(issue.id)}
               onSelect={onSelectIssue}
@@ -162,8 +153,7 @@ export function KanbanView({
   onSelectIssue,
   onToggleIssueSelection,
   onInlineCreate,
-  onNativeDropIssue,
-  onNativeDropPriority,
+  onNativeDropGroup,
   onNativeDragStart,
   onNativeDragEnd,
   onFilterProject,
@@ -179,8 +169,7 @@ export function KanbanView({
           onSelectIssue={onSelectIssue}
           onToggleIssueSelection={onToggleIssueSelection}
           onInlineCreate={(title) => onInlineCreate(title, group.meta)}
-          onNativeDropIssue={onNativeDropIssue}
-          onNativeDropPriority={onNativeDropPriority}
+          onNativeDropGroup={onNativeDropGroup}
           onNativeDragStart={onNativeDragStart}
           onNativeDragEnd={onNativeDragEnd}
           {...(onFilterProject ? { onFilterProject } : {})}

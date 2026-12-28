@@ -68,6 +68,7 @@ const BOARD_ISSUE_SELECTION = `
           title
           kind
         }
+        workProject { identifier title repository }
         bugSla {
           status
           remainingMs
@@ -140,6 +141,7 @@ export const BOARD_PAGE_QUERY = gql(`
       projectsWithoutRepository {
         identifier
         name
+        totalCount
       }
     }
     teams {
@@ -310,6 +312,7 @@ export const ISSUE_UPDATE_MUTATION = gql`
           title
           kind
         }
+        workProject { identifier title repository }
         projectId
         cycleId
         provenance {
@@ -435,6 +438,7 @@ export const ISSUE_UNDELETE_MUTATION = gql`
           title
           kind
         }
+        workProject { identifier title repository }
         projectId
         cycleId
         provenance {
@@ -495,6 +499,7 @@ export const COMMENT_CREATE_MUTATION = gql`
   mutation CommentCreate($input: CommentCreateInput!) {
     commentCreate(input: $input) {
       success
+      message
       comment {
         id
         body
@@ -513,6 +518,7 @@ export const ISSUE_DELETE_MUTATION = gql`
   mutation IssueDelete($id: String!, $expectedRevision: Int) {
     issueDelete(id: $id, expectedRevision: $expectedRevision) {
       success
+      message
       issueId
     }
   }
@@ -522,6 +528,7 @@ export const COMMENT_DELETE_MUTATION = gql`
   mutation CommentDelete($id: String!) {
     commentDelete(id: $id) {
       success
+      message
       commentId
     }
   }
@@ -540,6 +547,7 @@ export const ISSUE_DETAIL_QUERY = gql`
     issue(id: $id) {
       id
       revision
+      viewerCanWrite
       commitmentStatus
       attributes
       fieldDefinitions { key label description type required searchable options { value label archived } }
@@ -585,6 +593,7 @@ export const ISSUE_PAGE_QUERY = gql`
     issue(id: $id) {
       id
       identifier
+      viewerCanWrite
       autoAccept {
         outcome
         reasons
@@ -727,6 +736,7 @@ export const ISSUE_PAGE_QUERY = gql`
         title
         kind
       }
+      workProject { identifier title repository }
       projectId
       cycleId
       project { id name color }
@@ -965,6 +975,7 @@ export const ISSUE_CREATE_MUTATION = gql`
           title
           kind
         }
+        workProject { identifier title repository }
         projectId
         cycleId
         provenance {
@@ -1078,6 +1089,7 @@ export const BUGS_PAGE_QUERY = gql`
       }
       byRepository {
         repository
+        project { identifier title }
         openCount
         closedCount
       }
@@ -1170,6 +1182,7 @@ export const BUGS_PAGE_QUERY = gql`
         }
         priority
         severity
+        workProject { identifier title repository }
         repository
         repositoryProvider
         repositoryHost

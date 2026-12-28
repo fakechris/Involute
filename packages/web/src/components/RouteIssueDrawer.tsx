@@ -30,7 +30,8 @@ import { isBugIssue, supersededPrefill, useCloseReason, type WorkResolution } fr
 import type { ContractValues } from './ContractSection';
 import { IssueDetailDrawer } from './IssueDetailDrawer';
 import { IssueUpdateRefused, nextFor, type ShownRefusal } from './RefusalNotice';
-import { isRateLimitError, saveFailureMessage } from '../lib/rate-limit';
+import { changeErrorMessage } from '../lib/load-errors';
+import { isRateLimitError } from '../lib/rate-limit';
 
 
 /**
@@ -98,23 +99,22 @@ export function RouteIssueDrawer({ issueRef, onClose, returnFocusFallback }: {
       if (change) recordFieldGesture([change]);
       return true;
     } catch (failure) {
-      const reason = failure instanceof IssueUpdateRefused ? failure.reason : null;
+      const problem = changeErrorMessage(failure, t('issue.page.saveFailed'));
       const next = failure instanceof IssueUpdateRefused ? failure.next : null;
-      setShownRefusal(reason && next ? { message: reason, next } : null);
+      setShownRefusal(next ? { message: problem, next } : null);
       // Refused for too many requests: say so, and do not spend another request refetching (INV-2406).
       if (isRateLimitError(failure)) {
         setLocalIssue(previous);
-        setError(saveFailureMessage(failure, t('issue.page.saveFailed')));
+        setError(problem);
         return false;
       }
       try {
         const refreshed = await refetch();
         setLocalIssue(refreshed.data?.issue ?? previous);
-        setError(reason ?? t('issue.page.conflict'));
       } catch {
         setLocalIssue(previous);
-        setError(reason ?? t('issue.page.saveFailed'));
       }
+      setError(problem);
       return false;
     } finally {
       setSaving(false);
@@ -162,7 +162,7 @@ export function RouteIssueDrawer({ issueRef, onClose, returnFocusFallback }: {
     try {
       const result = await runCommentCreate({ variables: { input: { issueId: current.id, body: trimmed } } });
       const comment = result.data?.commentCreate.comment;
-      if (!result.data?.commentCreate.success || !comment) throw new Error(t('common.mutation.commentFailed'));
+      if (!result.data?.commentCreate.success || !comment) throw new IssueUpdateRefused(result.data?.commentCreate.message ?? null);
       setLocalIssue((value) =>
         value
           ? {
@@ -174,7 +174,7 @@ export function RouteIssueDrawer({ issueRef, onClose, returnFocusFallback }: {
           : value,
       );
     } catch (failure) {
-      setError(saveFailureMessage(failure, t('issue.page.saveFailed')));
+      setError(changeErrorMessage(failure, t('issue.page.commentFailed')));
       throw failure;
     } finally {
       setSaving(false);
@@ -186,15 +186,15 @@ export function RouteIssueDrawer({ issueRef, onClose, returnFocusFallback }: {
     setSaving(true);
     try {
       const result = await runCommentDelete({ variables: { id: commentId } });
-      if (!result.data?.commentDelete.success || !result.data.commentDelete.commentId) throw new Error(t('common.mutation.commentDeleteFailed'));
+      if (!result.data?.commentDelete.success || !result.data.commentDelete.commentId) throw new IssueUpdateRefused(result.data?.commentDelete.message ?? null);
       const deleted = current.comments.nodes.find((comment) => comment.id === commentId);
       setLocalIssue((value) => (value ? { ...value, comments: { nodes: value.comments.nodes.filter((comment) => comment.id !== commentId) } } : value));
       if (deleted) {
         recordCommentGesture([{ commentId, issueId: current.id, issueIdentifier: current.identifier, body: deleted.body, parentCommentId: null, phase: 'deleted' }]);
       }
-    } catch {
-      setError(t('issue.page.commentDeleteFailed'));
-      throw new Error(t('issue.page.commentDeleteFailed'));
+    } catch (failure) {
+      setError(changeErrorMessage(failure, t('issue.page.commentDeleteFailed')));
+      throw failure;
     } finally {
       setSaving(false);
     }
@@ -205,12 +205,12 @@ export function RouteIssueDrawer({ issueRef, onClose, returnFocusFallback }: {
     setSaving(true);
     try {
       const result = await runIssueDelete({ variables: { id: current.id } });
-      if (!result.data?.issueDelete.success || !result.data.issueDelete.issueId) throw new Error(t('common.mutation.issueDeleteFailed'));
+      if (!result.data?.issueDelete.success || !result.data.issueDelete.issueId) throw new IssueUpdateRefused(result.data?.issueDelete.message ?? null);
       recordDeleteGesture([{ issueId: current.id, identifier: current.identifier, phase: 'deleted' }]);
       onClose();
-    } catch {
-      setError(t('issue.page.deleteFailed'));
-      throw new Error(t('issue.page.deleteFailed'));
+    } catch (failure) {
+      setError(changeErrorMessage(failure, t('issue.page.deleteFailed')));
+      throw failure;
     } finally {
       setSaving(false);
     }
@@ -230,10 +230,10 @@ export function RouteIssueDrawer({ issueRef, onClose, returnFocusFallback }: {
         returnFocusFallback={returnFocusFallback}
         onStateChange={persistStateChange}
         onTitleSave={async (current, title) => {
-          if (current.title !== title) await persistIssueUpdate(current, { title }, (value) => ({ ...value, title }));
+          if (current.title !== title && !(await persistIssueUpdate(current, { title }, (value) => ({ ...value, title })))) throw new IssueUpdateRefused(null);
         }}
         onDescriptionSave={async (current, description) => {
-          if ((current.description ?? '') !== description) await persistIssueUpdate(current, { description }, (value) => ({ ...value, description }));
+          if ((current.description ?? '') !== description && !(await persistIssueUpdate(current, { description }, (value) => ({ ...value, description })))) throw new IssueUpdateRefused(null);
         }}
         onContractSave={persistContractChange}
         onLabelsChange={persistLabelsChange}

@@ -4,7 +4,8 @@ import { useT } from '../i18n';
 
 interface InlineCreateProps {
   contextLabel: string;
-  onSubmit: (title: string) => void;
+  /** Answers false when nothing was created, so the title goes back in the field. */
+  onSubmit: (title: string) => void | Promise<boolean>;
   onCancel: () => void;
 }
 
@@ -22,8 +23,10 @@ export function InlineCreate({ contextLabel, onSubmit, onCancel }: InlineCreateP
       event.preventDefault();
       const trimmed = title.trim();
       if (trimmed) {
-        onSubmit(trimmed);
         setTitle('');
+        void Promise.resolve(onSubmit(trimmed)).then((created) => {
+          if (created === false) setTitle((typedSince) => typedSince || trimmed);
+        });
       }
     }
     if (event.key === 'Escape') {

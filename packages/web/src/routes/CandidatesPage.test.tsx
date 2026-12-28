@@ -581,6 +581,64 @@ describe('CandidatesPage', () => {
     expect(screen.queryByRole('dialog', { name: 'Batch commit summary' })).not.toBeInTheDocument();
   });
 
+  describe('who answers for the work is chosen, never assumed', () => {
+    const second = { id: 'mem-2', user: { id: 'user-ben', name: 'Ben', email: 'ben@involute.local', actorKind: 'HUMAN' } };
+    const crowd = [{ ...mockTeams[0]!, memberships: { nodes: [...mockTeams[0]!.memberships.nodes, second] } }];
+    const withNodes = (nodes: unknown[]) => {
+      queryDataHolder.current = { issues: { nodes, pageInfo: { endCursor: null, hasNextPage: false } }, teams: { nodes: crowd } };
+      render(<MemoryRouter><CandidatesPage /></MemoryRouter>);
+    };
+    afterEach(() => { queryDataHolder.current = null; });
+
+    it('starts empty with several people, says so, and commits to the one chosen', async () => {
+      withNodes([candidateItems[0]]);
+      const card = within(screen.getByRole('article', { name: 'INV-40 candidate' }));
+      const commit = card.getByRole('button', { name: 'Commit' });
+      expect(card.getByLabelText('Owner for INV-40')).toHaveValue('');
+      expect(card.getByText('Needs an owner')).toBeInTheDocument();
+      expect(commit).toBeDisabled();
+      expect(commit).toHaveAttribute('title', 'Choose an owner first: a person answers for committed work.');
+
+      fireEvent.change(card.getByLabelText('Owner for INV-40'), { target: { value: 'user-ben' } });
+      expect(card.queryByText('Needs an owner')).not.toBeInTheDocument();
+      fireEvent.click(commit);
+      await waitFor(() => expect(mockRunCommit).toHaveBeenCalledWith({
+        variables: { id: 'cand-1', input: expect.objectContaining({ assigneeId: 'user-ben' }) },
+      }));
+    });
+
+    it('holds a batch until its ownerless proposals have one, naming only those', async () => {
+      withNodes([candidateItems[0], { ...candidateItems[1], assignee: { id: 'user-ben', name: 'Ben', email: null, actorKind: 'HUMAN' } }]);
+      fireEvent.click(screen.getByLabelText(/Select all visible/));
+      const batchCommit = screen.getByRole('button', { name: /Batch Commit \(2\)/ });
+      fireEvent.click(batchCommit);
+      const refusal = await screen.findByText(/INV-40 needs an owner/);
+      expect(refusal).not.toHaveTextContent('INV-21');
+      expect(mockRunCommit).not.toHaveBeenCalled();
+
+      fireEvent.change(screen.getByLabelText('Batch commit owner'), { target: { value: 'user-admin' } });
+      fireEvent.click(batchCommit);
+      await waitFor(() => expect(mockRunCommit).toHaveBeenCalledTimes(2));
+    });
+  });
+
+  it('says when a proposal was revised while the person’s text about it was waiting', () => {
+    const show = (acceptance: string) => {
+      queryDataHolder.current = { issues: { nodes: [{ ...candidateItems[0], acceptance }], pageInfo: { endCursor: null, hasNextPage: false } }, teams: { nodes: mockTeams } };
+      return render(<MemoryRouter><CandidatesPage /></MemoryRouter>);
+    };
+    const first = show('Deploy verified');
+    fireEvent.change(screen.getByLabelText('Acceptance for INV-40'), { target: { value: 'Deploy verified twice' } });
+    first.unmount();
+
+    show('Deploy verified by the smoke test');
+    expect(screen.getByLabelText('Acceptance for INV-40')).toHaveValue('Deploy verified twice');
+    expect(screen.getByText(/Someone changed this after you started writing: Acceptance/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show their text' }));
+    expect(screen.getByLabelText('Acceptance for INV-40')).toHaveValue('Deploy verified by the smoke test');
+    queryDataHolder.current = null;
+  });
+
   describe('placement before commit (INV-719)', () => {
     it('shows where a placed candidate lives and asks for a parent when it has none', () => {
       render(<MemoryRouter><CandidatesPage /></MemoryRouter>);

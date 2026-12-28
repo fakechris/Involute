@@ -33,12 +33,23 @@ import {
   requireWork,
 } from './run-service-shared.js';
 
+export interface ReviewResult {
+  decision: WorkReviewDecision;
+  work: Issue;
+  /**
+   * The review state to move the work back to when the person takes this
+   * decision back; null for a delivery package, whose implementation units were
+   * accepted or returned with it and do not come back with the root alone.
+   */
+  undoStateId: string | null;
+}
+
 export async function reviewWork(
   prisma: PrismaClient,
   id: string,
   input: ReviewWorkInput,
   actor: WriteActor,
-): Promise<{ decision: WorkReviewDecision; work: Issue }> {
+): Promise<ReviewResult> {
   if (actor.actorKind !== 'HUMAN') throw createValidationError(WORK_ACCEPT_FORBIDDEN_MESSAGE);
   if (!actor.actorId) throw createValidationError(WORK_CLAIM_REQUIRES_ACTOR_MESSAGE);
   return prisma.$transaction((transaction) => reviewWorkInTransaction(transaction, id, input, actor));
@@ -54,7 +65,7 @@ export async function reviewWorkInTransaction(
   id: string,
   input: ReviewWorkInput,
   actor: WriteActor,
-): Promise<{ decision: WorkReviewDecision; work: Issue }> {
+): Promise<ReviewResult> {
   if (actor.actorKind !== 'HUMAN' && actor.actorKind !== 'SERVICE') throw createValidationError(WORK_ACCEPT_FORBIDDEN_MESSAGE);
   const actorId = actor.actorId;
   if (!actorId) throw createValidationError(WORK_CLAIM_REQUIRES_ACTOR_MESSAGE);
@@ -88,7 +99,7 @@ export async function reviewWorkInTransaction(
           throw createValidationError(WORK_IDEMPOTENCY_RESULT_UNAVAILABLE_MESSAGE);
         }
         const freshWork = await transaction.issue.findUniqueOrThrow({ where: { id: work.id } });
-        return { decision: replayed, work: freshWork };
+        return { decision: replayed, work: freshWork, undoStateId: null };
       }
       reviewIdempotencyId = reservation.record.id;
     }
@@ -184,6 +195,7 @@ export async function reviewWorkInTransaction(
     if (reviewIdempotencyId) {
       await completeWorkIdempotency(transaction, reviewIdempotencyId, work.id, decision.id);
     }
-    return { decision, work: updated };
+    const isDeliveryPackage = (await transaction.deliveryPackage.count({ where: { workId: work.id } })) > 0;
+    return { decision, work: updated, undoStateId: isDeliveryPackage ? null : work.stateId };
   }
 }

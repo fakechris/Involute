@@ -4,6 +4,9 @@ import { useState } from 'react';
 import { CONTRACT_AMENDMENT_ACCEPT_MUTATION, CONTRACT_AMENDMENT_REJECT_MUTATION } from '../board/queries';
 import type { ContractAmendmentSummary } from '../board/types';
 import { useT, type PlainMessageKey } from '../i18n';
+import { readDraft, useDraft } from '../lib/drafts';
+import { changeErrorMessage } from '../lib/load-errors';
+import { recordFinalDecision } from '../undo/status-undo';
 
 type AmendedField = ContractAmendmentSummary['changes'][number]['field'];
 
@@ -30,22 +33,23 @@ export function useContractAmendmentDecisions(refresh: () => Promise<unknown>) {
     CONTRACT_AMENDMENT_REJECT_MUTATION,
   );
 
-  async function decide(run: () => Promise<Decision | undefined>): Promise<string | null> {
+  async function decide(run: () => Promise<Decision | undefined>, done: PlainMessageKey): Promise<string | null> {
     try {
       const result = await run();
       if (!result?.success) return result?.message ?? t('issue.amendment.decisionFailed');
+      recordFinalDecision(t(done));
       await refresh();
       return null;
-    } catch {
-      return t('issue.amendment.decisionFailed');
+    } catch (failure) {
+      return changeErrorMessage(failure, t('issue.amendment.decisionFailed'));
     }
   }
 
   return {
     accept: (amendmentId: string) =>
-      decide(async () => (await runAccept({ variables: { input: { amendmentId } } })).data?.contractAmendmentAccept),
+      decide(async () => (await runAccept({ variables: { input: { amendmentId } } })).data?.contractAmendmentAccept, 'issue.amendment.approved'),
     reject: (amendmentId: string, note: string) =>
-      decide(async () => (await runReject({ variables: { input: { amendmentId, note } } })).data?.contractAmendmentReject),
+      decide(async () => (await runReject({ variables: { input: { amendmentId, note } } })).data?.contractAmendmentReject, 'issue.amendment.declined'),
   };
 }
 
@@ -66,8 +70,8 @@ export function ContractAmendmentPanel({
 }) {
   const t = useT();
   const [busy, setBusy] = useState(false);
-  const [rejecting, setRejecting] = useState(false);
-  const [note, setNote] = useState('');
+  const [rejecting, setRejecting] = useState(() => Boolean(readDraft(`amendment:${amendment.id}`, '')));
+  const [note, setNote] = useDraft(`amendment:${amendment.id}`, '');
   const [error, setError] = useState<string | null>(null);
   const proposer = amendment.proposedBy.name ?? amendment.proposedBy.email ?? t('issue.amendment.anAgent');
   const labelOf = (field: AmendedField): string => {
@@ -81,6 +85,7 @@ export function ContractAmendmentPanel({
     const refused = await run();
     setBusy(false);
     if (refused) setError(refused);
+    else setNote('');
   }
 
   return (
@@ -117,6 +122,7 @@ export function ContractAmendmentPanel({
           {error}
         </p>
       ) : null}
+      <p className="issue-panel__inline-hint" style={{ margin: '6px 0 0' }}>{t('issue.amendment.stands')}</p>
       {rejecting ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8 }}>
           <label className="observation-field">

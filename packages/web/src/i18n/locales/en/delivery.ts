@@ -137,6 +137,9 @@ export const delivery = {
   'delivery.change.approve': 'Approve delivery change',
   'delivery.change.decline': 'Decline delivery change',
   'delivery.change.readOnly': 'Read-only access',
+  'delivery.change.stands': 'Undo does not take either decision back.',
+  'delivery.change.approvedOn': 'Delivery change on {{identifier}} approved.',
+  'delivery.change.declinedOn': 'Delivery change on {{identifier}} declined.',
   'delivery.change.saveFailed': 'Could not save decision.',
 
   // The queue of delivery changes.

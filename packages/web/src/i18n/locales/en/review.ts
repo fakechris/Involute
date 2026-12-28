@@ -50,7 +50,7 @@ export const review = {
   'review.wait.hours': { one: '{{count}}h', other: '{{count}}h' },
   'review.wait.underHour': '<1h',
   'review.human.title': 'Human review',
-  'review.human.note': 'Only an explicit human decision can move this work out of review.',
+  'review.human.note': 'Only an explicit human decision can move this work out of review. You can undo it, except on a delivery package.',
   'review.human.reason': 'Reason',
   'review.human.reasonLabel': 'Review reason',
   'review.human.reasonPlaceholder': 'Optional decision note',

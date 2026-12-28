@@ -1,4 +1,5 @@
 import { useQuery } from '@apollo/client/react';
+import { BUGS_PAGE_QUERY } from '../board/queries';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -24,7 +25,8 @@ const bugsPageData = {
     ],
     byRepository: [
       { repository: 'fakechris/Involute', openCount: 2, closedCount: 2 },
-      { repository: null, openCount: 1, closedCount: 0 },
+      { repository: null, project: { identifier: 'INV-200', title: 'Internal project' }, openCount: 1, closedCount: 0 },
+      { repository: null, project: null, openCount: 0, closedCount: 1 },
     ],
     byTypeLabel: [{ label: 'ui', count: 2 }],
     unclaimedOpenCount: 2,
@@ -177,6 +179,11 @@ function LocationState() {
 }
 
 describe('BugsPage', () => {
+  it('asks for the project of each bug, which the project filter reads', () => {
+    const source = BUGS_PAGE_QUERY.loc?.source.body ?? '';
+    expect(source.slice(source.indexOf('issues('), source.indexOf('pageInfo'))).toContain('workProject');
+  });
+
   it('renders the regression rate and delivery distributions (INV-752)', () => {
     render(<MemoryRouter><BugsPage /></MemoryRouter>);
     expect(screen.getByLabelText('Triage and SLA')).toHaveTextContent('25%Regression rate: 1 of 4 items Done in the last 30 days');
@@ -279,6 +286,8 @@ describe('BugsPage', () => {
 
     const byProject = screen.getByLabelText('Bugs by project');
     expect(within(byProject).getByText('fakechris/Involute')).toBeInTheDocument();
+    // A project without a repository keeps its own row (INV-1918).
+    expect(within(byProject).getByText('Internal project')).toBeInTheDocument();
     expect(within(byProject).getByText('No project')).toBeInTheDocument();
 
     const byType = screen.getByLabelText('Open bugs by label');

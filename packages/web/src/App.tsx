@@ -38,6 +38,7 @@ import {
   BOARD_SAVED_VIEWS_EVENT,
   dispatchApplyBoardView,
   readSavedBoardViews,
+  storeProjectOfBacklogView,
   writeStoredBoardViewState,
   type SavedBoardView,
   type SavedBoardViewsEventDetail,
@@ -64,10 +65,12 @@ import { getAuthToken, getConfiguredViewerAssertion, useAuthenticationFailure } 
 import { clearSignInReturn, fetchSessionState, getGoogleLoginUrl, getProviderLoginUrl, logoutSession, readSignInReturn, rememberSignInReturn, type SessionState } from './lib/session';
 import { SAVED_VIEWS_ACCOUNT_EVENT, setSavedViewsAccount } from './lib/saved-views-account';
 import { SAVED_VIEWS_ACCOUNT_QUERY } from './work/queries';
+import { viewPath } from './work/work-filters';
 import { lazyRoute, RouteErrorBoundary } from './lib/lazy-route';
 import { CommentUndoHost } from './undo/CommentUndoHost';
 import { CommitUndoHost } from './undo/CommitUndoHost';
 import { DeleteUndoHost } from './undo/DeleteUndoHost';
+import { DecisionUndoHost } from './undo/DecisionUndoHost';
 import { FieldUndoHost } from './undo/FieldUndoHost';
 import { setGotoChordPending } from './app/goto-chord';
 import { BOARD_PICKER_EVENT } from './routes/board-picker-event';
@@ -80,6 +83,7 @@ import {
   isTextEditingTarget,
   redoStatusGesture,
   subscribeStatusUndo,
+  undoNeedsBoard,
   undoStatusGesture,
 } from './undo/status-undo';
 import { isQuestionKey, isSlashKey } from './lib/keys';
@@ -566,14 +570,11 @@ export function App() {
     function handleGlobalKeyDown(event: KeyboardEvent) {
       const isTypingField = isTextEditingTarget(event.target);
 
+      // Read before the key is handled: handling it takes the entry off the stack.
+      const needsBoard = undoNeedsBoard(event.shiftKey ? 'redo' : 'undo');
       if (handleSessionUndoKey(event)) {
-        if (!isTextEditingTarget(event.target)) {
-          const top = getStatusUndoSnapshot().undo.at(-1) ?? getStatusUndoSnapshot().redo.at(-1);
-          const path = locationPathnameRef.current;
-          if (top && !('items' in top) && path !== '/' && path !== '/backlog') {
-            navigate('/');
-          }
-        }
+        const path = locationPathnameRef.current;
+        if (needsBoard && path !== '/' && path !== '/backlog') navigate('/');
         return;
       }
 
@@ -848,9 +849,7 @@ export function App() {
         groupId: 'actions',
         shortcut: '⌘ Z',
         run: () => {
-          const top = statusUndo.undo.at(-1);
-          if (top && 'items' in top) navigate('/candidates');
-          else if (location.pathname !== '/' && location.pathname !== '/backlog') navigate('/');
+          if (undoNeedsBoard('undo') && location.pathname !== '/' && location.pathname !== '/backlog') navigate('/');
           void undoStatusGesture();
         },
       },
@@ -862,9 +861,7 @@ export function App() {
         groupId: 'actions',
         shortcut: '⇧ ⌘ Z',
         run: () => {
-          const top = statusUndo.redo.at(-1);
-          if (top && 'items' in top) navigate('/candidates');
-          else if (location.pathname !== '/' && location.pathname !== '/backlog') navigate('/');
+          if (undoNeedsBoard('redo') && location.pathname !== '/' && location.pathname !== '/backlog') navigate('/');
           void redoStatusGesture();
         },
       },
@@ -946,7 +943,7 @@ export function App() {
           run: () => {
             writeStoredBoardViewState(activeTeamKey, view.state);
             dispatchApplyBoardView({ state: view.state, viewId: view.id });
-            navigate('/');
+            navigate(viewPath('/', view.state));
           },
         });
       }
@@ -961,8 +958,10 @@ export function App() {
           hint: t('shell.nav.backlog'),
           run: () => {
             writeStoredBacklogViewState(activeTeamKey, view.state);
+            storeProjectOfBacklogView(activeTeamKey, view.state.projectKey);
             dispatchApplyBacklogView({ state: view.state, viewId: view.id });
-            navigate('/backlog');
+            // The backlog's own search box is part of its state, not of the address.
+            navigate(viewPath('/backlog', { workFilters: view.state.workFilters, projectKey: view.state.projectKey }));
           },
         });
       }
@@ -1582,6 +1581,7 @@ export function App() {
       />
       <StatusUndoToast />
       <CommitUndoHost />
+      <DecisionUndoHost />
       <FieldUndoHost />
       <DeleteUndoHost />
       <LinkUndoHost />

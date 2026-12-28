@@ -6,7 +6,8 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Select } from './controls';
 import { isAuthenticationError } from '../lib/apollo';
-import { loadErrorMessage } from '../lib/load-errors';
+import { changeErrorMessage, loadErrorMessage } from '../lib/load-errors';
+import { recordFinalDecision } from '../undo/status-undo';
 import { Message, useT } from '../i18n';
 import type { PlainMessageKey } from '../i18n';
 
@@ -139,7 +140,7 @@ export function DeliveryPanel({ workId, compact = false }: { workId: string; com
       {invalidChecks ? <p role="alert">{t('delivery.panel.invalidChecks')}</p> : null}
       <label>{t('delivery.panel.consolidateSources')}<input value={sources} onChange={(event) => setSources(event.target.value)} /></label>
       <button type="button" disabled={proposing.loading || invalidChecks || invalidAttempts || !reason.trim() || (!scope.trim() && !acceptance.trim() && !sources.trim() && !draftPolicy && !Object.values(otherContract).some((value) => value.trim()))} onClick={async () => {
-        try { const result = (await propose({ variables: { workId: context.work.id, expectedRevision: context.work.revision, reason, changesJson: JSON.stringify({ ...(draftPolicy ? { policy: draftPolicy } : {}), contract: { ...Object.fromEntries(Object.entries(otherContract).filter(([, value]) => value.trim())), ...(scope.trim() ? { scope } : {}), ...(acceptance.trim() ? { acceptance } : {}) }, mergeSourceIds: sources.split(',').map((id) => id.trim()).filter(Boolean) }) } })).data?.deliveryChangePropose; setMessage(result?.success ? t('delivery.panel.proposed') : result?.message ?? t('delivery.panel.proposeFailed')); await refetch(); } catch (failure) { setMessage(String(failure)); }
+        try { const result = (await propose({ variables: { workId: context.work.id, expectedRevision: context.work.revision, reason, changesJson: JSON.stringify({ ...(draftPolicy ? { policy: draftPolicy } : {}), contract: { ...Object.fromEntries(Object.entries(otherContract).filter(([, value]) => value.trim())), ...(scope.trim() ? { scope } : {}), ...(acceptance.trim() ? { acceptance } : {}) }, mergeSourceIds: sources.split(',').map((id) => id.trim()).filter(Boolean) }) } })).data?.deliveryChangePropose; setMessage(result?.success ? t('delivery.panel.proposed') : result?.message ?? t('delivery.panel.proposeFailed')); await refetch(); } catch (failure) { setMessage(changeErrorMessage(failure, t('delivery.panel.proposeFailed'))); }
       }}>{t('delivery.panel.proposeSummary')}</button>
     </details> : null}{message ? <p role="status">{message}</p> : null}
   </section>;
@@ -156,7 +157,7 @@ function ChangeCard({ change, refresh }: { change: Change; refresh: () => Promis
   const before = parseObject<{ policy?: Policy | null; contracts: Record<string, Record<string, string | null>> }>(change.beforeJson);
   if (!proposal || !before || !proposal.contract || !before.contracts || !Array.isArray(proposal.mergeSourceIds) || (proposal.policy && !parsePolicy(JSON.stringify(proposal.policy))) || (before.policy && !parsePolicy(JSON.stringify(before.policy)))) return <p role="alert">{t('delivery.change.unreadable')}</p>;
   async function submit(approve: boolean) {
-    try { const result = (await decide({ variables: { id: change.id, approve, note, ownerId: ownerId || null } })).data?.deliveryChangeDecide; if (result?.success) await refresh(); else setMessage(result?.message ?? t('delivery.change.saveFailed')); } catch (failure) { setMessage(String(failure)); }
+    try { const result = (await decide({ variables: { id: change.id, approve, note, ownerId: ownerId || null } })).data?.deliveryChangeDecide; if (result?.success) { recordFinalDecision(t(approve ? 'delivery.change.approvedOn' : 'delivery.change.declinedOn', { identifier: change.work.identifier })); await refresh(); } else setMessage(result?.message ?? t('delivery.change.saveFailed')); } catch (failure) { setMessage(changeErrorMessage(failure, t('delivery.change.saveFailed'))); }
   }
   return <article className="observation-card"><h3><Link to={`/work/${change.work.id}`}>{change.work.identifier} {change.work.title}</Link></h3>
     <p>{change.reason}</p><p>{t('delivery.panel.repository', { repository: change.work.repository ?? t('delivery.panel.notSet') })}</p>
@@ -165,6 +166,7 @@ function ChangeCard({ change, refresh }: { change: Change; refresh: () => Promis
     {proposal.policy ? <Plan policy={proposal.policy} acceptance={proposal.contract.acceptance ?? change.work.acceptance} /> : null}
     {proposal.mergeSourceIds.length ? <div><p>{t('delivery.change.consolidate')}</p>{proposal.mergeSourceIds.map((id) => <p key={id}><Link to={`/work/${id}`}>{id}</Link></p>)}</div> : null}
     {change.viewerCanDecide ? <><label>{t('delivery.change.humanOwner')}<Select value={ownerId} onChange={(event) => setOwnerId(event.target.value)}><option value="">{t('delivery.change.useCurrentOwner')}</option>{change.work.team?.memberships.nodes.filter(({ user }) => user.actorKind === 'HUMAN').map(({ user }) => <option key={user.id} value={user.id}>{user.name}</option>)}</Select></label><label>{t('delivery.change.decisionNote')}<textarea value={note} onChange={(event) => setNote(event.target.value)} /></label>
+    <p className="observation-hint">{t('delivery.change.stands')}</p>
     <button type="button" disabled={loading} onClick={() => void submit(true)}>{t('delivery.change.approve')}</button>
     <button type="button" disabled={loading || !note.trim()} onClick={() => void submit(false)}>{t('delivery.change.decline')}</button></> : <p>{t('delivery.change.readOnly')}</p>}
     {message ? <p role="alert">{message}</p> : null}

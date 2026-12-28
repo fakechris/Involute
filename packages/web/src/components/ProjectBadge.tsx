@@ -33,10 +33,12 @@ export interface ProjectBadgeProps {
   repositoryHost?: string | null | undefined;
   /** A project without a repository (INV-1918) is named by its title instead. */
   name?: string | null | undefined;
+  /** What `onSelect` gets for such a project: its identifier. */
+  projectKey?: string | null | undefined;
   /** Shown when there is no project; omit to render nothing then. */
   emptyLabel?: string | undefined;
   /** Makes the badge a control, e.g. "filter the board to this project". */
-  onSelect?: ((repository: string) => void) | undefined;
+  onSelect?: ((projectKey: string) => void) | undefined;
   /** Tooltip prefix (default "Project"). */
   titlePrefix?: string | undefined;
   className?: string | undefined;
@@ -47,20 +49,15 @@ export function ProjectBadge({
   repository,
   repositoryHost,
   name,
+  projectKey,
   emptyLabel,
   onSelect,
   titlePrefix = 'Project',
   className,
   'data-testid': testId,
 }: ProjectBadgeProps) {
-  if (!repository && name) {
-    return (
-      <span className={['project-badge', getProjectColorClass(name), className].filter(Boolean).join(' ')} title={`${titlePrefix}: ${name}`} data-testid={testId}>
-        {name}
-      </span>
-    );
-  }
-  if (!repository) {
+  const label = repository || name;
+  if (!label) {
     if (!emptyLabel) return null;
     return (
       <span className={['project-badge', 'project-badge--none', className].filter(Boolean).join(' ')} data-testid={testId}>
@@ -69,12 +66,13 @@ export function ProjectBadge({
     );
   }
 
-  const select = onSelect
+  const selectKey = repository || projectKey;
+  const select = onSelect && selectKey
     ? (event: MouseEvent | KeyboardEvent) => {
         // The badge sits inside a card or row that opens on click.
         event.stopPropagation();
         event.preventDefault();
-        onSelect(repository);
+        onSelect(selectKey);
       }
     : undefined;
 
@@ -82,10 +80,10 @@ export function ProjectBadge({
     <span
       role={select ? 'button' : undefined}
       tabIndex={select ? 0 : undefined}
-      className={['project-badge', select ? 'project-badge--interactive' : null, getProjectColorClass(repository), className]
+      className={['project-badge', select ? 'project-badge--interactive' : null, getProjectColorClass(label), className]
         .filter(Boolean)
         .join(' ')}
-      title={`${titlePrefix}: ${repositoryHost && repositoryHost !== 'github.com' ? `${repositoryHost}/` : ''}${repository}`}
+      title={`${titlePrefix}: ${repositoryHost && repositoryHost !== 'github.com' ? `${repositoryHost}/` : ''}${label}`}
       data-testid={testId}
       onClick={select}
       onKeyDown={
@@ -96,7 +94,7 @@ export function ProjectBadge({
           : undefined
       }
     >
-      {projectShortName(repository)}
+      {repository ? projectShortName(repository) : label}
     </span>
   );
 }

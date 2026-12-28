@@ -19,6 +19,7 @@ through the real server and browser. A gap is walked by hand in an acceptance pa
 | --- | --- | --- |
 | Getting started | New project → `C` → first issue under No milestone → found on Backlog and by Search | `e2e/manual-journeys.spec.ts` |
 | Work items | Create, edit, comment, delete a comment, delete the issue on Board | `e2e/board-flow.spec.ts` |
+| Work items | Move an issue to another project and back, add a sub-issue, see both on that project's board, with no repository anywhere | `e2e/manual-journeys.spec.ts` |
 | Views and search | Search by words of the title | `e2e/manual-journeys.spec.ts` |
 | Views and search | Save a Backlog view and reopen it from Views | Gap: the view is not stored in token sign-in mode (INV-2157) |
 | Candidates | Commit a candidate and place it under a parent | `e2e/work-graph.spec.ts`, `e2e/mcp-ui-conformance.spec.ts` |
@@ -68,6 +69,7 @@ The scenarios below are the per-screen checks, each held by a unit test.
 | --- | --- | --- |
 | A drawer opens from a board card (INV-2116) | Tab stays in the drawer; Esc closes it and focus returns to the card | `packages/web/src/App.board-drawer.test.tsx` |
 | A board column is collapsed with the keyboard (INV-2117) | It can be expanded with the keyboard, focus kept on the toggle | `packages/web/src/components/Column.test.tsx` |
+| A view is saved with type, kind, priority, owner or text set, and opened later | Every filter comes back, on the board and the backlog | `packages/web/src/App.saved-view-filters.test.tsx`, `packages/web/src/routes/ViewsPage.test.tsx` |
 | Two panes scroll and J/K selects (INV-2105) | Only the decision pane resets; each pane scrolls on its own | `packages/web/src/routes/AttentionPage.test.tsx` |
 | A documented shortcut is pressed (INV-1945) | It does what the shortcuts list says | `packages/web/src/App.shortcuts.test.tsx`, `packages/web/src/App.palette.test.tsx` |
 
@@ -79,6 +81,8 @@ The scenarios below are the per-screen checks, each held by a unit test.
 | Work is created under a project with no repository (INV-1943) | The new item shows that project on the first open | `e2e/board-flow.spec.ts` |
 | Work is In Review (INV-2120) | My Issues groups it as In Review and can filter by it | `packages/web/src/routes/MyIssuesPage.test.tsx` |
 | A bug was committed directly (INV-2113) | Activity does not link it to Needs you as pending | `packages/web/src/routes/InboxPage.test.tsx`, `packages/server/src/notification-resolution.test.ts` |
+| A key or a drop could mean more than one card, person or column | A key acts on the card under the pointer and names it; a drop changes the field the board is grouped by, never the state; an owner is chosen, not assumed | `packages/web/src/App.board-field-keys.test.tsx`, `packages/web/src/App.board-group-drop.test.tsx`, `packages/web/src/routes/CandidatesPage.test.tsx` |
+| A proposal is declined, or finished work is accepted or returned, and the person undoes it | Exactly that decision is taken back, on the page they are on; a decision that stands says so first | `packages/web/src/undo/decision-undo.test.tsx`, `packages/server/src/attention-service.test.ts` |
 | A batch close is refused for one item (INV-1944) | Only the refused item stays selected, with its reason | `packages/web/src/App.batch-close.test.tsx` |
 | Candidate and project counts are shown (INV-1942) | They count committed work only, across all repositories | `packages/server/src/issues-filter.test.ts`, `packages/web/src/App.project-progress.test.tsx` |
 
@@ -87,7 +91,9 @@ The scenarios below are the per-screen checks, each held by a unit test.
 | Given / When | Then | Held by |
 | --- | --- | --- |
 | A rule blocks an action (INV-2122) | The page says how to resolve it in plain English | `packages/web/src/App.hygiene.test.tsx` |
-| The server refuses a change | The page shows the server's reason | `packages/web/src/routes/BugsPage.test.tsx` |
+| The server refuses a change | The page shows the server's reason, in the same words everywhere | `packages/web/src/lib/load-errors.test.ts`, `packages/web/src/routes/BugsPage.test.tsx` |
+| A team Viewer opens an issue or the board | The controls they cannot use are disabled, and the page says why | `packages/web/src/App.viewer-without-access.test.tsx` |
+| Text is typed and not saved, then another issue is opened, the dialog closes or the save is refused | The text stays with its own issue or form, and never shows on another | `packages/web/src/components/ContractSection.test.tsx`, `packages/web/src/lib/drafts.test.ts`, `packages/web/src/App.issue-create.test.tsx` |
 
 Words on screen follow [design system §3 rule 12](design-system.md); a scenario
 checks that guidance exists, not its exact wording.

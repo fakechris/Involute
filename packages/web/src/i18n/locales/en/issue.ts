@@ -108,7 +108,7 @@ export const issue = {
 
   // Failures and notes on the issue page (routes/IssuePage.tsx).
   'issue.page.saveFailed': 'We could not save the issue changes. Please try again.',
-  'issue.page.conflict': 'The issue changed while you were editing. The latest version was reloaded; review it and retry.',
+  'issue.page.commentFailed': 'We could not post the comment. Please try again.',
   'issue.page.deleteFailed': 'We could not delete the issue. Please try again.',
   'issue.page.commentDeleteFailed': 'We could not delete the comment. Please try again.',
   'issue.page.overturnedBy': 'Overturned by {{reference}} {{title}}',
@@ -142,6 +142,13 @@ export const issue = {
   'issue.claim.release': 'Release',
   'issue.claim.releaseClaim': 'Release claim',
   'issue.claim.releaseFailed': 'Could not release the claim.',
+
+  // Text typed and not saved (components/DraftNote.tsx).
+  'issue.draft.titleUnsaved': 'This title is not saved. The saved title is “{{title}}”.',
+  'issue.draft.saveTitle': 'Save title',
+  'issue.draft.discard': 'Discard',
+  'issue.draft.descriptionChanged': 'Someone changed the description after you started writing. Saving replaces their version; Cancel shows it.',
+  'issue.draft.contractChanged': 'Someone changed this after you started writing: {{fields}}. Saving replaces their version; Cancel shows it.',
 
   // The work contract (components/ContractSection.tsx).
   'issue.contract.title': 'Contract',
@@ -181,6 +188,9 @@ export const issue = {
   'issue.amendment.declineChange': 'Decline change',
   'issue.amendment.approveChange': 'Approve change',
   'issue.amendment.decline': 'Decline…',
+  'issue.amendment.stands': 'Undo does not take either decision back. You can still edit the contract yourself.',
+  'issue.amendment.approved': 'Contract change approved.',
+  'issue.amendment.declined': 'Contract change declined.',
   'issue.amendment.decisionFailed': 'Could not save the decision.',
 
   // Rounds of work on a clock (components/WorkSchedulePanel.tsx).
@@ -245,6 +255,16 @@ export const issue = {
   'issue.undo.movedToStates': '{{who}} moved to {{states}}',
   'issue.undo.updatedStates': 'updated states',
   'issue.undo.returnedToCandidates': '{{who}} returned to candidates',
+  'issue.undo.declined': '{{who}} declined',
+  'issue.undo.accepted': '{{who}} accepted',
+  'issue.undo.returned': '{{who}} returned for changes',
+  'issue.undo.packageAccepted': '{{who}} accepted, with its implementation units.',
+  'issue.undo.packageReturned': '{{who}} returned for changes, with its implementation units.',
+  'issue.undo.backInReview': '{{who}} back in review',
+  'issue.undo.declineTakenBack': 'Decline undone',
+  'issue.undo.closedAsDuplicate': '{{identifier}} closed as a duplicate.',
+  // A decision that stands: shown when it is made, and again if the person tries to undo it.
+  'issue.undo.final': '{{what}} Undo does not take this back.',
   'issue.undo.committed': '{{who}} committed',
   'issue.undo.deleted': '{{who}} deleted',
   'issue.undo.restored': '{{who}} restored',

@@ -32,6 +32,17 @@ export const common: Record<keyof typeof english, MessageTemplate> = {
   'common.load.sectionFailed': '{{section}}未加载。请重新登录后再看。',
   'common.readOnly.team': '你可以查看这份工作，但不能修改。请向团队负责人申请编辑权限。',
 
+  // 修改为什么没有保存，每个页面用同样的话（lib/load-errors.ts）。
+  'common.save.changedMeanwhile': '没有保存：你打开之后，有人改过这项内容。看一下最新版本，再试一次。',
+  // 对话框里还留着上次输入但没有提交的文字（components/DraftNote.tsx）。
+  'common.draft.restored': '这是你上次输入的内容。',
+  'common.draft.startEmpty': '清空重写',
+  // 提交按钮不可用时，旁边写明还差哪些字段。
+  'common.form.stillNeeded': '还需要填：{{fields}}',
+  'common.form.separator': '、',
+  'common.save.sessionEnded': '未保存：会话已结束。请重新登录；你输入的内容保留在这个标签页里。',
+  'common.save.unreachable': '未保存：连接不上服务端。请检查网络后重试；你输入的内容已保留。',
+
   // 服务端因请求过多而拒绝（lib/rate-limit.ts）。
   'common.rateLimit.saveRefused': {
     other: '未保存：此浏览器发送了过多请求，服务端暂时拒绝这些请求。请在 {{count}} 秒后重试。',
@@ -43,10 +54,6 @@ export const common: Record<keyof typeof english, MessageTemplate> = {
   // 一次保存可能落到的失败，以及卡片上写死的几个词。棘轮只数 JSX 里的
   // 文字，这些在模块里，所以放在语言包里。
   'common.mutation.contractNotSaved': '合同没有保存。',
-  'common.mutation.commentFailed': '评论提交失败。',
-  'common.mutation.commentDeleteFailed': '删除评论失败。',
-  'common.mutation.issueDeleteFailed': '删除工单失败。',
-  'common.mutation.failed': '操作失败。',
   'common.mutation.uploadFailed': '上传失败。',
   'common.mutation.serverNoAnswer': '服务端没有回应。',
   'common.mutation.serverCopyChanged': '服务端的内容已经变了。',

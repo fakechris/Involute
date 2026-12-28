@@ -161,7 +161,9 @@ describe('delivery packages and candidate change sets', () => {
     expect(await prisma.workReviewDecision.count({ where: { workId: root.id } })).toBe(0);
     const tasks = await prisma.issue.findMany({ where: { deliveryRootId: root.id } });
     for (const task of tasks) await proof(task.id, task.deliveryUnitKey!, f.agent.id);
-    await reviewWork(prisma, root.id, { expectedRevision: root.revision, decision: 'ACCEPTED' }, actor);
+    const acceptedReview = await reviewWork(prisma, root.id, { expectedRevision: root.revision, decision: 'ACCEPTED' }, actor);
+    // The units were accepted with it, so moving the root back alone would not take the decision back.
+    expect(acceptedReview.undoStateId).toBeNull();
     const accepted = await prisma.issue.findMany({ where: { id: { in: [root.id, ...tasks.map((task) => task.id)] } }, include: { state: true } });
     expect(accepted.every((work) => work.state.type === 'COMPLETED')).toBe(true);
     expect(await prisma.workReviewDecision.count({ where: { workId: { in: tasks.map((task) => task.id) }, reviewerId: f.human.id, decision: 'ACCEPTED' } })).toBe(3);

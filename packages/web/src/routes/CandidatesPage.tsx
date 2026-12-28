@@ -7,10 +7,12 @@ import { MarkdownRenderer } from '../components/MarkdownRenderer';
 import { TriageSuggestions } from '../components/TriageSuggestions';
 
 import { readStoredTeamKey } from '../board/utils';
-import { recordCommitGesture, recordFieldGesture, type CommitUndoItem } from '../undo/status-undo';
+import { recordCommitGesture, recordDecisionGesture, recordFieldGesture, recordFinalDecision, type CommitUndoItem, type DecisionUndoItem } from '../undo/status-undo';
+import { useUndoRefresh } from '../undo/useUndoRefresh';
 import { selectCandidatesEventName } from '../undo/CommitUndoHost';
 import { IcoCheck, IcoClose } from '../components/Icons';
 import { PageBody, PageHeader, PageToolbar } from '../components/layout';
+import { DraftNote } from '../components/DraftNote';
 import { Btn } from '../components/Primitives';
 import { ProjectFilterCombobox, type AvailableProject } from '../components/ProjectFilterCombobox';
 import { Badge, BulkActionBar, EmptyState, InlineError, LoadingState } from '../components/status';
@@ -18,6 +20,7 @@ import { filtersToIql, useWorkFilters, WorkFilterBar } from '../components/WorkF
 import { useListKeys } from '../components/useListKeys';
 import { kindLabel, priorityLabel, stateLabel, useT, type PlainMessageKey } from '../i18n';
 import { isForbiddenError } from '../lib/apollo';
+import { useDraft } from '../lib/drafts';
 import { failureText, refusal, type Failure } from '../lib/failure';
 import { changeErrorMessage, readOnlyTeamMessage } from '../lib/load-errors';
 
@@ -81,7 +84,7 @@ export function humanUsers(users: WorkUserSummary[]): WorkUserSummary[] {
 }
 
 interface SnoozeMutationData {
-  issueUpdate: { issue: { id: string; revision: number; snoozedUntil: string | null } | null; success: boolean };
+  issueUpdate: { issue: { id: string; revision: number; snoozedUntil: string | null } | null; success: boolean; message?: string | null };
 }
 
 interface SnoozeMutationVariables {
@@ -90,7 +93,7 @@ interface SnoozeMutationVariables {
 }
 
 interface WorkLinkMutationData {
-  workLink: { success: boolean };
+  workLink: { success: boolean; message?: string | null };
 }
 
 interface WorkLinkMutationVariables {
@@ -292,6 +295,7 @@ function RejectedWorkList({ teamKey }: { teamKey: string | null }) {
   >(REJECTED_WORK_QUERY, {
     variables: { filter: { commitmentStatus: 'REJECTED', ...(teamKey ? { team: { key: { eq: teamKey } } } : {}) } },
   });
+  useUndoRefresh(refetch);
   const items = data?.issues.nodes ?? [];
   if (error) return <InlineError>{t('candidates.rejected.loadFailed')}</InlineError>;
   if (loading && items.length === 0) return <LoadingState>{t('candidates.rejected.loading')}</LoadingState>;
@@ -307,6 +311,32 @@ function RejectedWorkList({ teamKey }: { teamKey: string | null }) {
   );
 }
 
+/** Who owns a proposal before anyone chooses: the person already on it, or the only one there is. */
+function startingOwner(candidate: CandidateWork, humans: WorkUserSummary[]): string {
+  const assigned = candidate.assignee && candidate.assignee.actorKind !== 'AGENT' && candidate.assignee.actorKind !== 'SERVICE' ? candidate.assignee.id : '';
+  return assigned || (humans.length === 1 ? humans[0]!.id : '');
+}
+
+/** Text typed on a proposal's card and not sent: its contract, and why it is declined. */
+type CandidateField = 'acceptance' | 'outcome' | 'scope' | 'constraints' | 'verification';
+type CandidateDraft = Partial<Record<CandidateField | 'reason', string>> & {
+  /** What each contract field said when the person started on it. */
+  replaces?: Partial<Record<CandidateField, string>>;
+};
+const CANDIDATE_FIELD_LABELS: Array<[CandidateField, PlainMessageKey]> = [
+  ['outcome', 'issue.contract.outcome'],
+  ['scope', 'issue.contract.scope'],
+  ['constraints', 'issue.contract.constraints'],
+  ['verification', 'issue.contract.verification'],
+  ['acceptance', 'issue.contract.acceptance'],
+];
+const EMPTY_CANDIDATE_DRAFT: CandidateDraft = {};
+
+/** A declined proposal as the undo stack keeps it. */
+function declineUndoItem(issue: { id: string; identifier: string; revision: number }, resolution: WorkResolution, reason: string): DecisionUndoItem {
+  return { issueId: issue.id, identifier: issue.identifier, decision: 'DECLINED', phase: 'decided', revision: issue.revision, resolution, ...(reason ? { reason } : {}) };
+}
+
 function RejectedWorkRow({
   item,
   onRestored,
@@ -315,7 +345,7 @@ function RejectedWorkRow({
   onRestored: () => void;
 }) {
   const t = useT();
-  const [reason, setReason] = useState('');
+  const [reason, setReason] = useDraft(`restore:${item.id}`, '');
   const [error, setError] = useState<Failure | null>(null);
   const [runRestore, state] = useMutation<{ workRestore: { success: boolean; message?: string | null } }, { id: string; reason: string }>(
     WORK_RESTORE_MUTATION,
@@ -328,9 +358,10 @@ function RejectedWorkRow({
         setError(refusal(result.data?.workRestore.message, 'candidates.rejected.restoreFailed'));
         return;
       }
+      setReason('');
       onRestored();
-    } catch {
-      setError({ key: 'candidates.rejected.restoreFailed' });
+    } catch (failure) {
+      setError({ text: changeErrorMessage(failure, t('candidates.rejected.restoreFailed')) });
     }
   }
   return (
@@ -414,18 +445,38 @@ export function CandidateCard({
   const readOnly = candidate.viewerCanWrite === false;
   // Linking a duplicate changes both items, so only work the viewer may change is offered.
   const duplicateTargets = otherCandidates.filter((other) => other.viewerCanWrite !== false);
-  const [acceptance, setAcceptance] = useState(candidate.acceptance ?? '');
+  // Only what the person typed on this card, kept until it is committed or declined.
+  const [draft, setDraft] = useDraft<CandidateDraft>(`proposal:${candidate.id}`, EMPTY_CANDIDATE_DRAFT);
+  const acceptance = draft.acceptance ?? candidate.acceptance ?? '';
   // The whole contract can be settled at commit, not only acceptance (INV-792).
-  const [contract, setContract] = useState({
-    outcome: candidate.outcome ?? '',
-    scope: candidate.scope ?? '',
-    constraints: candidate.constraints ?? '',
-    verification: candidate.verification ?? '',
+  const contract = {
+    outcome: draft.outcome ?? candidate.outcome ?? '',
+    scope: draft.scope ?? candidate.scope ?? '',
+    constraints: draft.constraints ?? candidate.constraints ?? '',
+    verification: draft.verification ?? candidate.verification ?? '',
+  };
+  const reason = draft.reason ?? '';
+  const editField = (field: CandidateField, text: string) => setDraft((current) => ({
+    ...current,
+    [field]: text,
+    replaces: { ...current.replaces, [field]: current.replaces?.[field] ?? candidate[field] ?? '' },
+  }));
+  // An agent may revise a proposal while a person's text about it waits here.
+  const changedMeanwhile = CANDIDATE_FIELD_LABELS.filter(([field]) => draft[field] !== undefined && draft.replaces?.[field] !== undefined && draft.replaces[field] !== (candidate[field] ?? '') && draft[field] !== (candidate[field] ?? ''));
+  const takeTheirs = () => setDraft((current) => {
+    const next: CandidateDraft = { ...current, replaces: { ...current.replaces } };
+    for (const [field] of changedMeanwhile) {
+      delete next[field];
+      delete next.replaces![field];
+    }
+    return next;
   });
   const [targetStateId, setTargetStateId] = useState('');
   const startStates = states.filter((state) => state.type === 'UNSTARTED' || state.type === 'STARTED' || state.type === 'REVIEW' || state.type === 'BACKLOG');
-  const [assigneeId, setAssigneeId] = useState(candidate.assignee?.id ?? humans[0]?.id ?? '');
-  const [reason, setReason] = useState('');
+  // Nobody is picked for the person: the first name on the list used to become the
+  // owner of whatever was committed in a hurry.
+  const [assigneeId, setAssigneeId] = useState(startingOwner(candidate, humans));
+  const missingOwner = !assigneeId;
   // Rejecting says why first (INV-1118): a resolution, then the reason.
   const [resolution, setResolution] = useState<WorkResolution | ''>('');
   const [error, setError] = useState<Failure | null>(null);
@@ -471,7 +522,7 @@ export function CandidateCard({
         },
       });
       if (!result.data?.issueUpdate.success) {
-        setError({ key: 'candidates.card.snoozeFailed' });
+        setError(refusal(result.data?.issueUpdate.message, 'candidates.card.snoozeFailed'));
         return;
       }
       // Snoozing is one undo entry like any other field edit (INV-839).
@@ -501,12 +552,12 @@ export function CandidateCard({
     try {
       const result = await runLink({ variables: { fromId: identifier, toId: candidate.id, type: 'BLOCKS' } });
       if (!result.data?.workLink.success) {
-        setError({ text: t('candidates.card.blockerFailed', { identifier }) });
+        setError({ text: result.data?.workLink.message ?? t('candidates.card.blockerFailed', { identifier }) });
         return;
       }
       onRefresh();
-    } catch {
-      setError({ text: t('candidates.card.blockerFailed', { identifier }) });
+    } catch (failure) {
+      setError({ text: changeErrorMessage(failure, t('candidates.card.blockerFailed', { identifier })) });
     } finally {
       setPendingAction(null);
     }
@@ -521,12 +572,14 @@ export function CandidateCard({
         variables: { fromId: candidate.id, toId: duplicateOfId, type: 'DUPLICATE_OF' },
       });
       if (!result.data?.workLink.success) {
-        setError({ key: 'candidates.card.duplicateFailed' });
+        setError(refusal(result.data?.workLink.message, 'candidates.card.duplicateFailed'));
         return;
       }
+      // The link and the closed proposal go together, so one undo cannot take both back.
+      recordFinalDecision(t('issue.undo.closedAsDuplicate', { identifier: candidate.identifier }));
       onRefresh();
-    } catch {
-      setError({ key: 'candidates.card.duplicateFailed' });
+    } catch (failure) {
+      setError({ text: changeErrorMessage(failure, t('candidates.card.duplicateFailed')) });
     } finally {
       setPendingAction(null);
     }
@@ -589,6 +642,7 @@ export function CandidateCard({
           }),
         ]);
       }
+      setDraft(EMPTY_CANDIDATE_DRAFT);
       onCommitted();
     } catch (err) {
       setError({ text: changeErrorMessage(err, t(COMMIT_ERROR_MESSAGE)) });
@@ -618,6 +672,8 @@ export function CandidateCard({
         return;
       }
 
+      recordDecisionGesture([declineUndoItem(result.data.workReject.issue, resolution, reason.trim())]);
+      setDraft(EMPTY_CANDIDATE_DRAFT);
       onRejected();
     } catch (err) {
       setError({ text: changeErrorMessage(err, t(REJECT_ERROR_MESSAGE)) });
@@ -662,6 +718,11 @@ export function CandidateCard({
             {t('candidates.card.needsParent')}
           </Badge>
         ) : null}
+        {missingOwner ? (
+          <Badge tone="danger" title={t('candidates.card.commitNeedOwner')}>
+            {t('candidates.card.needsOwner')}
+          </Badge>
+        ) : null}
         {missingFields.length > 0 ? (
           <Badge tone="danger" title={t('candidates.card.needsFields.title', { fields: missingFields.join(', ') })}>
             {t('candidates.card.needsFields')}
@@ -703,7 +764,7 @@ export function CandidateCard({
                 aria-label={t('candidates.card.fieldFor', { field: t(label), identifier: candidate.identifier })}
                 value={contract[field]}
                 rows={2}
-                onChange={(event) => setContract((current) => ({ ...current, [field]: event.target.value }))}
+                onChange={(event) => editField(field, event.target.value)}
               />
             </label>
           ))}
@@ -714,10 +775,15 @@ export function CandidateCard({
             id={`acceptance-${candidate.id}`}
             aria-label={t('candidates.card.fieldFor', { field: t('issue.contract.acceptance'), identifier: candidate.identifier })}
             value={acceptance}
-            onChange={(event) => setAcceptance(event.target.value)}
+            onChange={(event) => editField('acceptance', event.target.value)}
             rows={3}
           />
         </label>
+        {changedMeanwhile.length > 0 ? (
+          <DraftNote tone="warn" actions={<Btn size="sm" variant="subtle" onClick={takeTheirs}>{t('candidates.card.useTheirs')}</Btn>}>
+            {t('candidates.card.changedMeanwhile', { fields: changedMeanwhile.map(([, label]) => t(label)).join(t('common.form.separator')) })}
+          </DraftNote>
+        ) : null}
         {startStates.length > 0 ? (
           <label className="observation-field">
             <span>{t('candidates.card.startsIn')}</span>
@@ -739,6 +805,7 @@ export function CandidateCard({
         <label className="observation-field">
           <span>{t('candidates.card.owner')}</span>
           <Select
+            id={`owner-${candidate.id}`}
             size="sm"
             aria-label={t('candidates.card.ownerFor', { identifier: candidate.identifier })}
             value={assigneeId}
@@ -803,7 +870,7 @@ export function CandidateCard({
           <input
             aria-label={t('candidates.card.declineReasonFor', { identifier: candidate.identifier })}
             value={reason}
-            onChange={(event) => setReason(event.target.value)}
+            onChange={(event) => setDraft((current) => ({ ...current, reason: event.target.value }))}
             placeholder={isBug ? t('candidates.card.declineBugReason') : t('candidates.card.optional')}
           />
         </label>
@@ -815,10 +882,10 @@ export function CandidateCard({
       {error ? <InlineError>{failureText(error)}</InlineError> : null}
       <div className="observation-card__actions">
         {(() => {
-          const blocked = readOnly || pendingAction !== null || snoozed || (missingParent && !parentChoice) || needsPriority || missingFields.length > 0 || unfixable.length > 0;
+          const blocked = readOnly || pendingAction !== null || snoozed || (missingParent && !parentChoice) || missingOwner || needsPriority || missingFields.length > 0 || unfixable.length > 0;
           commitRef.current = () => {
             if (!blocked) void handleCommit();
-            else document.getElementById(`acceptance-${candidate.id}`)?.focus();
+            else document.getElementById(missingOwner && acceptance.trim() ? `owner-${candidate.id}` : `acceptance-${candidate.id}`)?.focus();
           };
           snoozeRef.current = () => {
             if (!readOnly && pendingAction === null && !snoozed) void handleSnooze(7);
@@ -828,11 +895,13 @@ export function CandidateCard({
         <Btn
           variant="accent"
           icon={<IcoCheck size={12} />}
-          disabled={readOnly || pendingAction !== null || snoozed || (missingParent && !parentChoice) || needsPriority || missingFields.length > 0 || unfixable.length > 0}
+          disabled={readOnly || pendingAction !== null || snoozed || (missingParent && !parentChoice) || missingOwner || needsPriority || missingFields.length > 0 || unfixable.length > 0}
           {...(unfixable.length
             ? { title: commitBlockerText(unfixable[0]!) }
             : missingParent && !parentChoice
             ? { title: t('candidates.card.commitNeedParent') }
+            : missingOwner
+            ? { title: t('candidates.card.commitNeedOwner') }
             : needsPriority
               ? { title: t('candidates.card.commitNeedPriority') }
               : missingFields.length
@@ -977,6 +1046,8 @@ export function CandidatesPage() {
     },
   );
 
+  useUndoRefresh(refetch);
+
   const humansByTeam = useMemo(() => {
     const result = new Map<string, WorkUserSummary[]>();
     for (const team of data?.teams.nodes ?? []) {
@@ -1001,12 +1072,6 @@ export function CandidatesPage() {
     }
     return Array.from(unique.values());
   }, [humansByTeam]);
-
-  useEffect(() => {
-    if (!bulkAssigneeId && allHumans.length > 0 && allHumans[0]) {
-      setBulkAssigneeId(allHumans[0].id);
-    }
-  }, [allHumans, bulkAssigneeId]);
 
   const candidates = useMemo(
     () => (data?.issues.nodes ?? []).filter((candidate) => !candidate.hasPendingDeliveryChange && (!bugsOnly || isBugCandidate(candidate))),
@@ -1163,6 +1228,15 @@ export function CandidatesPage() {
       return;
     }
     setAcceptanceMissing([]);
+    const ownerless = bulkAssigneeId ? [] : candidates.filter((c) => selectedIds.includes(c.id) && !startingOwner(c, humansByTeam.get(c.team.id) ?? []));
+    if (ownerless.length > 0) {
+      setBulkError(
+        `${t('candidates.batch.resultColon', { committed: 0, failed: ownerless.length })} ${ownerless
+          .map((c) => t('candidates.batch.needsOwner', { identifier: c.identifier }))
+          .join(' · ')}. ${t('candidates.batch.chooseOwner')}`,
+      );
+      return;
+    }
     // A parent, a required field or a state commit refuses (INV-2193): stop
     // here and say which, instead of committing some and failing the rest.
     const selectedBlocked = candidates
@@ -1192,8 +1266,7 @@ export function CandidatesPage() {
     for (let i = 0; i < toCommit.length; i++) {
       const candidate = toCommit[i];
       if (!candidate) continue;
-      const teamHumans = humansByTeam.get(candidate.team.id) ?? [];
-      const assigneeId = bulkAssigneeId || candidate.assignee?.id || teamHumans[0]?.id || allHumans[0]?.id;
+      const assigneeId = bulkAssigneeId || startingOwner(candidate, humansByTeam.get(candidate.team.id) ?? []);
       const acceptance = (candidate.acceptance ?? '').trim();
 
       try {
@@ -1257,6 +1330,7 @@ export function CandidatesPage() {
     let failCount = 0;
 
     const rejectFailures: Array<{ identifier: string; reason: string }> = [];
+    const declined: DecisionUndoItem[] = [];
     for (let i = 0; i < toReject.length; i++) {
       const candidate = toReject[i];
       if (!candidate) continue;
@@ -1272,6 +1346,7 @@ export function CandidatesPage() {
           },
         });
         if (result?.data && !result.data.workReject.success) throw new Error(result.data.workReject.message ?? t('candidates.batch.refused'));
+        if (result?.data?.workReject.issue) declined.push(declineUndoItem(result.data.workReject.issue, bulkResolution, t('candidates.batch.declinedReason')));
         successCount++;
       } catch (err) {
         failCount++;
@@ -1280,6 +1355,7 @@ export function CandidatesPage() {
       setBulkProgress({ done: i + 1, total: toReject.length });
     }
 
+    recordDecisionGesture(declined);
     setIsBulkProcessing(false);
     setBulkAction(null);
     setSelectedIds([]);
@@ -1513,6 +1589,7 @@ export function CandidatesPage() {
                 onChange={(e) => setBulkAssigneeId(e.target.value)}
                 aria-label={t('candidates.page.batchOwner')}
               >
+                <option value="">{t('candidates.batch.ownOwner')}</option>
                 {allHumans.map((u) => (
                   <option key={u.id} value={u.id}>
                     {u.name ?? u.email ?? u.id}

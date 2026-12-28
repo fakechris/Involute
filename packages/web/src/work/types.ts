@@ -204,6 +204,7 @@ export interface WorkContextRequest {
 
 export interface WorkContextWork {
   id: string;
+  viewerCanWrite?: boolean;
   /** An agent's open proposal to change this committed contract (INV-869). */
   pendingContractAmendment?: ContractAmendmentSummary | null;
   identifier: string;
@@ -437,7 +438,7 @@ export interface IssueGraphQueryVariables {
 export interface GraphProjectsQueryData {  projectSummary: {
     totalCount: number;
     projects: Array<{ repository: string; name: string; identifier: string | null; totalCount: number }>;
-    projectsWithoutRepository?: Array<{ identifier: string; name: string }>;
+    projectsWithoutRepository?: Array<{ identifier: string; name: string; totalCount?: number }>;
   };
 }
 
@@ -482,7 +483,7 @@ export interface WorkRejectMutationData {
   workReject: {
     success: boolean;
     message?: string | null;
-    issue: { id: string; identifier: string; commitmentStatus: CommitmentStatus } | null;
+    issue: { id: string; identifier: string; revision: number; commitmentStatus: CommitmentStatus } | null;
   };
 }
 
@@ -502,6 +503,8 @@ export interface WorkReviewMutationData {
     message?: string | null;
     issue: { id: string; identifier: string; revision: number } | null;
     decision: { id: string; decision: 'ACCEPTED' | 'REJECTED' } | null;
+    /** The state to go back to when this is undone; null when it stands. */
+    undoStateId?: string | null;
   };
 }
 
