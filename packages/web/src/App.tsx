@@ -38,6 +38,7 @@ import {
   BOARD_SAVED_VIEWS_EVENT,
   dispatchApplyBoardView,
   readSavedBoardViews,
+  storeProjectOfBacklogView,
   writeStoredBoardViewState,
   type SavedBoardView,
   type SavedBoardViewsEventDetail,
@@ -64,6 +65,7 @@ import { getAuthToken, getConfiguredViewerAssertion, useAuthenticationFailure } 
 import { clearSignInReturn, fetchSessionState, getGoogleLoginUrl, getProviderLoginUrl, logoutSession, readSignInReturn, rememberSignInReturn, type SessionState } from './lib/session';
 import { SAVED_VIEWS_ACCOUNT_EVENT, setSavedViewsAccount } from './lib/saved-views-account';
 import { SAVED_VIEWS_ACCOUNT_QUERY } from './work/queries';
+import { viewPath } from './work/work-filters';
 import { lazyRoute, RouteErrorBoundary } from './lib/lazy-route';
 import { CommentUndoHost } from './undo/CommentUndoHost';
 import { CommitUndoHost } from './undo/CommitUndoHost';
@@ -946,7 +948,7 @@ export function App() {
           run: () => {
             writeStoredBoardViewState(activeTeamKey, view.state);
             dispatchApplyBoardView({ state: view.state, viewId: view.id });
-            navigate('/');
+            navigate(viewPath('/', view.state));
           },
         });
       }
@@ -961,8 +963,10 @@ export function App() {
           hint: t('shell.nav.backlog'),
           run: () => {
             writeStoredBacklogViewState(activeTeamKey, view.state);
+            storeProjectOfBacklogView(activeTeamKey, view.state.projectKey);
             dispatchApplyBacklogView({ state: view.state, viewId: view.id });
-            navigate('/backlog');
+            // The backlog's own search box is part of its state, not of the address.
+            navigate(viewPath('/backlog', { workFilters: view.state.workFilters, projectKey: view.state.projectKey }));
           },
         });
       }

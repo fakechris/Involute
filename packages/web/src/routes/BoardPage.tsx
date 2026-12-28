@@ -166,9 +166,11 @@ import { PageBody, PageHeader, PageToolbar } from '../components/layout';
 import { FilterChip, FilterMenu, FilterSearch, SavedViewControl, SortControl } from '../components/filters';
 import { BulkActionBar, InlineError, LoadingState, SegmentedControl } from '../components/status';
 import { WORK_FILTER_KEYS, WorkFilterBar, filtersToIql, hasWorkFilters, joinIql, useWorkFilters } from '../components/WorkFilterBar';
+import { writeWorkFilters, type WorkFilters } from '../work/work-filters';
 import { isWorkIdentifier } from '../work/work-reference';
 import { RefusalNotice, nextFor, type ShownRefusal } from '../components/RefusalNotice';
 import { boardRefreshKey, nextColumnLoad, readColumnLoads, useColumnIssues, useUnloadedByState, withColumnIssues, writeColumnLoads, type ColumnLoads } from '../board/column-loads';
+import { APPLY_BACKLOG_VIEW_EVENT, type ApplyBacklogViewDetail } from '../backlog/views';
 
 const ISSUE_PAGE_SIZE = 200;
 export const BOARD_SEARCH_DEBOUNCE_MS = 250;
@@ -310,7 +312,7 @@ export function BoardPage() {
 
   // Type / kind / priority / owner / text from the shared filter bar (URL
   // params, INV-1077) join the board's own query as IQL, so the server filters.
-  const workFilterState = useWorkFilters();
+  const workFilterState = useWorkFilters(() => setActiveSavedBoardViewId(''));
   const typedBoardQuery = joinIql(boardViewState.query, filtersToIql(workFilterState.filters));
   // Each key typed in the search box used to ask the server at once: typing
   // 235 first asked for "2" — a full page of 200 items — and the answer for
@@ -569,6 +571,25 @@ export function BoardPage() {
     replaceQueryParam(query);
   }, [replaceQueryParam]);
 
+  /** Puts a saved view's project, filters and query in the address in one update: two would overwrite each other. */
+  const applyViewScope = useCallback((scope: { workFilters: WorkFilters; projectKey?: string | null | undefined; query?: string }) => {
+    setResolvedMapping(null);
+    const { projectKey, query } = scope;
+    if (projectKey !== undefined) setBoardViewState((current) => ({ ...current, projectKey }));
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        writeWorkFilters(next, scope.workFilters);
+        if (projectKey) next.set('project', projectKey);
+        else if (projectKey === null) next.delete('project');
+        if (query?.trim()) next.set('query', query);
+        else if (query !== undefined) next.delete('query');
+        return next;
+      },
+      { replace: true },
+    );
+  }, [setSearchParams]);
+
   const clearAllFiltersRef = useRef<() => void>(() => undefined);
   const [collapsedColumns, setCollapsedColumns] = useState<Record<string, boolean>>(() => {
     try {
@@ -720,15 +741,23 @@ export function BoardPage() {
 
       setBoardViewState(detail.state);
       setActiveSavedBoardViewId(detail.viewId ?? '');
-      replaceQueryParam(detail.state.query);
+      applyViewScope({ workFilters: detail.state.workFilters, projectKey: detail.state.projectKey ?? null, query: detail.state.query });
+    }
+
+    // A backlog view opened from here: its project takes the place of this one's.
+    function handleApplyBacklogView(event: Event) {
+      const projectKey = (event as CustomEvent<ApplyBacklogViewDetail>).detail?.state.projectKey;
+      if (projectKey !== undefined) setBoardViewState((current) => ({ ...current, projectKey }));
     }
 
     window.addEventListener(APPLY_BOARD_VIEW_EVENT, handleApplyBoardView as EventListener);
+    window.addEventListener(APPLY_BACKLOG_VIEW_EVENT, handleApplyBacklogView);
 
     return () => {
+      window.removeEventListener(APPLY_BACKLOG_VIEW_EVENT, handleApplyBacklogView);
       window.removeEventListener(APPLY_BOARD_VIEW_EVENT, handleApplyBoardView as EventListener);
     };
-  }, [replaceQueryParam]);
+  }, [applyViewScope]);
 
   useEffect(() => {
     writeStoredBoardViewState(activeTeamKey, boardViewState);
@@ -3251,7 +3280,7 @@ export function BoardPage() {
             onSave={() => {
               const name = window.prompt(t('board.page.viewNamePrompt'));
               if (!name) return;
-              const nextView: SavedBoardView = { id: crypto.randomUUID(), name, state: { ...boardViewState } };
+              const nextView: SavedBoardView = { id: crypto.randomUUID(), name, state: { ...boardViewState, projectKey: rawProjectKey, workFilters: workFilterState.filters } };
               const nextViews = [...savedBoardViews, nextView];
               setSavedBoardViews(nextViews);
               writeSavedBoardViews(activeTeamKey, nextViews);
@@ -3263,7 +3292,7 @@ export function BoardPage() {
               writeSavedBoardViews(activeTeamKey, nextViews);
               setActiveSavedBoardViewId('');
             }}
-            onClear={() => { resetBoardViewState(); setActiveSavedBoardViewId(''); }}
+            onClear={() => clearAllFiltersRef.current()}
           />
         </>
       ) : null}
@@ -3548,6 +3577,9 @@ export function BoardPage() {
           setSelectedIds={setSelectedIssueIds}
           onVisibleIssuesChange={setBacklogVisibleIssues}
           projectFilter={projectFilter}
+          projectKey={rawProjectKey}
+          workFilterState={workFilterState}
+          onApplyScope={applyViewScope}
           notices={notices}
           loading={loading && !queryData}
           onBulkStateChange={(stateId, issues) => applyBulkStateChange(stateId, issues)}
