@@ -84,11 +84,19 @@ export function BacklogPage({
   const [savedViews, setSavedViews] = useState<SavedBacklogView[]>(() => readSavedBacklogViews(teamKey));
   const [activeSavedViewId, setActiveSavedViewId] = useState<string>('');
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  // What the person changed before the team loaded. The team's stored filters arrive
+  // with it, and used to put back a filter that had just been cleared.
+  const earlyChanges = useRef<Array<(state: BacklogViewState) => BacklogViewState>>([]);
+  function changeViewState(change: (state: BacklogViewState) => BacklogViewState) {
+    if (!teamKey) earlyChanges.current.push(change);
+    setViewState(change);
+  }
 
   useLayoutEffect(() => {
     setSelectedIds([]);
     setTargetStateId('');
-    setViewState(readStoredBacklogViewState(teamKey));
+    const early = teamKey ? earlyChanges.current.splice(0) : [];
+    setViewState(early.reduce((state, change) => change(state), readStoredBacklogViewState(teamKey)));
     setSavedViews(readSavedBacklogViews(teamKey));
     setActiveSavedViewId('');
   }, [teamKey]);
@@ -182,7 +190,7 @@ export function BacklogPage({
   }, [focusedIssueId]);
 
   function toggleFilterValue(key: 'stateIds' | 'assigneeIds' | 'labelIds', value: string) {
-    setViewState((currentState) => {
+    changeViewState((currentState) => {
       const currentValues = currentState[key];
 
       return {
@@ -195,7 +203,7 @@ export function BacklogPage({
   }
 
   function resetViewState() {
-    setViewState(getDefaultBacklogViewState());
+    changeViewState(getDefaultBacklogViewState);
     workFilterState.clearFilters();
     setActiveSavedViewId('');
   }
@@ -271,7 +279,7 @@ export function BacklogPage({
         value={viewState.query}
         shortcut="/"
         onChange={(query) => {
-          setViewState((currentState) => ({ ...currentState, query }));
+          changeViewState((currentState) => ({ ...currentState, query }));
           setActiveSavedViewId('');
         }}
         trailing={(
@@ -354,7 +362,7 @@ export function BacklogPage({
             { value: 'createdAt', label: t('board.sort.created') },
           ],
           onChange: (sortField: BacklogViewState['sortField']) => {
-            setViewState((currentState) => ({ ...currentState, sortField }));
+            changeViewState((currentState) => ({ ...currentState, sortField }));
             setActiveSavedViewId('');
           },
         }}
@@ -362,7 +370,7 @@ export function BacklogPage({
           'aria-label': t('backlog.sortDirection'),
           value: viewState.sortDirection,
           onChange: (sortDirection) => {
-            setViewState((currentState) => ({ ...currentState, sortDirection }));
+            changeViewState((currentState) => ({ ...currentState, sortDirection }));
             setActiveSavedViewId('');
           },
         }}
