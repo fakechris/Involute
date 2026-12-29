@@ -46,6 +46,17 @@ it('isolates both directions of requests and private reminders without changing 
   expect(both.nodes.find(item => item.target === 'Another')?.response).toBeUndefined();
   await prisma.agentRequest.updateMany({ where: { workId: issueId }, data: { state: 'INPUT_REQUIRED' } });
   expect((await personalWork(a, { view: 'waiting' })).nodes).toHaveLength(0);
+  const answer = await prisma.comment.create({ data: {
+    issueId, userId: admin.id, parentCommentId: pending.rootCommentId, body: 'Admin answer',
+  } });
+  await prisma.agentRequest.update({ where: { id: pending.id }, data: { answeredCommentId: answer.id } });
+  const responses = async () => (await personalWork(a, { view: 'delegated' })).nodes;
+  expect((await responses()).find(item => item.target === 'Reader')?.response).toBe('Admin answer');
+  expect((await responses()).find(item => item.target === 'Another')?.response).toBeUndefined();
+  await prisma.comment.create({ data: {
+    issueId, userId: guest.id, parentCommentId: pending.rootCommentId, body: 'Update', createdAt: new Date(+answer.createdAt + 1000),
+  } });
+  expect((await responses()).find(item => item.target === 'Reader')?.response).toBe('Update');
   for (const id of ids) await setFollow(a, { issueId: id, action: 'follow' });
   const first = await personalWork(a, { view: 'following', first: 1 });
   const last = await personalWork(a, { view: 'following', first: 1, after: first.next! });

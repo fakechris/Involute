@@ -73,7 +73,7 @@ export async function personalWork(ctx: GraphQLContext, args: PersonalFilter) {
       ...page, where: { ...request, work: base },
       select: {
         id: true, targetActorId: true, rootCommentId: true, createdAt: true, work: { select: work },
-        answeredComment: { select: { body: true, createdAt: true, userId: true, issueId: true } },
+        answeredComment: { select: { body: true, createdAt: true, parentCommentId: true, issueId: true } },
       },
     })
     : (await ctx.prisma.issue.findMany({
@@ -102,9 +102,11 @@ export async function personalWork(ctx: GraphQLContext, args: PersonalFilter) {
   const nodes = rows.slice(0, first).map(row => {
     const { assigneeId, personalFollows, ...issue } = row.work;
     const answer = row.answeredComment;
-    const reply = 'comment' in row ? row.comment :
-      answer && answer.issueId === issue.id && answer.userId === row.targetActorId && answer.createdAt >= row.createdAt ? answer :
-        replies.find(c => c.parentCommentId === row.rootCommentId && c.userId === row.targetActorId && c.createdAt >= row.createdAt);
+    // An administrator may formally answer on behalf of the recipient.
+    const latest = 'comment' in row ? row.comment :
+      replies.find(c => c.parentCommentId === row.rootCommentId && c.userId === row.targetActorId && c.createdAt >= row.createdAt);
+    const reply = answer && answer.issueId === issue.id && answer.parentCommentId === row.rootCommentId &&
+      answer.createdAt >= row.createdAt && (!latest || answer.createdAt >= latest.createdAt) ? answer : latest;
     return {
       ...issue, rowId: row.id, owner: assigneeId && names.get(assigneeId), target: row.targetActorId && names.get(row.targetActorId),
       response: reply?.body.slice(0, 180), respondedAt: reply?.createdAt,
