@@ -1,5 +1,5 @@
 import { useMutation } from '@apollo/client/react';
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 
 import { CONTRACT_AMENDMENT_ACCEPT_MUTATION, CONTRACT_AMENDMENT_REJECT_MUTATION } from '../board/queries';
@@ -38,6 +38,8 @@ export function ContractChangeDecision({ item, outcome, nextLabel, onDecided, on
   const [note, setNote] = useDraft(`amendment:${item.subjectId}`, '');
   const [declining, setDeclining] = useState(() => Boolean(note.trim()));
   const [armed, setArmed] = useState<'approve' | 'decline' | null>(null);
+  // A first press was for what the page showed then.
+  useEffect(() => setArmed(null), [work.revision]);
   const [needsNote, setNeedsNote] = useState(false);
   const [error, setError] = useFailure(listed.identifier, onRefused);
   const [pending, setPending] = useState<'approve' | 'decline' | null>(null);

@@ -8,7 +8,7 @@ import { newestAnswerLink } from '../lib/newest-answer';
 import { CommitUndoHost } from '../undo/CommitUndoHost';
 import { DecisionUndoHost } from '../undo/DecisionUndoHost';
 import { LinkUndoHost } from '../undo/LinkUndoHost';
-import { recordLinkGesture, resetStatusUndo, undoStatusGesture } from '../undo/status-undo';
+import { recordLinkGesture, redoStatusGesture, resetStatusUndo, undoStatusGesture } from '../undo/status-undo';
 import { AttentionPage } from './AttentionPage';
 
 /**
@@ -61,15 +61,21 @@ let answers: Record<string, (variables: Variables) => Reply>;
 let holding: string | null = null;
 let held: Array<() => void> = [];
 
-const page = () => ({
+/** How many items the server hands out at a time. */
+let pageSize = 200;
+const page = (v: Variables) => {
+  const from = v.after ? queue.findIndex((entry) => entry.id === v.after) + 1 : 0;
+  const nodes = queue.slice(from, from + pageSize);
+  return {
   attentionSummary: { __typename: 'AttentionSummary', total: queue.length, byKind: [] },
   handledForYou: [],
-  attention: { __typename: 'AttentionConnection', nodes: queue, pageInfo: { __typename: 'PageInfo', hasNextPage: false, endCursor: null } },
+  attention: { __typename: 'AttentionConnection', nodes, pageInfo: { __typename: 'PageInfo', hasNextPage: from + pageSize < queue.length, endCursor: nodes.at(-1)?.id ?? null } },
   teams: {
     __typename: 'TeamConnection',
     nodes: [{ __typename: 'Team', id: 't1', key: 'INV', states: { __typename: 'WorkflowStateConnection', nodes: [] }, memberships: { __typename: 'MembershipConnection', nodes: [{ __typename: 'Membership', id: 'mm', user: owner }] } }],
   },
-});
+  };
+};
 const waiting = (id: string) => queue.find((entry) => (entry.work as Reply).id === id)!.work as Reply;
 
 const ok = (field: string, issue: Reply | null, more: Reply = {}) => ({ [field]: { __typename: 'Payload', success: true, message: null, ...(issue ? { issue: { __typename: 'Issue', ...issue } } : {}), ...more } });
@@ -103,12 +109,12 @@ let client: ApolloClient;
 /** The same list asked for by something else on the page. */
 const refreshed = async () => { await act(async () => { await client.refetchQueries({ include: ['AttentionPage'] }).catch(() => undefined); }); await settle(); };
 
-async function open() {
+async function open(path = '/todo') {
   client = new ApolloClient({ cache: new InMemoryCache(), link: newestAnswerLink().concat(server), defaultOptions: { watchQuery: { fetchPolicy: 'cache-and-network', nextFetchPolicy: 'cache-first' } } });
   render(
     <ApolloProvider client={client}>
       <CommitUndoHost /><DecisionUndoHost /><LinkUndoHost />
-      <MemoryRouter initialEntries={['/todo']}>
+      <MemoryRouter initialEntries={[path]}>
         <Routes><Route path="/todo/:ref?" element={<AttentionPage />} /><Route path="*" element={<p>elsewhere</p>} /></Routes>
       </MemoryRouter>
     </ApolloProvider>,
@@ -120,7 +126,7 @@ beforeEach(() => {
   window.localStorage.clear();
   window.sessionStorage.clear();
   resetStatusUndo();
-  [queue, runs, requests, sent, held, holding, offline] = [[], [], [], [], [], null, new Set()];
+  [queue, runs, requests, sent, held, holding, offline, pageSize] = [[], [], [], [], [], null, new Set(), 200];
   answers = {
     AttentionPage: page,
     FinishedWork: (v) => ({ issue: { __typename: 'Issue', id: v.id, viewerCanWrite: true, openBlockers: [], pullRequests: [], comments: { __typename: 'CommentConnection', nodes: [], pageInfo: { __typename: 'PageInfo', hasNextPage: false, endCursor: null } } }, deliveryContext: null }),
@@ -154,6 +160,18 @@ function commits(about: Reply) {
   };
 }
 
+/** An agent asks the person something about this work. */
+function asks(about: Reply): Reply {
+  requests = [{ __typename: 'AgentRequest', id: 'q1', state: 'SUBMITTED', presence: null, deadlineAt: null, hopCount: 0, handoff: null, rootRequestId: 'q1', handedOffFromId: null, failureReason: null, answeredCommentId: null, body: 'Which one?', requestedByActor: agent, targetActor: owner }];
+  answers.AgentRequestAnswer = () => { queue = queue.filter((entry) => entry.subjectId !== 'q1'); return ok('agentRequestAnswer', null); };
+  return item('AGENT_REQUEST', about, ['ANSWER'], 'q1');
+}
+async function answer() {
+  fireEvent.change(pane().getByLabelText('Your answer'), { target: { value: 'The second.' } });
+  fireEvent.click(pane().getByRole('button', { name: /^Send/ }));
+  await settle();
+}
+
 describe('Deciding before the list has come back', () => {
   it('shows an item again that was undone while the list was still loading', async () => {
     const about = work('w1', 'INV-20');
@@ -185,16 +203,12 @@ describe('Deciding before the list has come back', () => {
 
   it('does not offer a question again that was answered while the list was still loading', async () => {
     const about = work('w1', 'INV-20');
-    requests = [{ __typename: 'AgentRequest', id: 'q1', state: 'SUBMITTED', presence: null, deadlineAt: null, hopCount: 0, handoff: null, rootRequestId: 'q1', handedOffFromId: null, failureReason: null, answeredCommentId: null, body: 'Which one?', requestedByActor: agent, targetActor: owner }];
-    queue = [item('AGENT_REQUEST', about, ['ANSWER'], 'q1'), candidate(work('w2', 'INV-21'))];
-    answers.AgentRequestAnswer = () => { queue = queue.slice(1); return ok('agentRequestAnswer', null); };
+    queue = [asks(about), candidate(work('w2', 'INV-21'))];
     await open();
     fireEvent.click(document.querySelector('[data-list-key-id="AGENT_REQUEST:q1"]')!);
     await settle();
-    fireEvent.change(pane().getByLabelText('Your answer'), { target: { value: 'The second.' } });
     holding = 'AttentionPage';
-    fireEvent.click(pane().getByRole('button', { name: /^Send/ }));
-    await settle();
+    await answer();
     await next();
     expect(rows()).toEqual(['INV-21']);
     expect(pane().getByRole('heading', { name: 'Title INV-21' })).toBeInTheDocument();
@@ -220,6 +234,43 @@ describe('Deciding before the list has come back', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     await settle();
     expect(rows()).toEqual(['INV-20', 'INV-21', 'INV-22']);
+  });
+
+  it('does not bring back an item from a later page while that page is still loading', async () => {
+    const about = work('w9', 'INV-29');
+    pageSize = 2;
+    queue = [candidate(work('w1', 'INV-20')), candidate(work('w2', 'INV-21')), candidate(work('w3', 'INV-22')), asks(about)];
+    await open('/todo/INV-29');
+    expect(rows()).toContain('INV-29');
+    holding = 'AttentionPage';
+    await answer();
+    await next();
+    expect(rows()).toEqual(['INV-20', 'INV-21', 'INV-22']);
+    // The first page is here, and the one that had the question is still being read.
+    await letThrough(0);
+    expect(held).toHaveLength(2);
+    expect(rows()).toEqual(['INV-20', 'INV-21', 'INV-22']);
+    await letThrough(1);
+    expect(rows()).toEqual(['INV-20', 'INV-21', 'INV-22']);
+  });
+
+  it('keeps the first of a batch out when a list from before it arrives in between', async () => {
+    queue = [finished(work('w1', 'INV-20')), finished(work('w2', 'INV-21')), finished(work('w3', 'INV-22'))];
+    answers.WorkReview = (v) => { const issue = { ...waiting(v.id), revision: 2 }; queue = queue.filter((entry) => (entry.work as Reply).id !== v.id); return { workReview: { __typename: 'Payload', success: true, message: null, undoStateId: 's1', commentId: null, issue } }; };
+    await open();
+    fireEvent.click(screen.getAllByRole('checkbox')[0]!);
+    fireEvent.click(screen.getAllByRole('checkbox')[1]!);
+    holding = 'AttentionPage';
+    void client.refetchQueries({ include: ['AttentionPage'] });
+    holding = 'WorkReview';
+    fireEvent.click(screen.getByRole('button', { name: 'Accept, commit or approve 2' }));
+    await settle();
+    await letThrough(1);
+    expect(rows()).toEqual(['INV-21', 'INV-22']);
+    await letThrough(0);
+    expect(rows()).toEqual(['INV-21', 'INV-22']);
+    await letThrough(2);
+    expect(rows()).toEqual(['INV-22']);
   });
 });
 
@@ -262,6 +313,20 @@ describe('A report that an agent replaces while it is open', () => {
     await settle();
     expect(pane().getByText('The second report.')).toBeInTheDocument();
     expect(pane().getByRole('button', { name: /Accept/ })).toBeEnabled();
+  });
+
+  it('asks again for the second press of a final decision', async () => {
+    const around = answers.FinishedWork!;
+    answers.FinishedWork = (v) => ({ ...around(v), deliveryContext: { __typename: 'DeliveryContext', grant: { __typename: 'DeliveryGrant', revision: 1 } } });
+    await open();
+    await press('a');
+    expect(pane().getByText('You cannot undo this. Press again to confirm.')).toBeInTheDocument();
+    replaced();
+    await refreshed();
+    await press('a');
+    expect(inputs('WorkReview')).toEqual([]);
+    await press('a');
+    expect(inputs('WorkReview')).toHaveLength(1);
   });
 
   it('is accepted by the version that came with it, whatever the list says meanwhile', async () => {
@@ -309,7 +374,11 @@ describe('An item that somebody else decides while it is open', () => {
     await refreshed();
     await press('a');
     expect(inputs('WorkReview')).toEqual([]);
+    // It stays until the press is over: gone sooner, the page would move under the pointer.
     fireEvent.pointerDown(pane().getByRole('heading', { name: 'Title INV-21' }));
+    expect(pane().getByText(taken)).toBeInTheDocument();
+    fireEvent.pointerUp(pane().getByRole('heading', { name: 'Title INV-21' }));
+    fireEvent.click(pane().getByRole('heading', { name: 'Title INV-21' }));
     expect(pane().queryByText(taken)).toBeNull();
     await press('a');
     expect(inputs('WorkReview').map((v) => v.id)).toEqual(['w2']);
@@ -333,6 +402,42 @@ describe('An item that somebody else decides while it is open', () => {
     expect(pane().queryByText(taken)).toBeNull();
     await press('a');
     expect(inputs('WorkReview').map((v) => v.id)).toEqual(['w1', 'w2']);
+  });
+});
+
+describe('An item that leaves by what the person does', () => {
+  const says = /no longer waits for you/;
+
+  it('says nothing and keeps the keys when its group is folded', async () => {
+    queue = [candidate(work('w1', 'INV-20')), finished(work('w2', 'INV-21'))];
+    await open();
+    fireEvent.click(screen.getAllByRole('button', { name: /^Collapse/ })[0]!);
+    await settle();
+    expect(screen.queryByText(says)).toBeNull();
+  });
+
+  it('says nothing after a redo', async () => {
+    const about = work('w1', 'INV-20');
+    queue = [candidate(about), candidate(work('w2', 'INV-21'))];
+    commits(about);
+    await open();
+    await press('a');
+    await press('z');
+    await act(async () => { await redoStatusGesture(); });
+    await settle();
+    expect(rows()).toEqual(['INV-21']);
+    expect(screen.queryByText(says)).toBeNull();
+  });
+
+  it('says nothing after approving a contract change with others', async () => {
+    queue = [item('CONTRACT_AMENDMENT', work('w1', 'INV-20'), ['ACCEPT', 'REJECT'], 'c1'), finished(work('w2', 'INV-21'))];
+    answers.ContractAmendmentAccept = () => { queue = queue.slice(1); return ok('contractAmendmentAccept', null); };
+    await open('/todo/INV-20');
+    fireEvent.click(within(document.querySelector<HTMLElement>('[data-list-key-id^="CONTRACT_AMENDMENT"]')!).getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: 'Accept, commit or approve 1' }));
+    await settle();
+    expect(rows()).toEqual(['INV-21']);
+    expect(screen.queryByText(says)).toBeNull();
   });
 });
 

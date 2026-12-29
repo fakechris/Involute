@@ -1,5 +1,5 @@
 import { useMutation } from '@apollo/client/react';
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 
 import { formatDateTime, formatList, Message, useT, type PlainMessageKey } from '../i18n';
@@ -69,6 +69,8 @@ export function FinishedWorkReview({ item, viewer, outcome, nextLabel, onDecided
   // Text written earlier and not sent is shown, not kept behind the button.
   const [returning, setReturning] = useState(() => Boolean(reason.trim()));
   const [armed, setArmed] = useState<'ACCEPTED' | 'REJECTED' | null>(null);
+  // A first press was for what the page showed then.
+  useEffect(() => setArmed(null), [reported, work.revision]);
   const [needsReason, setNeedsReason] = useState(false);
   const [error, setError] = useFailure(listed.identifier, onRefused);
   const [pending, setPending] = useState<'ACCEPTED' | 'REJECTED' | null>(null);

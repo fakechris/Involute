@@ -101,8 +101,13 @@ export function useListKeys<T extends { id: string }>(
       if ((event.key === 'Enter' || event.key === 'o') && focused) { event.preventDefault(); on.onOpen(focused); return; }
       if (focused && on.onKey?.(event.key, focused)) event.preventDefault();
     }
+    const onPointerDown = () => { typing.current = false; };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('pointerdown', onPointerDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('pointerdown', onPointerDown);
+    };
   }, [enabled]);
 
   return { focusedId, setFocusedId, taken, choose };

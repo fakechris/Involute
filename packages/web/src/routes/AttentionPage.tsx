@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@apollo/client/react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type FocusEvent } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 
 import { CandidateDecision } from '../components/CandidateDecision';
@@ -24,7 +24,7 @@ import { changeErrorMessage } from '../lib/load-errors';
 import { ASK_AGAIN } from '../lib/newest-answer';
 import { recordReviewGesture } from '../undo/review-gesture';
 import { announceGesture, recordCommitGesture, recordFinalDecision, undoStatusGesture, type CommitUndoItem } from '../undo/status-undo';
-import { useUndoRefresh } from '../undo/useUndoRefresh';
+import { useUndoApplied } from '../undo/useUndoRefresh';
 import { NEEDS_YOU_PATH, decisionPath, decisionRef, findDecision, isFirstOnWork } from '../work/decision-address';
 import { ATTENTION_PAGE_QUERY, CONTRACT_AMENDMENT_REOPEN_MUTATION, DECIDED_WORK_QUERY, WORK_COMMIT_MUTATION, WORK_REVIEW_MUTATION, WORK_UNCOMMIT_MUTATION } from '../work/queries';
 import { ISSUE_UPDATE_MUTATION } from '../board/queries';
@@ -45,7 +45,7 @@ import type {
 import { commitUndoItem, humanUsers } from '../components/candidate-form';
 import { splitLeadingReference } from '../work/work-reference';
 import { useDecidedHere } from '../work/use-decided-here';
-import { useRestOfQueue } from '../work/use-rest-of-queue';
+import { isRefreshing, useRestOfQueue } from '../work/use-rest-of-queue';
 
 // The page's tests read these two as the page's own.
 export { formatWait, packSummary };
@@ -224,14 +224,21 @@ export function AttentionPage() {
     // A list asked for before a decision or an undo must not stand in for the one after it.
     context: ASK_AGAIN,
   });
-  const refresh = () => refetch();
-  useUndoRefresh(refresh);
   const firstItems = data?.attention.nodes ?? NO_ITEMS;
   const [heldState, setHeld] = useState<Held>(null);
-  const decidedHere = useDecidedHere({ error, networkStatus });
   // An address may name a decision past the first page: then the whole queue is read, and stays read.
   const [wholeQueue, setWholeQueue] = useState(false);
   const queue = useRestOfQueue({ data, error, networkStatus }, wholeQueue, async (after) => (await fetchMore({ variables: { after }, context: ASK_AGAIN, updateQuery: (shown) => shown as AttentionPageQueryData })).data);
+  const refreshing = isRefreshing(networkStatus);
+  const decidedHere = useDecidedHere({ refreshing, complete: wholeQueue ? queue.complete : !refreshing && !error });
+  const refresh = () => {
+    decidedHere.asked();
+    return refetch();
+  };
+  useUndoApplied((workIds) => {
+    decidedHere.add(...workIds);
+    void refresh().catch(() => undefined);
+  });
   const loadedItems = useMemo(() => {
     const shown = new Set(firstItems.map((item) => item.id));
     const all = queue.rest?.length ? [...firstItems, ...queue.rest.filter((item) => !shown.has(item.id))] : firstItems;
@@ -310,6 +317,8 @@ export function AttentionPage() {
   // One decision, by key or by the batch bar. Returns why it was refused, or null.
   // With `batch`, what was decided is collected for one undo entry instead of recorded on its own.
   async function accept(item: AttentionItemNode, batch?: DecidedTogether): Promise<string | null> {
+    // By its work first: a contract change reloads the list before it answers here.
+    decidedHere.add(item.work?.id);
     if (item.kind === 'CONTRACT_AMENDMENT') {
       if (!item.actions.includes('ACCEPT')) return t('attention.accept.outOfDate');
       return amendmentDecisions.accept(item.subjectId);
@@ -432,10 +441,21 @@ export function AttentionPage() {
       return false;
     },
     // With only the list on screen a key opens an item, and decides nothing.
-    onOthersTook: (item) => !listOnly() && !decidedHere.left.has(item.id),
+    // An item in a folded group still waits, and what the person decided is no surprise.
+    onOthersTook: (item) => !listOnly() && !loadedItems.some((entry) => entry.id === item.id) && !decidedHere.left.has(item.id) && !decidedHere.left.has(item.work?.id ?? ''),
   });
 
   const { focusedId, setFocusedId, taken, choose } = listKeys;
+  // Working in the decision chooses it. The notice above goes only when a press
+  // is over: gone sooner, it would move the button from under the pointer.
+  const pressing = useRef(false);
+  const choosing = {
+    onPointerDownCapture: () => { pressing.current = true; },
+    onPointerUpCapture: () => { pressing.current = false; },
+    onPointerCancelCapture: () => { pressing.current = false; },
+    onClickCapture: choose,
+    onFocusCapture: (event: FocusEvent) => { if (!pressing.current && event.target !== decisionPane.current) choose(); },
+  };
 
   // The address and the item in focus follow each other: opening an address
   // brings its decision up, and moving to another decision writes its address.
@@ -452,7 +472,7 @@ export function AttentionPage() {
   const settled = queue.complete;
   const morePages = queue.long && !queue.complete;
   const couldNotCheck = Boolean(error) || queue.failed;
-  const checkAgain = async () => { if (error) await refetch(); else queue.retry(); };
+  const checkAgain = async () => { if (error) await refresh(); else queue.retry(); };
 
   function goTo(item: AttentionItemNode, options: { push?: boolean } = {}) {
     void navigate(
@@ -781,7 +801,7 @@ export function AttentionPage() {
               );
             })}
           </div>
-          <div ref={decisionPane} id="attention-decision" className="attention-decision" role="region" aria-label={t('attention.decision.label')} tabIndex={0} onPointerDownCapture={choose} onFocusCapture={(event) => { if (event.target !== decisionPane.current) choose(); }}>
+          <div ref={decisionPane} id="attention-decision" className="attention-decision" role="region" aria-label={t('attention.decision.label')} tabIndex={0} {...choosing}>
             {taken && focused ? <p className="attention-notice" role="status"><WorkReferenceText text={t('attention.page.taken', { from: taken.work?.identifier ?? taken.reason, identifier: focused.work?.identifier ?? focused.reason })} />{isNarrow() ? null : ` ${t('attention.page.takenKeys')}`}</p> : null}
             {notice ? <p className="attention-notice" role="status">{notice}</p> : null}
             {refused ? <p className="attention-notice" role="status"><WorkReferenceText text={`${refused.identifier}: ${failureText(refused.failure) ?? ''}`} /></p> : null}
@@ -801,6 +821,10 @@ export function AttentionPage() {
                   // It came through after the person moved on: the result on screen belongs to another item.
                   if (onScreen.current === focused.id) setHeld({ item: focused, outcome });
                   else announceGesture(outcome.undoId);
+                }}
+                onCardDecided={() => {
+                  decidedHere.add(focused.work?.id);
+                  void refresh().catch(() => undefined);
                 }}
                 onNext={moveOn}
                 onRefused={setRefused}
@@ -907,6 +931,7 @@ function AttentionDecision({
   outcome,
   nextLabel,
   onDecided,
+  onCardDecided,
   onNext,
   onRefused,
 }: {
@@ -918,6 +943,8 @@ function AttentionDecision({
   outcome: DecisionOutcome | null;
   nextLabel: string | null;
   onDecided: (outcome: DecisionOutcome) => void;
+  /** Decided on a card of its own, which says itself what came of it. */
+  onCardDecided: () => void;
   onNext: () => void;
   onRefused: (refusal: LateRefusal) => void;
 }) {
@@ -944,7 +971,7 @@ function AttentionDecision({
       return item.work ? (
         <>
           {header}
-          <DeliveryChangeQueue workId={item.work.id} heading="delivery.change.title" />
+          <DeliveryChangeQueue workId={item.work.id} heading="delivery.change.title" onDecided={onCardDecided} />
         </>
       ) : null;
     case 'SCHEDULE_MISSED':
