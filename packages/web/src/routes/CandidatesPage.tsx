@@ -285,7 +285,7 @@ export function CandidateCard({
     acceptance, contract, reason, editField, setDraft, changedMeanwhile, takeTheirs,
     startStates, targetStateId, setTargetStateId, assigneeId, setAssigneeId, missingOwner,
     resolution, setResolution, rejectBlockedReason, error, pendingAction,
-    duplicateOfId, setDuplicateOfId, parentChoice, setParentChoice, missingParent, unfixable,
+    duplicateOfId, setDuplicateOfId, parentId, parentChoice, setParentChoice, missingParent, unfixable,
     isBug, priority, setPriority, needsPriority, fieldDefinitions, fieldValues, setFieldValues, missingFields,
     snoozed, commitBlocked, handleCommit, handleReject, handleSnooze, handleRecordBlocker, handleMarkDuplicate,
   } = useCandidateForm({
@@ -336,7 +336,7 @@ export function CandidateCard({
             {t('candidates.card.needsAcceptance')}
           </Badge>
         ) : null}
-        {missingParent && !parentChoice ? (
+        {missingParent && !parentId ? (
           <Badge tone="danger" title={t('candidates.card.needsParent.title')}>
             {t('candidates.card.needsParent')}
           </Badge>
@@ -517,7 +517,7 @@ export function CandidateCard({
           disabled={commitBlocked}
           {...(unfixable.length
             ? { title: commitBlockerText(unfixable[0]!) }
-            : missingParent && !parentChoice
+            : missingParent && !parentId
             ? { title: t('candidates.card.commitNeedParent') }
             : missingOwner
             ? { title: t('candidates.card.commitNeedOwner') }

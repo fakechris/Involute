@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { NeedsYouNavLink } from '../components/NeedsYouNavLink';
 import { setLocale } from '../i18n';
+import { ASK_AGAIN } from '../lib/newest-answer';
 import { getStatusUndoSnapshot, resetStatusUndo } from '../undo/status-undo';
 import { AttentionPage, formatWait, groupHeading, orderPack, packSummary, suggestedDecisions } from './AttentionPage';
 import type { AttentionItemNode, CandidateWork } from '../work/types';
@@ -758,7 +759,7 @@ describe('Every decision has its own address (INV-1092)', () => {
     const row = () => document.querySelector('[data-list-key-id="WORK_REVIEW:w-far"]');
     expect(row()).not.toBeNull();
     // A request from before the refresh must not answer for the time after it.
-    expect(fetchMore.mock.lastCall![0].context).toEqual({ queryDeduplication: false });
+    expect(fetchMore.mock.lastCall![0].context).toEqual(ASK_AGAIN);
     await act(async () => answer({ data: queuePage([], null) }));
     expect(row()).toBeNull();
   });
