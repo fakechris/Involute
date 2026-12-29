@@ -718,7 +718,7 @@ export interface AttentionPageQueryData {
 }
 
 export interface WaitingDecisionsQueryData {
-  attention: { nodes: Array<{ id: string; kind: AttentionKind; work: { id: string; identifier: string } | null }> };
+  attention: { nodes: Array<{ id: string; kind: AttentionKind; work: { id: string; identifier: string } | null }>; pageInfo?: { hasNextPage: boolean; endCursor: string | null } };
 }
 
 export interface DecidedWorkQueryData {

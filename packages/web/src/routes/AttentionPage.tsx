@@ -11,7 +11,8 @@ import { IcoChevL } from '../components/Icons';
 import { PageBody, PageHeader } from '../components/layout';
 import { Btn } from '../components/Primitives';
 import { ListRow } from '../components/list';
-import { Badge, BulkActionBar, EmptyState, InlineError, LoadingState, SegmentedControl, type BadgeTone } from '../components/status';
+import { Badge, BulkActionBar, EmptyState, InlineError, LoadingState, QueryErrorState, SegmentedControl, type BadgeTone } from '../components/status';
+import { WorkReferenceText } from '../components/WorkReference';
 import { RespondToAgent } from '../components/RespondToAgent';
 import { useListKeys } from '../components/useListKeys';
 import { Message, formatDateTime, stateLabel, useLocale, useT, type PlainMessageKey, type Translate } from '../i18n';
@@ -41,6 +42,7 @@ import type {
 } from '../work/types';
 import { CandidateCard, COMMIT_CANDIDATE_EVENT, SNOOZE_CANDIDATE_EVENT, commitUndoItem, humanUsers } from './CandidatesPage';
 import { splitLeadingReference } from '../work/work-reference';
+import { useRestOfQueue } from '../work/use-rest-of-queue';
 
 // The page's tests read these two as the page's own.
 export { formatWait, packSummary };
@@ -212,14 +214,22 @@ export function AttentionPage() {
       .catch(() => setViewer(null));
   }, []);
 
-  const { data, error, loading, refetch } = useQuery<AttentionPageQueryData, { first: number }>(ATTENTION_PAGE_QUERY, {
+  const { data, error, loading, refetch, fetchMore } = useQuery<AttentionPageQueryData, { first: number; after?: string }>(ATTENTION_PAGE_QUERY, {
     variables: { first: 200 },
     fetchPolicy: 'cache-and-network',
   });
   const refresh = () => refetch();
   useUndoRefresh(refresh);
-  const loadedItems = data?.attention.nodes ?? NO_ITEMS;
+  const firstItems = data?.attention.nodes ?? NO_ITEMS;
   const [heldState, setHeld] = useState<Held>(null);
+  // An address may name a decision past the first page: then the whole queue is read, and stays read.
+  const [wholeQueue, setWholeQueue] = useState(false);
+  const queue = useRestOfQueue(data, wholeQueue, async (after) => (await fetchMore({ variables: { after }, updateQuery: (shown) => shown as AttentionPageQueryData })).data);
+  const loadedItems = useMemo(() => {
+    if (!queue.rest?.length) return firstItems;
+    const shown = new Set(firstItems.map((item) => item.id));
+    return [...firstItems, ...queue.rest.filter((item) => !shown.has(item.id))];
+  }, [firstItems, queue.rest]);
   // Undone: the server lists it again with a newer revision than the decision left.
   const takenBack = Boolean(heldState && loadedItems.some((item) => item.id === heldState.item.id && (item.work?.revision ?? 0) > heldState.outcome.revision));
   const held = takenBack ? null : heldState;
@@ -456,7 +466,8 @@ export function AttentionPage() {
   const arriving = Boolean(address && address !== followed && addressed?.id !== focusedId);
   const gone = Boolean(address && address === goneAddress && !focusedId);
 
-  const settled = Boolean(data) && !loading;
+  const settled = queue.complete && !loading;
+  const morePages = Boolean(data) && !queue.complete && !loading;
 
   function goTo(item: AttentionItemNode, options: { push?: boolean } = {}) {
     void navigate(
@@ -493,11 +504,13 @@ export function AttentionPage() {
       setFocusedId(addressed.id);
       // A group folded earlier must not hide what the address opens.
       setCollapsedGroups((current) => (current.size ? new Set() : current));
+    } else if (morePages) {
+      setWholeQueue(true);
     } else if (settled && goneAddress !== address) {
       setGoneAddress(address);
       setFocusedId(null);
     }
-  }, [address, addressed, followed, goneAddress, setFocusedId, settled]);
+  }, [address, addressed, followed, goneAddress, morePages, setFocusedId, settled]);
 
   // The queue opens on its first item, so the first J goes to the second. That one is not written to the address.
   const openedOn = useRef<string | null>(null);
@@ -789,6 +802,8 @@ export function AttentionPage() {
               />
             ) : gone ? (
               <DecisionGone address={address!} othersWait />
+            ) : arriving && queue.failed ? (
+              <QueryErrorState title={t('attention.page.loadFailed')} onRetry={async () => queue.retry()} />
             ) : arriving ? (
               <LoadingState>{t('common.loading')}</LoadingState>
             ) : (
@@ -830,18 +845,24 @@ export function AttentionPage() {
 /** An address nothing waits at: says where the work stands instead of showing another decision. */
 function DecisionGone({ address, othersWait }: { address: string; othersWait: boolean }) {
   const t = useT();
-  // An address that is a decision's own id (`<kind>:<id>`) names no work to look up.
-  const { data, loading } = useQuery<DecidedWorkQueryData, { id: string }>(DECIDED_WORK_QUERY, { variables: { id: address }, skip: address.includes(':') });
+  // A decision's own id is `<kind>:<id>`. For a review or a candidate that id is the work's.
+  const id = address.slice(address.indexOf(':') + 1);
+  const { data, error, loading, refetch } = useQuery<DecidedWorkQueryData, { id: string }>(DECIDED_WORK_QUERY, { variables: { id } });
   const work = data?.issue ?? null;
   if (loading && !work) return <LoadingState>{t('common.loading')}</LoadingState>;
+  if (error && !work) return <QueryErrorState title={t('attention.gone.loadFailed')} onRetry={() => refetch()} />;
   const state = work ? stateLabel(work.state) : '';
   return (
     <div className="attention-gone" role="status">
       <EmptyState
-        title={work ? t('attention.gone.title', { identifier: work.identifier }) : t('attention.gone.titleUnknown')}
-        body={!work ? t('attention.gone.unknown')
-          : work.state.type === 'REVIEW' ? t('attention.gone.review', { title: work.title, state, who: work.assignee?.name ?? work.assignee?.email ?? t('review.finished.nobody') })
-          : t('attention.gone.state', { title: work.title, state })}
+        title={work ? <WorkReferenceText text={t('attention.gone.title', { identifier: work.identifier })} /> : t('attention.gone.titleUnknown')}
+        body={work ? (
+          <WorkReferenceText
+            text={work.state.type === 'REVIEW'
+              ? t('attention.gone.review', { title: work.title, state, who: work.assignee?.name ?? work.assignee?.email ?? t('review.finished.nobody') })
+              : t('attention.gone.state', { title: work.title, state })}
+          />
+        ) : t('attention.gone.unknown')}
         action={(
           <span className="attention-gone__links">
             {work ? <Link className="ui-action ui-action--subtle" to={`/issue/${work.id}`}>{t('attention.gone.openIssue')}</Link> : null}

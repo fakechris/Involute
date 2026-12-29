@@ -86,6 +86,7 @@ export const attention = {
   'attention.gone.titleUnknown': 'This is not waiting on your decision',
   'attention.gone.state': '{{title}} is in {{state}}.',
   'attention.gone.review': '{{title}} is in {{state}}, and someone else reviews it. Assignee: {{who}}.',
+  'attention.gone.loadFailed': 'Could not check where this stands',
   'attention.gone.unknown': 'It was decided, or you cannot see it.',
   'attention.gone.openIssue': 'Open the issue',
   'attention.gone.openList': 'See what waits on you',

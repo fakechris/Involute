@@ -9,7 +9,7 @@ import { isGotoChordPending } from '../app/goto-chord';
  * typing and during the `g` navigation chord. When the focused row leaves the
  * list (it was decided), focus moves to the row that took its place in the
  * direction J/K last moved, so a queue is cleared without reaching for the
- * mouse (INV-1092). `onKey` gives a page its own single-letter keys.
+ * mouse (INV-1092). Enter on a button or link outside the rows presses that. `onKey` gives a page its own single-letter keys.
  */
 export function useListKeys<T extends { id: string }>(
   items: T[],
@@ -66,6 +66,7 @@ export function useListKeys<T extends { id: string }>(
       if (event.key === 'x' && focused) { event.preventDefault(); on.onToggle(focused); return; }
       if (event.key === 'X' && event.shiftKey) { event.preventDefault(); on.onClear(); return; }
       if (event.key === 'A' && event.shiftKey) { event.preventDefault(); on.onSelectAll(); return; }
+      if (event.key === 'Enter' && target instanceof Element && target.closest('button, a[href], summary') && !target.closest('[data-list-key-id]')) return;
       if ((event.key === 'Enter' || event.key === 'o') && focused) { event.preventDefault(); on.onOpen(focused); return; }
       if (focused && on.onKey?.(event.key, focused)) event.preventDefault();
     }

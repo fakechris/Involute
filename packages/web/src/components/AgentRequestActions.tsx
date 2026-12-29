@@ -14,7 +14,7 @@ import { changeErrorMessage } from '../lib/load-errors';
 const OPEN = new Set(['SUBMITTED', 'WORKING', 'submitted', 'working']);
 const ASKED_BACK = new Set(['INPUT_REQUIRED', 'input-required']);
 // The Needs you queue drops a request once it is replied to or answered (INV-1092).
-const REFETCH = ['WorkContextPage', 'IssuePage', 'AttentionPage'];
+const REFETCH = ['WorkContextPage', 'IssuePage', 'AttentionPage', 'WaitingDecisions'];
 
 type AnswerState = 'completed' | 'failed' | 'input-required';
 
