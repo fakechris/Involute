@@ -218,7 +218,7 @@ export function AttentionPage() {
       .catch(() => setViewer(null));
   }, []);
 
-  const { data, error, loading, networkStatus, refetch, fetchMore } = useQuery<AttentionPageQueryData, { first: number; after?: string }>(ATTENTION_PAGE_QUERY, {
+  const { client, data, error, loading, networkStatus, refetch, fetchMore } = useQuery<AttentionPageQueryData, { first: number; after?: string }>(ATTENTION_PAGE_QUERY, {
     variables: { first: 200 },
     fetchPolicy: 'cache-and-network',
     // A list asked for before a decision or an undo must not stand in for the one after it.
@@ -235,6 +235,10 @@ export function AttentionPage() {
     decidedHere.asked();
     return refetch();
   };
+  // Left before the list came back: the copy that the next visit starts from must not have these any more.
+  const leaving = useRef(() => {});
+  leaving.current = () => { for (const id of decidedHere.left.keys()) client?.cache.evict({ id: `AttentionItem:${id}` }); };
+  useEffect(() => () => leaving.current(), []);
   useUndoApplied((workIds) => {
     decidedHere.add(...workIds);
     void refresh().catch(() => undefined);
@@ -295,6 +299,9 @@ export function AttentionPage() {
   );
 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  // A batch decides on what was there when each item was ticked; the server refuses it when that has changed since.
+  const tickedAt = useRef(new Map<string, number>());
+  const rememberVersions = (ticked: AttentionItemNode[]) => { for (const { id, work } of ticked) if (work) tickedAt.current.set(id, work.revision); };
   const [notice, setNotice] = useState<string | null>(null);
   const [refused, setRefused] = useState<LateRefusal | null>(null);
   const decisionPane = useRef<HTMLDivElement>(null);
@@ -409,12 +416,17 @@ export function AttentionPage() {
 
   function toggleSelected(id: string) {
     if (id === heldId) return;
+    rememberVersions(items.filter((item) => item.id === id));
     setSelectedIds((current) => (current.includes(id) ? current.filter((entry) => entry !== id) : [...current, id]));
   }
 
+  const listRead = useRef(false);
   const listKeys = useListKeys(ordered, {
     onToggle: (item) => toggleSelected(item.id),
-    onSelectAll: () => setSelectedIds(ordered.filter((item) => item.id !== heldId).map((item) => item.id)),
+    onSelectAll: () => {
+      rememberVersions(ordered.filter((item) => !selectedIds.includes(item.id)));
+      setSelectedIds(ordered.filter((item) => item.id !== heldId).map((item) => item.id));
+    },
     onClear: () => setSelectedIds([]),
     onOpen: (item) => (listOnly() ? openDecision(item) : navigate(item.work ? `/work/${item.work.id}` : item.kind === 'GITHUB_DISCONNECTED' ? '/settings?tab=github' : '/ops')),
     onPrimary: (item) => (listOnly() ? openDecision(item) : void pressKey(item, 'main')),
@@ -442,8 +454,12 @@ export function AttentionPage() {
     },
     // With only the list on screen a key opens an item, and decides nothing.
     // An item in a folded group still waits, and what the person decided is no surprise.
-    onOthersTook: (item) => !listOnly() && !loadedItems.some((entry) => entry.id === item.id) && !decidedHere.left.has(item.id) && !decidedHere.left.has(item.work?.id ?? ''),
+    // Nor is what was gone before this visit, when the list is still the last visit's copy.
+    onOthersTook: (item) => listRead.current && !listOnly() && !loadedItems.some((entry) => entry.id === item.id) && !decidedHere.left.has(item.id) && !decidedHere.left.has(item.work?.id ?? ''),
   });
+
+  // After useListKeys, which must still see the first list come in.
+  useEffect(() => { if (!refreshing && !error) listRead.current = true; }, [error, refreshing]);
 
   const { focusedId, setFocusedId, taken, choose } = listKeys;
   // Working in the decision chooses it. The notice above goes only when a press
@@ -453,7 +469,7 @@ export function AttentionPage() {
     onPointerDownCapture: () => { pressing.current = true; },
     onPointerUpCapture: () => { pressing.current = false; },
     onPointerCancelCapture: () => { pressing.current = false; },
-    onClickCapture: choose,
+    onClickCapture: () => choose(),
     onFocusCapture: (event: FocusEvent) => { if (!pressing.current && event.target !== decisionPane.current) choose(); },
   };
 
@@ -603,7 +619,8 @@ export function AttentionPage() {
     const results: Array<{ id: string; label: string; message: string | null }> = [];
     const together: DecidedTogether = { reviews: [], commits: [] };
     for (const item of batchable) {
-      const message = await accept(item, together);
+      const revision = tickedAt.current.get(item.id);
+      const message = await accept(item.work && revision !== undefined ? { ...item, work: { ...item.work, revision } } : item, together);
       results.push({ id: item.id, label: item.work?.identifier ?? item.reason, message });
       if (!message) decidedHere.add(item.id);
     }
@@ -817,7 +834,8 @@ export function AttentionPage() {
                 nextLabel={nextItem ? nextItem.work?.identifier ?? nextItem.reason : null}
                 onDecided={(outcome) => {
                   setSelectedIds((current) => current.filter((id) => id !== focused.id));
-                  decidedHere.add(focused.id);
+                  decidedHere.add(focused.id, focused.work?.id);
+                  choose(focused.id);
                   // It came through after the person moved on: the result on screen belongs to another item.
                   if (onScreen.current === focused.id) setHeld({ item: focused, outcome });
                   else announceGesture(outcome.undoId);

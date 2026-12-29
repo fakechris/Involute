@@ -109,8 +109,8 @@ let client: ApolloClient;
 /** The same list asked for by something else on the page. */
 const refreshed = async () => { await act(async () => { await client.refetchQueries({ include: ['AttentionPage'] }).catch(() => undefined); }); await settle(); };
 
-async function open(path = '/todo') {
-  client = new ApolloClient({ cache: new InMemoryCache(), link: newestAnswerLink().concat(server), defaultOptions: { watchQuery: { fetchPolicy: 'cache-and-network', nextFetchPolicy: 'cache-first' } } });
+async function open(path = '/todo', kept?: ApolloClient) {
+  client = kept ?? new ApolloClient({ cache: new InMemoryCache(), link: newestAnswerLink().concat(server), defaultOptions: { watchQuery: { fetchPolicy: 'cache-and-network', nextFetchPolicy: 'cache-first' } } });
   render(
     <ApolloProvider client={client}>
       <CommitUndoHost /><DecisionUndoHost /><LinkUndoHost />
@@ -274,6 +274,35 @@ describe('Deciding before the list has come back', () => {
   });
 });
 
+describe('A list kept from the last visit', () => {
+  const again = async () => {
+    const kept = client;
+    cleanup();
+    await open('/todo', kept);
+  };
+
+  it('has no question any more that was answered just before the person left', async () => {
+    queue = [asks(work('w1', 'INV-20')), candidate(work('w2', 'INV-21'))];
+    await open();
+    fireEvent.click(document.querySelector('[data-list-key-id="AGENT_REQUEST:q1"]')!);
+    await settle();
+    holding = 'AttentionPage';
+    await answer();
+    await again();
+    expect(rows()).toEqual(['INV-21']);
+  });
+
+  it('keeps the keys when an item in it was gone before the page opened', async () => {
+    runs = [report('Done.')];
+    queue = [finished(work('w1', 'INV-20')), finished(work('w2', 'INV-21'))];
+    await open();
+    queue = queue.slice(1);
+    await again();
+    expect(rows()).toEqual(['INV-21']);
+    expect(screen.queryByText(/no longer waits for you/)).toBeNull();
+  });
+});
+
 describe('A report that an agent replaces while it is open', () => {
   beforeEach(() => {
     runs = [report('The first report.')];
@@ -327,6 +356,16 @@ describe('A report that an agent replaces while it is open', () => {
     expect(inputs('WorkReview')).toEqual([]);
     await press('a');
     expect(inputs('WorkReview')).toHaveLength(1);
+  });
+
+  it('is not accepted in a batch that was ticked before', async () => {
+    await open();
+    await press('x');
+    replaced();
+    await refreshed();
+    fireEvent.click(screen.getByRole('button', { name: 'Accept, commit or approve 1' }));
+    await settle();
+    expect(inputs('WorkReview').map((v) => v.input.expectedRevision)).toEqual([4]);
   });
 
   it('is accepted by the version that came with it, whatever the list says meanwhile', async () => {
@@ -413,6 +452,20 @@ describe('An item that leaves by what the person does', () => {
     await open();
     fireEvent.click(screen.getAllByRole('button', { name: /^Collapse/ })[0]!);
     await settle();
+    expect(screen.queryByText(says)).toBeNull();
+  });
+
+  it('says nothing when the list is quicker than the answer to a decision', async () => {
+    runs = [report('Done.')];
+    queue = [finished(work('w1', 'INV-20')), finished(work('w2', 'INV-21'))];
+    answers.WorkReview = (v) => ({ workReview: { __typename: 'Payload', success: true, message: null, undoStateId: 's1', commentId: null, issue: { ...work(v.id, 'INV-20'), revision: 2 } } });
+    await open();
+    holding = 'WorkReview';
+    await press('a');
+    queue = queue.slice(1);
+    await refreshed();
+    await letThrough(0);
+    expect(rows()).toEqual(['INV-21']);
     expect(screen.queryByText(says)).toBeNull();
   });
 

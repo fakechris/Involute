@@ -38,8 +38,8 @@ export function useListKeys<T extends { id: string }>(
     if (id !== ref.current.focusedId) setTaken(null);
     moveTo(id);
   }, []);
-  /** The person works on this row now, so the keys act on it. */
-  const choose = useCallback(() => setTaken(null), []);
+  /** The person works on this row now, so the keys act on it. With an id, only when that row was the one taken. */
+  const choose = useCallback((id?: string) => setTaken((current) => (id && current?.id !== id ? current : null)), []);
   /** The last key went into a field. */
   const typing = useRef(false);
   // Where the focused row sat, and which way J/K last went.

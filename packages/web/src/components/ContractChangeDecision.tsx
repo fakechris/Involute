@@ -153,7 +153,7 @@ export function ContractChangeDecision({ item, outcome, nextLabel, onDecided, on
           loud={Boolean(armed) || needsNote}
           say={needsNote ? <strong>{t('review.finished.reasonFirst')}</strong>
             : armed ? <strong>{t('review.finished.pressAgain')}</strong>
-            : failed && unread ? t('review.finished.sayUnread')
+            : (failed && unread) || outdated ? t('review.finished.sayUnread')
             : stale && !loading ? t('attention.change.sayStale')
             : t('issue.amendment.stands')}
           buttons={declining ? (
