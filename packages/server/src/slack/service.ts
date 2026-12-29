@@ -39,7 +39,8 @@ import {
 import { createSlackDelegatedContext } from './context.js';
 import { signSlackToken, verifySlackToken } from './crypto.js';
 import { checkLlmExtractRateLimit, resolveEffectiveLlmConfig } from '../llm-settings.js';
-import { extractWorkDraftFromSlackText, type SlackLlmConfig } from './extractor.js';
+import { runSlackAgent } from './agent.js';
+import { extractWorkDraftHeuristically, type SlackLlmConfig } from './extractor.js';
 import { slackRichTextToMarkdown } from './rich-text.js';
 
 export { buildCreateWorkModal, buildMentionDraftBlocks, buildWorkCreatedBlocks } from './blocks.js';
@@ -1185,7 +1186,6 @@ export async function handleSlackEventPayload(
       return { status: 200, body: { ok: true, ignored: 'unbound' } };
     }
 
-    // Avoid creating duplicate work if this thread is already linked; the `message` event handler syncs replies.
     const existingThreadLink = await prisma.slackThreadLink.findUnique({
       where: {
         installationId_channelId_threadTs: {
@@ -1195,9 +1195,6 @@ export async function handleSlackEventPayload(
         },
       },
     });
-    if (existingThreadLink) {
-      return { status: 200, body: { ok: true, alreadyLinked: true, issueId: existingThreadLink.issueId } };
-    }
 
     const teams = await listWritableTeamsForUser(prisma, principal.user);
     if (teams.length === 0) {
@@ -1213,8 +1210,27 @@ export async function handleSlackEventPayload(
       return { status: 200, body: { ok: true, ignored: 'no-writable-team' } };
     }
 
+    const resolvedLlm = llmConfig
+      ? { enabled: true, ...llmConfig }
+      : await resolveEffectiveLlmConfig(prisma);
+
+    // Only authenticated workspace Members/Admins with writable teams may invoke
+    // the external LLM, and calls are bounded by per-user + per-workspace buckets
+    // so the provider key cannot be drained.
+    const canUseExternalLlm =
+      resolvedLlm.enabled &&
+      Boolean(resolvedLlm.baseUrl && resolvedLlm.apiKey) &&
+      principal.user.globalRole !== 'GUEST' &&
+      checkLlmExtractRateLimit(principal.user.id, slackTeamId).allowed;
+
+    // Without an active LLM, avoid creating duplicate work in an already-linked thread;
+    // the `message` event handler syncs plain replies automatically.
+    if (existingThreadLink && !canUseExternalLlm) {
+      return { status: 200, body: { ok: true, alreadyLinked: true, issueId: existingThreadLink.issueId } };
+    }
+
     const teamIds = teams.map((t) => t.id);
-    const [parents, labels, threadContext] = await Promise.all([
+    const [parents, labels, threadContext, linkedIssue] = await Promise.all([
       prisma.issue.findMany({
         where: {
           teamId: { in: teamIds },
@@ -1246,51 +1262,155 @@ export async function handleSlackEventPayload(
         },
         fetcher,
       ),
+      existingThreadLink
+        ? prisma.issue.findUnique({
+            where: { id: existingThreadLink.issueId },
+            select: { id: true, identifier: true, title: true },
+          })
+        : Promise.resolve(null),
     ]);
 
-    const resolvedLlm = llmConfig
-      ? { enabled: true, ...llmConfig }
-      : await resolveEffectiveLlmConfig(prisma);
+    if (canUseExternalLlm) {
+      const effectiveLlmConfig: SlackLlmConfig = {
+        provider: resolvedLlm.provider,
+        baseUrl: resolvedLlm.baseUrl,
+        apiKey: resolvedLlm.apiKey,
+        model: resolvedLlm.model,
+        wire: resolvedLlm.wire,
+        auth: resolvedLlm.auth,
+      };
 
-    // Only authenticated workspace Members/Admins with writable teams may invoke
-    // the external LLM, and calls are bounded by per-user + per-workspace buckets
-    // so the provider key cannot be drained.
-    const canUseExternalLlm =
-      resolvedLlm.enabled &&
-      Boolean(resolvedLlm.baseUrl && resolvedLlm.apiKey) &&
-      principal.user.globalRole !== 'GUEST' &&
-      checkLlmExtractRateLimit(principal.user.id, slackTeamId).allowed;
-
-    const effectiveLlmConfig: SlackLlmConfig = canUseExternalLlm
-      ? {
-          provider: resolvedLlm.provider,
-          baseUrl: resolvedLlm.baseUrl,
-          apiKey: resolvedLlm.apiKey,
-          model: resolvedLlm.model,
-          wire: resolvedLlm.wire,
-          auth: resolvedLlm.auth,
-        }
-      : {
-          provider: resolvedLlm.provider,
-          baseUrl: null,
-          apiKey: null,
-          model: resolvedLlm.model,
-          wire: resolvedLlm.wire,
-          auth: resolvedLlm.auth,
-        };
-
-    const draft = await extractWorkDraftFromSlackText(
-      {
+      const agentRes = await runSlackAgent({
+        prisma,
+        principal,
+        appOrigin: config.appOrigin,
         messageText,
         threadTranscript: threadContext.threadTranscript,
         attachmentNames: threadContext.files.map((f) => f.name ?? 'attachment'),
         teams,
         parents,
         labels,
-      },
-      effectiveLlmConfig,
-      fetcher,
-    );
+        linkedIssue,
+        llmConfig: effectiveLlmConfig,
+        fetcher,
+        createWork: async (args) => {
+          const result = await createWorkFromSlack(prisma, {
+            slackTeamId,
+            slackUserId,
+            teamId: args.teamId,
+            title: args.title,
+            description: args.description,
+            isBug: args.isBug,
+            priority: args.priority,
+            stepsToReproduce: args.stepsToReproduce,
+            parentId: args.parentId,
+            labelIds: args.labelIds,
+            commitmentStatus: 'CANDIDATE',
+            channelId,
+            threadTs,
+            permalink: threadContext.permalink,
+            files: threadContext.files,
+            syncAttachments: true,
+            fetcher,
+          });
+          return { ...result, isBug: args.isBug };
+        },
+      });
+
+      if (agentRes.ok) {
+        if (agentRes.createdItems.length > 0) {
+          for (let i = 0; i < agentRes.createdItems.length; i += 1) {
+            const item = agentRes.createdItems[i]!;
+            const issueUrl = `${config.appOrigin}/issues/${item.issue.identifier}`;
+            const cardBlocks = buildWorkCreatedBlocks({
+              issueId: item.issue.id,
+              identifier: item.issue.identifier,
+              title: item.issue.title,
+              issueUrl,
+              isBug: item.isBug,
+              statusName: item.issue.commitmentStatus === 'CANDIDATE' ? 'Candidate' : item.statusName,
+              priority: item.issue.priority,
+              parentIdentifier: item.parentIdentifier,
+              assigneeName: item.assigneeName,
+              attachmentsCount: item.uploadedAttachments.length,
+              skippedAttachmentsCount: item.skippedAttachments.length,
+              extractionSource: 'llm',
+              threadSyncEnabled: true,
+              allowCancel: true,
+            });
+            const blocks =
+              i === 0 && agentRes.replyText.trim()
+                ? [
+                    {
+                      type: 'section',
+                      text: { type: 'mrkdwn', text: agentRes.replyText.trim().slice(0, 1500) },
+                    },
+                    ...cardBlocks,
+                  ]
+                : cardBlocks;
+            await postSlackMessage(
+              botToken,
+              {
+                channel: channelId,
+                threadTs,
+                text: `Created ${item.issue.identifier}: ${item.issue.title}`,
+                blocks,
+              },
+              fetcher,
+            );
+          }
+          const first = agentRes.createdItems[0]!;
+          return {
+            status: 200,
+            body: {
+              ok: true,
+              created: true,
+              issueId: first.issue.id,
+              identifier: first.issue.identifier,
+              source: 'llm',
+              steps: agentRes.steps,
+              toolCalls: agentRes.toolCallsExecuted,
+            },
+          };
+        }
+
+        if (agentRes.replyText.trim()) {
+          await postSlackMessage(
+            botToken,
+            {
+              channel: channelId,
+              threadTs,
+              text: agentRes.replyText.trim().slice(0, 3000),
+            },
+            fetcher,
+          );
+        }
+        return {
+          status: 200,
+          body: {
+            ok: true,
+            replied: true,
+            source: 'llm',
+            steps: agentRes.steps,
+            toolCalls: agentRes.toolCallsExecuted,
+          },
+        };
+      }
+
+      // LLM transport error: if thread is already linked, do not create a duplicate via heuristic fallback.
+      if (existingThreadLink) {
+        return { status: 200, body: { ok: true, alreadyLinked: true, issueId: existingThreadLink.issueId } };
+      }
+    }
+
+    const draft = extractWorkDraftHeuristically({
+      messageText,
+      threadTranscript: threadContext.threadTranscript,
+      attachmentNames: threadContext.files.map((f) => f.name ?? 'attachment'),
+      teams,
+      parents,
+      labels,
+    });
 
     let created: Awaited<ReturnType<typeof createWorkFromSlack>>;
     try {
@@ -1347,7 +1467,7 @@ export async function handleSlackEventPayload(
           assigneeName: created.assigneeName,
           attachmentsCount: created.uploadedAttachments.length,
           skippedAttachmentsCount: created.skippedAttachments.length,
-          extractionSource: draft.source,
+          extractionSource: 'heuristic',
           threadSyncEnabled: true,
           allowCancel: true,
         }),
@@ -1362,7 +1482,7 @@ export async function handleSlackEventPayload(
         created: true,
         issueId: created.issue.id,
         identifier: created.issue.identifier,
-        source: draft.source,
+        source: 'heuristic',
       },
     };
   }

@@ -329,23 +329,90 @@ describe('Slack Phase 1.5 Postgres integration', () => {
       'base64',
     );
 
+    let llmCallCount = 0;
+    const seenToolErrorMessages: string[] = [];
+
     const mockFetcher: typeof fetch = async (url, init) => {
       const target = String(url);
       if (target.endsWith('/chat/completions')) {
+        llmCallCount += 1;
+        const reqBody = JSON.parse(String(init?.body ?? '{}')) as {
+          messages?: Array<{ role?: string; content?: string }>;
+        };
+        for (const m of reqBody.messages ?? []) {
+          if (m.role === 'tool' && typeof m.content === 'string' && m.content.includes('"ok":false')) {
+            seenToolErrorMessages.push(m.content);
+          }
+        }
+        // Turn 1: intentionally pass a nonexistent parent to verify self-correcting agent loop.
+        if (llmCallCount === 1) {
+          return new Response(
+            JSON.stringify({
+              choices: [
+                {
+                  message: {
+                    content: null,
+                    tool_calls: [
+                      {
+                        id: 'call_bad_parent',
+                        type: 'function',
+                        function: {
+                          name: 'create_work',
+                          arguments: JSON.stringify({
+                            isBug: false,
+                            title: 'Add dark mode toggle in Slack settings',
+                            description: 'Requested in #general thread.',
+                            priority: 3,
+                            parentIdentifier: 'INV-NONEXISTENT',
+                          }),
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        // Turn 2: after reading the error tool_result, self-correct parentIdentifier and retry.
+        if (llmCallCount === 2) {
+          return new Response(
+            JSON.stringify({
+              choices: [
+                {
+                  message: {
+                    content: null,
+                    tool_calls: [
+                      {
+                        id: 'call_good_parent',
+                        type: 'function',
+                        function: {
+                          name: 'create_work',
+                          arguments: JSON.stringify({
+                            isBug: false,
+                            title: 'Add dark mode toggle in Slack settings',
+                            description: 'Requested in #general thread.',
+                            priority: 3,
+                            parentIdentifier: repoMilestone.identifier,
+                          }),
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        // Turn 3: final concise confirmation after tool succeeded.
         return new Response(
           JSON.stringify({
             choices: [
               {
                 message: {
-                  content: JSON.stringify({
-                    isBug: false,
-                    title: 'Add dark mode toggle in Slack settings',
-                    description: 'Requested in #general thread.',
-                    priority: 3,
-                    teamKey: null,
-                    parentIdentifier: repoMilestone.identifier,
-                    labelNames: [],
-                  }),
+                  content: 'Created the dark mode toggle candidate under Slack & AI Milestone.',
                 },
               },
             ],
@@ -403,6 +470,8 @@ describe('Slack Phase 1.5 Postgres integration', () => {
 
     expect(mentionRes.body.created).toBe(true);
     expect(mentionRes.body.source).toBe('llm');
+    expect(llmCallCount).toBe(3);
+    expect(seenToolErrorMessages.some((m) => m.includes('INV-NONEXISTENT'))).toBe(true);
     expect(await prisma.issue.count({ where: { teamId } })).toBe(issuesBefore + 1);
 
     const createdIssue = await prisma.issue.findFirst({
@@ -549,5 +618,102 @@ describe('Slack Phase 1.5 Postgres integration', () => {
     expect(
       slackApiCalls.some((c) => c.method === 'chat.update' && String(c.body.text ?? '').includes('Cancelled')),
     ).toBe(true);
+  });
+
+  it('answers @Involute status questions via get_work tool without creating unnecessary issues', async () => {
+    const defaultState = await prisma.workflowState.findFirstOrThrow({ where: { teamId } });
+    const milestone = await prisma.issue.create({
+      data: {
+        teamId,
+        stateId: defaultState.id,
+        identifier: 'INV-9902',
+        title: 'Burndown UX Milestone',
+        kind: 'MILESTONE',
+        commitmentStatus: 'COMMITTED',
+        description: 'Improve milestone selector discoverability.',
+      },
+    });
+
+    const postedTexts: string[] = [];
+    let turn = 0;
+    const qaFetcher: typeof fetch = async (url, init) => {
+      const target = String(url);
+      if (target.endsWith('/chat/completions')) {
+        turn += 1;
+        if (turn === 1) {
+          return new Response(
+            JSON.stringify({
+              choices: [
+                {
+                  message: {
+                    content: null,
+                    tool_calls: [
+                      {
+                        id: 'call_get_1',
+                        type: 'function',
+                        function: {
+                          name: 'get_work',
+                          arguments: JSON.stringify({ identifier: milestone.identifier }),
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: 'INV-9902 (Burndown UX Milestone) is currently committed and focused on selector discoverability.',
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      if (target.includes('/api/conversations.replies')) {
+        return new Response(JSON.stringify({ ok: true, messages: [] }), { status: 200 });
+      }
+      if (target.includes('/api/chat.getPermalink')) {
+        return new Response(JSON.stringify({ ok: true, permalink: 'https://slack.example/p9902' }), { status: 200 });
+      }
+      if (target.includes('/api/chat.postMessage')) {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { text?: string };
+        if (body.text) postedTexts.push(body.text);
+        return new Response(JSON.stringify({ ok: true, ts: '1700000300.000200' }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    };
+
+    const issuesBefore = await prisma.issue.count({ where: { teamId } });
+    const res = await handleSlackEventPayload(
+      prisma,
+      {
+        type: 'event_callback',
+        team_id: TEST_SLACK_TEAM,
+        event_id: `Ev_qa_${Date.now()}`,
+        event: {
+          type: 'app_mention',
+          channel: 'C_GENERAL',
+          ts: '1700000300.000100',
+          user: TEST_SLACK_USER_EDITOR,
+          text: '<@U_BOT_P15> INV-9902 进展如何？',
+        },
+      },
+      slackConfig,
+      qaFetcher,
+      { provider: 'custom', baseUrl: 'https://llm.example/v1', apiKey: 'sk-test', model: 'gpt-4o-mini', wire: 'openai', auth: 'bearer' },
+    );
+
+    expect(res.body.replied).toBe(true);
+    expect(turn).toBe(2);
+    expect(await prisma.issue.count({ where: { teamId } })).toBe(issuesBefore);
+    expect(postedTexts.some((t) => t.includes('INV-9902'))).toBe(true);
   });
 });

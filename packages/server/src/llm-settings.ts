@@ -1128,3 +1128,400 @@ export async function sendLlmTextRequest(opts: LlmTextRequestOptions): Promise<L
     };
   }
 }
+
+export interface LlmToolDefinition {
+  name: string;
+  description: string;
+  parameters: Record<string, unknown>;
+}
+
+export interface LlmToolCall {
+  id: string;
+  name: string;
+  arguments: Record<string, unknown>;
+}
+
+export type LlmAgentMessage =
+  | { role: 'user'; content: string }
+  | { role: 'assistant'; content: string; toolCalls?: LlmToolCall[] }
+  | { role: 'tool'; toolCallId: string; name: string; content: string; isError?: boolean };
+
+export interface LlmAgentTurnOptions {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  wire: LlmWire;
+  auth: LlmAuth;
+  systemPrompt: string;
+  messages: LlmAgentMessage[];
+  tools: LlmToolDefinition[];
+  maxTokens?: number;
+  timeoutMs?: number;
+  fetcher?: LlmFetcher;
+}
+
+export type LlmAgentTurnResult =
+  | { ok: true; text: string; toolCalls: LlmToolCall[]; model: string }
+  | { ok: false; status: number | null; errorMessage: string };
+
+function safeParseToolArgs(raw: unknown): Record<string, unknown> {
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    return raw as Record<string, unknown>;
+  }
+  if (typeof raw === 'string' && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>;
+      }
+    } catch {
+      return {};
+    }
+  }
+  return {};
+}
+
+/**
+ * Multi-turn tool-calling LLM turn supporting Anthropic Messages API,
+ * OpenAI Chat Completions (with max_completion_tokens self-healing),
+ * and OpenAI Responses API fallback.
+ */
+export async function sendLlmAgentTurn(opts: LlmAgentTurnOptions): Promise<LlmAgentTurnResult> {
+  const fetcher = opts.fetcher ?? fetch;
+  const timeoutMs = opts.timeoutMs ?? 25_000;
+  const maxTokens = opts.maxTokens ?? 1024;
+  const baseUrl = opts.baseUrl.replace(/\/$/, '');
+  const authHeaders: Record<string, string> =
+    opts.auth === 'x-api-key'
+      ? { 'x-api-key': opts.apiKey }
+      : { authorization: `Bearer ${opts.apiKey}` };
+
+  try {
+    if (opts.wire === 'anthropic') {
+      const endpoint = baseUrl.endsWith('/v1/messages')
+        ? baseUrl
+        : baseUrl.endsWith('/v1')
+          ? `${baseUrl}/messages`
+          : `${baseUrl}/v1/messages`;
+
+      const anthropicMessages: Array<{ role: 'user' | 'assistant'; content: unknown }> = [];
+      let pendingToolResults: Array<Record<string, unknown>> = [];
+      const flushToolResults = () => {
+        if (pendingToolResults.length > 0) {
+          anthropicMessages.push({ role: 'user', content: pendingToolResults });
+          pendingToolResults = [];
+        }
+      };
+
+      for (const msg of opts.messages) {
+        if (msg.role === 'tool') {
+          pendingToolResults.push({
+            type: 'tool_result',
+            tool_use_id: msg.toolCallId,
+            content: msg.content,
+            ...(msg.isError ? { is_error: true } : {}),
+          });
+          continue;
+        }
+        flushToolResults();
+        if (msg.role === 'user') {
+          anthropicMessages.push({ role: 'user', content: msg.content });
+        } else {
+          const blocks: Array<Record<string, unknown>> = [];
+          if (msg.content.trim()) {
+            blocks.push({ type: 'text', text: msg.content });
+          }
+          for (const tc of msg.toolCalls ?? []) {
+            blocks.push({
+              type: 'tool_use',
+              id: tc.id,
+              name: tc.name,
+              input: tc.arguments,
+            });
+          }
+          anthropicMessages.push({
+            role: 'assistant',
+            content: blocks.length > 0 ? blocks : msg.content,
+          });
+        }
+      }
+      flushToolResults();
+
+      const response = await fetcher(endpoint, {
+        method: 'POST',
+        headers: {
+          ...authHeaders,
+          'anthropic-version': '2023-06-01',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: opts.model,
+          max_tokens: maxTokens,
+          system: opts.systemPrompt,
+          tools: opts.tools.map((t) => ({
+            name: t.name,
+            description: t.description,
+            input_schema: t.parameters,
+          })),
+          messages: anthropicMessages,
+        }),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+
+      if (!response.ok) {
+        const raw = await response.text().catch(() => '');
+        const snippet = raw.replace(/\s+/g, ' ').trim().slice(0, 220);
+        return {
+          ok: false,
+          status: response.status,
+          errorMessage: snippet
+            ? `Provider returned HTTP ${response.status}: ${snippet}`
+            : `Provider returned HTTP ${response.status}.`,
+        };
+      }
+
+      const data = (await response.json().catch(() => ({}))) as {
+        model?: string;
+        content?: Array<{ type?: string; text?: string; id?: string; name?: string; input?: unknown }>;
+      };
+      const text = (data.content ?? [])
+        .filter((b) => b.type === 'text' && typeof b.text === 'string')
+        .map((b) => b.text ?? '')
+        .join('\n')
+        .trim();
+      const toolCalls: LlmToolCall[] = (data.content ?? [])
+        .filter((b) => b.type === 'tool_use' && typeof b.name === 'string')
+        .map((b, idx) => ({
+          id: typeof b.id === 'string' && b.id ? b.id : `tool_${idx}`,
+          name: b.name!,
+          arguments: safeParseToolArgs(b.input),
+        }));
+      const returnedModel = typeof data.model === 'string' && data.model.trim() ? data.model.trim() : opts.model;
+      return { ok: true, text, toolCalls, model: returnedModel };
+    }
+
+    // OpenAI wire: Chat Completions with tool_calls + automatic Responses API fallback.
+    const chatEndpoint = baseUrl.endsWith('/chat/completions') ? baseUrl : `${baseUrl}/chat/completions`;
+    const openAiMessages: Array<Record<string, unknown>> = [
+      { role: 'system', content: opts.systemPrompt },
+    ];
+    for (const msg of opts.messages) {
+      if (msg.role === 'user') {
+        openAiMessages.push({ role: 'user', content: msg.content });
+      } else if (msg.role === 'assistant') {
+        openAiMessages.push({
+          role: 'assistant',
+          content: msg.content || null,
+          ...(msg.toolCalls && msg.toolCalls.length > 0
+            ? {
+                tool_calls: msg.toolCalls.map((tc) => ({
+                  id: tc.id,
+                  type: 'function',
+                  function: { name: tc.name, arguments: JSON.stringify(tc.arguments) },
+                })),
+              }
+            : {}),
+        });
+      } else {
+        openAiMessages.push({
+          role: 'tool',
+          tool_call_id: msg.toolCallId,
+          content: msg.content,
+        });
+      }
+    }
+
+    const openAiChatTools = opts.tools.map((t) => ({
+      type: 'function',
+      function: {
+        name: t.name,
+        description: t.description,
+        parameters: t.parameters,
+      },
+    }));
+
+    const callChat = async (useCompletionTokens: boolean) =>
+      fetcher(chatEndpoint, {
+        method: 'POST',
+        headers: { ...authHeaders, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          model: opts.model,
+          ...(useCompletionTokens
+            ? { max_completion_tokens: maxTokens }
+            : { max_tokens: maxTokens }),
+          tools: openAiChatTools,
+          tool_choice: 'auto',
+          messages: openAiMessages,
+        }),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+
+    const callResponses = async (): Promise<LlmAgentTurnResult> => {
+      const responsesEndpoint = buildResponsesEndpointUrl(baseUrl);
+      const inputItems: Array<Record<string, unknown>> = [];
+      for (const msg of opts.messages) {
+        if (msg.role === 'user') {
+          inputItems.push({ role: 'user', content: msg.content });
+        } else if (msg.role === 'assistant') {
+          if (msg.content.trim()) {
+            inputItems.push({ role: 'assistant', content: msg.content });
+          }
+          for (const tc of msg.toolCalls ?? []) {
+            inputItems.push({
+              type: 'function_call',
+              call_id: tc.id,
+              name: tc.name,
+              arguments: JSON.stringify(tc.arguments),
+            });
+          }
+        } else {
+          inputItems.push({
+            type: 'function_call_output',
+            call_id: msg.toolCallId,
+            output: msg.content,
+          });
+        }
+      }
+
+      const response = await fetcher(responsesEndpoint, {
+        method: 'POST',
+        headers: { ...authHeaders, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          model: opts.model,
+          instructions: opts.systemPrompt,
+          input: inputItems,
+          tools: opts.tools.map((t) => ({
+            type: 'function',
+            name: t.name,
+            description: t.description,
+            parameters: t.parameters,
+          })),
+          max_output_tokens: maxTokens,
+        }),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+
+      if (!response.ok) {
+        const raw = await response.text().catch(() => '');
+        const snippet = raw.replace(/\s+/g, ' ').trim().slice(0, 220);
+        return {
+          ok: false,
+          status: response.status,
+          errorMessage: snippet
+            ? `Provider returned HTTP ${response.status}: ${snippet}`
+            : `Provider returned HTTP ${response.status}.`,
+        };
+      }
+
+      const data = (await response.json().catch(() => ({}))) as {
+        model?: string;
+        output_text?: string;
+        output?: Array<{
+          type?: string;
+          call_id?: string;
+          id?: string;
+          name?: string;
+          arguments?: unknown;
+          content?: Array<{ type?: string; text?: string }>;
+        }>;
+      };
+      const text = extractResponsesApiText(data);
+      const toolCalls: LlmToolCall[] = (data.output ?? [])
+        .filter((item) => item.type === 'function_call' && typeof item.name === 'string')
+        .map((item, idx) => ({
+          id:
+            typeof item.call_id === 'string' && item.call_id
+              ? item.call_id
+              : typeof item.id === 'string' && item.id
+                ? item.id
+                : `call_${idx}`,
+          name: item.name!,
+          arguments: safeParseToolArgs(item.arguments),
+        }));
+      const returnedModel = typeof data.model === 'string' && data.model.trim() ? data.model.trim() : opts.model;
+      return { ok: true, text, toolCalls, model: returnedModel };
+    };
+
+    let useCompletionTokens = prefersMaxCompletionTokens(baseUrl, opts.model);
+    let response = await callChat(useCompletionTokens);
+
+    if (!response.ok) {
+      const firstBody = await response.text().catch(() => '');
+      const lower = firstBody.toLowerCase();
+      if (
+        (response.status === 400 || response.status === 404) &&
+        (lower.includes('v1/responses') || lower.includes('not a chat model') || lower.includes('responses api'))
+      ) {
+        return callResponses();
+      }
+      let retried = false;
+      if (response.status === 400 && !useCompletionTokens && lower.includes('max_completion_tokens')) {
+        useCompletionTokens = true;
+        retried = true;
+      } else if (response.status === 400 && useCompletionTokens && lower.includes('max_completion_tokens') && lower.includes('max_tokens')) {
+        useCompletionTokens = false;
+        retried = true;
+      }
+      if (retried) {
+        response = await callChat(useCompletionTokens);
+        if (!response.ok) {
+          const retryBody = await response.text().catch(() => '');
+          const retryLower = retryBody.toLowerCase();
+          if (
+            (response.status === 400 || response.status === 404) &&
+            (retryLower.includes('v1/responses') || retryLower.includes('not a chat model') || retryLower.includes('responses api'))
+          ) {
+            return callResponses();
+          }
+          const snippet = retryBody.replace(/\s+/g, ' ').trim().slice(0, 220);
+          return {
+            ok: false,
+            status: response.status,
+            errorMessage: snippet
+              ? `Provider returned HTTP ${response.status}: ${snippet}`
+              : `Provider returned HTTP ${response.status}.`,
+          };
+        }
+      } else {
+        const snippet = firstBody.replace(/\s+/g, ' ').trim().slice(0, 220);
+        return {
+          ok: false,
+          status: response.status,
+          errorMessage: snippet
+            ? `Provider returned HTTP ${response.status}: ${snippet}`
+            : `Provider returned HTTP ${response.status}.`,
+        };
+      }
+    }
+
+    const data = (await response.json().catch(() => ({}))) as {
+      model?: string;
+      choices?: Array<{
+        message?: {
+          content?: string | null;
+          tool_calls?: Array<{
+            id?: string;
+            function?: { name?: string; arguments?: unknown };
+          }>;
+        };
+      }>;
+    };
+    const msg = data.choices?.[0]?.message;
+    const text = typeof msg?.content === 'string' ? msg.content.trim() : '';
+    const toolCalls: LlmToolCall[] = (msg?.tool_calls ?? [])
+      .filter((tc) => typeof tc.function?.name === 'string')
+      .map((tc, idx) => ({
+        id: typeof tc.id === 'string' && tc.id ? tc.id : `call_${idx}`,
+        name: tc.function!.name!,
+        arguments: safeParseToolArgs(tc.function!.arguments),
+      }));
+    const returnedModel = typeof data.model === 'string' && data.model.trim() ? data.model.trim() : opts.model;
+    return { ok: true, text, toolCalls, model: returnedModel };
+  } catch (error) {
+    return {
+      ok: false,
+      status: null,
+      errorMessage: error instanceof Error ? error.message : 'LLM agent turn failed.',
+    };
+  }
+}
