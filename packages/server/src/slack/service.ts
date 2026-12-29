@@ -711,6 +711,7 @@ export async function createWorkFromSlack(
     teamId: string;
     title: string;
     description?: string | null;
+    acceptance?: string | null;
     isBug?: boolean;
     priority?: number | null;
     stepsToReproduce?: string | null;
@@ -808,6 +809,7 @@ export async function createWorkFromSlack(
           teamId: input.teamId,
           title: trimmedTitle,
           description: composedDescription,
+          acceptance: input.acceptance?.trim() || null,
           priority: input.priority ?? 0,
           commitmentStatus: input.commitmentStatus ?? 'CANDIDATE',
           source: 'slack',
@@ -821,8 +823,17 @@ export async function createWorkFromSlack(
         actor,
       );
 
-  if (input.isBug && input.assigneeId && issue.assigneeId !== input.assigneeId) {
-    issue = await updateIssue(prisma, issue.id, { assigneeId: input.assigneeId }, actor);
+  if (input.isBug) {
+    const bugPatch: Record<string, unknown> = {};
+    if (input.assigneeId && issue.assigneeId !== input.assigneeId) {
+      bugPatch.assigneeId = input.assigneeId;
+    }
+    if (input.acceptance?.trim()) {
+      bugPatch.acceptance = input.acceptance.trim();
+    }
+    if (Object.keys(bugPatch).length > 0) {
+      issue = await updateIssue(prisma, issue.id, bugPatch, actor);
+    }
   }
 
   let uploadedAttachments: Attachment[] = [];
@@ -1300,6 +1311,7 @@ export async function handleSlackEventPayload(
             teamId: args.teamId,
             title: args.title,
             description: args.description,
+            acceptance: args.acceptance ?? null,
             isBug: args.isBug,
             priority: args.priority,
             stepsToReproduce: args.stepsToReproduce,
