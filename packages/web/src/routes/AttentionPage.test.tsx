@@ -34,6 +34,7 @@ function work(id: string, identifier: string, extra: Partial<CandidateWork> = {}
 
 function node(kind: AttentionItemNode['kind'], subjectId: string, w: CandidateWork | null, since: string, extra: Partial<AttentionItemNode> = {}): AttentionItemNode {
   return {
+    reversibleReviewRevision: kind === 'WORK_REVIEW' ? w?.revision ?? null : null,
     actions: kind === 'WORK_REVIEW' ? ['ACCEPT', 'RETURN'] : kind === 'CANDIDATE_COMMIT' ? ['COMMIT', 'REJECT'] : kind === 'CONTRACT_AMENDMENT' ? ['ACCEPT', 'REJECT'] : ['REPLY'],
     group: { id: 'milestone-1', identifier: 'INV-1', kind: 'MILESTONE', title: 'Milestone' },
     groupKey: 'milestone-1',
@@ -389,7 +390,7 @@ describe('Needs you (INV-1092)', () => {
     press('j');
     press('a');
     expect(await screen.findByText('Accepted. INV-20 is Done.')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Accept, commit or approve 1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Commit 1' }));
     await waitFor(() => expect(mutations.WorkCommit).toHaveBeenCalledTimes(1));
     expect(mutations.WorkReview).toHaveBeenCalledTimes(1);
   });
@@ -499,19 +500,43 @@ describe('Needs you (INV-1092)', () => {
     expect(screen.getByText('Accepted. INV-20 is Done.')).toBeInTheDocument();
   });
 
+  it('keeps delivery packages, unknown reviews and contract changes out of one-press batches', () => {
+    nodes = [
+      node('WORK_REVIEW', 'pkg', work('pkg', 'INV-71'), ago(HOUR), { reversibleReviewRevision: null }),
+      node('WORK_REVIEW', 'unknown', work('unknown', 'INV-72'), ago(HOUR), { reversibleReviewRevision: null }),
+      node('WORK_REVIEW', 'changed', work('changed', 'INV-74'), ago(HOUR), { reversibleReviewRevision: 2 }),
+      node('CONTRACT_AMENDMENT', 'amend', work('change', 'INV-73'), ago(HOUR)),
+    ];
+    renderPage();
+    for (const id of ['INV-71', 'INV-72', 'INV-73', 'INV-74']) fireEvent.click(screen.getByLabelText(`Select ${id}`));
+    expect(screen.getByText('Decide 4 of these one at a time.')).toBeInTheDocument();
+    expect(mutations.WorkReview).not.toHaveBeenCalled();
+    expect(mutations.ContractAmendmentAccept).not.toHaveBeenCalled();
+  });
+
+  it('does not combine a commitment and a review in one action', () => {
+    renderPage();
+    for (const id of ['INV-20', 'INV-41']) fireEvent.click(screen.getByLabelText(`Select ${id}`));
+    expect(screen.getByText('Select one kind of decision at a time.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^(Accept|Commit).* 2$/ })).toBeNull();
+  });
+
   it('undoes a batch accepted in one press with one undo', async () => {
     resetStatusUndo();
     nodes = [
       node('WORK_REVIEW', 'w-1', work('w-1', 'INV-20'), ago(2 * HOUR)),
       node('WORK_REVIEW', 'w-2', work('w-2', 'INV-21'), ago(HOUR)),
+      node('WORK_REVIEW', 'pkg', work('pkg', 'INV-71'), ago(HOUR), { reversibleReviewRevision: null }),
     ];
     mutation('WorkReview').mockImplementation(async ({ variables }: { variables: { id: string } }) => ({
       data: { workReview: { success: true, issue: { id: variables.id, identifier: variables.id === 'w-1' ? 'INV-20' : 'INV-21', revision: 3 }, decision: null, undoStateId: 'state-review' } },
     }));
     renderPage();
-    for (const id of ['INV-20', 'INV-21']) fireEvent.click(screen.getByLabelText(`Select ${id}`));
+    for (const id of ['INV-20', 'INV-21', 'INV-71']) fireEvent.click(screen.getByLabelText(`Select ${id}`));
     fireEvent.click(screen.getByRole('button', { name: /^Accept.* 2$/ }));
     await waitFor(() => expect(getStatusUndoSnapshot().undo).toHaveLength(1));
+    expect(mutations.WorkReview).toHaveBeenCalledTimes(2);
+    expect(screen.getByLabelText('Select INV-71')).toBeChecked();
     expect(getStatusUndoSnapshot().undo[0]).toMatchObject({ decisions: [{ identifier: 'INV-20' }, { identifier: 'INV-21' }] });
     resetStatusUndo();
   });
@@ -523,7 +548,7 @@ describe('Needs you (INV-1092)', () => {
       .mockResolvedValueOnce({ data: { workCommit: { issue: { id: 'c-3', identifier: 'INV-43', revision: 2 }, success: true } } });
     renderPage();
     for (const id of ['INV-41', 'INV-42', 'INV-43']) fireEvent.click(screen.getByLabelText(`Select ${id}`));
-    fireEvent.click(screen.getByRole('button', { name: 'Accept, commit or approve 3' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Commit 3' }));
 
     await waitFor(() => expect(mutations.WorkCommit).toHaveBeenCalledTimes(3));
     const results = await screen.findByRole('status', { name: 'Batch results' });
@@ -541,12 +566,12 @@ describe('Needs you (INV-1092)', () => {
     renderPage();
     fireEvent.click(screen.getByLabelText('Select INV-50'));
     expect(screen.getByText('Decide 1 of these one at a time.')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Accept or commit/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^(Accept|Commit|Approve).* 1$/ })).toBeNull();
 
     fireEvent.click(screen.getByLabelText('Select INV-51'));
-    fireEvent.click(screen.getByRole('button', { name: 'Accept, commit or approve 1' }));
-    const results = await screen.findByRole('status', { name: 'Batch results' });
-    expect(within(results).getByText(/out of date/)).toBeInTheDocument();
+    expect(screen.getByText('Decide 2 of these one at a time.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^(Accept|Commit|Approve).* 1$/ })).toBeNull();
+    expect(mutations.ContractAmendmentAccept).not.toHaveBeenCalled();
   });
 
   it('after a decision the next item takes the focus, not the top of the list', () => {
@@ -816,25 +841,36 @@ describe('Needs you by work tree (INV-1094)', () => {
     expect(screen.getByText('Overdue')).toBeInTheDocument();
   });
 
+  it('does not offer group approval for contract or delivery changes', () => {
+    nodes = [
+      node('CONTRACT_AMENDMENT', 'a', work('a', 'INV-72'), ago(HOUR)),
+      node('DELIVERY_CHANGE', 'b', work('b', 'INV-73'), ago(HOUR), { actions: ['APPROVE'] }),
+    ];
+    renderPage();
+    fireEvent.click(screen.getByRole('tab', { name: 'By work tree' }));
+    expect(screen.queryByRole('button', { name: /Apply the suggested decisions/ })).toBeNull();
+  });
+
   it('offers the pack\'s suggested decisions only after showing the list, and stops at the first refusal', async () => {
     mutation('ContractAmendmentAccept').mockResolvedValue({ data: { contractAmendmentAccept: { success: true } } });
     mutation('WorkCommit')
       .mockResolvedValueOnce({ data: { workCommit: { issue: null, message: 'Choose a parent first.', success: false } } })
       .mockResolvedValue({ data: { workCommit: { issue: { id: 'x', identifier: 'x', revision: 2 }, success: true } } });
     // Review and anything waiting on unfinished work are never in the pack's button.
-    expect(suggestedDecisions(nodes).map((entry) => entry.kind)).toEqual(['CONTRACT_AMENDMENT', 'CANDIDATE_COMMIT', 'CANDIDATE_COMMIT', 'CANDIDATE_COMMIT']);
+    expect(suggestedDecisions(nodes).map((entry) => entry.kind)).toEqual(['CANDIDATE_COMMIT', 'CANDIDATE_COMMIT', 'CANDIDATE_COMMIT']);
     renderPage();
     fireEvent.click(screen.getByRole('tab', { name: 'By work tree' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Apply the suggested decisions (4)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Apply the suggested decisions (3)' }));
     const confirm = screen.getByRole('dialog', { name: 'Confirm decisions for INV-1 Milestone' });
-    expect(within(confirm).getAllByRole('listitem')).toHaveLength(4);
+    expect(within(confirm).getAllByRole('listitem')).toHaveLength(3);
     expect(mutations.ContractAmendmentAccept).not.toHaveBeenCalled();
 
-    fireEvent.click(within(confirm).getByRole('button', { name: 'Confirm 4 decisions' }));
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Confirm 3 decisions' }));
     const results = await screen.findByRole('status', { name: 'Batch results' });
     expect(within(results).getByText('Choose a parent first.')).toBeInTheDocument();
-    // The pack runs in its own order (longest wait first): the first commit is refused, the other three are left.
-    expect(within(results).getAllByText('Not done: the batch stopped at the refused item above.')).toHaveLength(3);
+    // The pack runs in its own order (longest wait first): the first commit is refused, the other two are left.
+    expect(within(results).getAllByText('Not done: the batch stopped at the refused item above.')).toHaveLength(2);
+    expect(mutations.ContractAmendmentAccept).not.toHaveBeenCalled();
     expect(mutations.WorkCommit).toHaveBeenCalledTimes(1);
   });
 

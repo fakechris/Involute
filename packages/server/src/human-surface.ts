@@ -86,7 +86,7 @@ export const MUTATION_SURFACES: Record<string, HumanSurface> = {
   agentTrustSet: { kind: 'web', doc: 'AGENT_TRUST_SET_MUTATION', components: ['components/AgentTrustPanel.tsx'], label: 'Set trust level', test: 'App.agents-trust.test.tsx' },
   executorUpdate: { kind: 'web', components: ['components/ExecutorPanel.tsx'], label: 'Stop executor', test: 'components/ExecutorPanel.test.tsx' },
   deliveryChangePropose: { kind: 'web', components: ['components/DeliveryPanel.tsx'], label: 'Propose delivery change', test: 'components/DeliveryPanel.test.tsx' },
-  deliveryChangeDecide: { kind: 'web', doc: 'DELIVERY_DECIDE_MUTATION', components: ['components/DeliveryPanel.tsx', 'routes/AttentionPage.tsx'], label: 'Approve delivery change', test: 'components/DeliveryPanel.test.tsx' },
+  deliveryChangeDecide: { kind: 'web', doc: 'DELIVERY_DECIDE_MUTATION', components: ['components/DeliveryPanel.tsx'], label: 'Approve delivery change', test: 'components/DeliveryPanel.test.tsx' },
   deliveryExecutionCreate: { kind: 'web', components: ['components/DeliveryPanel.tsx'], label: 'Create implementation: {{title}}', test: 'components/DeliveryPanel.test.tsx' },
   actorDeactivate: { kind: 'web', doc: 'ACTOR_DEACTIVATE_MUTATION', components: ['components/AgentLifecycleActions.tsx'], label: 'Deactivate', test: 'App.agents-lifecycle.test.tsx' },
   actorReactivate: { kind: 'web', doc: 'ACTOR_REACTIVATE_MUTATION', components: ['components/AgentLifecycleActions.tsx'], label: 'Reactivate', test: 'App.agents-lifecycle.test.tsx' },

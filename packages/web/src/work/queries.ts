@@ -1097,6 +1097,7 @@ export const ATTENTION_PAGE_QUERY = gql`
         }
         overdue
         unblocked
+        reversibleReviewRevision
         wouldBeAutomatic
         waitingOn {
           id
