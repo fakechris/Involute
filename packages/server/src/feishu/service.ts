@@ -1,3 +1,4 @@
+import { recordInboundEvent } from '../im-agent/inbound-receipt.js';
 import type {
   Attachment,
   FeishuChatRoute,
@@ -793,34 +794,34 @@ export interface FeishuMessageReceiveEvent {
   };
 }
 
-export async function handleFeishuMessageEvent(
+interface FeishuMessageOptions {
+  appOrigin?: string;
+  env?: NodeJS.ProcessEnv;
+  fetcher?: FeishuFetcher;
+}
+
+// The route waits for the receipt, then starts business processing off the request path.
+export async function receiveFeishuMessage(prisma: PrismaClient, payload: FeishuMessageReceiveEvent, options: FeishuMessageOptions) {
+  const eventId = payload.header?.event_id?.trim();
+  const appId = payload.header?.app_id?.trim();
+  const eventType = payload.header?.event_type?.trim() || 'im.message.receive_v1';
+  if (!eventId || !appId) return null;
+  const receipt = await recordInboundEvent(prisma.feishuInboundEvent.create({
+    data: { eventId, feishuAppId: appId, eventType },
+  }));
+  if (receipt === 'duplicate') return null;
+  return () => processFeishuMessage(appId, prisma, payload, options);
+}
+
+async function processFeishuMessage(
+  appId: string,
   prisma: PrismaClient,
   payload: FeishuMessageReceiveEvent,
-  options: {
-    appOrigin?: string;
-    env?: NodeJS.ProcessEnv;
-    fetcher?: FeishuFetcher;
-  } = {},
+  options: FeishuMessageOptions,
 ): Promise<{ status: string; createdIdentifiers?: string[] }> {
   const env = options.env ?? process.env;
   const appOrigin = options.appOrigin ?? getFeishuAppOrigin(env);
   const fetcher = options.fetcher ?? fetch;
-
-  const eventId = payload.header?.event_id?.trim();
-  const appId = payload.header?.app_id?.trim();
-  const eventType = payload.header?.event_type?.trim() || 'im.message.receive_v1';
-  if (!eventId || !appId) {
-    return { status: 'ignored-missing-header' };
-  }
-
-  // Deduplicate Feishu retries.
-  try {
-    await prisma.feishuInboundEvent.create({
-      data: { eventId, feishuAppId: appId, eventType },
-    });
-  } catch {
-    return { status: 'duplicate' };
-  }
 
   const senderType = payload.event?.sender?.sender_type;
   if (senderType === 'app') {

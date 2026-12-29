@@ -210,6 +210,32 @@ describe('FeishuBotClient & routes', () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
+  it('waits for a receipt before acknowledging even when processing runs in the background', async () => {
+    const create = vi.fn()
+      .mockRejectedValueOnce(new Error('receipt unavailable'))
+      .mockResolvedValueOnce({})
+      .mockRejectedValueOnce(Object.assign(new Error('duplicate'), { code: 'P2002', meta: { target: ['eventId'] } }));
+    const findUnique = vi.fn(async () => null);
+    const prisma = {
+      feishuInstallation: { findUnique },
+      feishuInboundEvent: { create },
+    } as unknown as Parameters<typeof handleFeishuApiRoute>[0]['prisma'];
+    async function deliver() {
+      const http = mockHttp(JSON.stringify({
+        header: { app_id: 'app-1', event_id: 'event-1', event_type: 'im.message.receive_v1' },
+        event: { message: { message_id: 'm', chat_id: 'c' }, sender: { sender_id: { open_id: 'u' } } },
+      }));
+      await handleFeishuApiRoute({ prisma }, http.req, http.res, '/api/integrations/feishu/events');
+      return http.getStatus();
+    }
+    await expect(deliver()).rejects.toThrow('receipt unavailable');
+    expect(findUnique).toHaveBeenCalledTimes(1); // Verification only.
+    expect(await deliver()).toBe(200);
+    expect(findUnique).toHaveBeenCalledTimes(3); // Verification and processing.
+    expect(await deliver()).toBe(200);
+    expect(findUnique).toHaveBeenCalledTimes(4); // Verification only.
+  });
+
   it('answers url_verification handshake on /api/integrations/feishu/events', async () => {
     const mockPrisma = {
       feishuInstallation: {

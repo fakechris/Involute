@@ -1,3 +1,4 @@
+import { recordInboundEvent } from '../im-agent/inbound-receipt.js';
 import type {
   Attachment,
   DingTalkChatRoute,
@@ -1014,15 +1015,14 @@ export async function handleDingTalkBridgeMessage(
   }
 
   // Deduplicate inbound bridge deliveries.
-  try {
-    await prisma.dingTalkInboundEvent.create({
-      data: {
-        eventId: payload.eventId.trim(),
-        corpId: installation.corpId,
-        eventType: 'bridge.message',
-      },
-    });
-  } catch {
+  const receipt = await recordInboundEvent(prisma.dingTalkInboundEvent.create({
+    data: {
+      eventId: payload.eventId.trim(),
+      corpId: installation.corpId,
+      eventType: 'bridge.message',
+    },
+  }));
+  if (receipt === 'duplicate') {
     return { status: 'duplicate', action: 'noop' };
   }
 
