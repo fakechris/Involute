@@ -79,8 +79,8 @@ describe('attention: what a person is waiting to decide (INV-1091)', () => {
     });
     const items = await loadAttention(prisma, f.admin, undefined);
     expect(items).toEqual(expect.arrayContaining([
-      expect.objectContaining({ workId: review.id, reviewCanUndo: true }),
-      expect.objectContaining({ workId: root.id, reviewCanUndo: false }),
+      expect.objectContaining({ workId: review.id, reversibleReviewRevision: review.revision }),
+      expect.objectContaining({ workId: root.id, reversibleReviewRevision: null }),
     ]));
   });
 
