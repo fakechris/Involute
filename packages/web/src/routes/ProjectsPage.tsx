@@ -694,7 +694,7 @@ function ProjectDetailView({
               {t('graph.context.title')}
             </Btn>
             <div className="projects-menu">
-              <Btn variant="ghost" icon={<IcoMore size={14} />} size="sm" title={t('projects.detail.actionsTitle')} onClick={() => setMenuOpen(!menuOpen)} />
+              <Btn variant="ghost" icon={<IcoMore size={14} />} size="sm" title={t('projects.detail.actionsTitle')} aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)} />
               {menuOpen && (
                 <div className="projects-menu__popover">
                   <button type="button" className="projects-menu__item" onClick={() => { setMenuOpen(false); onEdit(); }}>

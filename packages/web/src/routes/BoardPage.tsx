@@ -91,6 +91,7 @@ import {
   areIssuesEquivalent,
   getBoardColumns,
   getInitialTeamKey,
+  isTouchPointer,
   getStoredTeamKey,
   mergeBoardIssues,
   mergeBoardPageQueryResults,
@@ -179,6 +180,22 @@ import { APPLY_BACKLOG_VIEW_EVENT, type ApplyBacklogViewDetail } from '../backlo
 const ISSUE_PAGE_SIZE = 200;
 export const BOARD_SEARCH_DEBOUNCE_MS = 250;
 const DND_ACTIVATION_DISTANCE = 1;
+
+/* A finger that moves at once scrolls the board; one that rests on a card this long
+   picks it up. The tolerance is how far a resting finger may drift. */
+const DND_TOUCH_HOLD = { delay: 250, tolerance: 8 };
+
+/**
+ * Mouse only: a finger and a pen also raise pointer events, and would pick a card up on the first pixel of a swipe.
+ * A pen that can scroll also raises touch events, so TouchSensor waits for its hold. One that cannot (a drawing
+ * tablet) raises mouse events instead, and MouseSensor drags with it at once, as it did before.
+ */
+class MousePointerSensor extends PointerSensor {
+  static override activators: typeof PointerSensor.activators = PointerSensor.activators.map((activator) => ({
+    ...activator,
+    handler: (event, options) => !isTouchPointer(event.nativeEvent.pointerType) && activator.handler(event, options),
+  }));
+}
 const EMPTY_LABELS: BoardPageQueryData['issueLabels']['nodes'] = [];
 const EMPTY_ISSUES: IssueSummary[] = [];
 const EMPTY_TEAMS: BoardPageQueryData['teams']['nodes'] = [];
@@ -1548,9 +1565,9 @@ export function BoardPage() {
   }, [isBacklogView, nextBoardIssue, previousBoardIssue, selectedIssueId]);
 
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: DND_ACTIVATION_DISTANCE } }),
+    useSensor(MousePointerSensor, { activationConstraint: { distance: DND_ACTIVATION_DISTANCE } }),
     useSensor(MouseSensor, { activationConstraint: { distance: DND_ACTIVATION_DISTANCE } }),
-    useSensor(TouchSensor, { activationConstraint: { distance: DND_ACTIVATION_DISTANCE } }),
+    useSensor(TouchSensor, { activationConstraint: DND_TOUCH_HOLD }),
   );
 
   async function handleLoadMoreIssues() {
@@ -4052,7 +4069,7 @@ export function BoardPage() {
 
 export { getDropTargetStateId };
 export { moveIssueToState };
-export { DND_ACTIVATION_DISTANCE };
+export { DND_ACTIVATION_DISTANCE, DND_TOUCH_HOLD, MousePointerSensor };
 export const kanbanCollisionDetection: CollisionDetection = (args) => {
   const pointerMatches = pointerWithin(args);
 

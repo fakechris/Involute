@@ -3,7 +3,7 @@ import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 
 import type { Html5BoardDragPayload, IssueSummary } from '../board/types';
-import { createHtml5BoardDragPayload } from '../board/utils';
+import { createHtml5BoardDragPayload, isTouchPointer } from '../board/utils';
 import { BugSlaBadge, FollowUpDeadlineBadge } from './BugSlaBadge';
 import { PullRequestBadge } from './PullRequestLinks';
 import { ReviewDeliveryIcons, reviewDeliveryMissing } from './ReviewDeliveryIcons';
@@ -67,6 +67,7 @@ export function IssueCard({
 }: IssueCardProps) {
   const t = useT();
   const suppressNextSelectRef = useRef(false);
+  const touchedRef = useRef(false);
   const {
     attributes,
     listeners,
@@ -105,7 +106,16 @@ export function IssueCard({
       data-selected={isSelected ? 'true' : 'false'}
       data-sortable={sortable ? 'true' : 'false'}
       draggable={sortable}
+      onPointerDownCapture={(event) => {
+        touchedRef.current = isTouchPointer(event.pointerType);
+      }}
       onDragStart={(event) => {
+        // Holding a card also starts the phone's own drag, which would cancel the board's.
+        if (touchedRef.current) {
+          event.preventDefault();
+          return;
+        }
+
         const payload: Html5BoardDragPayload = {
           issueId: issue.id,
           stateId: issue.state.id,
@@ -209,7 +219,7 @@ export function IssueCard({
             {issue.kind && issue.kind !== 'ISSUE' ? (
               <span
                 style={{
-                  fontSize: 10.5,
+                  fontSize: 'max(10.5px, var(--text-min))',
                   fontWeight: 600,
                   letterSpacing: '0.04em',
                   padding: '1px 5px',

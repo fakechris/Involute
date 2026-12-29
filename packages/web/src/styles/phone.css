@@ -1,0 +1,353 @@
+/* ============================================================
+   Phone sizes (INV-1385, docs/design-system.md §3 rule 13): what you press is at
+   least 44px high, what you type in uses 16px text (below that iOS zooms the
+   page when a field takes focus), and no text is smaller than 13px.
+   Only sizes, and the wrapping and sideways scrolling that larger controls
+   need: how a page is laid out stays in its own stylesheet, and nothing here
+   reaches a computer or a tablet. Imported last.
+   The second condition is a phone on its side.
+   ============================================================ */
+@media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
+  :root,
+  [data-density] {
+    --tap: 44px;
+    --text-min: 13px;
+    --row-h: 44px;
+  }
+
+  /* ---------- Fields ---------- */
+
+  /* Three levels deep so that it wins over the size each field sets for itself. */
+  :root body :is(input, select, textarea):not([type="checkbox"], [type="radio"], [type="range"], [type="file"], .issue-panel__title-input) {
+    font-size: 16px;
+  }
+
+  input:where(:not([class], [type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="hidden"])),
+  :is(input.control-input, select.control-select),
+  :is(.field-stack, .issue-panel, .access-form, .observation-field, .graph-options, .issue-relations__form) :is(select, input:not([type="checkbox"], [type="radio"])),
+  .field-stack--readonly,
+  .filter-search,
+  .project-combobox__search-wrap {
+    height: auto;
+    min-height: var(--tap);
+  }
+
+  /* The field takes the tap, so it covers its box: the icon, and the outline above and below. */
+  .filter-search__input,
+  .project-combobox__search-input {
+    height: auto;
+    min-height: var(--tap);
+    margin-block: -1px;
+    margin-left: -26px;
+    padding-left: 26px;
+  }
+
+  .filter-search__icon,
+  .project-combobox__search-icon {
+    pointer-events: none;
+  }
+
+  /* ---------- Buttons ---------- */
+
+  .ui-action,
+  .ui-action--sm,
+  .ui-action--md,
+  .ui-action--accent,
+  .app-shell__session-action,
+  .filter-menu__trigger,
+  .filter-chip,
+  .filter-clear,
+  .attachment-chip,
+  .issue-panel__close,
+  .issue-panel__delete,
+  .issue-panel__action-btn,
+  .issue-timeline__filter,
+  .finished-review__criterion,
+  .finished-review__unfold,
+  .graph-chooser button,
+  .dependency-graph__zoom button,
+  .tweaks-panel__option,
+  .tweaks-panel__close,
+  .commit-glance__project,
+  .rich-text-submit,
+  .rich-text-toolbar button {
+    height: auto;
+    min-height: var(--tap);
+  }
+
+  .ui-action,
+  .ui-action--sm,
+  .filter-menu__trigger,
+  .issue-timeline__filter {
+    font-size: 15px;
+  }
+
+  .ui-action--icon,
+  .ui-action--md.ui-action--icon,
+  .issue-panel__close,
+  .rich-text-toolbar button {
+    min-width: var(--tap);
+  }
+
+  /* Links in a header. */
+  .page-header__crumb-key,
+  .issue-panel__crumb-link,
+  .team-page__nav a {
+    display: inline-flex;
+    align-items: center;
+    min-width: var(--tap);
+    min-height: var(--tap);
+    justify-content: center;
+  }
+
+  .team-page__nav {
+    align-items: center;
+  }
+
+  .segmented__option {
+    height: var(--tap);
+    min-width: var(--tap);
+    justify-content: center;
+    font-size: 15px;
+  }
+
+  .project-combobox__trigger,
+  .board-project-pill {
+    height: var(--tap);
+    font-size: 14px;
+  }
+
+  .project-combobox__trigger {
+    min-width: 0;
+  }
+
+  /* Buttons that are only an icon or a word keep their look and get a larger area to press. */
+  .board-column__collapse-toggle,
+  .discussion-entry__delete,
+  .issue-timeline__star,
+  .inbox-item__mark-read,
+  .board-column__load-more {
+    min-width: var(--tap);
+    min-height: var(--tap);
+  }
+
+  /* A box beside other text: the area reaches past it instead of moving the text. */
+  .attention-group__caret {
+    position: relative;
+  }
+
+  .attention-group__caret::after {
+    content: "";
+    position: absolute;
+    inset: -13px;
+  }
+
+  /* ---------- Menus ---------- */
+
+  .app-shell__link,
+  .app-shell__team-link,
+  .app-shell__search-trigger,
+  .app-shell__footer-settings,
+  .app-shell__footer-action-btn,
+  .project-combobox__item,
+  .projects-menu__item,
+  .issue-panel__menu-item,
+  .quick-picker__option,
+  .mention-suggest__option {
+    height: auto;
+    min-height: var(--tap);
+  }
+
+  .notif-bell__dot {
+    top: 10px;
+    right: 10px;
+  }
+
+  .app-shell__footer-settings,
+  .app-shell__footer-action-btn {
+    min-width: var(--tap);
+  }
+
+  .app-shell__sidebar kbd {
+    display: none;
+  }
+
+  /* ---------- Checkboxes ---------- */
+
+  input[type="checkbox"],
+  input[type="radio"] {
+    width: 20px;
+    height: 20px;
+  }
+
+  /* With no label beside it to press. */
+  :is(.list-row__leading, .candidates-select-checkbox, .candidates-toolbar__select-all, .in-review-select, .backlog-table) input[type="checkbox"] {
+    width: 24px;
+    height: 24px;
+  }
+
+  .checkbox,
+  .issue-panel__checkbox,
+  .issue-card__selection {
+    min-width: var(--tap);
+    min-height: var(--tap);
+  }
+
+  .checkbox {
+    align-items: center;
+  }
+
+  .checkbox > .checkbox__input {
+    margin-top: 0;
+  }
+
+  /* ---------- Bars ---------- */
+
+  /* Larger buttons no longer fit beside the title on every page: they go under it. */
+  .page-header {
+    flex-wrap: wrap;
+    row-gap: 0;
+    padding-block: 4px;
+  }
+
+  .page-header__actions {
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+
+  .page-header__divider,
+  .page-header > .page-header__hint {
+    display: none;
+  }
+
+  /* One line that scrolls sideways when it is too long, unless a menu opens out of it (its button has aria-expanded). */
+  .page-header__actions:not(:has([aria-haspopup], [aria-expanded])) {
+    flex-wrap: nowrap;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .page-header__actions > * {
+    flex-shrink: 0;
+  }
+
+  /* A phone has no keyboard to press them on. */
+  .ui-action__kbd,
+  .ui-action kbd,
+  .filter-search__kbd {
+    display: none;
+  }
+
+  /* One line that scrolls sideways, like the project pills above it. */
+  .work-filter-bar,
+  .sort-control {
+    flex-wrap: nowrap;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .work-filter-bar > *,
+  .sort-control > * {
+    flex-shrink: 0;
+  }
+
+  .page-toolbar .filter-menu__trigger,
+  .page-toolbar .ui-action {
+    font-size: 14px;
+  }
+
+  .page-toolbar .ui-action--ghost {
+    padding-inline: 4px;
+  }
+
+  .page-toolbar__view {
+    padding-left: 0;
+  }
+
+  .saved-view-control {
+    gap: 2px;
+  }
+
+  .saved-view-control,
+  .rich-text-toolbar {
+    flex-wrap: wrap;
+  }
+
+  /* Under the text instead of over its first lines. */
+  .issue-panel__edit-description {
+    position: static;
+    margin-top: 8px;
+  }
+
+  .markdown-content:has(+ .issue-panel__edit-description) > :first-child {
+    padding-right: 0;
+  }
+
+  .issue-panel__content-wrap {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .attention-section__count,
+  .attention-section__title > .observation-card__meta {
+    white-space: nowrap;
+  }
+
+  .page-header,
+  .issue-panel__header,
+  .board-column__header {
+    height: auto;
+    min-height: 52px;
+  }
+
+  .issue-panel__header {
+    padding-block: 4px;
+  }
+
+  .page-toolbar {
+    gap: 8px;
+    padding-block: 8px;
+  }
+
+  /* ---------- Lists and cards ---------- */
+
+  .issue-card__title,
+  .list-row__title,
+  .attention-group__name,
+  .backlog-table__issue-link,
+  .issue-children__title,
+  .inbox-item__summary {
+    font-size: 15px;
+  }
+
+  .backlog-table td:first-child {
+    white-space: nowrap;
+  }
+
+  .issue-children__row {
+    min-height: var(--tap);
+  }
+
+  /* The title gives way, not the age at the end of the line. */
+  .list-row__meta:has(> .list-row__age),
+  .attention-list .list-row__meta,
+  .list-row__age {
+    flex-shrink: 0;
+  }
+
+  /* Selects, or two and more buttons, go under the text of their row; beside it they leave it no room. */
+  .list-row:has(> .list-row__trailing :is(select, .ui-action ~ .ui-action)) {
+    flex-wrap: wrap;
+  }
+
+  .list-row:has(> .list-row__trailing :is(select, .ui-action ~ .ui-action)) > .list-row__body {
+    flex-basis: calc(100% - 48px);
+  }
+
+  .list-row:has(> .list-row__trailing :is(select, .ui-action ~ .ui-action)) > .list-row__trailing {
+    margin-left: auto;
+  }
+}
