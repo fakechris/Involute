@@ -749,6 +749,7 @@ export const admin: Record<keyof typeof english, MessageTemplate> = {
   'admin.dingtalk.disconnectAction': '断开钉钉桥接',
   'admin.dingtalk.disconnectFailed': '无法断开钉钉桥接服务。',
   'admin.dingtalk.disconnected': '已断开钉钉桥接服务。',
+  'admin.dingtalk.statusDisconnected': '已断开',
   'admin.dingtalk.routesTitle': '团队群聊路由',
   'admin.dingtalk.routeBridgeLabel': '组织',
   'admin.dingtalk.routeTeamLabel': '团队',
