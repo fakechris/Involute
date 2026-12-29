@@ -301,6 +301,22 @@ describe('A list kept from the last visit', () => {
     expect(rows()).toEqual(['INV-21']);
     expect(screen.queryByText(/no longer waits for you/)).toBeNull();
   });
+
+  it('holds the keys back all the same once the person has begun to type', async () => {
+    runs = [report('Done.')];
+    queue = [finished(work('w1', 'INV-20')), finished(work('w2', 'INV-21'))];
+    await open();
+    holding = 'AttentionPage';
+    await again();
+    await press('r');
+    fireEvent.keyDown(pane().getByLabelText('What should change?'), { key: 'm' });
+    holding = null;
+    queue = queue.slice(1);
+    await refreshed();
+    await press('a');
+    expect(screen.getByText(/INV-20 no longer waits for you/)).toBeInTheDocument();
+    expect(inputs('WorkReview')).toEqual([]);
+  });
 });
 
 describe('A report that an agent replaces while it is open', () => {
@@ -467,6 +483,31 @@ describe('An item that leaves by what the person does', () => {
     await letThrough(0);
     expect(rows()).toEqual(['INV-21']);
     expect(screen.queryByText(says)).toBeNull();
+  });
+
+  it('says nothing when one answer settles two questions, and says it when the other item was somebody else’s doing', async () => {
+    const about = work('w1', 'INV-20');
+    const both = (second: Reply) => [asks(about), second, finished(work('w3', 'INV-22'))];
+    const first = async () => {
+      fireEvent.click(document.querySelector('[data-list-key-id="AGENT_REQUEST:q1"]')!);
+      await settle();
+      holding = 'AttentionPage';
+      await answer();
+      fireEvent.click(document.querySelector('[data-list-key-id$=":w1"], [data-list-key-id$=":r1"]')!);
+      await settle();
+      holding = null;
+      queue = queue.slice(-1);
+      await refreshed();
+    };
+    queue = both(item('DECISION_REQUESTED', about, ['COMMENT'], 'r1'));
+    await open();
+    await first();
+    expect(screen.queryByText(says)).toBeNull();
+    cleanup();
+    queue = both(candidate(about));
+    await open();
+    await first();
+    expect(screen.getByText(says)).toBeInTheDocument();
   });
 
   it('says nothing after a redo', async () => {

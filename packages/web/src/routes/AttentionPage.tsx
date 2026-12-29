@@ -420,7 +420,8 @@ export function AttentionPage() {
     setSelectedIds((current) => (current.includes(id) ? current.filter((entry) => entry !== id) : [...current, id]));
   }
 
-  const listRead = useRef(false);
+  /** The list was read on this visit, or the person has begun on what it shows. */
+  const atWork = useRef(false);
   const listKeys = useListKeys(ordered, {
     onToggle: (item) => toggleSelected(item.id),
     onSelectAll: () => {
@@ -454,12 +455,22 @@ export function AttentionPage() {
     },
     // With only the list on screen a key opens an item, and decides nothing.
     // An item in a folded group still waits, and what the person decided is no surprise.
-    // Nor is what was gone before this visit, when the list is still the last visit's copy.
-    onOthersTook: (item) => listRead.current && !listOnly() && !loadedItems.some((entry) => entry.id === item.id) && !decidedHere.left.has(item.id) && !decidedHere.left.has(item.work?.id ?? ''),
+    // Nor is what was gone before this visit, when the page has only shown the last visit's copy so far.
+    onOthersTook: (item) => atWork.current && !listOnly() && !loadedItems.some((entry) => entry.id === item.id) && !decidedHere.left.has(item.id) && !decidedHere.left.has(item.work?.id ?? '')
+      && !(item.kind === 'DECISION_REQUESTED' && decidedHere.left.has(`answered:${item.work?.id}`)),
   });
 
   // After useListKeys, which must still see the first list come in.
-  useEffect(() => { if (!refreshing && !error) listRead.current = true; }, [error, refreshing]);
+  useEffect(() => { if (!refreshing && !error) atWork.current = true; }, [error, refreshing]);
+  useEffect(() => {
+    const begin = () => { atWork.current = true; };
+    window.addEventListener('keydown', begin, true);
+    window.addEventListener('pointerdown', begin, true);
+    return () => {
+      window.removeEventListener('keydown', begin, true);
+      window.removeEventListener('pointerdown', begin, true);
+    };
+  }, []);
 
   const { focusedId, setFocusedId, taken, choose } = listKeys;
   // Working in the decision chooses it. The notice above goes only when a press
@@ -834,7 +845,9 @@ export function AttentionPage() {
                 nextLabel={nextItem ? nextItem.work?.identifier ?? nextItem.reason : null}
                 onDecided={(outcome) => {
                   setSelectedIds((current) => current.filter((id) => id !== focused.id));
-                  decidedHere.add(focused.id, focused.work?.id);
+                  decidedHere.add(focused.id);
+                  // Any answer on a piece of work settles what its runs asked there.
+                  if (focused.work && (focused.kind === 'AGENT_REQUEST' || focused.kind === 'DECISION_REQUESTED')) decidedHere.add(`answered:${focused.work.id}`);
                   choose(focused.id);
                   // It came through after the person moved on: the result on screen belongs to another item.
                   if (onScreen.current === focused.id) setHeld({ item: focused, outcome });
