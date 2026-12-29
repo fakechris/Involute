@@ -49,6 +49,7 @@ export interface ImAgentCreatedWork {
   issue: Issue;
   installation?: SlackInstallation;
   replayed?: boolean;
+  cardSurfaceId?: string;
   isIncident?: boolean;
   statusName: string;
   isBug: boolean;
