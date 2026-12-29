@@ -84,6 +84,7 @@ export const attention: Record<keyof typeof english, MessageTemplate> = {
   'attention.gone.review': '“{{title}}”的状态是{{state}}，由其他人评审。经办人：{{who}}。',
   'attention.gone.loadFailed': '没能查到这件事的状态',
   'attention.gone.unknown': '它已经决定，或者你没有权限查看。',
+  'attention.gone.discussion': '原提问与讨论',
   'attention.gone.openIssue': '打开工单',
   'attention.gone.openList': '查看等你决定的事项',
   'attention.decision.label': '决定',

@@ -70,7 +70,7 @@ function operationName(doc: { definitions: Array<{ name?: { value: string } }> }
 }
 
 vi.mock('@apollo/client/react', () => ({
-  useQuery: vi.fn((doc: { definitions: Array<{ name?: { value: string } }> }, options?: { variables?: { id?: string } }) => {
+  useQuery: vi.fn((doc: { definitions: Array<{ name?: { value: string } }> }, options?: { variables?: { id?: string; question?: boolean } }) => {
     const name = operationName(doc);
     if (name === 'AttentionPage' && firstPage) return { data: firstPage, error: undefined, loading: false, refetch: mockRefetch, fetchMore, ...request };
     if (name === 'AttentionPage') {
@@ -94,6 +94,10 @@ vi.mock('@apollo/client/react', () => ({
       };
     }
     if (name === 'DecidedWork') {
+      if (options?.variables?.question && options.variables.id === 'q-old') return {
+        data: { attentionQuestion: { work: { id: 'w-amend', identifier: 'INV-30', title: 'Dispatch', state: { name: 'Ready' }, assignee: null },
+          body: 'Which route?', replies: [{ id: 'c-old', body: 'Use the ferry.' }] } }, loading: false,
+      };
       if (lookupFails) return { data: undefined, error: new Error('offline'), loading: false, refetch: lookAgain };
       return { data: { issue: ['INV-99', 'w-99'].includes(options?.variables?.id ?? '') ? { id: 'w-99', identifier: 'INV-99', title: 'Shipped', state: { id: 's', name: 'Done', type: 'COMPLETED' }, assignee: null } : null }, loading: false };
     }
@@ -637,6 +641,17 @@ describe('Every decision has its own address (INV-1092)', () => {
     await waitFor(() => expect(address()).toBe('/todo/INV-43'));
   });
 
+  it('keeps an answered question on its own discussion even with another decision on that work', () => {
+    openAt('/todo/AGENT_REQUEST%3Aq-old');
+    expect(document.querySelector('.attention-gone')).toHaveTextContent('Which route?');
+    expect(screen.getByText('Use the ferry.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open the issue' })).toHaveAttribute('href', '/issue/w-amend');
+    expect(current()).toBeUndefined();
+    press('a');
+    expect(mutations.WorkReview).not.toHaveBeenCalled();
+    expect(mutations.WorkCommit).not.toHaveBeenCalled();
+  });
+
   it('says where the work stands when nothing waits there, and decides nothing else instead', () => {
     openAt('/todo/INV-99');
     expect(document.querySelector('.attention-gone')).toHaveTextContent('INV-99 is not waiting on your decision');
@@ -679,6 +694,23 @@ describe('Every decision has its own address (INV-1092)', () => {
       <Routes><Route path="/todo/:ref?" element={<AttentionPage />} /></Routes>
     </MemoryRouter>,
   );
+
+  it.each([true, false])('keeps the question address after a cached request disappears (others waiting: %s)', (others) => {
+    const at = '/todo/AGENT_REQUEST%3Aq-old';
+    firstPage = queuePage([node('AGENT_REQUEST', 'q-old', work('w-amend', 'INV-30'), ago(HOUR)), ...nodes], null);
+    request = { networkStatus: 1 };
+    const shown = openAt(at);
+    firstPage = queuePage(others ? nodes : [], null);
+    request = { networkStatus: 7 };
+    again(shown, at);
+    expect(address()).toBe(decodeURIComponent(at));
+    expect(screen.getByText('Use the ferry.')).toBeInTheDocument();
+    expect(current()).toBeUndefined();
+    if (others) {
+      press('j');
+      expect(address()).toBe('/todo/INV-30');
+    }
+  });
 
   it('opens the decision to make first on a work item, also when it is further down than another one', async () => {
     const both = work('w-both', 'INV-60');

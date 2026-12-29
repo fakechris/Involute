@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module';
 import { PrismaClient as PrismaClientConstructor } from '@prisma/client';
 import type { Issue, PrismaClient, User } from '@prisma/client';
 
@@ -5,6 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 
 import { DEFAULT_TEAM_KEY, resetAndSeed } from '../prisma/seed-helpers.ts';
 import { loadProjectEnvironment } from '../prisma/env.ts';
+import { createGraphQLSchema } from './schema.ts';
 import { claimAgentRequest } from './agent-request-service.ts';
 import {
   DEADLINE_FAILURE_REASON,
@@ -24,6 +26,7 @@ import { startServer, type StartedServer } from './index.ts';
 loadProjectEnvironment();
 
 const prisma = new PrismaClientConstructor();
+const { graphql } = createRequire(import.meta.url)('graphql') as typeof import('graphql');
 
 // Wording that asserts *why* nobody answered. The server cannot know any of
 // this, and a person who believes it chases the wrong problem (docs/54 §D3).
@@ -270,6 +273,34 @@ describe('agent request expiry (INV-562 / A6)', () => {
       });
       return response.json() as Promise<{ data: any; errors?: unknown[] }>;
     }
+
+    it('does not reveal a question when the viewer cannot read its work', async () => {
+      const { request } = await openOverdueRequest(prisma);
+      const guest = await prisma.user.create({ data: { name: 'Guest', email: 'guest@example.test', globalRole: 'GUEST', actorKind: 'HUMAN' } });
+      const result = await graphql({
+        schema: createGraphQLSchema(prisma),
+        source: `{ attentionQuestion(id: "${request.id}") { body work { id } replies { body } } }`,
+        contextValue: { authMode: 'session', isTrustedSystem: false, prisma, viewer: guest },
+      });
+      expect(result.errors).toBeUndefined();
+      expect(result.data?.attentionQuestion).toBeNull();
+    });
+
+    it('locates the original discussion by request, including replies after a question is sent back', async () => {
+      const { issue, request, mia, rootCommentId } = await openOverdueRequest(prisma);
+      const data = { issueId: issue.id, userId: mia.id };
+      await prisma.comment.create({ data: { ...data, body: 'Different discussion' } });
+      const answer = await prisma.comment.create({ data: { ...data, body: 'Original reply', parentCommentId: rootCommentId } });
+      const read = (id: string) => query(`{ attentionQuestion(id: "${id}") { work { id identifier state { name } } replies { id body } } }`);
+      expect((await read(request.id)).data.attentionQuestion).toMatchObject({
+        work: { id: issue.id }, replies: [{ id: answer.id, body: 'Original reply' }],
+      });
+      await prisma.agentRequest.update({ where: { id: request.id }, data: { state: 'COMPLETED', answeredCommentId: answer.id } });
+      await prisma.comment.create({ data: { ...data, body: 'Later discussion', parentCommentId: rootCommentId } });
+      expect((await read(request.id)).data.attentionQuestion.replies).toEqual([{ id: answer.id, body: 'Original reply' }]);
+      expect((await read(issue.id)).data.attentionQuestion).toBeNull();
+      expect((await read('invalid')).data.attentionQuestion).toBeNull();
+    });
 
     it('serves agentRequests with A2A state and derived presence', async () => {
       // Regression: the SDL field and its resolver live in two different

@@ -405,7 +405,10 @@ export function AttentionPage() {
   // A page further down can hold the decision to make first on the same work.
   const addressed = named && address && (named.id === focusedId || !queue.long || queue.complete || isFirstOnWork(named, address)) ? named : null;
   /** The address the focus has already gone to. */
-  const [followed, setFollowed] = useState<string | null>(null);
+  const [lastFollowed, setFollowed] = useState<string | null>(null);
+  // A cached question may disappear on refresh. Resolve its history before
+  // the list's automatic focus advance can replace the original address.
+  const followed = address?.startsWith('AGENT_REQUEST:') && !named ? null : lastFollowed;
   /** An address nothing waits at: decided, someone else's, or never there. */
   const [goneAddress, setGoneAddress] = useState<string | null>(null);
   const arriving = Boolean(address && address !== followed && addressed?.id !== focusedId);
@@ -454,6 +457,7 @@ export function AttentionPage() {
     } else if (morePages) {
       setWholeQueue(true);
     } else if (settled && goneAddress !== address) {
+      setFollowed(null);
       setGoneAddress(address);
       setFocusedId(null);
     }
@@ -812,8 +816,12 @@ function DecisionGone({ address, othersWait }: { address: string; othersWait: bo
   const t = useT();
   // A decision's own id is `<kind>:<id>`. For a review or a candidate that id is the work's.
   const id = address.slice(address.indexOf(':') + 1);
-  const { data, error, loading, refetch } = useQuery<DecidedWorkQueryData, { id: string }>(DECIDED_WORK_QUERY, { variables: { id } });
-  const work = data?.issue ?? null;
+  const question = address.startsWith('AGENT_REQUEST:');
+  const { data, error, loading, refetch } = useQuery<DecidedWorkQueryData, { id: string; question: boolean }>(
+    DECIDED_WORK_QUERY, { variables: { id, question }, fetchPolicy: 'no-cache' },
+  );
+  const discussion = question ? data?.attentionQuestion : null;
+  const work = question ? discussion?.work : data?.issue;
   if (loading && !work) return <LoadingState>{t('common.loading')}</LoadingState>;
   if (error && !work) return <QueryErrorState title={t('attention.gone.loadFailed')} onRetry={() => refetch()} />;
   const state = work ? stateLabel(work.state) : '';
@@ -836,6 +844,13 @@ function DecisionGone({ address, othersWait }: { address: string; othersWait: bo
           </span>
         )}
       />
+      {discussion ? (
+        <section aria-label={t('attention.gone.discussion')}>
+          <h3>{t('attention.gone.discussion')}</h3>
+          <p><WorkReferenceText text={discussion.body} /></p>
+          {discussion.replies.map((reply) => <blockquote key={reply.id}><WorkReferenceText text={reply.body} /></blockquote>)}
+        </section>
+      ) : null}
     </div>
   );
 }

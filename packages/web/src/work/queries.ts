@@ -1173,21 +1173,27 @@ export const WAITING_DECISIONS_QUERY = gql`
 
 /** What an address in Needs you is about when nothing waits there any more. */
 export const DECIDED_WORK_QUERY = gql`
-  query DecidedWork($id: String!) {
-    issue(id: $id) {
+  query DecidedWork($id: String!, $question: Boolean!) {
+    issue(id: $id) @skip(if: $question) { ...DecidedIssue }
+    attentionQuestion(id: $id) @include(if: $question) {
+      body
+      work { ...DecidedIssue }
+      replies { id body }
+    }
+  }
+  fragment DecidedIssue on Issue {
+    id
+    identifier
+    title
+    state {
       id
-      identifier
-      title
-      state {
-        id
-        name
-        type
-      }
-      assignee {
-        id
-        name
-        email
-      }
+      name
+      type
+    }
+    assignee {
+      id
+      name
+      email
     }
   }
 `;
