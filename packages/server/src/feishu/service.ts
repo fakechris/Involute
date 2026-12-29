@@ -1,3 +1,4 @@
+import { consumeReceipt } from '../im-agent/receipt-queue.js';
 import { recordInboundEvent } from '../im-agent/inbound-receipt.js';
 import type {
   Attachment,
@@ -22,6 +23,7 @@ import { reportBug } from '../bug-report.js';
 import { rejectWork } from '../claim-service.js';
 import {
   createNotFoundError,
+  getExposedError,
   createValidationError,
   TEAM_MANAGE_FORBIDDEN_MESSAGE,
 } from '../errors.js';
@@ -800,24 +802,42 @@ interface FeishuMessageOptions {
   fetcher?: FeishuFetcher;
 }
 
-// The route waits for the receipt, then starts business processing off the request path.
-export async function receiveFeishuMessage(prisma: PrismaClient, payload: FeishuMessageReceiveEvent, options: FeishuMessageOptions) {
+export async function receiveFeishuMessage(prisma: PrismaClient, payload: FeishuMessageReceiveEvent, installationId: string, env = process.env) {
   const eventId = payload.header?.event_id?.trim();
   const appId = payload.header?.app_id?.trim();
-  const eventType = payload.header?.event_type?.trim() || 'im.message.receive_v1';
   if (!eventId || !appId) return null;
-  const receipt = await recordInboundEvent(prisma.feishuInboundEvent.create({
-    data: { eventId, feishuAppId: appId, eventType },
+  // Never queue the verification token or unneeded callback headers.
+  const payloadEncrypted = sealSecret(JSON.stringify({ eventId, appId, installationId, event: payload.event }), env);
+  return recordInboundEvent(prisma.feishuInboundEvent.create({
+    data: {
+      eventId, feishuAppId: appId, eventType: 'im.message.receive_v1',
+      payloadEncrypted, phase: 'queued', availableAt: new Date(),
+    },
   }));
-  if (receipt === 'duplicate') return null;
-  return () => processFeishuMessage(appId, prisma, payload, options);
+}
+
+export async function consumeFeishuMessage(prisma: PrismaClient, options: FeishuMessageOptions) {
+  const queue = prisma.feishuInboundEvent;
+  const row = await queue.findFirst({
+    where: { eventType: 'im.message.receive_v1', availableAt: { lte: new Date() } },
+    orderBy: { availableAt: 'asc' },
+  });
+  if (!row) return false;
+  return consumeReceipt(queue, row, async (beforeEffects) => {
+    const stored = JSON.parse(openSecret(row.payloadEncrypted ?? '', options.env));
+    if (stored.eventId !== row.eventId || stored.appId !== row.feishuAppId) throw new Error('Receipt mismatch');
+    const result = await processFeishuMessage(row.feishuAppId, stored.installationId, prisma, { event: stored.event }, options, beforeEffects);
+    if (result.status === 'thread-sync-error') throw new Error('Thread sync interrupted');
+  });
 }
 
 async function processFeishuMessage(
   appId: string,
+  installationId: string,
   prisma: PrismaClient,
   payload: FeishuMessageReceiveEvent,
   options: FeishuMessageOptions,
+  beforeEffects: () => Promise<void>,
 ): Promise<{ status: string; createdIdentifiers?: string[] }> {
   const env = options.env ?? process.env;
   const appOrigin = options.appOrigin ?? getFeishuAppOrigin(env);
@@ -836,7 +856,7 @@ async function processFeishuMessage(
   }
 
   const installation = await prisma.feishuInstallation.findUnique({ where: { appId } });
-  if (!installation || installation.status !== 'ACTIVE' || !installation.appSecretEncrypted) {
+  if (!installation || installation.id !== installationId || installation.status !== 'ACTIVE' || !installation.appSecretEncrypted) {
     return { status: 'ignored-inactive-app' };
   }
 
@@ -876,6 +896,7 @@ async function processFeishuMessage(
   const principal = await resolveFeishuPrincipal(prisma, installation.appId, senderOpenId);
   if (!principal) {
     if (mentionsBot || isP2p) {
+      await beforeEffects();
       const linkUrl = createFeishuLinkUrl(
         {
           feishuAppId: installation.appId,
@@ -904,6 +925,19 @@ async function processFeishuMessage(
     }
     try {
       await assertCanWriteIssue(prisma, principal.context, existingLink.issue.id);
+    } catch (error) {
+      if (!getExposedError(error)) throw error;
+      await beforeEffects();
+      await client.replyMessage({
+        messageId,
+        msgType: 'text',
+        content: { text: '当前账号无法向关联工单添加评论。' },
+        replyInThread: !isP2p,
+      });
+      return { status: 'thread-sync-forbidden' };
+    }
+    await beforeEffects();
+    try {
       const comment = await createComment(
         prisma,
         {
@@ -936,13 +970,11 @@ async function processFeishuMessage(
         }
       }
       return { status: 'synced-thread-reply' };
-    } catch (error) {
+    } catch {
       await client.replyMessage({
         messageId,
         msgType: 'text',
-        content: {
-          text: `同步到 ${existingLink.issue.identifier} 失败：${error instanceof Error ? error.message : '权限不足'}`,
-        },
+        content: { text: '同步结果尚未确认，请先查看关联工单。' },
         replyInThread: !isP2p,
       });
       return { status: 'thread-sync-error' };
@@ -952,6 +984,7 @@ async function processFeishuMessage(
   // Branch B: Mentioned @Involute or direct message.
   const trimmed = parsed.text.trim();
   if (/^(help|帮助|\?|？)$/i.test(trimmed)) {
+    await beforeEffects();
     await client.replyMessage({
       messageId,
       msgType: 'interactive',
@@ -969,6 +1002,7 @@ async function processFeishuMessage(
     orderBy: { name: 'asc' },
   });
   if (teams.length === 0) {
+    await beforeEffects();
     await client.replyMessage({
       messageId,
       msgType: 'text',
@@ -997,7 +1031,7 @@ async function processFeishuMessage(
     }),
   ]);
 
-  const llmResolved = await resolveEffectiveLlmConfig(prisma, env);
+  const llmResolved = await resolveEffectiveLlmConfig(prisma, env, { retryReadFailures: true });
   const llmConfig: SlackLlmConfig | null =
     llmResolved.enabled &&
     llmResolved.apiKey &&
@@ -1013,6 +1047,7 @@ async function processFeishuMessage(
         }
       : null;
 
+  await beforeEffects();
   const rateOk =
     principal.user.globalRole !== 'GUEST' &&
     checkLlmExtractRateLimit(principal.user.id, installation.appId).allowed;
