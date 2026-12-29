@@ -1281,6 +1281,10 @@ async function prepareDingTalkReply(
     }
   }
 
+  if (existingLink) {
+    return { status: 'already-linked', action: 'reply_text', text: '当前无法处理这条请求。原话题关联保持不变，未新建工单。如需另建工单，请发起新话题。' };
+  }
+
   // Fallback: heuristic extraction when LLM is unconfigured or unavailable.
   const heuristic = extractWorkDraftHeuristically({
     messageText: cleanedText || payload.text || 'DingTalk request',

@@ -1149,6 +1149,13 @@ async function processFeishuMessage(
     }
   }
 
+  if (existingLink) {
+    await client.replyMessage({
+      messageId, msgType: 'text', content: { text: '当前无法处理这条请求。原话题关联保持不变，未新建工单。如需另建工单，请发起新话题。' }, replyInThread: !isP2p,
+    });
+    return { status: 'already-linked' };
+  }
+
   // Fallback: heuristic extraction so Feishu mentions never silently fail when LLM is unconfigured.
   const heuristic = extractWorkDraftHeuristically({
     messageText: trimmed || 'Feishu request',
