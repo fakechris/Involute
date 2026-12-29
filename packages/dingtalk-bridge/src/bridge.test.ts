@@ -4,6 +4,7 @@ import {
   looksLikeBotTrigger,
   parseFlattenedDwsImEvent,
   processIncomingDwsMessage,
+  postBridgeEvent,
   signBridgePayload,
   type BridgeConfig,
 } from './bridge.js';
@@ -161,4 +162,32 @@ describe('dingtalk bridge event parsing & processing', () => {
       cardSurfaceId: 'inv-3890',
     });
   });
+  it('retries only explicitly safe messages and stops after three signed attempts', async () => {
+    const retry = () => new Response(JSON.stringify({ status: 'retry-before-write' }), { status: 503 });
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => retry());
+    const config = {
+      apiOrigin: 'https://bridge.example.test', corpId: 'corp', bridgeSecret: 'test', botName: 'test',
+      historyLimit: 5, allowedChatIds: [], heartbeatIntervalMs: 60_000, selfTestPoll: false, selfTestPollIntervalMs: 4000, fetcher,
+    };
+    const payload = { kind: 'message', eventId: 'evt-1' };
+    await expect(postBridgeEvent(config, payload)).rejects.toThrow('503');
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    for (const [, init] of fetcher.mock.calls) {
+      expect(init?.body).toBe(JSON.stringify(payload));
+      const headers = init!.headers as Record<string, string>;
+      expect(headers['x-involute-dingtalk-signature']).toBe(
+        signBridgePayload(config.bridgeSecret, headers['x-involute-dingtalk-timestamp']!, String(init?.body)),
+      );
+    }
+    fetcher.mockClear();
+    await expect(postBridgeEvent(config, { kind: 'card_action' })).rejects.toThrow('503');
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    fetcher.mockClear().mockRejectedValueOnce(new Error('unknown outcome'));
+    await expect(postBridgeEvent(config, payload)).rejects.toThrow('unknown outcome');
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    fetcher.mockClear().mockResolvedValueOnce(retry()).mockResolvedValueOnce(new Response('{"status":"done"}'));
+    expect(await postBridgeEvent(config, payload)).toEqual({ status: 'done' });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
 });

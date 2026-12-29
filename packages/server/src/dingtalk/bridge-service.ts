@@ -22,6 +22,7 @@ import { reportBug } from '../bug-report.js';
 import { rejectWork } from '../claim-service.js';
 import {
   createNotFoundError,
+  getExposedError,
   createValidationError,
   TEAM_MANAGE_FORBIDDEN_MESSAGE,
 } from '../errors.js';
@@ -1014,18 +1015,39 @@ export async function handleDingTalkBridgeMessage(
     return { status: 'ignored-chat-not-allowed', action: 'noop' };
   }
 
-  // Deduplicate inbound bridge deliveries.
-  const receipt = await recordInboundEvent(prisma.dingTalkInboundEvent.create({
-    data: {
-      eventId: payload.eventId.trim(),
-      corpId: installation.corpId,
-      eventType: 'bridge.message',
-    },
-  }));
-  if (receipt === 'duplicate') {
-    return { status: 'duplicate', action: 'noop' };
+  const eventId = payload.eventId.trim();
+  const duplicate: DingTalkBridgeReply = { status: 'duplicate', action: 'noop' };
+  let admitted = false;
+  async function reserve() {
+    const receipt = await recordInboundEvent(prisma.dingTalkInboundEvent.create({
+      data: { eventId, corpId: installation.corpId, eventType: 'bridge.message' },
+    }));
+    admitted = receipt === 'received';
+    return admitted;
   }
 
+  try {
+    // Avoid repeated reads on redelivery. The unique insert below arbitrates concurrent callers.
+    if (await prisma.dingTalkInboundEvent.findUnique({ where: { eventId }, select: { id: true } })) return duplicate;
+    const reply = await prepareDingTalkReply(prisma, installation, payload, appOrigin, env, fetcher, reserve);
+    if (reply.status === 'duplicate' || admitted) return reply;
+    // Read-only replies also need a single winner before the bridge sends a card.
+    return await reserve() ? reply : duplicate;
+  } catch (error) {
+    if (admitted) throw error;
+    return { status: 'retry-before-write', action: 'noop' };
+  }
+}
+
+async function prepareDingTalkReply(
+  prisma: PrismaClient,
+  installation: DingTalkInstallation,
+  payload: DingTalkBridgeMessagePayload,
+  appOrigin: string,
+  env: NodeJS.ProcessEnv,
+  fetcher: typeof fetch,
+  reserve: () => Promise<boolean>,
+): Promise<DingTalkBridgeReply> {
   const chatId = payload.chatId.trim();
   const messageId = payload.messageId.trim();
   const quotedId = payload.quotedMessage?.messageId?.trim() || null;
@@ -1093,10 +1115,12 @@ export async function handleDingTalkBridgeMessage(
     }
     try {
       await assertCanWriteIssue(prisma, principal.context, existingLink.issue.id);
-    } catch {
+    } catch (error) {
+      if (!getExposedError(error)) throw error;
       return { status: 'thread-sync-forbidden', action: 'noop' };
     }
 
+    if (!await reserve()) return { status: 'duplicate', action: 'noop' };
     const comment = await createComment(
       prisma,
       {
@@ -1155,7 +1179,7 @@ export async function handleDingTalkBridgeMessage(
     forwardMessages: payload.forwardMessages,
   });
 
-  const llmResolved = await resolveEffectiveLlmConfig(prisma, env);
+  const llmResolved = await resolveEffectiveLlmConfig(prisma, env, { retryReadFailures: true });
   const llmConfig: SlackLlmConfig | null =
     llmResolved.enabled &&
     llmResolved.apiKey &&
@@ -1171,6 +1195,7 @@ export async function handleDingTalkBridgeMessage(
         }
       : null;
 
+  if (!await reserve()) return { status: 'duplicate', action: 'noop' };
   const rateOk =
     principal.user.globalRole !== 'GUEST' &&
     checkLlmExtractRateLimit(principal.user.id, installation.corpId).allowed;

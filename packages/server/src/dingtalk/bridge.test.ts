@@ -1,8 +1,9 @@
 import { Readable } from 'node:stream';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { PrismaClient } from '@prisma/client';
+import { PrismaClient, type DingTalkInstallation } from '@prisma/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import * as issues from '../issue-service.js';
 import { sealSecret } from '../secret-box.js';
 import {
   buildDingTalkHelpCard,
@@ -19,7 +20,7 @@ import {
   verifyDingTalkToken,
 } from './bridge-crypto.js';
 import { handleDingTalkBridgeApiRoute } from './bridge-routes.js';
-import { buildDingTalkTranscript } from './bridge-service.js';
+import { buildDingTalkTranscript, handleDingTalkBridgeMessage } from './bridge-service.js';
 
 function mockHttp(body: string, headers: Record<string, string> = {}) {
   const req = Readable.from([Buffer.from(body, 'utf8')]) as unknown as IncomingMessage;
@@ -175,6 +176,34 @@ describe('dingtalk bridge HTTP route', () => {
     }
   });
 
+  it('admits only one concurrent comment and never invites a retry after an ambiguous write', async () => {
+    const db = new PrismaClient();
+    const installation = { id: 'install', corpId: 'corp', botName: 'Bot', status: 'ACTIVE', allowedChatIds: [] } as unknown as DingTalkInstallation;
+    const prisma = {
+      dingTalkInboundEvent: db.dingTalkInboundEvent,
+      dingTalkThreadLink: { findFirst: async () => ({ issue: { id: 'issue', teamId: 'team', identifier: 'TEST-1' } }) },
+      dingTalkUserLink: { findUnique: async () => ({ user: { id: 'user', globalRole: 'ADMIN' }, installation }) },
+      issue: { findUnique: async () => ({ teamId: 'team' }) },
+      team: { findUnique: async () => ({ archivedAt: null }) },
+    } as unknown as PrismaClient;
+    const eventId = crypto.randomUUID();
+    const deliver = () => handleDingTalkBridgeMessage(prisma, installation, {
+      kind: 'message', eventId, chatId: 'chat', chatType: 'group', messageId: 'msg', senderOpenDingTalkId: 'sender', text: 'Follow up',
+    });
+    const write = vi.spyOn(issues, 'createComment').mockRejectedValue(new Error('unknown outcome'));
+    try {
+      const results = await Promise.allSettled([deliver(), deliver()]);
+      expect(results).toContainEqual({ status: 'fulfilled', value: { status: 'duplicate', action: 'noop' } });
+      expect(results).toContainEqual({ status: 'rejected', reason: new Error('unknown outcome') });
+      expect(await deliver()).toEqual({ status: 'duplicate', action: 'noop' });
+      expect(write).toHaveBeenCalledOnce();
+    } finally {
+      write.mockRestore();
+      await db.dingTalkInboundEvent.deleteMany({ where: { eventId } });
+      await db.$disconnect();
+    }
+  });
+
   it('rejects unsigned requests and handles signed heartbeat + unlinked message card', async () => {
     const secret = generateDingTalkBridgeSecret();
     const encryptedSecret = sealSecret(secret);
@@ -212,6 +241,7 @@ describe('dingtalk bridge HTTP route', () => {
         findMany: vi.fn(async () => [{ chatId: 'cid-test-1' }]),
       },
       dingTalkInboundEvent: {
+        findUnique: vi.fn(async ({ where }: { where: { eventId: string } }) => seenEvents.has(where.eventId) ? { id: 'receipt' } : null),
         create: vi.fn(async ({ data }: { data: { eventId: string } }) => {
           if (seenEvents.has(data.eventId)) throw Object.assign(new Error('Unique constraint failed'), { code: 'P2002', meta: { target: ['eventId'] } });
           seenEvents.add(data.eventId);
@@ -302,19 +332,44 @@ describe('dingtalk bridge HTTP route', () => {
       ],
     });
     const msgSig = signDingTalkBridgeRequest({ secret, timestamp: ts, rawBody: msgBody });
+    const lookup = mockHttp(msgBody, {
+      'x-involute-dingtalk-corp': 'ding-test-corp',
+      'x-involute-dingtalk-timestamp': ts,
+      'x-involute-dingtalk-signature': msgSig,
+    });
+    vi.mocked(prisma.dingTalkInstallation.findUnique).mockRejectedValueOnce(new Error('lookup failed'));
+    await handleDingTalkBridgeApiRoute({ prisma }, lookup.req, lookup.res, '/api/integrations/dingtalk/bridge/events');
+    expect(lookup.getStatus()).toBe(503);
+    expect(lookup.getJson()).toEqual({ status: 'retry-before-write', action: 'noop' });
+    expect(prisma.dingTalkInboundEvent.create).not.toHaveBeenCalled();
+
     const failure = mockHttp(msgBody, {
       'x-involute-dingtalk-corp': 'ding-test-corp',
       'x-involute-dingtalk-timestamp': ts,
       'x-involute-dingtalk-signature': msgSig,
     });
-    vi.mocked(prisma.dingTalkInboundEvent.create).mockRejectedValueOnce(new Error('receipt unavailable'));
-    await expect(handleDingTalkBridgeApiRoute(
+    vi.mocked(prisma.dingTalkThreadLink.findFirst).mockRejectedValueOnce(new Error('thread unavailable'));
+    await handleDingTalkBridgeApiRoute(
       { prisma, appOrigin: 'https://involute.test' },
       failure.req,
       failure.res,
       '/api/integrations/dingtalk/bridge/events',
-    )).rejects.toThrow('receipt unavailable');
+    );
+    expect(failure.getStatus()).toBe(503);
+    expect(failure.getJson()).toMatchObject({ status: 'retry-before-write' });
+    expect(prisma.dingTalkInboundEvent.create).not.toHaveBeenCalled();
     expect(prisma.dingTalkUserLink.findUnique).not.toHaveBeenCalled();
+
+    const unavailable = mockHttp(msgBody, {
+      'x-involute-dingtalk-corp': 'ding-test-corp',
+      'x-involute-dingtalk-timestamp': ts,
+      'x-involute-dingtalk-signature': msgSig,
+    });
+    vi.mocked(prisma.dingTalkInboundEvent.create).mockRejectedValueOnce(new Error('receipt unavailable'));
+    await handleDingTalkBridgeApiRoute({ prisma }, unavailable.req, unavailable.res, '/api/integrations/dingtalk/bridge/events');
+    expect(unavailable.getStatus()).toBe(503);
+    expect(unavailable.getJson()).toMatchObject({ status: 'retry-before-write', action: 'noop' });
+    expect(seenEvents.size).toBe(0);
 
     const msgHttp = mockHttp(msgBody, {
       'x-involute-dingtalk-corp': 'ding-test-corp',

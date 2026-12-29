@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import { createHmac } from 'node:crypto';
 import type { ChildProcess } from 'node:child_process';
 
@@ -75,13 +76,30 @@ export async function postBridgeEvent<T = Record<string, unknown>>(
   config: BridgeConfig,
   payload: Record<string, unknown>,
 ): Promise<T> {
-  const fetcher = config.fetcher ?? fetch;
   const rawBody = JSON.stringify(payload);
+  for (let attempt = 0; ; attempt++) {
+    const response = await sendSignedRequest(config, rawBody);
+    const text = await response.text();
+    if (response.ok) return JSON.parse(text) as T;
+    // Only the service can tell us that no business write started. Never replay an ambiguous response.
+    if (payload.kind === 'message' && response.status === 503 && attempt < 2) {
+      const failure = JSON.parse(text) as { status?: string };
+      if (failure?.status === 'retry-before-write') {
+        await delay(250 * 2 ** attempt);
+        continue;
+      }
+    }
+    throw new Error(`Involute bridge endpoint HTTP ${response.status}: ${text.slice(0, 300)}`);
+  }
+}
+
+function sendSignedRequest(config: BridgeConfig, rawBody: string): Promise<Response> {
+  const fetcher = config.fetcher ?? fetch;
   const timestamp = String(Math.floor(Date.now() / 1000));
   const signature = signBridgePayload(config.bridgeSecret, timestamp, rawBody);
   const url = `${config.apiOrigin.replace(/\/$/, '')}/api/integrations/dingtalk/bridge/events`;
 
-  const res = await fetcher(url, {
+  return fetcher(url, {
     method: 'POST',
     headers: {
       'content-type': 'application/json; charset=utf-8',
@@ -91,12 +109,6 @@ export async function postBridgeEvent<T = Record<string, unknown>>(
     },
     body: rawBody,
   });
-
-  const text = await res.text();
-  if (!res.ok) {
-    throw new Error(`Involute bridge endpoint HTTP ${res.status}: ${text.slice(0, 300)}`);
-  }
-  return JSON.parse(text) as T;
 }
 
 export function looksLikeBotTrigger(text: string, botName: string): boolean {
