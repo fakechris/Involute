@@ -560,6 +560,10 @@ export function IssuePage() {
 
   // --- Error / loading / not found ---
 
+  useEffect(() => {
+    if (issueSnapshot && location.hash === '#instructions') document.getElementById('instructions')?.scrollIntoView?.();
+  }, [location.hash, issueSnapshot?.id]);
+
   if (error && !keepAfterSignOut) {
     const errorState = getBoardBootstrapErrorMessage(error);
 
@@ -1073,7 +1077,7 @@ export function IssuePage() {
 
             <FollowMenu key={activeIssue.id} issueId={activeIssue.id} />
             {!locked && <FeishuThreadReply key={activeIssue.id} issueId={activeIssue.id} />}
-            {/* Comment box */}
+            {location.hash === '#instructions' && <p id="instructions">{t('admin.activity.instructionHint')}</p>}
             <RichTextEditor
               value={commentBody}
               onChange={drafts.setComment}
