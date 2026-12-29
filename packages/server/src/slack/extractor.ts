@@ -6,6 +6,7 @@ import {
   type LlmProviderPreset,
   type LlmWire,
 } from '../llm-settings.js';
+import { isTypeLabel } from '../labels.js';
 import type { SlackFetcher } from './client.js';
 
 export type SlackLlmWire = LlmWire;
@@ -95,6 +96,24 @@ function clampPriority(value: unknown): number | null {
   return null;
 }
 
+function normalizeExtractedLabels(
+  labels: Array<{ id: string; name: string }>,
+  isBug: boolean,
+): Array<{ id: string; name: string }> {
+  const result: Array<{ id: string; name: string }> = [];
+  let seenType = false;
+  for (const label of labels) {
+    if (isTypeLabel(label.name)) {
+      if (isBug) continue;
+      if (seenType) continue;
+      seenType = true;
+    }
+    result.push(label);
+    if (result.length >= 5) break;
+  }
+  return result;
+}
+
 export function extractWorkDraftHeuristically(input: SlackExtractInput): SlackWorkDraft {
   const cleaned = stripSlackMentionPrefix(input.messageText);
   const combined = [cleaned, input.threadTranscript ?? ''].filter(Boolean).join('\n\n');
@@ -137,11 +156,14 @@ export function extractWorkDraftHeuristically(input: SlackExtractInput): SlackWo
     }
   }
 
-  const matchedLabels = input.labels.filter((label) => {
-    if (label.name.length < 2) return false;
-    const re = new RegExp(`\\b${label.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
-    return re.test(cleaned);
-  });
+  const matchedLabels = normalizeExtractedLabels(
+    input.labels.filter((label) => {
+      if (label.name.length < 2) return false;
+      const re = new RegExp(`\\b${label.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
+      return re.test(cleaned);
+    }),
+    isBug,
+  );
 
   const lines = cleaned
     .split('\n')
@@ -234,7 +256,7 @@ export async function extractWorkDraftFromSlackText(
     '- priority (1 | 2 | 3 | 4 | null): 1=Urgent, 2=High, 3=Medium, 4=Low.',
     '- teamKey (string | null): pick ONLY from allowed teams.',
     '- parentIdentifier (string | null): pick ONLY from allowed parents if clearly relevant.',
-    '- labelNames (string[]): pick ONLY from allowed labels if clearly relevant.',
+    '- labelNames (string[]): pick ONLY from allowed labels if clearly relevant. Type labels (Bug, Feature, Improvement, Research, Incident) are mutually exclusive — pick AT MOST ONE Type label (and omit Type labels when isBug is true, since Bug is added automatically).',
   ].join('\n');
 
   const userPayload = {
@@ -305,7 +327,17 @@ export async function extractWorkDraftFromSlackText(
     const requestedLabelNames = Array.isArray(parsed.labelNames)
       ? parsed.labelNames.filter((n): n is string => typeof n === 'string').map((n) => n.toLowerCase())
       : [];
-    const matchedLabels = input.labels.filter((l) => requestedLabelNames.includes(l.name.toLowerCase()));
+    const labelsByLower = new Map(input.labels.map((l) => [l.name.toLowerCase(), l] as const));
+    const orderedMatches: Array<{ id: string; name: string }> = [];
+    const seenIds = new Set<string>();
+    for (const name of requestedLabelNames) {
+      const match = labelsByLower.get(name);
+      if (match && !seenIds.has(match.id)) {
+        seenIds.add(match.id);
+        orderedMatches.push(match);
+      }
+    }
+    const matchedLabels = normalizeExtractedLabels(orderedMatches, isBug);
 
     return {
       isBug,
@@ -317,8 +349,8 @@ export async function extractWorkDraftFromSlackText(
       teamKey: finalTeam.key,
       parentId: finalParent?.id ?? null,
       parentIdentifier: finalParent?.identifier ?? null,
-      labelIds: matchedLabels.slice(0, 5).map((l) => l.id),
-      labelNames: matchedLabels.slice(0, 5).map((l) => l.name),
+      labelIds: matchedLabels.map((l) => l.id),
+      labelNames: matchedLabels.map((l) => l.name),
       source: 'llm',
     };
   } catch {
