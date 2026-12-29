@@ -4,9 +4,9 @@ import { Link } from 'react-router-dom';
 
 import { CONTRACT_AMENDMENT_ACCEPT_MUTATION, CONTRACT_AMENDMENT_REJECT_MUTATION } from '../board/queries';
 import { formatDateTime, useT } from '../i18n';
-import { useDraft } from '../lib/drafts';
+import { dropSent, useDraft } from '../lib/drafts';
 import { refusal } from '../lib/failure';
-import { changeErrorMessage } from '../lib/load-errors';
+import { changeFailure } from '../lib/load-errors';
 import { recordFinalDecision } from '../undo/status-undo';
 import { FIELD_LABEL_KEYS } from './ContractAmendmentPanel';
 import { TextArea } from './controls';
@@ -72,7 +72,7 @@ export function ContractChangeDecision({ item, outcome, nextLabel, onDecided, on
         return;
       }
       recordFinalDecision(t(decision === 'approve' ? 'issue.amendment.approved' : 'issue.amendment.declined'), { quiet: true });
-      setNote('');
+      setNote(dropSent(note, ''));
       setDeclining(false);
       onDecided({
         badge: decision === 'approve' ? 'attention.item.approved' : 'attention.item.declined',
@@ -84,7 +84,7 @@ export function ContractChangeDecision({ item, outcome, nextLabel, onDecided, on
       });
       await refresh();
     } catch (failure) {
-      setError({ text: changeErrorMessage(failure, t('issue.amendment.decisionFailed')) });
+      setError(changeFailure(failure, 'issue.amendment.decisionFailed'));
     } finally {
       setPending(null);
       setArmed(null);

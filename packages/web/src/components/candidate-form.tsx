@@ -3,9 +3,9 @@ import { useRef, useState } from 'react';
 
 import { readStoredTeamKey } from '../board/utils';
 import { kindLabel, useT, type PlainMessageKey } from '../i18n';
-import { useDraft } from '../lib/drafts';
+import { dropSent, useDraft } from '../lib/drafts';
 import { refusal } from '../lib/failure';
-import { changeErrorMessage } from '../lib/load-errors';
+import { changeErrorMessage, changeFailure } from '../lib/load-errors';
 import { recordCommitGesture, recordDecisionGesture, recordFieldGesture, recordFinalDecision, type CommitUndoItem, type DecisionUndoItem } from '../undo/status-undo';
 import { placementProjects, type CreatePlacement } from '../work/placement';
 import { GRAPH_PROJECTS_QUERY, ISSUE_SNOOZE_MUTATION, PLACEMENT_OPTIONS_QUERY, WORK_COMMIT_MUTATION, WORK_LINK_MUTATION, WORK_REJECT_MUTATION } from '../work/queries';
@@ -24,7 +24,7 @@ import type { WorkResolution } from './CloseReasonDialog';
 import { Select } from './controls';
 import { missingRequiredFields, type FieldValues } from './DialogFields';
 import { PlacementPicker } from './PlacementPicker';
-import { useFailure } from './use-failure';
+import { useFailure, type LateRefusal } from './use-failure';
 
 /**
  * What a proposal holds while a person decides it, and the four things they
@@ -245,7 +245,7 @@ export function useCandidateForm({
   quiet?: boolean;
   onDone: (done: CandidateDone) => void;
   /** Hears of a refusal that comes once this is no longer on screen. */
-  onRefused?: ((message: string) => void) | undefined;
+  onRefused?: ((refusal: LateRefusal) => void) | undefined;
 }) {
   const t = useT();
   const readOnly = candidate.viewerCanWrite === false;
@@ -254,7 +254,7 @@ export function useCandidateForm({
   const acceptance = draft.acceptance ?? candidate.acceptance ?? '';
   // What was typed goes with the decision; an undo on the same page gives it back.
   const sent = useRef<CandidateDraft | null>(null);
-  const clearDraft = () => { sent.current = draft; setDraft(EMPTY_CANDIDATE_DRAFT); };
+  const clearDraft = () => { sent.current = draft; setDraft(dropSent(draft, EMPTY_CANDIDATE_DRAFT)); };
   const giveBackDraft = () => { if (sent.current) setDraft(sent.current); sent.current = null; };
   // The whole contract can be settled at commit, not only acceptance (INV-792).
   const contract = {
@@ -283,7 +283,8 @@ export function useCandidateForm({
   const startStates = states.filter((state) => state.type === 'UNSTARTED' || state.type === 'STARTED' || state.type === 'REVIEW' || state.type === 'BACKLOG');
   // Nobody is picked for the person: the first name on the list used to become the
   // owner of whatever was committed in a hurry.
-  const [assigneeId, setAssigneeId] = useState(startingOwner(candidate, humans));
+  const [chosenOwner, setAssigneeId] = useState<string | null>(null);
+  const assigneeId = chosenOwner ?? startingOwner(candidate, humans);
   const missingOwner = !assigneeId;
   // Rejecting says why first (INV-1118): a resolution, then the reason.
   const [resolution, setResolution] = useState<WorkResolution | ''>('');
@@ -295,16 +296,25 @@ export function useCandidateForm({
   const unfixable = fixedBlockers(candidate);
   // Zero-bug (INV-750): a bug is committed with a priority (its SLA) or declined with a reason.
   const isBug = isBugCandidate(candidate);
-  const [priority, setPriority] = useState(candidate.priority ?? 0);
+  const [chosenPriority, setPriority] = useState<number | null>(null);
+  const priority = chosenPriority ?? candidate.priority ?? 0;
   const needsPriority = isBug && !(priority >= 1 && priority <= 4);
   // Required fields are set before commit, like acceptance (INV-1505).
   const fieldDefinitions = candidate.fieldDefinitions ?? [];
-  const [fieldValues, setFieldValues] = useState<FieldValues>(candidate.attributes ?? {});
+  // Only what the person changed is kept and sent (null: emptied); the rest is what the proposal says now,
+  // so a commit never writes back a value an agent has replaced meanwhile.
+  const [fieldEdits, setFieldEdits] = useState<Record<string, FieldValues[string] | null>>({});
+  const fieldValues: FieldValues = Object.fromEntries(
+    Object.entries({ ...candidate.attributes, ...fieldEdits }).filter((entry): entry is [string, FieldValues[string]] => entry[1] !== null),
+  );
+  const setFieldValues = (next: FieldValues) => {
+    const touched = [...new Set([...Object.keys(fieldValues), ...Object.keys(next)])].filter((key) => JSON.stringify(fieldValues[key]) !== JSON.stringify(next[key]));
+    setFieldEdits((current) => ({ ...current, ...Object.fromEntries(touched.map((key) => [key, next[key] ?? null])) }));
+  };
   const missingFields = missingRequiredFields(fieldDefinitions, fieldValues);
-  const changedFields = Object.fromEntries([
-    ...Object.entries(fieldValues).filter(([key, value]) => JSON.stringify(candidate.attributes?.[key]) !== JSON.stringify(value)),
-    ...Object.keys(candidate.attributes ?? {}).filter((key) => !(key in fieldValues)).map((key) => [key, null]),
-  ]);
+  const changedFields = Object.fromEntries(
+    Object.entries(fieldEdits).filter(([key, value]) => JSON.stringify(candidate.attributes?.[key] ?? null) !== JSON.stringify(value)),
+  );
   const needsReason = isBug && !reason.trim();
   const rejectBlockedReason = !resolution ? t('candidates.card.rejectNeedResolution') : needsReason ? t('candidates.card.rejectNeedReason') : null;
   const [runCommit] = useMutation<WorkCommitMutationData, WorkCommitMutationVariables>(WORK_COMMIT_MUTATION);
@@ -349,7 +359,7 @@ export function useCandidateForm({
       }
       onDone({ kind: days === null ? 'woken' : 'snoozed', revision: written?.revision ?? candidate.revision, undoId, until: written?.snoozedUntil ?? null });
     } catch (err) {
-      setError({ text: changeErrorMessage(err, t('candidates.card.snoozeFailed')) });
+      setError(changeFailure(err, 'candidates.card.snoozeFailed'));
     } finally {
       setPendingAction(null);
     }
@@ -394,7 +404,7 @@ export function useCandidateForm({
       recordFinalDecision(t('issue.undo.closedAsDuplicate', { identifier: candidate.identifier }), { quiet });
       onDone({ kind: 'duplicate', revision: from?.revision ?? candidate.revision, undoId: null, of: to?.identifier ?? duplicateOfId });
     } catch (failure) {
-      setError({ text: changeErrorMessage(failure, t('candidates.card.duplicateFailed')) });
+      setError(changeFailure(failure, 'candidates.card.duplicateFailed'));
     } finally {
       setPendingAction(null);
     }
@@ -443,7 +453,7 @@ export function useCandidateForm({
       clearDraft();
       onDone({ kind: 'committed', revision: committedIssue.revision ?? candidate.revision, undoId, assigneeId });
     } catch (err) {
-      setError({ text: changeErrorMessage(err, t(COMMIT_ERROR_MESSAGE)) });
+      setError(changeFailure(err, COMMIT_ERROR_MESSAGE));
     } finally {
       setPendingAction(null);
     }
@@ -456,7 +466,7 @@ export function useCandidateForm({
     try {
       await reject(resolution, candidate.revision);
     } catch (err) {
-      setError({ text: changeErrorMessage(err, t(REJECT_ERROR_MESSAGE)) });
+      setError(changeFailure(err, REJECT_ERROR_MESSAGE));
     } finally {
       setPendingAction(null);
     }

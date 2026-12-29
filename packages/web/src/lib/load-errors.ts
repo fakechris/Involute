@@ -1,10 +1,11 @@
-import { t } from '../i18n';
+import { t, type PlainMessageKey } from '../i18n';
 
 import { CombinedGraphQLErrors, ServerError, ServerParseError } from '@apollo/client/errors';
 
+import type { Failure } from './failure';
 import { IssueUpdateRefused, isRevisionConflict } from './refusal';
 import { getAuthTokenDetails, getServerBaseUrl, isAuthenticationError, isForbiddenError } from './apollo';
-import { saveFailureMessage } from './rate-limit';
+import { isRateLimitError, saveFailureMessage } from './rate-limit';
 
 /**
  * The failures several pages share (INV-3524). They live here, in a module
@@ -54,22 +55,32 @@ const TEAM_WRITE_REFUSED = /edit access to this team|编辑权限/;
  * general `fallback` show; it must not name a cause it cannot know.
  */
 export function changeErrorMessage(error: unknown, fallback: string): string {
+  const cause = knownCause(error);
+  if (cause) return 'key' in cause ? t(cause.key) : cause.text;
+  return saveFailureMessage(error, fallback);
+}
+
+/** The same, for a page that keeps the failure and words it when it shows it, so it follows a language switch. */
+export function changeFailure(error: unknown, fallback: PlainMessageKey): Failure {
+  return knownCause(error) ?? (isRateLimitError(error) ? { text: saveFailureMessage(error, '') } : { key: fallback });
+}
+
+function knownCause(error: unknown): Failure | null {
   if (error instanceof IssueUpdateRefused && error.reason) {
-    return isRevisionConflict(error.reason) ? t('common.save.changedMeanwhile') : error.reason;
+    return isRevisionConflict(error.reason) ? { key: 'common.save.changedMeanwhile' } : { text: error.reason };
   }
   if (isForbiddenError(error)) {
     // Not every refusal is about edit access to the team; the others say what they are about.
     const said = CombinedGraphQLErrors.is(error) ? error.errors.find(({ extensions }) => extensions?.code === 'FORBIDDEN')?.message : null;
-    return said && !TEAM_WRITE_REFUSED.test(said) && !/^forbidden$/i.test(said) ? said : readOnlyTeamMessage();
+    return said && !TEAM_WRITE_REFUSED.test(said) && !/^forbidden$/i.test(said) ? { text: said } : { key: 'common.readOnly.team' };
   }
-  if (isAuthenticationError(error)) return t('common.save.sessionEnded');
+  if (isAuthenticationError(error)) return { key: 'common.save.sessionEnded' };
   // A refusal the server threw instead of returning is still written for people.
   if (CombinedGraphQLErrors.is(error)) {
     const shown = error.errors.find(({ extensions }) => ['BAD_USER_INPUT', 'NOT_FOUND'].includes(String(extensions?.code)))?.message;
-    if (shown) return isRevisionConflict(shown) ? t('common.save.changedMeanwhile') : shown;
+    if (shown) return isRevisionConflict(shown) ? { key: 'common.save.changedMeanwhile' } : { text: shown };
   }
-  if (isUnreachableError(error)) return t('common.save.unreachable');
-  return saveFailureMessage(error, fallback);
+  return isUnreachableError(error) ? { key: 'common.save.unreachable' } : null;
 }
 
 /**

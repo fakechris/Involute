@@ -3,9 +3,9 @@ import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 
 import { formatDateTime, formatList, Message, useT, type PlainMessageKey } from '../i18n';
-import { useDraft } from '../lib/drafts';
+import { dropSent, useDraft } from '../lib/drafts';
 import { refusal } from '../lib/failure';
-import { changeErrorMessage } from '../lib/load-errors';
+import { changeFailure } from '../lib/load-errors';
 import { recordReviewGesture } from '../undo/review-gesture';
 import { WORK_REVIEW_MUTATION } from '../work/queries';
 import { acceptanceLines, foldReport } from '../work/review-text';
@@ -102,8 +102,8 @@ export function FinishedWorkReview({ item, viewer, outcome, nextLabel, onDecided
         return;
       }
       const undoId = recordReviewGesture([{ review, decision, reason: said }], { quiet: true });
-      setReason('');
-      setUnmet([]);
+      setReason(dropSent(reason, ''));
+      setUnmet(dropSent(unmet, []));
       setReturning(false);
       const final = !review.undoStateId;
       onDecided({
@@ -119,7 +119,7 @@ export function FinishedWorkReview({ item, viewer, outcome, nextLabel, onDecided
       });
       await refresh();
     } catch (failure) {
-      setError({ text: changeErrorMessage(failure, t('review.human.requestFailed')) });
+      setError(changeFailure(failure, 'review.human.requestFailed'));
     } finally {
       setPending(null);
       setArmed(null);

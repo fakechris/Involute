@@ -6,7 +6,7 @@ import type { CommentCreateMutationData, CommentCreateMutationVariables } from '
 import { formatDateTime, useT, type PlainMessageKey, type Translate } from '../i18n';
 import { useDraft } from '../lib/drafts';
 import { failureText, refusal, type Failure } from '../lib/failure';
-import { changeErrorMessage, readOnlyTeamMessage } from '../lib/load-errors';
+import { changeFailure, readOnlyTeamMessage } from '../lib/load-errors';
 import type { SessionViewer } from '../lib/session';
 import { getStatusUndoSnapshot, subscribeStatusUndo, undoStatusGesture } from '../undo/status-undo';
 import { useUndoRefresh } from '../undo/useUndoRefresh';
@@ -24,6 +24,7 @@ import { MarkdownRenderer } from './MarkdownRenderer';
 import { Btn } from './Primitives';
 import { EmptyState, InlineError } from './status';
 import { WorkReference, WorkReferenceText } from './WorkReference';
+import type { LateRefusal } from './use-failure';
 
 /**
  * What every decision in Needs you shares (INV-1092): the question on top,
@@ -81,7 +82,7 @@ export interface DecisionProps {
   onNext: () => void;
   refresh: () => Promise<unknown>;
   /** Said by the page when the refusal comes after the person has moved on. */
-  onRefused?: (message: string) => void;
+  onRefused?: (refusal: LateRefusal) => void;
 }
 
 export const actorName = (actor: { name?: string | null; handle?: string | null; email?: string | null } | null | undefined): string | null =>
@@ -380,7 +381,7 @@ function CommentBox({ issueId, onPosted }: { issueId: string; onPosted: () => Pr
         return;
       }
     } catch (failure) {
-      setError({ text: changeErrorMessage(failure, t('issue.page.commentFailed')) });
+      setError(changeFailure(failure, 'issue.page.commentFailed'));
       return;
     }
     // What was typed while it was sent is the next comment.

@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { setLocale } from '../i18n';
 import type { SessionViewer } from '../lib/session';
 import { getStatusUndoSnapshot, resetStatusUndo } from '../undo/status-undo';
 import type { AttentionItemNode } from '../work/types';
@@ -59,6 +60,8 @@ function shows(make: (outcome: DecisionOutcome | null) => React.ReactNode) {
   return {
     result: () => shown.rerender(<MemoryRouter>{make(lastOutcome())}</MemoryRouter>),
     takenBack: () => shown.rerender(<MemoryRouter>{make(null)}</MemoryRouter>),
+    /** The queue was read again. */
+    fresh: () => { bundle = { ...bundle, work: { ...(bundle.work as object), ...work } }; shown.rerender(<MemoryRouter>{make(null)}</MemoryRouter>); },
   };
 }
 
@@ -82,8 +85,8 @@ beforeEach(() => {
 
 describe('A candidate', () => {
   const open = () => {
-    const item = itemOf('CANDIDATE_COMMIT', 'w-1', ['COMMIT', 'REJECT']);
-    return shows((outcome) => <CandidateDecision {...shared(item, outcome)} humans={[lin, wei] as never} states={states} />);
+    const item = () => itemOf('CANDIDATE_COMMIT', 'w-1', ['COMMIT', 'REJECT']);
+    return shows((outcome) => <CandidateDecision {...shared(item(), outcome)} humans={[lin, wei] as never} states={states} />);
   };
 
   it('is committed in one press once it has an owner, and offers Undo', async () => {
@@ -212,6 +215,34 @@ describe('A candidate', () => {
     page.result();
     expect(bar().getByText(/^INV-7 is snoozed until /)).toBeInTheDocument();
     expect(getStatusUndoSnapshot().undo).toHaveLength(1);
+  });
+
+  it('sends only the fields the person changed, whatever an agent has written since', async () => {
+    const field = (key: string, label: string) => ({ key, label, description: null, type: 'TEXT', required: false, searchable: false, defaultValue: null, options: [] });
+    Object.assign(work, { assignee: lin, fieldDefinitions: [field('area', 'Area'), field('risk', 'Risk')], attributes: { area: 'Old area', risk: 'Low' } });
+    const commit = answers('WorkCommit', 'workCommit', { issue: { id: 'w-1', identifier: 'INV-7', revision: 6 } });
+    const page = open();
+    fireEvent.change(screen.getByLabelText('Risk'), { target: { value: 'High' } });
+    fireEvent.blur(screen.getByLabelText('Risk'));
+    // An agent replaces one value, adds another and sets a priority while the page is open.
+    work = { ...work, revision: 5, attributes: { area: 'New area', risk: 'Low', source: 'survey' } };
+    page.fresh();
+    expect(screen.getByLabelText('Area')).toHaveValue('New area');
+    // Passing through a field is no change to it.
+    fireEvent.focus(screen.getByLabelText('Area'));
+    fireEvent.blur(screen.getByLabelText('Area'));
+    press(/Commit/);
+    await waitFor(() => expect(commit).toHaveBeenCalledWith({ variables: { id: 'w-1', input: { expectedRevision: 5, acceptance: 'Typing 1010 lists only Vienna.', assigneeId: 'me', attributes: { risk: 'High' } } } }));
+  });
+
+  it('commits with the owner and priority it has now, unless the person chose others', async () => {
+    Object.assign(work, { assignee: lin, labels: { nodes: [{ id: 'l', name: 'bug' }] }, priority: 2 });
+    const commit = answers('WorkCommit', 'workCommit', { issue: { id: 'w-1', identifier: 'INV-7', revision: 6 } });
+    const page = open();
+    work = { ...work, revision: 5, assignee: wei, priority: 1 };
+    page.fresh();
+    press(/Commit/);
+    await waitFor(() => expect(commit).toHaveBeenCalledWith({ variables: { id: 'w-1', input: expect.objectContaining({ expectedRevision: 5, assigneeId: 'wei', priority: 1 }) } }));
   });
 
   it('says why it cannot be committed when nothing here can fix that', () => {
@@ -408,5 +439,34 @@ describe('A question', () => {
     expect(await bar().findByRole('alert')).toBeInTheDocument();
     expect(bar().getByLabelText('Your answer')).toHaveValue('The two in Vienna.');
     expect(onDecided).not.toHaveBeenCalled();
+  });
+
+  it('says why it was not sent in the language chosen afterwards', async () => {
+    runs.AgentRequestAnswer = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+    open();
+    fireEvent.change(bar().getByLabelText('Your answer'), { target: { value: 'The two in Vienna.' } });
+    press('Send answer');
+    const said = (await bar().findByRole('alert')).textContent;
+    try {
+      act(() => setLocale('zh-CN'));
+      expect(screen.getByRole('alert').textContent).not.toBe(said);
+    } finally {
+      act(() => setLocale('en'));
+    }
+  });
+
+  it('keeps an answer written after coming back while the first is still being sent', async () => {
+    let arrive: (value: unknown) => void = () => undefined;
+    runs.AgentRequestAnswer = vi.fn(() => new Promise((resolve) => { arrive = resolve; }));
+    open();
+    fireEvent.change(bar().getByLabelText('Your answer'), { target: { value: 'First thought.' } });
+    press('Send answer');
+    cleanup();
+    open();
+    fireEvent.change(bar().getByLabelText('Your answer'), { target: { value: 'Second thought.' } });
+    await act(async () => arrive({ data: { agentRequestAnswer: { success: true, message: null } } }));
+    cleanup();
+    open();
+    expect(bar().getByLabelText('Your answer')).toHaveValue('Second thought.');
   });
 });

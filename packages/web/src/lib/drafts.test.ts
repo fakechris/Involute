@@ -1,7 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
-import { clearAllDrafts, readDraft, useDraft, keepDraftsOf, writeDraft } from './drafts';
+import { clearAllDrafts, dropSent, readDraft, useDraft, keepDraftsOf, writeDraft } from './drafts';
 
 describe('useDraft', () => {
   it('keeps what was typed after the form is gone', () => {
@@ -41,6 +41,19 @@ describe('useDraft', () => {
       result.current[1]((current) => ({ ...current, outcome: 'two' }));
     });
     expect(result.current[0]).toEqual({ scope: 'one', outcome: 'two' });
+  });
+
+  it('drops what was sent, but not what was written since on the same item', () => {
+    const first = renderHook(() => useDraft('comment:a', ''));
+    act(() => first.result.current[1]('Sent'));
+    const set = first.result.current[1];
+    first.unmount();
+    const again = renderHook(() => useDraft('comment:a', ''));
+    act(() => again.result.current[1]('Written since'));
+    act(() => set(dropSent('Sent', '')));
+    expect(readDraft('comment:a', '')).toBe('Written since');
+    act(() => set(dropSent('Written since', '')));
+    expect(readDraft('comment:a', '')).toBe('');
   });
 
   it('leaves nothing behind at sign-out', () => {

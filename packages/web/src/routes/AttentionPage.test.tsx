@@ -3,6 +3,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { NeedsYouNavLink } from '../components/NeedsYouNavLink';
+import { setLocale } from '../i18n';
 import { getStatusUndoSnapshot, resetStatusUndo } from '../undo/status-undo';
 import { AttentionPage, formatWait, groupHeading, orderPack, packSummary, suggestedDecisions } from './AttentionPage';
 import type { AttentionItemNode, CandidateWork } from '../work/types';
@@ -450,6 +451,26 @@ describe('Needs you (INV-1092)', () => {
     expect(decision.queryByRole('button', { name: /Undo/ })).toBeNull();
   });
 
+  it('words a late refusal in the language of the moment', async () => {
+    let fail: (reason: unknown) => void = () => undefined;
+    mutation('ContractAmendmentAccept').mockImplementation(() => new Promise((_, reject) => { fail = reject; }));
+    renderPage();
+    press('a');
+    press('a');
+    press('j');
+    await act(async () => fail(new TypeError('Failed to fetch')));
+    const said = document.querySelector('.attention-notice')!.textContent!;
+    expect(said).toContain('INV-30: ');
+    try {
+      act(() => setLocale('zh-CN'));
+      const now = document.querySelector('.attention-notice')!.textContent!;
+      expect(now).toContain('INV-30');
+      expect(now).not.toBe(said);
+    } finally {
+      act(() => setLocale('en'));
+    }
+  });
+
   it('says which decision was refused when the answer comes after moving on', async () => {
     let answer: (value: unknown) => void = () => undefined;
     mutation('ContractAmendmentAccept').mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
@@ -459,10 +480,10 @@ describe('Needs you (INV-1092)', () => {
     press('j');
     await act(async () => answer({ data: { contractAmendmentAccept: { success: false, message: 'The contract was edited.' } } }));
     const decision = within(screen.getByLabelText('Decision'));
-    expect(decision.getByText('INV-30: The contract was edited.')).toBeInTheDocument();
+    expect(decision.getByRole('status')).toHaveTextContent('INV-30: The contract was edited.');
     expect(decision.getByRole('article', { name: 'Review INV-20' })).toBeInTheDocument();
     press('j');
-    expect(decision.queryByText('INV-30: The contract was edited.')).toBeNull();
+    expect(decision.queryByText(/The contract was edited/)).toBeNull();
   });
 
   it('keeps the result on screen when an earlier decision comes through late', async () => {

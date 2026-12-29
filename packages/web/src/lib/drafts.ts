@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 /**
  * Text a person has written and not saved yet. It belongs to one form about
@@ -68,6 +68,12 @@ export function keepDraftsOf(viewerId: string): void {
   }
 }
 
+/** Drops what was sent, and nothing written since: `setDraft(dropSent(sent, empty))`. */
+export function dropSent<T>(sent: T, empty: T): (current: T) => T {
+  const raw = JSON.stringify(sent);
+  return (current) => (JSON.stringify(current) === raw ? empty : current);
+}
+
 /**
  * Like useState, for a form's unsaved text. `key` names the thing the form is
  * about; when it changes the state is that thing's draft in the same render,
@@ -85,10 +91,16 @@ export function useDraft<T>(key: string | null, empty: T): [T, (next: T | ((curr
   const latest = useRef(current);
   latest.current = current;
   const emptyRef = useRef(empty);
+  // A form that has left the screen no longer knows what its draft says: another may have written to it since.
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => { here.current = false; };
+  }, []);
   const set = useCallback(
     (next: T | ((value: T) => T)) => {
       // An answer that arrives after the form moved on still belongs to its own draft.
-      const shown = latest.current.key === key;
+      const shown = here.current && latest.current.key === key;
       const base = shown || key === null ? latest.current.value : readDraft(key, emptyRef.current);
       const value = typeof next === 'function' ? (next as (value: T) => T)(base) : next;
       if (key !== null) writeDraft(key, value, emptyRef.current);

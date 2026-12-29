@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 
 import { formatDate, priorityLabel, stateLabel, useT } from '../i18n';
-import { changeErrorMessage } from '../lib/load-errors';
+import { changeFailure } from '../lib/load-errors';
 import { commitBlockerText } from '../work/commit-blockers';
 import type { WorkUserSummary } from '../work/types';
 import { AttachmentChips } from './AttachmentChips';
@@ -88,7 +88,7 @@ export function CandidateDecision({ item, viewer, outcome, nextLabel, onDecided,
     setMode(null);
     setEditing(false);
     onDecided({ ...said, revision: done.revision, final: done.kind === 'duplicate', undoId: done.undoId });
-    void refresh().catch((failure: unknown) => form.setError({ text: changeErrorMessage(failure, t('attention.page.loadFailed')) }));
+    void refresh().catch((failure: unknown) => form.setError(changeFailure(failure, 'attention.page.loadFailed')));
   }
 
   function commit() {

@@ -5,9 +5,9 @@ import { Link } from 'react-router-dom';
 import { AGENT_REQUEST_ANSWER_MUTATION, AGENT_REQUEST_REPLY_MUTATION, COMMENT_CREATE_MUTATION } from '../board/queries';
 import type { CommentCreateMutationVariables } from '../board/types';
 import { useT } from '../i18n';
-import { useDraft } from '../lib/drafts';
+import { dropSent, useDraft } from '../lib/drafts';
 import { refusal } from '../lib/failure';
-import { changeErrorMessage } from '../lib/load-errors';
+import { changeFailure } from '../lib/load-errors';
 import { recordFinalDecision } from '../undo/status-undo';
 import { TextArea } from './controls';
 import { actorName, blockerWarnings, DecisionArticle, DecisionBar, DecisionComments, onOneLine, useDecisionKeys, useDecisionWork, useFocusOnce, type DecisionProps } from './DecisionFrame';
@@ -79,7 +79,7 @@ export function QuestionDecision({ item, outcome, nextLabel, onDecided, onNext, 
         return;
       }
       recordFinalDecision(t('attention.question.sentOn', { identifier: listed.identifier }), { quiet: true });
-      setBody('');
+      setBody(dropSent(body, ''));
       onDecided({
         badge: how === 'back' ? 'attention.item.askedBack' : 'attention.item.answered',
         title: (say) => say(how === 'back' ? 'attention.question.askedBack' : 'attention.question.answered', { who }),
@@ -90,7 +90,7 @@ export function QuestionDecision({ item, outcome, nextLabel, onDecided, onNext, 
       });
       await Promise.all([refresh(), about.reloadComments()]);
     } catch (failure) {
-      setError({ text: changeErrorMessage(failure, t('attention.request.sendFailed')) });
+      setError(changeFailure(failure, 'attention.request.sendFailed'));
     } finally {
       setPending(null);
     }

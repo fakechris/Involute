@@ -15,9 +15,11 @@ import { QuestionDecision } from '../components/QuestionDecision';
 import { ListRow } from '../components/list';
 import { Badge, BulkActionBar, EmptyState, InlineError, LoadingState, QueryErrorState, SegmentedControl, type BadgeTone } from '../components/status';
 import { WorkReferenceText } from '../components/WorkReference';
+import type { LateRefusal } from '../components/use-failure';
 import { useListKeys } from '../components/useListKeys';
 import { Message, formatDateTime, stateLabel, useLocale, useT, type PlainMessageKey, type Translate } from '../i18n';
 import { fetchSessionState, type SessionViewer } from '../lib/session';
+import { failureText } from '../lib/failure';
 import { changeErrorMessage } from '../lib/load-errors';
 import { recordReviewGesture } from '../undo/review-gesture';
 import { announceGesture, recordCommitGesture, recordFinalDecision, undoStatusGesture, type CommitUndoItem } from '../undo/status-undo';
@@ -281,6 +283,7 @@ export function AttentionPage() {
 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
+  const [refused, setRefused] = useState<LateRefusal | null>(null);
   const decisionPane = useRef<HTMLDivElement>(null);
   const [batchResults, setBatchResults] = useState<Array<{ id: string; label: string; message: string | null }>>([]);
   const [batchPending, setBatchPending] = useState(false);
@@ -512,6 +515,7 @@ export function AttentionPage() {
   useEffect(() => {
     if (decisionPane.current) decisionPane.current.scrollTop = 0;
     setNotice(null);
+    setRefused(null);
   }, [focused?.id]);
 
   // On a narrow screen the list and the decision take turns on the page: a
@@ -766,6 +770,7 @@ export function AttentionPage() {
           </div>
           <div ref={decisionPane} id="attention-decision" className="attention-decision" role="region" aria-label={t('attention.decision.label')} tabIndex={0}>
             {notice ? <p className="attention-notice" role="status">{notice}</p> : null}
+            {refused ? <p className="attention-notice" role="status"><WorkReferenceText text={`${refused.identifier}: ${failureText(refused.failure) ?? ''}`} /></p> : null}
             {focused ? (
               <AttentionDecision
                 key={focused.id}
@@ -783,7 +788,7 @@ export function AttentionPage() {
                   else announceGesture(outcome.undoId);
                 }}
                 onNext={moveOn}
-                onRefused={setNotice}
+                onRefused={setRefused}
               />
             ) : gone ? (
               <DecisionGone address={address!} othersWait />
@@ -899,7 +904,7 @@ function AttentionDecision({
   nextLabel: string | null;
   onDecided: (outcome: DecisionOutcome) => void;
   onNext: () => void;
-  onRefused: (message: string) => void;
+  onRefused: (refusal: LateRefusal) => void;
 }) {
   const t = useT();
   const header = item.work ? (
