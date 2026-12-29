@@ -1,3 +1,4 @@
+import { isIncidentWork } from '../labels.js';
 import { declareImIncident } from '../im-agent/declare-incident.js';
 import { recordInboundEvent } from '../im-agent/inbound-receipt.js';
 import type { Attachment, Issue, PrismaClient, SlackChannelRoute, SlackInstallation, SlackUserLink, Team, User } from '@prisma/client';
@@ -793,12 +794,13 @@ export async function createWorkFromSlack(
   const resolvedAssigneeId = input.assigneeId === undefined ? principal.user.id : input.assigneeId;
 
   let issue: Issue;
+  let replayed = false;
   if (input.isIncident) {
     // A permalink or a copied transcript alone is not an impact statement.
     const message = input.channelId && input.messageTs ? [input.slackTeamId, input.channelId, input.messageTs] : null;
-    issue = await declareImIncident(prisma, principal, 'slack', message, {
+    ({ issue, replayed } = await declareImIncident(prisma, principal, 'slack', message, {
       ...input, description: input.description?.trim() ? composedDescription : null,
-    });
+    }));
   } else if (input.isBug) {
     issue = await reportBug(
       prisma,
@@ -854,7 +856,7 @@ export async function createWorkFromSlack(
   let uploadedAttachments: Attachment[] = [];
   let skippedAttachments: Array<{ name: string; reason: string }> = [];
 
-  if (input.syncAttachments !== false && principal.installation.botTokenEncrypted) {
+  if (!replayed && input.syncAttachments !== false && principal.installation.botTokenEncrypted) {
     const botToken = openSecret(principal.installation.botTokenEncrypted);
     let filesToSync = sanitizeSlackFiles(input.files ?? []);
     if (filesToSync.length === 0 && input.channelId && input.threadTs) {
@@ -890,7 +892,7 @@ export async function createWorkFromSlack(
     }
   }
 
-  if (input.channelId && input.threadTs) {
+  if (!replayed && input.channelId && input.threadTs) {
     await prisma.slackThreadLink.upsert({
       where: {
         installationId_channelId_threadTs: {
@@ -1513,6 +1515,7 @@ export async function processReceivedSlackEvent(
           title: created.issue.title,
           issueUrl,
           isBug: draft.isBug,
+          isIncident: await isIncidentWork(prisma, created.issue.id),
           statusName: created.issue.commitmentStatus === 'CANDIDATE' ? 'Candidate' : created.statusName,
           priority: created.issue.priority,
           parentIdentifier: created.parentIdentifier,

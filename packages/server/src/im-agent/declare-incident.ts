@@ -1,7 +1,7 @@
 import type { PrismaClient, User } from '@prisma/client';
 import { assertCanWriteIssue, assertTeamNotArchived } from '../access-control.js';
 import type { GraphQLContext } from '../auth.js';
-import { proposeWork } from '../claim-service.js';
+import { proposeWorkWithReceipt } from '../claim-service.js';
 import { createValidationError } from '../errors.js';
 import { hashIdempotencyRequest } from '../idempotency.js';
 import { INCIDENT_LABEL_NAME } from '../labels.js';
@@ -34,7 +34,7 @@ export async function declareImIncident(
   const labels = input.labelIds?.length
     ? await prisma.issueLabel.findMany({ where: { id: { in: input.labelIds } }, select: { name: true } })
     : [];
-  return proposeWork(prisma, {
+  return proposeWorkWithReceipt(prisma, {
     idempotencyKey: message ? hashIdempotencyRequest(['incident', channel, ...message, input.parentId, input.title]) : null,
     title: input.title, teamId: input.teamId, parentId: input.parentId, source: channel,
     description: input.description, severity: input.severity, priority: input.priority ?? null,

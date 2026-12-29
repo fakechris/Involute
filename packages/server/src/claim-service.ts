@@ -360,6 +360,16 @@ export async function proposeWork(
   input: ProposeWorkInput,
   actor: WriteActor = INTERNAL_WRITE_ACTOR,
 ): Promise<Issue> {
+  return (await proposeWorkWithReceipt(prisma, input, actor)).issue;
+}
+
+/** Channels must not replay attachment writes when returning an earlier proposal. */
+export async function proposeWorkWithReceipt(
+  prisma: PrismaClient,
+  input: ProposeWorkInput,
+  actor: WriteActor,
+): Promise<{ issue: Issue; replayed: boolean }> {
+  let replayed = false;
   assertActorCan(actor.actorKind, 'propose');
   if (input.parentId) await assertProjectNotFrozen(prisma, input.parentId);
   if (input.relatedWorkId) await assertProjectNotFrozen(prisma, input.relatedWorkId);
@@ -391,6 +401,7 @@ export async function proposeWork(
         if (!reservation.record.workId) {
           throw createValidationError(WORK_IDEMPOTENCY_RESULT_UNAVAILABLE_MESSAGE);
         }
+        replayed = true;
         return transaction.issue.findUniqueOrThrow({ where: { id: reservation.record.workId } });
       }
       idempotencyId = reservation.record.id;
@@ -672,9 +683,9 @@ export async function proposeWork(
   // proposal itself never fails because of policy.
   if (proposed.commitmentStatus === 'CANDIDATE' && actor.actorKind === 'AGENT' && actor.actorId && '$transaction' in prisma) {
     const outcome = await tryAutoCommit(prisma as PrismaClient, proposed, { id: actor.actorId, actorKind: 'AGENT' }).catch((error: unknown) => ({ decided: false, reason: String(error) }));
-    if (outcome.decided) return prisma.issue.findUniqueOrThrow({ where: { id: proposed.id } });
+    if (outcome.decided) return { issue: await prisma.issue.findUniqueOrThrow({ where: { id: proposed.id } }), replayed };
   }
-  return proposed;
+  return { issue: proposed, replayed };
 }
 
 /**

@@ -308,13 +308,18 @@ describe('Multi-workspace Slack integration (INV-3838)', () => {
     expect(issue.teamId).toBe(publicTeam.id);
 
     const parentId = await testParentId(prisma, publicTeam.id);
+    const download = vi.fn(async () => new Response('test log', { headers: { 'content-type': 'text/plain' } }));
     const declaration = {
+      files: [{ id: 'test-log', name: 'log.txt', mimetype: 'text/plain', url_private: 'https://files.slack.com/files-pri/test/log.txt' }],
+      fetcher: download,
       messageTs: '1700000000.000102', channelId: 'C_ENG',
       slackTeamId: 'T_ALPHA', slackUserId: 'U_MEMBER', teamId: publicTeam.id, parentId,
       title: 'Service outage', description: 'All orders fail.', isIncident: true, severity: 'SEV1',
     };
     const { issue: incident } = await createWorkFromSlack(prisma, declaration);
     expect((await createWorkFromSlack(prisma, declaration)).issue.id).toBe(incident.id);
+    expect(download).toHaveBeenCalledTimes(1);
+    expect(await prisma.attachment.count({ where: { issueId: incident.id } })).toBe(1);
     expect((await updateIssuePriorityFromSlack(prisma, { ...declaration, issueId: incident.id, priority: 1 })).isIncident).toBe(true);
     expect(incident).toMatchObject({ commitmentStatus: 'COMMITTED', assigneeId: member.id, severity: 'SEV1', parentId });
     const details = await prisma.issue.findUniqueOrThrow({ where: { id: incident.id }, include: { state: true, labels: true } });

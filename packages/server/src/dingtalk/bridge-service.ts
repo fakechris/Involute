@@ -840,8 +840,9 @@ export async function createWorkFromDingTalk(
   }
 
   let issue: Issue;
+  let replayed = false;
   if (args.isIncident) {
-    issue = await declareImIncident(prisma, principal, 'dingtalk', [principal.installation.id, args.chatId, args.rootMessageId], args);
+    ({ issue, replayed } = await declareImIncident(prisma, principal, 'dingtalk', [principal.installation.id, args.chatId, args.rootMessageId], args));
   } else if (args.isBug) {
     const priority = args.priority && args.priority >= 1 && args.priority <= 4 ? args.priority : 2;
     issue = await reportBug(
@@ -891,7 +892,7 @@ export async function createWorkFromDingTalk(
   const { uploaded, skipped } = await storeBridgeAttachments(prisma, principal, {
     issueId: issue.id,
     teamId: args.teamId,
-    attachments: args.attachments,
+    attachments: replayed ? [] : args.attachments,
   });
 
   await prisma.dingTalkThreadLink.upsert({
@@ -902,7 +903,7 @@ export async function createWorkFromDingTalk(
         rootMessageId: args.rootMessageId,
       },
     },
-    update: { issueId: issue.id, syncComments: true },
+    update: replayed ? {} : { issueId: issue.id, syncComments: true },
     create: {
       installationId: principal.installation.id,
       chatId: args.chatId,
@@ -1308,6 +1309,7 @@ async function prepareDingTalkReply(
           issue: created.issue,
           statusName: created.statusName,
           isBug: created.isBug,
+          isIncident: await isIncidentWork(prisma, created.issue.id),
           parentIdentifier: created.parentIdentifier,
           assigneeName: created.assigneeName,
           appOrigin,

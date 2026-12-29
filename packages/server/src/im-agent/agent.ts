@@ -1,3 +1,4 @@
+import { getExposedError } from '../errors.js';
 import type {
   Attachment,
   CommitmentStatus,
@@ -130,6 +131,11 @@ function clampPriority(value: unknown): number | null {
   const n = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : NaN;
   if (Number.isInteger(n) && n >= 1 && n <= 4) return n;
   return null;
+}
+
+function referenceSet(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return [...new Set(value.flatMap((ref) => typeof ref === 'string' && ref.trim() ? [ref.trim().toLowerCase()] : []))].sort();
 }
 
 function normalizeLabelIds(
@@ -880,15 +886,6 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
 
       // 6. create_work
       if (name === 'create_work') {
-        if (createdItems.length >= MAX_CREATED_ITEMS_PER_MENTION) {
-          return {
-            content: JSON.stringify({
-              ok: false,
-              error: `Limit reached: at most ${MAX_CREATED_ITEMS_PER_MENTION} work items can be created in one turn.`,
-            }),
-            isError: true,
-          };
-        }
         const title = typeof args.title === 'string' ? args.title.trim().slice(0, 140) : '';
         const isBug = args.isBug === true;
         const isIncident = args.isIncident === true || (Array.isArray(args.labelNames)
@@ -967,7 +964,8 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
             if (parentIssue.commitmentStatus === 'REJECTED' || !input.teams.some((team) => team.id === parentIssue.teamId)) return askForIncident();
             try {
               await assertCanWriteIssue(input.prisma, input.principal.context, parentIssue.id);
-            } catch {
+            } catch (error) {
+              if (!getExposedError(error)) throw error;
               return askForIncident();
             }
           }
@@ -996,7 +994,10 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
         const labelIds = normalizeLabelIds(args.labelNames, input.labels, isBug || isIncident);
 
         const incidentKey = isIncident ? JSON.stringify([parentId, title]) : null;
-        const details = JSON.stringify([severity, description, acceptance, priority, outcome, scope, constraints, verification, labelIds, args.blocks, args.blockedBy]);
+        const details = JSON.stringify([
+          severity, description, acceptance, priority, outcome, scope, constraints, verification,
+          [...labelIds].sort(), referenceSet(args.blocks), referenceSet(args.blockedBy),
+        ]);
         const previous = incidentKey && declared.get(incidentKey);
         if (previous) {
           if (previous.details !== details) {
@@ -1006,6 +1007,15 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
           return { content: JSON.stringify({ ok: true, identifier: previous.identifier, alreadyDeclared: true }), isError: false };
         }
 
+        if (createdItems.length >= MAX_CREATED_ITEMS_PER_MENTION) {
+          return {
+            content: JSON.stringify({
+              ok: false,
+              error: `Limit reached: at most ${MAX_CREATED_ITEMS_PER_MENTION} work items can be created in one turn.`,
+            }),
+            isError: true,
+          };
+        }
         pendingWrite = zh ? '建单' : 'Work creation';
         const created = await input.createWork({
           onCreated: recordCreation,

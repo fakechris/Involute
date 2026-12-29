@@ -359,6 +359,24 @@ describe('shared 13-tool IM Agent (INV-3893)', () => {
     expect(createWork).toHaveBeenCalledTimes(1);
     expect(result.replyText).toContain('INV-3890');
     expect(result.replyText).toContain('未修改已有事故');
+    expect(updateIssue).not.toHaveBeenCalled();
+  });
+
+  it('recognizes a repeat with reordered labels even at the creation limit', async () => {
+    const createWork = vi.fn().mockResolvedValue({ issue: { ...mockIssue, severity: 'SEV1' }, uploadedAttachments: [] });
+    const labels = [{ id: 'a', name: 'Billing' }, { id: 'b', name: 'Checkout' }];
+    const fetcher = makeSequencedFetcher([
+      { toolCalls: [
+        { id: 'one', name: 'create_work', args: { ...incident, labelNames: ['Billing', 'Checkout'] } },
+        { id: 'two', name: 'create_work', args: { title: 'Other' } },
+        { id: 'three', name: 'create_work', args: { title: 'Third' } },
+        { id: 'repeat', name: 'create_work', args: { ...incident, labelNames: ['Checkout', 'Billing'] } },
+      ] },
+      { text: 'Saved' },
+    ]);
+    const result = await runImAgent({ ...request, fetcher, createWork, labels });
+    expect(createWork).toHaveBeenCalledTimes(3);
+    expect(result).toMatchObject({ ok: true, replyText: 'Saved' });
   });
 
   it.each([{ status: 503 }, { text: 'Done.' }])('never reports a rejected write as complete after %j', async (last) => {

@@ -1,3 +1,4 @@
+import { isIncidentWork } from '../labels.js';
 import { enqueueMention } from './mention-queue.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
@@ -460,6 +461,7 @@ export async function handleSlackApiRoute(
                 title: created.issue.title,
                 issueUrl,
                 isBug: draft.isBug,
+                isIncident: await isIncidentWork(options.prisma, created.issue.id),
                 statusName: created.statusName,
                 priority: created.issue.priority,
                 parentIdentifier: created.parentIdentifier,
@@ -714,6 +716,7 @@ export async function handleSlackApiRoute(
               title: created.issue.title,
               issueUrl,
               isBug: Boolean(meta.isBug),
+              isIncident: await isIncidentWork(options.prisma, created.issue.id),
               statusName: created.statusName,
               priority: created.issue.priority,
               parentIdentifier: created.parentIdentifier,

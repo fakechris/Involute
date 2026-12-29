@@ -30,6 +30,9 @@ it.each(['feishu', 'dingtalk'])('declares one investigation and links the thread
       const principal = await resolveFeishuPrincipal(prisma, id, 'reporter');
       const client = new FeishuBotClient({ appId: id, appSecret: 'unused' });
       const result = await createWorkFromFeishu(prisma, principal!, client, { ...input, messageId: 'message' });
+      await prisma.issue.update({ where: { id: result.issue.id }, data: { assigneeId: null } });
+      const replay = await createWorkFromFeishu(prisma, principal!, client, { ...input, messageId: 'message' });
+      expect(replay.assigneeName).toBeNull();
       const reply = await handleFeishuCardAction(prisma, { open_id: 'reporter', action: { value: {
         action: 'feishu_set_priority', installationId: installation.id, issueId: result.issue.id, priority: 2,
       } } });

@@ -671,9 +671,10 @@ export async function createWorkFromFeishu(
   }
 
   let issue: Issue;
+  let replayed = false;
   const isBug = Boolean(input.isBug);
   if (input.isIncident) {
-    issue = await declareImIncident(prisma, principal, 'feishu', [principal.installation.id, input.chatId, input.messageId], input);
+    ({ issue, replayed } = await declareImIncident(prisma, principal, 'feishu', [principal.installation.id, input.chatId, input.messageId], input));
     input.onCreated?.(issue.identifier);
   } else if (isBug) {
     issue = await reportBug(
@@ -717,7 +718,7 @@ export async function createWorkFromFeishu(
 
   let uploadedAttachments: Attachment[] = [];
   let skippedAttachments: Array<{ name: string; reason: string }> = [];
-  if (input.resources && input.resources.length > 0) {
+  if (!replayed && input.resources && input.resources.length > 0) {
     const synced = await syncFeishuResourcesToInvolute(prisma, client, {
       messageId: input.messageId,
       resources: input.resources,
@@ -745,7 +746,7 @@ export async function createWorkFromFeishu(
         rootMessageId: input.rootMessageId,
       },
     },
-    update: { issueId: issue.id, syncComments: true },
+    update: replayed ? {} : { issueId: issue.id, syncComments: true },
     create: {
       installationId: principal.installation.id,
       chatId: input.chatId,
@@ -766,7 +767,9 @@ export async function createWorkFromFeishu(
     statusName: state?.name ?? 'Triage',
     isBug,
     parentIdentifier,
-    assigneeName: input.isIncident ? principal.user.name : null,
+    assigneeName: issue.assigneeId
+      ? (await prisma.user.findUnique({ where: { id: issue.assigneeId }, select: { name: true } }))?.name ?? null
+      : null,
     uploadedAttachments,
     skippedAttachments,
   };
@@ -1172,6 +1175,7 @@ async function processFeishuMessage(
       issue: created.issue,
       statusName: created.statusName,
       isBug: created.isBug,
+      isIncident: await isIncidentWork(prisma, created.issue.id),
       parentIdentifier: created.parentIdentifier,
       assigneeName: created.assigneeName,
       appOrigin,
