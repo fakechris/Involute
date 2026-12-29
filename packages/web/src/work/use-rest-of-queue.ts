@@ -62,6 +62,8 @@ export function useRestOfQueue<T extends { id: string }>(
   }, [data, error, reads, refreshing, round, attempt]);
 
   return {
+    /** More waits than the first page holds. */
+    long: Boolean(first?.hasNextPage),
     /** What was last read past the first page; it stays until the next read replaces it. */
     rest: reads ? read?.nodes ?? null : null,
     /** Every decision that waits has been read since the last refresh. */

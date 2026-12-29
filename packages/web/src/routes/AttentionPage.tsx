@@ -460,8 +460,7 @@ export function AttentionPage() {
   // brings its decision up, and moving to another decision writes its address.
   const named = useMemo(() => (address ? findDecision(items, address) : null), [address, items]);
   // A page further down can hold the decision to make first on the same work.
-  const longQueue = Boolean(data?.attention.pageInfo.hasNextPage);
-  const addressed = named && address && (named.id === focusedId || !longQueue || queue.complete || isFirstOnWork(named, address)) ? named : null;
+  const addressed = named && address && (named.id === focusedId || !queue.long || queue.complete || isFirstOnWork(named, address)) ? named : null;
   /** The address the focus has already gone to. */
   const [followed, setFollowed] = useState<string | null>(null);
   /** An address nothing waits at: decided, someone else's, or never there. */
@@ -470,7 +469,7 @@ export function AttentionPage() {
   const gone = Boolean(address && address === goneAddress && !focusedId);
 
   const settled = queue.complete;
-  const morePages = longQueue && !queue.complete;
+  const morePages = queue.long && !queue.complete;
   const couldNotCheck = Boolean(error) || queue.failed;
   const checkAgain = async () => { if (error) await refetch(); else queue.retry(); };
 
