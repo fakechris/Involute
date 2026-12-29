@@ -632,6 +632,8 @@ const typeDefs = /* GraphQL */ `
     the same items.
     """
     attention(first: Int, after: String, kinds: [AttentionKind!], teamKey: String): AttentionConnection!
+    "Original question and discussion behind a Needs you link, subject to current issue visibility."
+    attentionQuestion(id: String!): AttentionQuestion
     attentionSummary(teamKey: String): AttentionSummary!
     "Saved board/backlog views the viewer may use in this team: their own and the team's shared ones (INV-1005)."
     savedViews(teamKey: String!): [SavedView!]!
@@ -1939,6 +1941,12 @@ const typeDefs = /* GraphQL */ `
     reversibleReviewRevision: Int
     "While the item's team or project observes a higher level: what that level would have done, else null (INV-1489)."
     wouldBeAutomatic: String
+  }
+
+  type AttentionQuestion {
+    work: Issue!
+    body: String!
+    replies: [Comment!]!
   }
 
   type AttentionConnection {
@@ -5569,6 +5577,27 @@ const resolvers = {
     issueTimeline: async (_parent: unknown, args: { issueId: string; starredOnly?: boolean | null }, context: GraphQLContext) => {
       const timeline = await workTimelineFor(context, args.issueId, { starredOnly: args.starredOnly === true });
       return { ...timeline, entries: timeline.entries.map(timelineEntryRecord) };
+    },
+    attentionQuestion: async (_parent: unknown, { id }: { id: string }, context: GraphQLContext) => {
+      if (!UUID_PATTERN.test(id)) return null;
+      const request = await context.prisma.agentRequest.findFirst({
+        where: { id, work: { is: buildReadableIssueWhere(context) ?? {} } },
+        select: {
+          work: { include: buildIssueDetailInclude() },
+          body: true, rootCommentId: true, answeredCommentId: true,
+        },
+      });
+      if (!request) return null;
+      // A reply to a follow-up resets answeredCommentId. Show its thread in
+      // that case, never an unrelated reply from the same work.
+      const replies = await context.prisma.comment.findMany({
+        where: {
+          issueId: request.work.id,
+          ...(request.answeredCommentId ? { id: request.answeredCommentId } : { parentCommentId: request.rootCommentId }),
+        },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      });
+      return { work: request.work, body: request.body, replies };
     },
     attention: async (
       _parent: unknown,

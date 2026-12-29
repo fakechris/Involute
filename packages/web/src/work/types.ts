@@ -724,7 +724,12 @@ export interface WaitingDecisionsQueryData {
 }
 
 export interface DecidedWorkQueryData {
-  issue: {
+  attentionQuestion?: {
+    body: string;
+    work: NonNullable<DecidedWorkQueryData['issue']>;
+    replies: Array<{ id: string; body: string }>;
+  } | null;
+  issue?: {
     id: string;
     identifier: string;
     title: string;

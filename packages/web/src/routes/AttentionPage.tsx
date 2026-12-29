@@ -812,8 +812,12 @@ function DecisionGone({ address, othersWait }: { address: string; othersWait: bo
   const t = useT();
   // A decision's own id is `<kind>:<id>`. For a review or a candidate that id is the work's.
   const id = address.slice(address.indexOf(':') + 1);
-  const { data, error, loading, refetch } = useQuery<DecidedWorkQueryData, { id: string }>(DECIDED_WORK_QUERY, { variables: { id } });
-  const work = data?.issue ?? null;
+  const question = address.startsWith('AGENT_REQUEST:');
+  const { data, error, loading, refetch } = useQuery<DecidedWorkQueryData, { id: string; question: boolean }>(
+    DECIDED_WORK_QUERY, { variables: { id, question }, fetchPolicy: 'no-cache' },
+  );
+  const discussion = question ? data?.attentionQuestion : null;
+  const work = question ? discussion?.work : data?.issue;
   if (loading && !work) return <LoadingState>{t('common.loading')}</LoadingState>;
   if (error && !work) return <QueryErrorState title={t('attention.gone.loadFailed')} onRetry={() => refetch()} />;
   const state = work ? stateLabel(work.state) : '';
@@ -836,6 +840,13 @@ function DecisionGone({ address, othersWait }: { address: string; othersWait: bo
           </span>
         )}
       />
+      {discussion ? (
+        <section aria-label={t('attention.gone.discussion')}>
+          <h3>{t('attention.gone.discussion')}</h3>
+          <p><WorkReferenceText text={discussion.body} /></p>
+          {discussion.replies.map((reply) => <blockquote key={reply.id}><WorkReferenceText text={reply.body} /></blockquote>)}
+        </section>
+      ) : null}
     </div>
   );
 }
