@@ -117,7 +117,7 @@ export const attention = {
   'attention.candidate.snooze': 'Snooze…',
   'attention.candidate.whyDecline': 'Why not?',
   'attention.candidate.duplicateOf': 'Duplicate of (optional)',
-  'attention.candidate.duplicateHint': 'For example INV-12',
+  'attention.candidate.duplicateHint': 'Enter a work identifier',
   'attention.candidate.reason': 'Your reason',
   'attention.candidate.reasonOptional': 'Your reason (optional)',
   'attention.candidate.closeDuplicate': 'Close as duplicate',

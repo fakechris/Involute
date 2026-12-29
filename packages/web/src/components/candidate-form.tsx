@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@apollo/client/react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { readStoredTeamKey } from '../board/utils';
 import { kindLabel, useT, type PlainMessageKey } from '../i18n';
@@ -252,6 +252,10 @@ export function useCandidateForm({
   // Only what the person typed on this card, kept until it is committed or declined.
   const [draft, setDraft] = useDraft<CandidateDraft>(`proposal:${candidate.id}`, EMPTY_CANDIDATE_DRAFT);
   const acceptance = draft.acceptance ?? candidate.acceptance ?? '';
+  // What was typed goes with the decision; an undo on the same page gives it back.
+  const sent = useRef<CandidateDraft | null>(null);
+  const clearDraft = () => { sent.current = draft; setDraft(EMPTY_CANDIDATE_DRAFT); };
+  const giveBackDraft = () => { if (sent.current) setDraft(sent.current); sent.current = null; };
   // The whole contract can be settled at commit, not only acceptance (INV-792).
   const contract = {
     outcome: draft.outcome ?? candidate.outcome ?? '',
@@ -388,7 +392,7 @@ export function useCandidateForm({
       }
       // The link and the closed proposal go together, so one undo cannot take both back.
       recordFinalDecision(t('issue.undo.closedAsDuplicate', { identifier: candidate.identifier }), { quiet });
-      onDone({ kind: 'duplicate', revision: candidate.revision, undoId: null, of: to?.identifier ?? duplicateOfId });
+      onDone({ kind: 'duplicate', revision: from?.revision ?? candidate.revision, undoId: null, of: to?.identifier ?? duplicateOfId });
     } catch (failure) {
       setError({ text: changeErrorMessage(failure, t('candidates.card.duplicateFailed')) });
     } finally {
@@ -436,7 +440,7 @@ export function useCandidateForm({
           }),
         ], { quiet });
       }
-      setDraft(EMPTY_CANDIDATE_DRAFT);
+      clearDraft();
       onDone({ kind: 'committed', revision: committedIssue.revision ?? candidate.revision, undoId, assigneeId });
     } catch (err) {
       setError({ text: changeErrorMessage(err, t(COMMIT_ERROR_MESSAGE)) });
@@ -476,14 +480,14 @@ export function useCandidateForm({
     }
 
     const undoId = recordDecisionGesture([declineUndoItem(result.data.workReject.issue, why, said)], { quiet });
-    setDraft(EMPTY_CANDIDATE_DRAFT);
+    clearDraft();
     onDone({ kind: 'declined', revision: result.data.workReject.issue.revision, undoId, resolution: why, reason: said });
   }
 
   const commitBlocked = readOnly || pendingAction !== null || snoozed || (missingParent && !parentChoice) || missingOwner || needsPriority || missingFields.length > 0 || unfixable.length > 0;
 
   return {
-    readOnly, acceptance, contract, reason, editField, setDraft, changedMeanwhile, takeTheirs,
+    readOnly, acceptance, contract, reason, editField, setDraft, giveBackDraft, changedMeanwhile, takeTheirs,
     startStates, targetStateId, setTargetStateId, assigneeId, setAssigneeId, missingOwner,
     resolution, setResolution, needsReason, rejectBlockedReason, error, setError, pendingAction,
     duplicateOfId, setDuplicateOfId, parentChoice, setParentChoice, missingParent, unfixable,

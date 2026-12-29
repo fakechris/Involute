@@ -443,6 +443,10 @@ describe('Needs you (INV-1092)', () => {
     press('a');
     await waitFor(() => expect(mutations.ContractAmendmentAccept).toHaveBeenCalledWith({ variables: { input: { amendmentId: 'amend-1' } } }));
     expect(await decision.findByText('The change is approved, and the contract now says it.')).toBeInTheDocument();
+    // The work is newer now that the contract changed; that is no undo.
+    nodes = nodes.map((entry) => (entry.kind === 'CONTRACT_AMENDMENT' ? { ...entry, work: { ...entry.work!, revision: 9 } } : entry));
+    fireEvent.click(screen.getByLabelText('Select INV-41'));
+    expect(decision.getByText('The change is approved, and the contract now says it.')).toBeInTheDocument();
     expect(decision.queryByRole('button', { name: /Undo/ })).toBeNull();
   });
 
@@ -459,6 +463,19 @@ describe('Needs you (INV-1092)', () => {
     expect(decision.getByRole('article', { name: 'Review INV-20' })).toBeInTheDocument();
     press('j');
     expect(decision.queryByText('INV-30: The contract was edited.')).toBeNull();
+  });
+
+  it('keeps the result on screen when an earlier decision comes through late', async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    mutation('ContractAmendmentAccept').mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+    renderPage();
+    press('a');
+    press('a');
+    press('j');
+    press('a');
+    expect(await screen.findByText('Accepted. INV-20 is Done.')).toBeInTheDocument();
+    await act(async () => answer({ data: { contractAmendmentAccept: { success: true, message: null } } }));
+    expect(screen.getByText('Accepted. INV-20 is Done.')).toBeInTheDocument();
   });
 
   it('undoes a batch accepted in one press with one undo', async () => {

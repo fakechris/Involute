@@ -39,9 +39,11 @@ export function QuestionDecision({ item, outcome, nextLabel, onDecided, onNext, 
   const from = askedBack ? request?.targetActor : request?.requestedByActor ?? agent;
   const who = actorName(from) ?? t('graph.context.someone');
   const askedBackIn = askedBack ? comments.find((comment) => comment.id === request?.answeredCommentId) ?? null : null;
-  // The run may have reported something else since it asked; the queue keeps what it asked.
-  const askedByRun = run?.summary && item.reason.includes(run.summary.trim()) ? run.summary : null;
+  // The queue keeps what a run asked, after its own few words and a colon; the run may have reported something else since.
+  const askedByRun = item.kind === 'DECISION_REQUESTED' ? item.reason.replace(/^[^:：\n]*[:：]\s*/, '') : null;
   const question = (askedBack ? askedBackIn?.body : request?.body ?? askedByRun)?.trim() || item.reason;
+  // What was asked back may be on a later page of comments; nobody answers what they cannot read.
+  const lookingForQuestion = askedBack && Boolean(request?.answeredCommentId) && !askedBackIn && !about.allComments;
 
   const [body, setBody] = useDraft(agent ? `respond:${listed.id}:${agent.id}` : `answer:${item.subjectId}`, '');
   const [needsText, setNeedsText] = useState(false);
@@ -54,7 +56,7 @@ export function QuestionDecision({ item, outcome, nextLabel, onDecided, onNext, 
 
   const decided = outcome !== null;
   const nobody = Boolean(bundle) && !request && !agent;
-  const cannotDecide = readOnly || loading || unread || nobody || decided || pending !== null;
+  const cannotDecide = readOnly || loading || unread || lookingForQuestion || nobody || decided || pending !== null;
 
   async function send(how: 'answer' | 'back') {
     if (cannotDecide) return;
@@ -120,7 +122,8 @@ export function QuestionDecision({ item, outcome, nextLabel, onDecided, onNext, 
                 ref={field}
                 rows={3}
                 value={body}
-                disabled={nobody || unread}
+                disabled={nobody || unread || lookingForQuestion}
+                readOnly={pending !== null}
                 aria-invalid={needsText && !body.trim()}
                 placeholder={t('attention.question.placeholder')}
                 onChange={(event) => { setBody(event.target.value); setNeedsText(false); }}
@@ -130,7 +133,7 @@ export function QuestionDecision({ item, outcome, nextLabel, onDecided, onNext, 
           )}
           loud={needsText}
           say={needsText ? <strong>{t('attention.question.writeFirst')}</strong>
-            : failed && unread ? t('review.finished.sayUnread')
+            : failed && (unread || lookingForQuestion) ? t('review.finished.sayUnread')
             : nobody ? t('attention.decision.noAgent')
             : t('attention.question.say')}
           buttons={(
@@ -148,7 +151,7 @@ export function QuestionDecision({ item, outcome, nextLabel, onDecided, onNext, 
         />
       )}
     >
-      {loading ? <LoadingState>{t('common.loading')}</LoadingState> : (
+      {loading || (lookingForQuestion && !failed) ? <LoadingState>{t('common.loading')}</LoadingState> : lookingForQuestion ? null : (
         <blockquote className="decision-question"><MarkdownRenderer content={question} /></blockquote>
       )}
       {askedBack && request?.body ? (

@@ -230,8 +230,8 @@ export function AttentionPage() {
     const shown = new Set(firstItems.map((item) => item.id));
     return [...firstItems, ...queue.rest.filter((item) => !shown.has(item.id))];
   }, [firstItems, queue.rest]);
-  // Undone: the server lists it again with a newer revision than the decision left.
-  const takenBack = Boolean(heldState && loadedItems.some((item) => item.id === heldState.item.id && (item.work?.revision ?? 0) > heldState.outcome.revision));
+  // Undone: the server lists it again with a newer revision than the decision left. What is final stays decided.
+  const takenBack = Boolean(heldState && !heldState.outcome.final && loadedItems.some((item) => item.id === heldState.item.id && (item.work?.revision ?? 0) > heldState.outcome.revision));
   const held = takenBack ? null : heldState;
   const heldId = held?.item.id ?? null;
   const items = useMemo(
@@ -507,6 +507,8 @@ export function AttentionPage() {
   }, [address, addressed, focusedId, followed, goneAddress, items, settled]);
 
   const focused = arriving || gone ? addressed : ordered.find((item) => item.id === focusedId) ?? ordered[0] ?? null;
+  const onScreen = useRef<string | null>(null);
+  onScreen.current = focused?.id ?? null;
   useEffect(() => {
     if (decisionPane.current) decisionPane.current.scrollTop = 0;
     setNotice(null);
@@ -775,8 +777,10 @@ export function AttentionPage() {
                 outcome={focused.id === heldId ? held?.outcome ?? null : null}
                 nextLabel={nextItem ? nextItem.work?.identifier ?? nextItem.reason : null}
                 onDecided={(outcome) => {
-                  setHeld({ item: focused, outcome });
                   setSelectedIds((current) => current.filter((id) => id !== focused.id));
+                  // It came through after the person moved on: the result on screen belongs to another item.
+                  if (onScreen.current === focused.id) setHeld({ item: focused, outcome });
+                  else announceGesture(outcome.undoId);
                 }}
                 onNext={moveOn}
                 onRefused={setNotice}

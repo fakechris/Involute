@@ -25,6 +25,7 @@ let issue: Record<string, unknown> | null;
 type Run = ReturnType<typeof vi.fn<(options: unknown) => Promise<unknown>>>;
 let runs: Record<string, Run>;
 const refetch = vi.fn();
+const fetchMore = vi.fn();
 const refresh = vi.fn();
 const onDecided = vi.fn();
 const onNext = vi.fn();
@@ -36,7 +37,7 @@ vi.mock('@apollo/client/react', () => ({
   useQuery: (doc: Doc, options?: { skip?: boolean }) => ({
     loading: false,
     refetch,
-    fetchMore: vi.fn().mockResolvedValue(undefined),
+    fetchMore,
     data: options?.skip ? undefined : nameOf(doc) === 'WorkContextPage' ? { workContext: bundle } : nameOf(doc) === 'FinishedWork' ? { issue, deliveryContext: null } : undefined,
   }),
   useMutation: (doc: Doc) => [(options: unknown) => (runs[nameOf(doc)] ??= vi.fn())(options), { loading: false }],
@@ -67,6 +68,7 @@ beforeEach(() => {
   window.sessionStorage.clear();
   resetStatusUndo();
   refetch.mockResolvedValue(undefined);
+  fetchMore.mockReset().mockResolvedValue(undefined);
   refresh.mockResolvedValue(undefined);
   runs = {};
   work = {
@@ -142,6 +144,9 @@ describe('A candidate', () => {
     page.result();
     expect(bar().getByText('Your reason: Too rare.')).toBeInTheDocument();
     expect(bar().getByRole('button', { name: /Undo/ })).toBeInTheDocument();
+    page.takenBack();
+    press(/Decline…/);
+    expect(bar().getByLabelText('Your reason')).toHaveValue('Too rare.');
   });
 
   it('is closed as a duplicate only on the second press, because that stands', async () => {
@@ -292,8 +297,11 @@ describe('A contract change', () => {
   });
 
   it('can only be declined once the contract has moved on', () => {
-    (bundle.work as Record<string, unknown>).pendingContractAmendment = { ...change, stale: true };
+    Object.assign(bundle.work as object, { pendingContractAmendment: { ...change, stale: true }, acceptance: 'One code per street' });
     open(['REJECT']);
+    // Beside the proposal stands what the contract says now, not what it said when this was proposed.
+    expect(screen.getByText('One code per street')).toBeInTheDocument();
+    expect(screen.queryByText('One code')).toBeNull();
     expect(bar().getByRole('button', { name: /Approve/ })).toBeDisabled();
     expect(bar().getByRole('button', { name: /Decline/ })).toBeEnabled();
   });
@@ -356,6 +364,18 @@ describe('A question', () => {
     await waitFor(() => expect(reply).toHaveBeenCalledWith({ variables: { requestId: 'q-1', body: 'By age.' } }));
   });
 
+  it('that came back waits for the comment that asks it, and says when that could not be read', async () => {
+    (bundle.work as Record<string, unknown>).agentRequests = [{ ...request, requestedByActor: lin, targetActor: juniper, state: 'input-required', body: 'Please pick two.', answeredCommentId: 'c-200' }];
+    issue!.comments = { nodes: [], pageInfo: { hasNextPage: true, endCursor: 'c-100' } };
+    fetchMore.mockRejectedValue(new Error('offline'));
+    open('AGENT_REQUEST', ['REPLY']);
+    expect(bar().getByRole('button', { name: 'Send answer' })).toBeDisabled();
+    expect(screen.queryByText('Why it waits')).toBeNull();
+    expect(await screen.findByText('Could not load everything on this page.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(fetchMore).toHaveBeenCalledTimes(2));
+  });
+
   it('from a run is answered with a comment that names its agent', async () => {
     const comment = answers('CommentCreate', 'commentCreate');
     bundle.runs = [{ id: 'r-1', status: 'NEEDS_DECISION', summary: 'Postcode or city?', startedAt: AT, endedAt: AT, actor: juniper }];
@@ -369,7 +389,7 @@ describe('A question', () => {
   it('from a run stays the one it asked, whatever the run reported later', () => {
     bundle.runs = [{ id: 'r-1', status: 'RUNNING', summary: 'Tests are running.', startedAt: AT, endedAt: null, actor: juniper }];
     open('DECISION_REQUESTED', ['RESPOND'], 'r-1', 'An agent asked for a decision: Postcode or city?');
-    expect(screen.getByText('An agent asked for a decision: Postcode or city?')).toBeInTheDocument();
+    expect(screen.getByText('Postcode or city?')).toBeInTheDocument();
     expect(screen.queryByText('Tests are running.')).toBeNull();
   });
 

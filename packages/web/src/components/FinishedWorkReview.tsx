@@ -190,6 +190,7 @@ export function FinishedWorkReview({ item, viewer, outcome, nextLabel, onDecided
                   ref={reasonField}
                   rows={3}
                   value={reason}
+                  readOnly={pending !== null}
                   aria-invalid={needsReason && !reason.trim()}
                   placeholder={t('review.finished.reasonPlaceholder')}
                   onChange={(event) => { setReason(event.target.value); setNeedsReason(false); setArmed(null); }}

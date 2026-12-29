@@ -139,6 +139,7 @@ export function ContractChangeDecision({ item, outcome, nextLabel, onDecided, on
                   ref={noteField}
                   rows={3}
                   value={note}
+                  readOnly={pending !== null}
                   aria-invalid={needsNote && !note.trim()}
                   onChange={(event) => { setNote(event.target.value); setNeedsNote(false); setArmed(null); }}
                   onKeyDown={(event) => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); if (!event.repeat) void decide('decline'); } }}
@@ -179,13 +180,15 @@ export function ContractChangeDecision({ item, outcome, nextLabel, onDecided, on
         {bundle && !change ? <EmptyState size="inline" title={t('attention.change.gone')} /> : null}
         {change?.changes.map((entry) => {
           const field = t(FIELD_LABEL_KEYS[entry.field]);
+          // The proposal keeps the text it started from; once the contract moved on, that is no longer what it says now.
+          const now = stale ? work[entry.field] : entry.before;
           return (
             <div key={entry.field} className="decision-change">
               <h4>{field}</h4>
               <div className="decision-change__sides">
                 <div className="decision-change__side" role="group" aria-label={t('issue.amendment.beforeAria', { field })}>
                   <p className="decision-change__when">{t('attention.change.now')}</p>
-                  {entry.before?.trim() ? <MarkdownRenderer content={entry.before} size="sm" /> : <EmptyState size="inline" title={t('attention.change.nothing')} />}
+                  {now?.trim() ? <MarkdownRenderer content={now} size="sm" /> : <EmptyState size="inline" title={t('attention.change.nothing')} />}
                 </div>
                 <div className="decision-change__side decision-change__side--new" role="group" aria-label={t('issue.amendment.afterAria', { field })}>
                   <p className="decision-change__when">{t('attention.change.proposed')}</p>

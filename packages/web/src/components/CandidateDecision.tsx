@@ -47,13 +47,13 @@ export function CandidateDecision({ item, viewer, outcome, nextLabel, onDecided,
   // The queue holds the whole proposal, so nothing has to load before it is decided.
   const cannotDecide = readOnly || decided || pendingAction !== null;
 
-  // What was typed goes with the commit: it stays on screen with the result, and an undo gives it back.
+  // The acceptance that was committed stays on screen with the result.
   const [committed, setCommitted] = useState<string | null>(null);
   const shownAcceptance = decided && committed !== null ? committed : acceptance;
   useEffect(() => {
-    if (decided || committed === null || readOnly) return;
-    if (committed !== (candidate.acceptance ?? '')) form.editField('acceptance', committed);
+    if (decided) return;
     setCommitted(null);
+    form.giveBackDraft();
   }, [decided]);
 
   // Commit refuses an empty acceptance and a placeholder; typing another text clears that.
@@ -216,6 +216,7 @@ export function CandidateDecision({ item, viewer, outcome, nextLabel, onDecided,
                     rows={2}
                     aria-labelledby={`why-${candidate.id}`}
                     value={reason}
+                    readOnly={pendingAction !== null}
                     onChange={(event) => { const { value } = event.target; form.setDraft((current) => ({ ...current, reason: value })); setMissing(null); }}
                     onKeyDown={(event) => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); if (!event.repeat) decline(); } }}
                   />
@@ -270,6 +271,7 @@ export function CandidateDecision({ item, viewer, outcome, nextLabel, onDecided,
                 rows={5}
                 aria-label={t('candidates.card.fieldFor', { field: t('issue.contract.acceptance'), identifier: candidate.identifier })}
                 value={acceptance}
+                readOnly={pendingAction !== null}
                 onChange={(event) => { form.editField('acceptance', event.target.value); setMissing(null); }}
               />
               <p className="observation-card__meta">{t('attention.candidate.editHint')}</p>
@@ -283,14 +285,14 @@ export function CandidateDecision({ item, viewer, outcome, nextLabel, onDecided,
         </section>
         <section className="finished-review__report" aria-label={t('issue.field.description')}>
           <h3>{t('issue.field.description')}</h3>
-          {candidate.description?.trim() ? <MarkdownRenderer content={candidate.description} /> : <EmptyState size="inline" title={t('attention.candidate.noDescription')} />}
+          {candidate.description?.trim() ? <MarkdownRenderer content={candidate.description} clamp={12} /> : <EmptyState size="inline" title={t('attention.candidate.noDescription')} />}
           {rest.length ? (
             <details className="finished-review__description">
               <summary>{t('attention.candidate.restOfContract')}</summary>
               {rest.map(([name, label]) => (
                 <div key={name}>
                   <h4>{t(label)}</h4>
-                  <MarkdownRenderer content={form.contract[name]} size="sm" />
+                  <MarkdownRenderer content={form.contract[name]} clamp={12} size="sm" />
                 </div>
               ))}
             </details>

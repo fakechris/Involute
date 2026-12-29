@@ -100,6 +100,8 @@ export function useDecisionWork(item: AttentionItemNode, refresh: () => Promise<
   const around = useQuery<FinishedWorkQueryData, { id: string; after?: string | null }>(FINISHED_WORK_QUERY, { variables: { id: listed.id } });
   async function reload() {
     await Promise.all([refetchAround(), refresh()]);
+    setCommentsFailed(false);
+    setAttempt((count) => count + 1);
   }
   const refetchAround = () => Promise.all([withRuns ? context.refetch() : null, around.refetch()]);
   useUndoRefresh(refetchAround);
@@ -110,10 +112,14 @@ export function useDecisionWork(item: AttentionItemNode, refresh: () => Promise<
   // The server hands out comments oldest first, a page at a time; who still waits for an answer shows in the newest.
   const moreComments = issue?.comments.pageInfo?.hasNextPage ? issue.comments.pageInfo.endCursor : null;
   const { fetchMore } = around;
+  const [commentsFailed, setCommentsFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!moreComments) return;
-    void fetchMore({ variables: { after: moreComments }, updateQuery: withMoreComments }).catch(() => undefined);
-  }, [fetchMore, moreComments]);
+    let current = true;
+    fetchMore({ variables: { after: moreComments }, updateQuery: withMoreComments }).catch(() => { if (current) setCommentsFailed(true); });
+    return () => { current = false; };
+  }, [fetchMore, moreComments, attempt]);
   const loading = (withRuns && context.loading && !context.data) || (around.loading && !around.data);
   // Without the details nobody knows what is decided, nor whether it can be undone.
   const unread = (withRuns && !bundle) || !issue;
@@ -130,7 +136,7 @@ export function useDecisionWork(item: AttentionItemNode, refresh: () => Promise<
     readOnly: (issue?.viewerCanWrite ?? listed.viewerCanWrite) === false,
     loading,
     unread,
-    failed: !loading && (unread || Boolean(context.error ?? around.error)),
+    failed: !loading && (unread || commentsFailed || Boolean(context.error ?? around.error)),
     reload,
     reloadComments: () => around.refetch(),
   };
@@ -254,8 +260,8 @@ export function DecisionBar({
         <div className="finished-review__row" role="status">
           <span className="finished-review__done" aria-hidden="true"><IcoCheck size={16} /></span>
           <div className="finished-review__say">
-            <p><strong>{outcome.title(t)}</strong></p>
-            <p>{outcome.detail(t)}</p>
+            <p><strong><WorkReferenceText text={outcome.title(t)} /></strong></p>
+            <p><WorkReferenceText text={outcome.detail(t)} /></p>
           </div>
           <div className="finished-review__buttons">
             {outcome.final || outcome.undoId !== lastDone ? null : <Btn size="md" variant="subtle" kbd="Z" onClick={() => void undoStatusGesture()}>{t('issue.undo.undo')}</Btn>}

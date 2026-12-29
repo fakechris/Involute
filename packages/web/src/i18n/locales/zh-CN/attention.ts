@@ -119,7 +119,7 @@ export const attention: Record<keyof typeof english, MessageTemplate> = {
   'attention.candidate.snooze': '暂缓…',
   'attention.candidate.whyDecline': '为什么不做？',
   'attention.candidate.duplicateOf': '重复于（可选）',
-  'attention.candidate.duplicateHint': '例如 INV-12',
+  'attention.candidate.duplicateHint': '输入工单标识',
   'attention.candidate.reason': '你的原因',
   'attention.candidate.reasonOptional': '你的原因（可选）',
   'attention.candidate.closeDuplicate': '作为重复项关闭',
