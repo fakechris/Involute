@@ -19,6 +19,7 @@ import { extractSlackInputMarkdown, slackRichTextToMarkdown } from './rich-text.
 import {
   buildCreateWorkModal,
   buildWorkCreatedBlocks,
+  cancelWorkFromSlack,
   collectSlackThreadContext,
   completeSlackInstall,
   createWorkFromSlack,
@@ -525,6 +526,47 @@ export async function handleSlackApiRoute(
             options.fetcher,
           ).catch(() => undefined);
         }
+      }
+      sendJson(response, 200, { ok: true });
+      return true;
+    }
+
+    // 4b. Linear Asks in-card Cancel button (rejects candidate / cancels issue and unlinks thread).
+    if (action.action_id === 'involute_cancel_linked_work' && action.value) {
+      const issueId = action.value;
+      const channelId = (interaction.channel as { id?: string } | undefined)?.id ?? '';
+      const messageTs = (interaction.message as { ts?: string } | undefined)?.ts ?? '';
+      try {
+        const cancelled = await cancelWorkFromSlack(options.prisma, {
+          slackTeamId,
+          slackUserId,
+          issueId,
+        });
+        if (channelId && messageTs && cancelled.installation.botTokenEncrypted) {
+          const botToken = openSecret(cancelled.installation.botTokenEncrypted);
+          await updateSlackMessage(
+            botToken,
+            {
+              channel: channelId,
+              ts: messageTs,
+              text: `Cancelled ${cancelled.issue.identifier}.`,
+              blocks: [
+                {
+                  type: 'context',
+                  elements: [
+                    {
+                      type: 'mrkdwn',
+                      text: `❌ Cancelled *${cancelled.issue.identifier}* — thread sync stopped.`,
+                    },
+                  ],
+                },
+              ],
+            },
+            options.fetcher,
+          ).catch(() => undefined);
+        }
+      } catch {
+        // Ignore unauthorized cancel clicks so Slack acknowledges cleanly.
       }
       sendJson(response, 200, { ok: true });
       return true;

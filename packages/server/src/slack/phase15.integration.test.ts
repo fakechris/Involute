@@ -305,9 +305,13 @@ describe('Slack Phase 1.5 Postgres integration', () => {
     expect(attachments.some((a) => a.commentId === comments[0]!.id && a.filename === 'reply.log')).toBe(true);
   });
 
-  it('handles @Involute mention -> preview card -> Confirm & Create -> in-card priority change with ACL', async () => {
+  it('handles @Involute Linear Asks mode -> immediate Candidate + thread sync + in-card priority & cancel with ACL', async () => {
     const slackApiCalls: Array<{ method: string; body: Record<string, unknown> }> = [];
-    let capturedConfirmToken = '';
+    let capturedCancelIssueId = '';
+    const pngBytes = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      'base64',
+    );
 
     const mockFetcher: typeof fetch = async (url, init) => {
       const target = String(url);
@@ -339,13 +343,16 @@ describe('Slack Phase 1.5 Postgres integration', () => {
       if (target.includes('/api/chat.getPermalink')) {
         return new Response(JSON.stringify({ ok: true, permalink: 'https://slack.example/p123' }), { status: 200 });
       }
+      if (target.includes('https://files.slack.com/files-pri/T1-F1/screenshot.png')) {
+        return new Response(pngBytes, { status: 200, headers: { 'content-type': 'image/png' } });
+      }
       if (target.includes('/api/chat.postMessage')) {
         const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
         slackApiCalls.push({ method: 'chat.postMessage', body });
         const blocks = (body.blocks ?? []) as Array<{ type?: string; elements?: Array<{ action_id?: string; value?: string }> }>;
         const actionsBlock = blocks.find((b) => b.type === 'actions');
-        const confirmBtn = actionsBlock?.elements?.find((e) => e.action_id === 'involute_draft_confirm');
-        if (confirmBtn?.value) capturedConfirmToken = confirmBtn.value;
+        const cancelBtn = actionsBlock?.elements?.find((e) => e.action_id === 'involute_cancel_linked_work');
+        if (cancelBtn?.value) capturedCancelIssueId = cancelBtn.value;
         return new Response(JSON.stringify({ ok: true, ts: '1700000200.000200' }), { status: 200 });
       }
       if (target.includes('/api/chat.update')) {
@@ -358,6 +365,7 @@ describe('Slack Phase 1.5 Postgres integration', () => {
 
     const issuesBefore = await prisma.issue.count({ where: { teamId } });
 
+    // Linear Asks mode: @Involute immediately creates a Candidate and links the thread.
     const mentionRes = await handleSlackEventPayload(
       prisma,
       {
@@ -377,33 +385,78 @@ describe('Slack Phase 1.5 Postgres integration', () => {
       { provider: 'custom', baseUrl: 'https://llm.example/v1', apiKey: 'sk-test', model: 'gpt-4o-mini', wire: 'openai', auth: 'bearer' },
     );
 
-    expect(mentionRes.body.drafted).toBe(true);
+    expect(mentionRes.body.created).toBe(true);
     expect(mentionRes.body.source).toBe('llm');
-    expect(capturedConfirmToken).toBeTruthy();
-    // Human confirmation required: no issue created yet!
-    expect(await prisma.issue.count({ where: { teamId } })).toBe(issuesBefore);
-
-    // Click "Confirm & Create" button via /api/slack/interactions.
-    const confirmRes = await invokeSlackInteraction(
-      {
-        type: 'block_actions',
-        team: { id: TEST_SLACK_TEAM },
-        user: { id: TEST_SLACK_USER_EDITOR },
-        channel: { id: 'C_GENERAL' },
-        message: { ts: '1700000200.000200' },
-        actions: [{ action_id: 'involute_draft_confirm', value: capturedConfirmToken }],
-      },
-      mockFetcher,
-    );
-    expect(confirmRes.status).toBe(200);
     expect(await prisma.issue.count({ where: { teamId } })).toBe(issuesBefore + 1);
 
     const createdIssue = await prisma.issue.findFirst({
       where: { teamId, title: 'Add dark mode toggle in Slack settings' },
     });
     expect(createdIssue).toBeTruthy();
+    expect(createdIssue!.commitmentStatus).toBe('CANDIDATE');
     expect(createdIssue!.priority).toBe(3);
-    expect(slackApiCalls.some((c) => c.method === 'chat.update')).toBe(true);
+    expect(capturedCancelIssueId).toBe(createdIssue!.id);
+
+    // Second @Involute in the same thread does NOT create a duplicate issue.
+    const secondMentionRes = await handleSlackEventPayload(
+      prisma,
+      {
+        type: 'event_callback',
+        team_id: TEST_SLACK_TEAM,
+        event_id: `Ev_mention_dup_${Date.now()}`,
+        event: {
+          type: 'app_mention',
+          channel: 'C_GENERAL',
+          ts: '1700000200.000250',
+          thread_ts: '1700000200.000100',
+          user: TEST_SLACK_USER_EDITOR,
+          text: '<@U_BOT_P15> also check dark theme contrast',
+        },
+      },
+      slackConfig,
+      mockFetcher,
+    );
+    expect(secondMentionRes.body.alreadyLinked).toBe(true);
+    expect(await prisma.issue.count({ where: { teamId } })).toBe(issuesBefore + 1);
+
+    // Plain reply in the thread (no @Involute) with a screenshot syncs comment + file AND posts confirmation.
+    const replyRes = await handleSlackEventPayload(
+      prisma,
+      {
+        type: 'event_callback',
+        team_id: TEST_SLACK_TEAM,
+        event_id: `Ev_reply_file_${Date.now()}`,
+        event: {
+          type: 'message',
+          subtype: 'file_share',
+          channel: 'C_GENERAL',
+          ts: '1700000200.000300',
+          thread_ts: '1700000200.000100',
+          user: TEST_SLACK_USER_EDITOR,
+          text: 'Attach this screenshot please',
+          files: [
+            {
+              id: 'F1',
+              name: 'screenshot.png',
+              mimetype: 'image/png',
+              size: pngBytes.length,
+              url_private_download: 'https://files.slack.com/files-pri/T1-F1/screenshot.png',
+            },
+          ],
+        },
+      },
+      slackConfig,
+      mockFetcher,
+    );
+    expect(replyRes.body.synced).toBe(true);
+    const syncedAttachments = await prisma.attachment.findMany({ where: { issueId: createdIssue!.id } });
+    expect(syncedAttachments).toHaveLength(1);
+    expect(syncedAttachments[0]!.filename).toBe('screenshot.png');
+    expect(
+      slackApiCalls.some(
+        (c) => c.method === 'chat.postMessage' && String(c.body.text ?? '').includes('screenshot.png'),
+      ),
+    ).toBe(true);
 
     // Authorized editor changes priority in-card from 3 -> 1.
     await invokeSlackInteraction(
@@ -444,5 +497,39 @@ describe('Slack Phase 1.5 Postgres integration', () => {
     );
     const updatedAfterViewer = await prisma.issue.findUnique({ where: { id: createdIssue!.id } });
     expect(updatedAfterViewer!.priority).toBe(1);
+
+    // Viewer-only user cannot cancel via in-card Cancel button.
+    await invokeSlackInteraction(
+      {
+        type: 'block_actions',
+        team: { id: TEST_SLACK_TEAM },
+        user: { id: TEST_SLACK_USER_VIEWER },
+        channel: { id: 'C_GENERAL' },
+        message: { ts: '1700000200.000200' },
+        actions: [{ action_id: 'involute_cancel_linked_work', value: createdIssue!.id }],
+      },
+      mockFetcher,
+    );
+    const afterViewerCancel = await prisma.issue.findUnique({ where: { id: createdIssue!.id } });
+    expect(afterViewerCancel!.commitmentStatus).toBe('CANDIDATE');
+
+    // Authorized editor cancels via in-card Cancel button -> rejects candidate and unlinks thread.
+    await invokeSlackInteraction(
+      {
+        type: 'block_actions',
+        team: { id: TEST_SLACK_TEAM },
+        user: { id: TEST_SLACK_USER_EDITOR },
+        channel: { id: 'C_GENERAL' },
+        message: { ts: '1700000200.000200' },
+        actions: [{ action_id: 'involute_cancel_linked_work', value: createdIssue!.id }],
+      },
+      mockFetcher,
+    );
+    const afterEditorCancel = await prisma.issue.findUnique({ where: { id: createdIssue!.id } });
+    expect(afterEditorCancel!.commitmentStatus).toBe('REJECTED');
+    expect(await prisma.slackThreadLink.count({ where: { issueId: createdIssue!.id } })).toBe(0);
+    expect(
+      slackApiCalls.some((c) => c.method === 'chat.update' && String(c.body.text ?? '').includes('Cancelled')),
+    ).toBe(true);
   });
 });
