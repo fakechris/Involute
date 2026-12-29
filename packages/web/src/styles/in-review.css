@@ -19,7 +19,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 12px;
+  font-size: max(12px, var(--text-min));
   font-weight: 500;
   color: var(--fg-muted);
   white-space: nowrap;
@@ -29,7 +29,7 @@
   height: 28px;
   padding: 0 10px;
   background: var(--bg-raised);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-control);
   border-radius: var(--r-2);
   color: var(--fg);
   font-size: 13px;

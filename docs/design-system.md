@@ -45,7 +45,7 @@
 |---|---|---|
 | 字体 | IBM Plex Sans / Sans SC 正文，IBM Plex Mono 工单号与代码 | `--font-sans` `--font-mono` |
 | 背景 | 平面、暖色纸张；无渐变、无模糊、无 emoji | `--bg` `--bg-raised` `--bg-sunken` `--bg-hover` |
-| 结构 | 1px 发丝线承担全部结构；行内卡片无阴影；阴影只给外壳与浮层 | `--border` `--border-subtle` `--shadow-md/lg` |
+| 结构 | 1px 线承担全部结构：分隔用发丝线，卡片与浮层用较清楚的 `--border-strong`，能按能输入的控件用 `--border-control`（规则 13）；行内卡片无阴影；阴影只给外壳与浮层 | `--border` `--border-subtle` `--border-strong` `--border-control` `--shadow-md/lg` |
 | 圆角 | 控件 10 / 面板 12 / 卡片 16 / 外壳 20 / 胶囊 999；微元素 6–8 | `--r-1`…`--r-6` |
 | 颜色 | 一个强调色（陶土 / 深蓝），四个语义色；`--accent` 是文字色，承载 `--accent-fg` 的填充用 `--accent-solid`（暗色下更深，INV-1385）；浅底用 `--*-weak`，不在徽章上写 `color-mix` 底色 | `--accent` `--accent-solid` `--danger` `--success` `--warn` `--info` `--accent-weak` `--danger-weak` `--success-weak` `--warn-weak` |
 | 动效 | 120–180ms，只动颜色 / 透明度 / 宽度；hover 是着色不是位移 | `--dur-1..3` `--ease` |
@@ -194,6 +194,12 @@
     - `DialogShell` 的关闭按钮和遮罩名称默认取语言包（`common.close` / `common.closeNamed`），各页不必再传；只有在含义不同时才传自己的 `closeLabel`。`BulkActionBar` 的已选数量、「全选」「清除」和分组名同样默认取语言包（`common.selectedCount` / `common.selectAll` / `common.clear` / `common.bulkActions`）。
     - 界面发出的请求都带 `x-involute-locale`（`localeHeaders()`），服务端按它决定生成的文案用什么语言。Web 直接请求、自己应答预检的路由（`/auth/*` 这类）要放行这个头，否则浏览器在预检时就拒绝整个请求。
     - 人读的文字进语言包，开发者看的日志不进：`console.error` / `console.warn` 的诊断文字、类组件里的 `console.error`（组件读不到模块级 `t`）、前端按前缀匹配的服务端报错前缀（如 `Invalid IQL query:`）。它们不出现在界面上，保留英文。
+
+13. **控件看得见、按得到**（INV-1385，守卫：`styles/control-outline.test.ts`）：
+    - 能按、能输入的东西，外框一律 `--border-control`，在每种底色上对比度不低于 3 比 1；悬停加深到 `--fg-dim`，聚焦、选中用 `--accent`，不用更淡的 `--accent-border`。没有类名的输入框自动得到同样的外框。
+    - 手机尺寸只写在 `styles/phone.css`（宽度 ≤ 720 px，或横放的手机）：按钮和输入框至少高 44 px（`--tap`），输入文字 16 px（再小 iOS 聚焦时会放大页面）。卡片里的小标签不按 44 px，但字号仍不小于 13 px。平板和电脑不变。
+    - 小于 13 px 的字写成 `font-size: max(12px, var(--text-min))`，手机上自动不小于 13 px。
+    - 手指或触控笔滑动用来滚动，按住卡片约四分之一秒才拿起它；鼠标和只发鼠标事件的数位板笔照旧直接拖。可拖动的元素不写 `touch-action: none`。
 
 ---
 
