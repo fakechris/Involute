@@ -9,6 +9,7 @@ import {
 } from '../access-control.js';
 import { requireAuthentication, type GraphQLContext } from '../auth.js';
 import { reportBug } from '../bug-report.js';
+import { rejectWork } from '../claim-service.js';
 import { createNotFoundError, createValidationError, TEAM_MANAGE_FORBIDDEN_MESSAGE } from '../errors.js';
 import { createComment, createIssue, updateIssue } from '../issue-service.js';
 import { hasSecretKey, openSecret, sealSecret, SECRET_KEY_MISSING_MESSAGE } from '../secret-box.js';
@@ -933,6 +934,71 @@ export async function updateIssuePriorityFromSlack(
   };
 }
 
+export async function cancelWorkFromSlack(
+  prisma: PrismaClient,
+  input: {
+    slackTeamId: string;
+    slackUserId: string;
+    issueId: string;
+  },
+): Promise<{
+  issue: Issue;
+  installation: SlackInstallation;
+}> {
+  const principal = await resolveBoundSlackContext(prisma, input.slackTeamId, input.slackUserId);
+  if (!principal) {
+    throw createValidationError('Connect your Involute account before cancelling work from Slack.');
+  }
+  await assertCanWriteIssue(prisma, principal.context, input.issueId);
+  const existing = await prisma.issue.findUnique({ where: { id: input.issueId } });
+  if (!existing) {
+    throw createNotFoundError('Work item not found.');
+  }
+  const actor = writeActorFromViewer(principal.user, 'slack');
+  let updated: Issue = existing;
+  if (existing.commitmentStatus === 'CANDIDATE') {
+    updated = await rejectWork(
+      prisma,
+      existing.id,
+      {
+        expectedRevision: existing.revision,
+        resolution: 'WONT_DO',
+        reason: 'Cancelled from Slack',
+      },
+      actor,
+    );
+  } else {
+    const canceledState = await prisma.workflowState.findFirst({
+      where: { teamId: existing.teamId, type: 'CANCELED' },
+      orderBy: { position: 'asc' },
+    });
+    if (canceledState && existing.stateId !== canceledState.id) {
+      updated = await updateIssue(
+        prisma,
+        existing.id,
+        {
+          stateId: canceledState.id,
+          resolution: 'WONT_DO',
+          reason: 'Cancelled from Slack',
+        },
+        actor,
+      );
+    }
+  }
+
+  await prisma.slackThreadLink.deleteMany({
+    where: {
+      installationId: principal.installation.id,
+      issueId: existing.id,
+    },
+  });
+
+  return {
+    issue: updated,
+    installation: principal.installation,
+  };
+}
+
 export async function handleSlackSlashCommand(
   prisma: PrismaClient,
   input: {
@@ -971,6 +1037,20 @@ export async function handleSlackSlashCommand(
   }
 
   const rawText = input.text.trim();
+  if (/^(help|\?)$/i.test(rawText)) {
+    return {
+      response_type: 'ephemeral',
+      text: [
+        '*Involute Slack commands & usage*',
+        '• `@Involute <message>` — Describe a task or bug naturally in any channel or thread. AI creates it in Involute and automatically syncs all follow-up replies and files in the thread.',
+        '• `/involute [title]` — Open the dialog to create a work item manually.',
+        '• `/involute bug [title]` — Open the dialog to report a bug with priority and steps.',
+        '• *Message menu (`⋮`)* — Turn any Slack message and its thread/attachments into an Involute work item.',
+        '• `/involute help` — Show this help message.',
+      ].join('\n'),
+    };
+  }
+
   const isBug = /^bug\b/i.test(rawText);
   const initialTitle = isBug ? rawText.replace(/^bug\b/i, '').trim() : rawText;
 
@@ -1086,6 +1166,20 @@ export async function handleSlackEventPayload(
       return { status: 200, body: { ok: true, ignored: 'unbound' } };
     }
 
+    // Avoid creating duplicate work if this thread is already linked; the `message` event handler syncs replies.
+    const existingThreadLink = await prisma.slackThreadLink.findUnique({
+      where: {
+        installationId_channelId_threadTs: {
+          installationId: installation.id,
+          channelId,
+          threadTs,
+        },
+      },
+    });
+    if (existingThreadLink) {
+      return { status: 200, body: { ok: true, alreadyLinked: true, issueId: existingThreadLink.issueId } };
+    }
+
     const teams = await listWritableTeamsForUser(prisma, principal.user);
     if (teams.length === 0) {
       await postSlackMessage(
@@ -1179,46 +1273,65 @@ export async function handleSlackEventPayload(
       fetcher,
     );
 
-    const signingSecret = config.signingSecret || config.clientSecret || '';
-    if (!signingSecret) {
-      return { status: 200, body: { ok: true, ignored: 'no-signing-secret' } };
-    }
+    const created = await createWorkFromSlack(prisma, {
+      slackTeamId,
+      slackUserId,
+      teamId: draft.teamId,
+      title: draft.title,
+      description: draft.description,
+      isBug: draft.isBug,
+      priority: draft.priority ?? (draft.isBug ? 3 : 0),
+      stepsToReproduce: draft.isBug
+        ? draft.stepsToReproduce?.trim() || draft.description?.trim() || 'Reported via Slack thread.'
+        : null,
+      parentId: draft.parentId,
+      labelIds: draft.labelIds,
+      commitmentStatus: 'CANDIDATE',
+      channelId,
+      threadTs,
+      permalink: threadContext.permalink,
+      files: threadContext.files,
+      syncAttachments: true,
+      fetcher,
+    });
 
-    const draftToken = signSlackDraftToken(
-      {
-        slackTeamId,
-        slackUserId,
-        channelId,
-        threadTs,
-        messageTs,
-        isBug: draft.isBug,
-        teamId: draft.teamId,
-        parentId: draft.parentId,
-        priority: draft.priority,
-        labelIds: draft.labelIds,
-        title: draft.title,
-        description: draft.description,
-        stepsToReproduce: draft.stepsToReproduce,
-      },
-      signingSecret,
-    );
-
+    const issueUrl = `${config.appOrigin}/issues/${created.issue.identifier}`;
     await postSlackMessage(
       botToken,
       {
         channel: channelId,
         threadTs,
-        text: `Draft ${draft.isBug ? 'Bug' : 'Work Item'}: ${draft.title}`,
-        blocks: buildMentionDraftBlocks({
-          draft,
-          draftToken,
-          attachmentsCount: threadContext.files.length,
+        text: `Created ${created.issue.identifier}: ${created.issue.title}`,
+        blocks: buildWorkCreatedBlocks({
+          issueId: created.issue.id,
+          identifier: created.issue.identifier,
+          title: created.issue.title,
+          issueUrl,
+          isBug: draft.isBug,
+          statusName: created.issue.commitmentStatus === 'CANDIDATE' ? 'Candidate' : created.statusName,
+          priority: created.issue.priority,
+          parentIdentifier: created.parentIdentifier,
+          assigneeName: created.assigneeName,
+          attachmentsCount: created.uploadedAttachments.length,
+          skippedAttachmentsCount: created.skippedAttachments.length,
+          extractionSource: draft.source,
+          threadSyncEnabled: true,
+          allowCancel: true,
         }),
       },
       fetcher,
     );
 
-    return { status: 200, body: { ok: true, drafted: true, source: draft.source } };
+    return {
+      status: 200,
+      body: {
+        ok: true,
+        created: true,
+        issueId: created.issue.id,
+        identifier: created.issue.identifier,
+        source: draft.source,
+      },
+    };
   }
 
   if (eventType === 'message') {
@@ -1274,7 +1387,7 @@ export async function handleSlackEventPayload(
       if (messageFiles.length > 0 && installation.botTokenEncrypted) {
         const issue = await prisma.issue.findUnique({
           where: { id: threadLink.issueId },
-          select: { teamId: true },
+          select: { teamId: true, identifier: true },
         });
         if (issue) {
           const botToken = openSecret(installation.botTokenEncrypted);
@@ -1296,6 +1409,28 @@ export async function handleSlackEventPayload(
               where: { id: comment.id },
               data: { body: `${comment.body}\n\n${md}` },
             });
+            const issueUrl = `${config.appOrigin}/issues/${issue.identifier}`;
+            const names = syncResult.uploaded.map((a) => a.filename).join(', ');
+            await postSlackMessage(
+              botToken,
+              {
+                channel: channelId,
+                threadTs,
+                text: `Synced ${names} to ${issue.identifier}`,
+                blocks: [
+                  {
+                    type: 'context',
+                    elements: [
+                      {
+                        type: 'mrkdwn',
+                        text: `📎 Synced *${names}* to <${issueUrl}|${issue.identifier}>.`,
+                      },
+                    ],
+                  },
+                ],
+              },
+              fetcher,
+            ).catch(() => undefined);
           }
         }
       }

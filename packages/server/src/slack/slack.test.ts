@@ -250,6 +250,22 @@ describe('Multi-workspace Slack integration (INV-3838)', () => {
     expect(principal!.context.authMode).toBe('slack-delegated');
     expect(principal!.user.id).toBe(member.id);
 
+    // `/involute help` returns ephemeral usage instructions without opening a modal.
+    let modalOpened = false;
+    const helpRes = await handleSlackSlashCommand(
+      prisma,
+      { teamId: 'T_ALPHA', userId: 'U_MEMBER', channelId: 'C1', text: 'help', triggerId: 'trig_help' },
+      TEST_CONFIG,
+      async () => {
+        modalOpened = true;
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      },
+    );
+    expect(helpRes.response_type).toBe('ephemeral');
+    expect(helpRes.text).toContain('@Involute');
+    expect(helpRes.text).toContain('/involute help');
+    expect(modalOpened).toBe(false);
+
     await removeSlackUserLink(prisma, makeContext(member), link.id);
     expect(await resolveBoundSlackContext(prisma, 'T_ALPHA', 'U_MEMBER')).toBeNull();
   });
