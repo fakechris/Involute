@@ -15,6 +15,7 @@ export async function declareImIncident(
   channel: ImAgentChannel,
   message: readonly string[] | null,
   input: {
+    sourceMessageId?: string | undefined;
     teamId: string;
     title: string;
     parentId?: string | null | undefined;
@@ -34,10 +35,12 @@ export async function declareImIncident(
   const labels = input.labelIds?.length
     ? await prisma.issueLabel.findMany({ where: { id: { in: input.labelIds } }, select: { name: true } })
     : [];
+  const actor = writeActorFromViewer(principal.user, channel);
+  if (input.sourceMessageId) actor.sourceMessageId = input.sourceMessageId;
   return proposeWorkWithReceipt(prisma, {
     idempotencyKey: message ? hashIdempotencyRequest(['incident', channel, ...message, input.parentId, input.title]) : null,
     title: input.title, teamId: input.teamId, parentId: input.parentId, source: channel,
     description: input.description, severity: input.severity, priority: input.priority ?? null,
     acceptance: input.acceptance ?? null, labels: [INCIDENT_LABEL_NAME, ...labels.map(({ name }) => name).sort()],
-  }, writeActorFromViewer(principal.user, channel));
+  }, actor);
 }

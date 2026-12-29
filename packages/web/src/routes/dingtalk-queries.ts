@@ -42,6 +42,7 @@ export interface DingTalkUserLinkInfo {
 }
 
 export interface DingTalkSetup {
+  receipts: Array<{ id: string; installationId: string; eventId: string; receivedAt: string; phase: string; identifiers: string[] }>;
   secretKeyConfigured: boolean;
   canManageApps: boolean;
   bridgeEventsUrl: string;
@@ -52,8 +53,9 @@ export interface DingTalkSetup {
 }
 
 export const DINGTALK_SETUP_QUERY = gql`
-  query DingTalkSetup {
-    dingTalkSetup {
+  query DingTalkSetup($receiptAfter: String) {
+    dingTalkSetup(receiptAfter: $receiptAfter) {
+      receipts { id installationId eventId receivedAt phase identifiers }
       secretKeyConfigured
       canManageApps
       bridgeEventsUrl

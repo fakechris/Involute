@@ -18,6 +18,7 @@ afterEach(cleanup);
 const baseSetup = {
   secretKeyConfigured: true,
   canManageApps: true,
+  receipts: [{ id: 'receipt', installationId: 'inst-1', phase: 'uncertain', eventId: 'event-123', receivedAt: '2026-12-28T00:00:00.000Z', identifiers: [] }],
   bridgeEventsUrl: 'https://involute.test/api/integrations/dingtalk/bridge/events',
   installations: [
     {
@@ -176,6 +177,8 @@ describe('DingTalkSettingsTab', () => {
 
     await screen.findByDisplayValue('https://involute.test/api/integrations/dingtalk/bridge/events');
 
+    expect(screen.getByText('Check outcome')).toBeTruthy();
+    expect(screen.getByText('event-123')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Organization ID'), { target: { value: 'ding-corp-2' } });
     fireEvent.change(screen.getByLabelText('Organization name'), { target: { value: 'Second Org' } });
     fireEvent.change(screen.getByLabelText('Bridge profile'), { target: { value: 'ding-corp-2:2002' } });

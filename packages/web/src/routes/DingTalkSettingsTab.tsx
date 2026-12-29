@@ -1,6 +1,7 @@
 import { useMutation, useQuery } from '@apollo/client/react';
 import { useEffect, useRef, useState } from 'react';
 
+import { WorkReference } from '../components/WorkReference';
 import { Btn } from '../components/Primitives';
 import { Checkbox, Field, Select, TextInput } from '../components/controls';
 import { SettingsSectionHeader } from '../components/SettingsShell';
@@ -22,8 +23,9 @@ const DEFAULT_EVENTS = 'bug.reported,incident.declared,work.review_submitted,wor
 
 export function DingTalkSettingsTab() {
   const t = useT();
-  const { data, loading, error, refetch } = useQuery<{ dingTalkSetup: DingTalkSetup }>(
-    DINGTALK_SETUP_QUERY,
+  const [receiptAfter, setReceiptAfter] = useState<string>();
+  const { data, loading, error, refetch } = useQuery<{ dingTalkSetup: DingTalkSetup }, { receiptAfter?: string }>(
+    DINGTALK_SETUP_QUERY, receiptAfter ? { variables: { receiptAfter } } : {},
   );
   const [notice, setNotice] = useState<Notice>(null);
   const [routeError, setRouteError] = useState<string | null>(null);
@@ -236,6 +238,34 @@ export function DingTalkSettingsTab() {
           </Field>
         )}
       </div>
+
+      {setup.canManageApps && (
+        <div className="github-setup__step" role="group" aria-label={t('admin.dingtalk.receipts')}>
+          <h3>{t('admin.dingtalk.receipts')}</h3>
+          <p className="settings-section__sub">{t('admin.dingtalk.receiptHint')}</p>
+          {!setup.receipts.length && <p>{t('admin.dingtalk.noReceipts')}</p>}
+          {setup.receipts.map(row => (
+            <p key={row.id}>
+              <strong>{row.phase === 'queued' ? t('admin.dingtalk.queued')
+                : row.phase === 'reading' ? t('admin.dingtalk.reading')
+                : row.phase === 'applying' ? t('admin.dingtalk.applying')
+                : row.phase === 'awaiting' ? t('admin.dingtalk.awaiting')
+                : row.phase === 'unconfirmed-delivery' ? t('admin.dingtalk.deliveryUnknown')
+                : row.phase === 'failed' ? t('admin.dingtalk.failed')
+                : t('admin.dingtalk.uncertain')}</strong>
+              {' · '}{setup.installations.find(inst => inst.id === row.installationId)?.corpName}
+              {' · '}{new Date(row.receivedAt).toLocaleString()}{' · '}<code>{row.eventId}</code>
+              {row.identifiers.map(id => <WorkReference key={id} reference={id} />)}
+            </p>
+          ))}
+          <Btn type="button" onClick={() => receiptAfter ? setReceiptAfter(undefined) : void refetch().catch(() => undefined)}>
+            {t('admin.dingtalk.latest')}
+          </Btn>
+          {setup.receipts.length === 25 && (
+            <Btn type="button" onClick={() => setReceiptAfter(setup.receipts.at(-1)?.id)}>{t('admin.dingtalk.older')}</Btn>
+          )}
+        </div>
+      )}
 
       {setup.canManageApps && (
         <div className="github-setup__step" role="group" aria-label={t('admin.dingtalk.connectTitle')}>
