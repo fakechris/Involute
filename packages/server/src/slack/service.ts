@@ -1013,15 +1013,14 @@ export async function cancelWorkFromSlack(
     const existing = await tx.issue.findUnique({ where: { id: input.issueId }, include: { state: true } });
     if (!existing) throw createNotFoundError('Work item not found.');
     const expectedStatus = input.action === 'decline' ? 'CANDIDATE' : 'COMMITTED';
-    const link = await tx.slackThreadLink.findFirst({
+    const link = await tx.slackThreadLink.deleteMany({
       where: { installationId: principal.installation.id, issueId: existing.id, channelId: input.channelId, threadTs: input.threadTs },
-      select: { id: true },
     });
-    if (!link || existing.commitmentStatus !== expectedStatus || existing.revision !== input.expectedRevision) {
+    if (link.count !== 1 || existing.commitmentStatus !== expectedStatus || existing.revision !== input.expectedRevision) {
       throw createValidationError('This card is out of date. Open the current work in Involute.');
     }
     let issue: Issue = existing;
-    const decision = { expectedRevision: input.expectedRevision, resolution: 'WONT_DO', reason: 'Cancelled from Slack' } as const;
+    const decision = { expectedRevision: input.expectedRevision, resolution: 'WONT_DO', reason: input.action === 'decline' ? 'Declined from Slack' : 'Canceled from Slack' } as const;
     if (existing.commitmentStatus === 'CANDIDATE') {
       issue = await rejectWork(tx, existing.id, decision, actor);
     } else if (existing.state.type !== 'CANCELED') {
@@ -1370,8 +1369,13 @@ export async function processReceivedSlackEvent(
         return { status: 200, body: { ok: true, replied: true, outcome: agentRes.error, createdIdentifiers: agentRes.createdIdentifiers } };
       }
       if (agentRes.createdItems.length > 0) {
+        const binding = await prisma.slackThreadLink.findUnique({
+          where: { installationId_channelId_threadTs: { installationId: installation.id, channelId, threadTs } },
+          select: { issueId: true, syncComments: true },
+        });
         for (let i = 0; i < agentRes.createdItems.length; i += 1) {
           const item = agentRes.createdItems[i]!;
+          const linked = binding?.issueId === item.issue.id;
           const issueUrl = `${config.appOrigin}/issues/${item.issue.identifier}`;
           const cardBlocks = buildWorkCreatedBlocks({
             issueId: item.issue.id,
@@ -1387,8 +1391,8 @@ export async function processReceivedSlackEvent(
             attachmentsCount: item.uploadedAttachments.length,
             skippedAttachmentsCount: item.skippedAttachments.length,
             extractionSource: 'llm',
-            threadSyncEnabled: true,
-            cancellation: { revision: item.issue.revision, candidate: item.issue.commitmentStatus === 'CANDIDATE' },
+            threadSyncEnabled: linked && binding.syncComments,
+            cancellation: linked ? { revision: item.issue.revision, candidate: item.issue.commitmentStatus === 'CANDIDATE' } : undefined,
           });
           const blocks =
             i === 0 && agentRes.replyText.trim()

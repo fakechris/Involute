@@ -388,6 +388,14 @@ describe('Slack Phase 1.5 Postgres integration', () => {
                     content: null,
                     tool_calls: [
                       {
+                        id: 'additional',
+                        type: 'function',
+                        function: {
+                          name: 'create_work',
+                          arguments: JSON.stringify({ title: 'Additional work', parentIdentifier: repoMilestone.identifier }),
+                        },
+                      },
+                      {
                         id: 'call_good_parent',
                         type: 'function',
                         function: {
@@ -475,7 +483,7 @@ describe('Slack Phase 1.5 Postgres integration', () => {
     expect(mentionRes.body.source).toBe('llm');
     expect(llmCallCount).toBe(3);
     expect(seenToolErrorMessages.some((m) => m.includes('INV-NONEXISTENT'))).toBe(true);
-    expect(await prisma.issue.count({ where: { teamId } })).toBe(issuesBefore + 1);
+    expect(await prisma.issue.count({ where: { teamId } })).toBe(issuesBefore + 2);
 
     const createdIssue = await prisma.issue.findFirst({
       where: { teamId, title: 'Add dark mode toggle in Slack settings' },
@@ -485,6 +493,11 @@ describe('Slack Phase 1.5 Postgres integration', () => {
     expect(createdIssue!.priority).toBe(3);
     expect(createdIssue!.parentId).toBe(repoMilestone.id);
     expect(createdIssue!.repository).toBe('fakechris/Involute');
+    const cards = slackApiCalls.filter((call) => call.method === 'chat.postMessage').map((call) => JSON.stringify(call.body.blocks));
+    expect(cards).toHaveLength(2);
+    expect(cards[0]).not.toContain('involute_cancel_linked_work');
+    expect(cards[0]).not.toContain('automatically sync');
+    expect(cards[1]).toContain('automatically sync');
     expect(cancelValue).toBe(`${createdIssue!.id}:${createdIssue!.revision}:decline`);
 
     // Second @Involute in the same thread does NOT create a duplicate issue.
@@ -507,7 +520,7 @@ describe('Slack Phase 1.5 Postgres integration', () => {
       mockFetcher,
     );
     expect(secondMentionRes.body.alreadyLinked).toBe(true);
-    expect(await prisma.issue.count({ where: { teamId } })).toBe(issuesBefore + 1);
+    expect(await prisma.issue.count({ where: { teamId } })).toBe(issuesBefore + 2);
 
     // Plain reply in the thread (no @Involute) with a screenshot syncs comment + file AND posts confirmation.
     const replyRes = await handleSlackEventPayload(
