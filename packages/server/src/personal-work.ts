@@ -93,7 +93,7 @@ export async function personalWork(ctx: GraphQLContext, args: PersonalFilter) {
   });
   const names = new Map(users.map(user => [user.id, user.name]));
   const replies = requests ? await ctx.prisma.comment.findMany({
-    where: { OR: rows.flatMap(row => row.targetActorId ? [{
+    where: { answeredAgentRequests: { none: {} }, OR: rows.flatMap(row => row.targetActorId ? [{
       issueId: row.work.id, parentCommentId: row.rootCommentId, userId: row.targetActorId, createdAt: { gte: row.createdAt },
     }] : []) },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], distinct: ['parentCommentId', 'userId'],

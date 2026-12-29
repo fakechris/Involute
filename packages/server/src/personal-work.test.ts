@@ -35,7 +35,7 @@ it('isolates both directions of requests and private reminders without changing 
   const snapshot = await prisma.issue.findUniqueOrThrow({ where: { id: issueId } });
   expect((await personalWork(a, { view: 'waiting' })).nodes.map(row => row.id)).toEqual([issueId]);
   expect((await personalWork(b, { view: 'delegated' })).nodes.map(row => row.id)).toEqual([ids[1]]);
-  const other = await prisma.user.create({ data: { name: 'Another', email: 'another@example.test' } });
+  const other = await prisma.user.create({ data: { name: 'Another', globalRole: 'ADMIN', email: 'another@example.test' } });
   await prisma.agentRequest.create({ data: {
     workId: issueId, requestedByActorId: admin.id, targetActorId: other.id,
     rootCommentId: pending.rootCommentId, body: 'Please also check', deadlineAt: new Date(Date.now() + 60000),
@@ -47,7 +47,7 @@ it('isolates both directions of requests and private reminders without changing 
   await prisma.agentRequest.updateMany({ where: { workId: issueId }, data: { state: 'INPUT_REQUIRED' } });
   expect((await personalWork(a, { view: 'waiting' })).nodes).toHaveLength(0);
   const answer = await prisma.comment.create({ data: {
-    issueId, userId: admin.id, parentCommentId: pending.rootCommentId, body: 'Admin answer',
+    issueId, userId: other.id, parentCommentId: pending.rootCommentId, body: 'Admin answer',
   } });
   await prisma.agentRequest.update({ where: { id: pending.id }, data: { answeredCommentId: answer.id } });
   const responses = async () => (await personalWork(a, { view: 'delegated' })).nodes;
