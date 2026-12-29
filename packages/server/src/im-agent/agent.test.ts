@@ -273,7 +273,7 @@ const llmConfig = {
 };
 
 function makeSequencedFetcher(
-  turns: Array<{ text?: string; toolCalls?: Array<{ id: string; name: string; args: Record<string, unknown> }> }>,
+  turns: Array<{ status?: number; text?: string; toolCalls?: Array<{ id: string; name: string; args: Record<string, unknown> }> }>,
   onRequest?: (step: number, body: Record<string, unknown>) => void,
 ): typeof fetch {
   let idx = 0;
@@ -282,6 +282,7 @@ function makeSequencedFetcher(
     onRequest?.(idx, body);
     const current = turns[idx] ?? { text: '完成。' };
     idx += 1;
+    if (current.status) return new Response('unavailable', { status: current.status });
     return new Response(
       JSON.stringify({
         choices: [
@@ -310,6 +311,87 @@ function makeSequencedFetcher(
 describe('shared 13-tool IM Agent (INV-3893)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  const request = {
+    channel: 'feishu' as const, prisma: mockPrisma, principal, appOrigin: 'https://involute.test',
+    messageText: '处理工作', teams: [{ id: 'team-1', key: 'INV', name: 'Involute' }],
+    parents: [], labels: [], llmConfig,
+  };
+
+  it.each([{ status: 503 }, { text: 'Done.' }])('never reports a rejected write as complete after %j', async (last) => {
+    const createWork = vi.fn();
+    const fetcher = makeSequencedFetcher([
+      { text: 'Done.', toolCalls: [{ id: 'invalid', name: 'create_work', args: {} }] }, last,
+    ]);
+    const result = await runImAgent({ ...request, fetcher, createWork });
+    expect(result).toMatchObject({ ok: false, replyText: expect.stringContaining('未执行') });
+    expect(createWork).not.toHaveBeenCalled();
+  });
+
+  it('preserves a created identifier when supplemental fields fail and stops before another create', async () => {
+    const createWork = vi.fn().mockResolvedValue({ issue: { ...mockIssue, outcome: null }, uploadedAttachments: [] });
+    vi.mocked(updateIssue).mockRejectedValueOnce(new Error('private database error'));
+    const call = { name: 'create_work', args: { title: 'One', outcome: 'Expected' } };
+    const fetcher = makeSequencedFetcher([{ toolCalls: [{ ...call, id: 'first' }, { ...call, id: 'repeat' }] }]);
+    const result = await runImAgent({ ...request, fetcher, createWork });
+    expect(result).toMatchObject({ ok: false, replyText: expect.stringContaining('INV-3890') });
+    expect(result.replyText).toContain('补充字段');
+    expect(result.replyText).not.toContain('private database error');
+    expect(createWork).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops on an unknown create outcome instead of retrying it', async () => {
+    const createWork = vi.fn().mockRejectedValue(new Error('connection reset'));
+    const call = { name: 'create_work', args: { title: 'One' } };
+    const fetcher = makeSequencedFetcher([{ toolCalls: [{ ...call, id: 'first' }, { ...call, id: 'repeat' }] }]);
+    const result = await runImAgent({ ...request, fetcher, createWork });
+    expect(result).toMatchObject({ ok: false, replyText: expect.stringContaining('结果未确认') });
+    expect(createWork).toHaveBeenCalledTimes(1);
+  });
+
+  it('retains the confirmed identifier if the channel cannot link the thread', async () => {
+    const createWork = vi.fn(async ({ onCreated }) => {
+      onCreated('INV-3890');
+      throw new Error('thread error');
+    });
+    const fetcher = makeSequencedFetcher([{ toolCalls: [{ id: 'new', name: 'create_work', args: { title: 'One' } }] }]);
+    const result = await runImAgent({ ...request, fetcher, createWork });
+    expect(result).toMatchObject({ ok: false, createdIdentifiers: ['INV-3890'], replyText: expect.stringContaining('INV-3890 建单后的同步') });
+  });
+
+  it.each([
+    [{ assignee: 'Alice', identifier: 'INV-3890' }, true],
+    [{ assignee: 'Alice', identifier: 'INV-3891' }, false],
+    [{ title: 'Changed', identifier: 'INV-3890' }, false],
+  ])('distinguishes a corrected assignment from an unrelated success %j', async (args, expected) => {
+    mockPrisma.user.findMany.mockResolvedValueOnce([]);
+    const fetcher = makeSequencedFetcher([
+      { toolCalls: [{ id: 'bad', name: 'update_work', args: { identifier: 'INV-3890', assignee: 'missing' } }] },
+      { toolCalls: [{ id: 'fix', name: 'update_work', args }] },
+      { text: 'Saved' },
+    ]);
+    const result = await runImAgent({ ...request, fetcher, createWork: vi.fn() });
+    expect(updateIssue).toHaveBeenCalledOnce();
+    expect(result.ok).toBe(expected);
+  });
+
+  it.each([
+    [{ assignee: 'Alice', title: 'One', parentIdentifier: 'INV-3890' }, true],
+    [{ title: 'One', parentIdentifier: 'INV-3890' }, false],
+    [{ title: 'One', parentIdentifier: 'INV-3891', assignee: 'Alice' }, false],
+  ])('only a matching create with the rejected field supplied resolves an assignment failure %j', async (args, expected) => {
+    mockPrisma.user.findMany.mockResolvedValueOnce([]);
+    const createWork = vi.fn().mockResolvedValue({ issue: { ...mockIssue, assigneeId: 'u-2' }, uploadedAttachments: [] });
+    const fetcher = makeSequencedFetcher([
+      { toolCalls: [{ id: 'bad', name: 'create_work', args: { title: 'One', assignee: 'missing', parentIdentifier: 'INV-3890' } }] },
+      { toolCalls: [{ id: 'fix', name: 'create_work', args }] },
+      { text: 'Saved' },
+    ]);
+    const result = await runImAgent({ ...request, fetcher, createWork });
+    expect(createWork).toHaveBeenCalledOnce();
+    expect(result.ok).toBe(expected);
+    if (!expected) expect(result.replyText).toContain('指派未执行');
   });
 
   it('scopes both assignee matches and the agent catalog to people visible to the sender', async () => {

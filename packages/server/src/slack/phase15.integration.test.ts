@@ -813,4 +813,20 @@ describe('Slack Phase 1.5 Postgres integration', () => {
     expect(await prisma.slackInboundEvent.findUnique({ where: { eventId: 'Ev_next' } })).toMatchObject({ phase: 'completed' });
   });
 
+  it('reports a model outage without turning a question into a new candidate', async () => {
+    const before = await prisma.issue.count({ where: { teamId } });
+    const replies: string[] = [];
+    const result = await handleSlackEventPayload(prisma, {
+      type: 'event_callback', team_id: TEST_SLACK_TEAM, event_id: 'Ev_model_outage',
+      event: { type: 'app_mention', channel: 'C_GENERAL', ts: '1700000990.000100', user: TEST_SLACK_USER_EDITOR, text: 'What changed?' },
+    }, slackConfig, async (url, init) => {
+      if (String(url).includes('llm.example')) return new Response('unavailable', { status: 503 });
+      if (String(url).includes('chat.postMessage')) replies.push(String(init?.body));
+      return new Response(JSON.stringify({ ok: true, messages: [], ts: '123' }));
+    }, { provider: 'custom', baseUrl: 'https://llm.example/v1', apiKey: 'test', model: 'test', wire: 'openai', auth: 'bearer' });
+    expect(result.body.outcome).toBe('interrupted');
+    expect(replies).toHaveLength(1);
+    expect(await prisma.issue.count({ where: { teamId } })).toBe(before);
+  });
+
 });

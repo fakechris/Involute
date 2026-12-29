@@ -618,6 +618,7 @@ export async function createWorkFromFeishu(
   principal: FeishuPrincipal,
   client: FeishuBotClient,
   input: {
+    onCreated?: (identifier: string) => void;
     teamId: string;
     title: string;
     description?: string | null;
@@ -681,6 +682,7 @@ export async function createWorkFromFeishu(
       },
       actor,
     );
+    input.onCreated?.(issue.identifier);
     if (input.acceptance?.trim()) {
       issue = await updateIssue(prisma, issue.id, { acceptance: input.acceptance.trim() }, actor);
     }
@@ -703,6 +705,7 @@ export async function createWorkFromFeishu(
       },
       actor,
     );
+    input.onCreated?.(issue.identifier);
   }
 
   let uploadedAttachments: Attachment[] = [];
@@ -827,7 +830,7 @@ export async function consumeFeishuMessage(prisma: PrismaClient, options: Feishu
     const stored = JSON.parse(openSecret(row.payloadEncrypted ?? '', options.env));
     if (stored.eventId !== row.eventId || stored.appId !== row.feishuAppId) throw new Error('Receipt mismatch');
     const result = await processFeishuMessage(row.feishuAppId, stored.installationId, prisma, { event: stored.event }, options, beforeEffects);
-    if (result.status === 'thread-sync-error') throw new Error('Thread sync interrupted');
+    if (result.status === 'thread-sync-error' || result.status === 'unconfirmed') throw new Error('Message outcome unconfirmed');
   });
 }
 
@@ -1068,6 +1071,7 @@ async function processFeishuMessage(
       fetcher,
       createWork: async (args) =>
         createWorkFromFeishu(prisma, principal, client, {
+          onCreated: args.onCreated,
           teamId: args.teamId,
           title: args.title,
           description: args.description,
@@ -1084,46 +1088,48 @@ async function processFeishuMessage(
         }),
     });
 
-    if (agentResult.ok) {
-      if (agentResult.createdItems.length > 0) {
-        for (const created of agentResult.createdItems) {
-          await client.replyMessage({
-            messageId,
-            msgType: 'interactive',
-            content: buildFeishuWorkCard({
-              issue: created.issue,
-              statusName: created.statusName,
-              isBug: created.isBug,
-              parentIdentifier: created.parentIdentifier,
-              assigneeName: created.assigneeName,
-              appOrigin,
-              installationId: installation.id,
-              uploadedAttachments: created.uploadedAttachments,
-              skippedAttachments: created.skippedAttachments,
-            }),
-            replyInThread: !isP2p,
-          });
-        }
-        if (agentResult.requiresDecision) {
-          await client.replyMessage({
-            messageId, msgType: 'text', content: { text: agentResult.replyText }, replyInThread: !isP2p,
-          });
-        }
-        return {
-          status: 'agent-created',
-          createdIdentifiers: agentResult.createdItems.map((c) => c.issue.identifier),
-        };
-      }
-
-      if (agentResult.replyText) {
+    if (!agentResult.ok) {
+      await client.replyMessage({ messageId, msgType: 'text', content: { text: agentResult.replyText }, replyInThread: !isP2p });
+      return { status: agentResult.error, createdIdentifiers: agentResult.createdIdentifiers };
+    }
+    if (agentResult.createdItems.length > 0) {
+      for (const created of agentResult.createdItems) {
         await client.replyMessage({
           messageId,
-          msgType: 'text',
-          content: { text: agentResult.replyText },
+          msgType: 'interactive',
+          content: buildFeishuWorkCard({
+            issue: created.issue,
+            statusName: created.statusName,
+            isBug: created.isBug,
+            parentIdentifier: created.parentIdentifier,
+            assigneeName: created.assigneeName,
+            appOrigin,
+            installationId: installation.id,
+            uploadedAttachments: created.uploadedAttachments,
+            skippedAttachments: created.skippedAttachments,
+          }),
           replyInThread: !isP2p,
         });
-        return { status: 'agent-replied' };
       }
+      if (agentResult.requiresDecision) {
+        await client.replyMessage({
+          messageId, msgType: 'text', content: { text: agentResult.replyText }, replyInThread: !isP2p,
+        });
+      }
+      return {
+        status: 'agent-created',
+        createdIdentifiers: agentResult.createdItems.map((c) => c.issue.identifier),
+      };
+    }
+
+    if (agentResult.replyText) {
+      await client.replyMessage({
+        messageId,
+        msgType: 'text',
+        content: { text: agentResult.replyText },
+        replyInThread: !isP2p,
+      });
+      return { status: 'agent-replied' };
     }
   }
 

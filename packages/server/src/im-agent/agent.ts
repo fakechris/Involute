@@ -56,6 +56,8 @@ export interface ImAgentCreatedWork {
 }
 
 export interface ImAgentCreateWorkArgs {
+  /** Called as soon as the issue exists, before attachment or thread synchronization. */
+  onCreated: (identifier: string) => void;
   teamId: string;
   title: string;
   description: string | null;
@@ -110,8 +112,18 @@ export type RunImAgentResult =
     }
   | {
       ok: false;
-      error: string;
+      error: 'interrupted' | 'rejected' | 'unconfirmed';
+      replyText: string;
+      createdIdentifiers: string[];
     };
+
+// A correction must still supply the rejected field and preserve the rest of the request.
+const correctable = ['parentIdentifier', 'assignee', 'cycle', 'state'] as const;
+type CorrectionField = typeof correctable[number];
+function correctionKey(name: string, args: Record<string, unknown>, field: CorrectionField): string {
+  const rest = Object.keys(args).filter((key) => key !== field).sort().map((key) => [key, args[key]]);
+  return JSON.stringify([name, field, rest]);
+}
 
 function clampPriority(value: unknown): number | null {
   const n = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : NaN;
@@ -282,7 +294,7 @@ async function resolveCycle(
  */
 export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResult> {
   if (!input.llmConfig.baseUrl || !input.llmConfig.apiKey) {
-    return { ok: false, error: 'LLM is not configured.' };
+    return { ok: false, error: 'interrupted', replyText: input.principal.context.locale === 'zh-CN' ? '模型尚未配置，未执行操作。' : 'No model configured. No action taken.', createdIdentifiers: [] };
   }
 
   const channel: ImAgentChannel = input.channel ?? 'slack';
@@ -315,7 +327,29 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
 
   const createdItems: ImAgentCreatedWork[] = [];
   let toolCallsExecuted = 0;
-  let lastText = '';
+  const zh = input.principal.context.locale === 'zh-CN';
+  const confirmations: string[] = [];
+  const createdIdentifiers = new Set<string>();
+  function recordCreation(identifier: string) {
+    if (createdIdentifiers.has(identifier)) return;
+    createdIdentifiers.add(identifier);
+    confirmations.push((zh ? '已创建 ' : 'Created ') + identifier + ' ' + input.appOrigin.replace(/\/$/, '') + '/issues/' + identifier);
+    pendingWrite = identifier + (zh ? ' 建单后的同步' : ' post-creation sync');
+  }
+  const failures = new Map<string, string>();
+  let pendingWrite = '';
+
+  function interrupted(error: 'interrupted' | 'rejected' | 'unconfirmed'): RunImAgentResult {
+    const summary = error === 'unconfirmed'
+      ? (zh ? pendingWrite + '的结果未确认。请先核对记录，避免重复操作。' : pendingWrite + ' could not be confirmed. Check the record before retrying.')
+      : error === 'rejected'
+        ? (zh ? '部分操作未执行。请核对请求内容。' : 'Some requests were not applied. Check the details.')
+        : confirmations.length
+          ? (zh ? '处理已中断。请先核对已保存的操作。' : 'Processing stopped. Check the saved changes first.')
+          : (zh ? '处理已中断，未执行写入。请稍后重试。' : 'Processing stopped before any changes. Try again later.');
+    const replyText = [summary, ...confirmations, ...failures.values()].join('\n');
+    return { ok: false, error, replyText, createdIdentifiers: [...createdIdentifiers] };
+  }
 
   const actor = writeActorFromViewer(input.principal.user, channel);
 
@@ -335,7 +369,7 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
   const executeTool = async (
     name: string,
     args: Record<string, unknown>,
-  ): Promise<{ content: string; isError: boolean; handoffText?: string }> => {
+  ): Promise<{ content: string; isError: boolean; handoffText?: string; rejectedField?: CorrectionField }> => {
     try {
       // 1. search_work
       if (name === 'search_work') {
@@ -909,6 +943,7 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
           const parentIssue = await resolveWorkByIdOrIdentifier(input.prisma, args.parentIdentifier);
           if (!parentIssue) {
             return {
+              rejectedField: 'parentIdentifier',
               content: JSON.stringify({
                 ok: false,
                 error: `Parent "${args.parentIdentifier}" was not found. Use search_work to find a valid parent identifier or omit parentIdentifier.`,
@@ -924,7 +959,7 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
         if (typeof args.assignee === 'string' && args.assignee.trim()) {
           const resolved = await resolveAssignee(input.prisma, input.principal, args.assignee);
           if (!resolved.ok) {
-            return { content: JSON.stringify(resolved), isError: true };
+            return { content: JSON.stringify(resolved), isError: true, rejectedField: 'assignee' };
           }
           assigneeId = resolved.userId;
         }
@@ -940,7 +975,9 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
 
         const labelIds = normalizeLabelIds(args.labelNames, input.labels, isBug || isIncident);
 
+        pendingWrite = zh ? '建单' : 'Work creation';
         const created = await input.createWork({
+          onCreated: recordCreation,
           teamId: team.id,
           title,
           description: description || null,
@@ -961,6 +998,10 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
           labelIds,
         });
 
+        createdItems.push(created);
+        recordCreation(created.issue.identifier);
+        pendingWrite = '';
+
         // Apply optional contract/kind/severity/assignee fields if channel createWork didn't set them.
         const extraPatch: UpdateIssueInput = {};
         if (outcome && !created.issue.outcome) extraPatch.outcome = outcome;
@@ -973,17 +1014,21 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
           extraPatch.assigneeId = assigneeId;
         }
         if (Object.keys(extraPatch).length > 0) {
-          await updateIssue(input.prisma, created.issue.id, extraPatch, actor).catch(() => undefined);
+          pendingWrite = created.issue.identifier + (zh ? ' 补充字段' : ' additional fields');
+          created.issue = await updateIssue(input.prisma, created.issue.id, extraPatch, actor);
+          confirmations.push(created.issue.identifier + (zh ? ' 已补充字段' : ' additional fields saved'));
+          pendingWrite = '';
         }
 
         // Create optional BLOCKS relations requested on create_work.
-        const linkErrors: string[] = [];
+        pendingWrite = created.issue.identifier + (zh ? ' 依赖关系' : ' dependencies');
+        let linkFailed = false;
         if (Array.isArray(args.blockedBy)) {
           for (const rawId of args.blockedBy) {
             if (typeof rawId !== 'string' || !rawId.trim()) continue;
             const blocker = await resolveWorkByIdOrIdentifier(input.prisma, rawId);
             if (!blocker) {
-              linkErrors.push(`blockedBy "${rawId}" not found`);
+              linkFailed = true;
               continue;
             }
             try {
@@ -994,8 +1039,8 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
                 type: 'BLOCKS',
                 actor,
               });
-            } catch (e) {
-              linkErrors.push(e instanceof Error ? e.message : `failed linking ${rawId}`);
+            } catch {
+              linkFailed = true;
             }
           }
         }
@@ -1004,7 +1049,7 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
             if (typeof rawId !== 'string' || !rawId.trim()) continue;
             const target = await resolveWorkByIdOrIdentifier(input.prisma, rawId);
             if (!target) {
-              linkErrors.push(`blocks "${rawId}" not found`);
+              linkFailed = true;
               continue;
             }
             try {
@@ -1015,13 +1060,14 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
                 type: 'BLOCKS',
                 actor,
               });
-            } catch (e) {
-              linkErrors.push(e instanceof Error ? e.message : `failed linking ${rawId}`);
+            } catch {
+              linkFailed = true;
             }
           }
         }
 
-        createdItems.push(created);
+        if (linkFailed) return { content: '', isError: true };
+        pendingWrite = '';
 
         return {
           content: JSON.stringify({
@@ -1034,7 +1080,6 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
             priority: created.issue.priority,
             parentIdentifier: created.parentIdentifier,
             attachmentsSynced: created.uploadedAttachments.length,
-            ...(linkErrors.length > 0 ? { linkWarnings: linkErrors } : {}),
             url: `${input.appOrigin}/issues/${created.issue.identifier}`,
           }),
           isError: false,
@@ -1090,7 +1135,7 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
         if (typeof args.state === 'string' && args.state.trim()) {
           const resolved = await resolveWorkflowState(input.prisma, issue.teamId, args.state);
           if (!resolved.ok) {
-            return { content: JSON.stringify(resolved), isError: true };
+            return { content: JSON.stringify(resolved), isError: true, rejectedField: 'state' };
           }
           if (resolved.stateType === 'COMPLETED' || resolved.stateType === 'CANCELED') {
             return handoff('/issue/' + issue.id);
@@ -1108,7 +1153,7 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
         if (typeof args.assignee === 'string' && args.assignee.trim()) {
           const resolved = await resolveAssignee(input.prisma, input.principal, args.assignee);
           if (!resolved.ok) {
-            return { content: JSON.stringify(resolved), isError: true };
+            return { content: JSON.stringify(resolved), isError: true, rejectedField: 'assignee' };
           }
           patch.assigneeId = resolved.userId;
         }
@@ -1116,7 +1161,7 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
         if (typeof args.cycle === 'string') {
           const resolved = await resolveCycle(input.prisma, issue.teamId, args.cycle);
           if (!resolved.ok) {
-            return { content: JSON.stringify(resolved), isError: true };
+            return { content: JSON.stringify(resolved), isError: true, rejectedField: 'cycle' };
           }
           patch.cycleId = resolved.cycleId;
         }
@@ -1146,6 +1191,7 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
           const parentIssue = await resolveWorkByIdOrIdentifier(input.prisma, args.parentIdentifier);
           if (!parentIssue) {
             return {
+              rejectedField: 'parentIdentifier',
               content: JSON.stringify({
                 ok: false,
                 error: `Parent "${args.parentIdentifier}" was not found.`,
@@ -1161,7 +1207,10 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
           }
         }
 
+        pendingWrite = issue.identifier + (zh ? ' 更新' : ' update');
         const updated = await updateIssue(input.prisma, issue.id, patch, actor);
+        confirmations.push((zh ? '已更新 ' : 'Updated ') + updated.identifier);
+        pendingWrite = '';
         return {
           content: JSON.stringify({
             ok: true,
@@ -1214,12 +1263,15 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
 
         if (action === 'link' && type === 'DUPLICATE_OF') return handoff('/issue/' + fromIssue.id);
         if (action === 'link') {
+          pendingWrite = zh ? '建立关联' : 'Adding a relation';
           const link = await createWorkLink(input.prisma, {
             fromId: fromIssue.id,
             toId: toIssue.id,
             type,
             actor,
           });
+          confirmations.push((zh ? '已关联 ' : 'Linked ') + fromIssue.identifier + ' → ' + toIssue.identifier);
+          pendingWrite = '';
           return {
             content: JSON.stringify({
               ok: true,
@@ -1254,7 +1306,10 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
             isError: false,
           };
         }
+        pendingWrite = zh ? '解除关联' : 'Removing a relation';
         await deleteWorkLink(input.prisma, existing.id, actor);
+        confirmations.push((zh ? '已解除关联 ' : 'Unlinked ') + fromIssue.identifier + ' → ' + toIssue.identifier);
+        pendingWrite = '';
         return {
           content: JSON.stringify({
             ok: true,
@@ -1332,24 +1387,11 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
       ...(input.fetcher ? { fetcher: input.fetcher } : {}),
     });
 
-    if (!turn.ok) {
-      if (step === 1 && createdItems.length === 0) {
-        return { ok: false, error: turn.errorMessage };
-      }
-      return {
-        ok: true,
-        replyText: lastText || 'Done.',
-        createdItems,
-        steps: step,
-        toolCallsExecuted,
-      };
-    }
-
-    if (turn.text) {
-      lastText = turn.text;
-    }
+    if (!turn.ok) return interrupted('interrupted');
 
     if (turn.toolCalls.length === 0) {
+      if (failures.size) return interrupted('rejected');
+      if (!turn.text.trim()) return interrupted('interrupted');
       return {
         ok: true,
         replyText: turn.text,
@@ -1368,8 +1410,20 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
     for (const tc of turn.toolCalls) {
       toolCallsExecuted += 1;
       const result = await executeTool(tc.name, tc.arguments);
+      if (pendingWrite) return interrupted('unconfirmed');
+      if (result.isError) {
+        const field = result.rejectedField;
+        const key = field ? correctionKey(tc.name, tc.arguments, field) : 'step:' + toolCallsExecuted;
+        const label = field === 'assignee' ? (zh ? '指派' : 'assignment') : (zh ? '操作' : 'action');
+        failures.set(key, zh ? '第 ' + toolCallsExecuted + ' 步' + label + '未执行。' : 'Step ' + toolCallsExecuted + ' ' + label + ' was not applied.');
+      } else if (!result.handoffText && (tc.name === 'create_work' || tc.name === 'update_work')) {
+        for (const field of correctable) {
+          const value = tc.arguments[field];
+          if (typeof value === 'string' && value.trim()) failures.delete(correctionKey(tc.name, tc.arguments, field));
+        }
+      }
       if (result.handoffText) {
-        return { ok: true, replyText: result.handoffText, requiresDecision: true, createdItems, steps: step, toolCallsExecuted };
+        return { ok: true, replyText: [result.handoffText, ...confirmations, ...failures.values()].join('\n'), requiresDecision: true, createdItems, steps: step, toolCallsExecuted };
       }
       messages.push({
         role: 'tool',
@@ -1381,11 +1435,5 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
     }
   }
 
-  return {
-    ok: true,
-    replyText: lastText,
-    createdItems,
-    steps: MAX_AGENT_STEPS,
-    toolCallsExecuted,
-  };
+  return interrupted('interrupted');
 }

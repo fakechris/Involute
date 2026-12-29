@@ -33,7 +33,7 @@ export async function consumeMention(prisma: PrismaClient, config: SlackEnvConfi
     const result = await processReceivedSlackEvent(
       prisma, row.slackTeamId, 'app_mention', payload.event, config, boundedFetch, undefined, beforeEffects,
     );
-    if (result.body.error || result.status >= 400) throw new Error('Mention failed');
+    if (result.body.error || result.body.outcome === 'unconfirmed' || result.status >= 400) throw new Error('Mention failed');
   });
 }
 
