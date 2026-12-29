@@ -109,6 +109,11 @@ export function parseHtml5BoardDragPayload(rawPayload: string): Html5BoardDragPa
   }
 }
 
+/** A finger or a pen scrolls when it moves; a mouse drags. */
+export function isTouchPointer(pointerType: string): boolean {
+  return pointerType === 'touch' || pointerType === 'pen';
+}
+
 export function createHtml5BoardDragPayload(issueId: string, stateId: string): string {
   return JSON.stringify({
     issueId,

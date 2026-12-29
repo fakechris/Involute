@@ -22,7 +22,7 @@ for (const floating of [false, true]) {
           </div>
         </div>
       </body>`);
-    for (const file of ['app.css', 'controls.css', 'layout.css', 'content.css']) {
+    for (const file of ['app.css', 'controls.css', 'layout.css', 'content.css', 'phone.css']) {
       await page.addStyleTag({ path: resolve('packages/web/src/styles', file) });
     }
 
