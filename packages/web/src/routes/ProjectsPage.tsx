@@ -1,3 +1,4 @@
+import { PortfolioGoals } from './PortfolioGoals';
 import { mergeRows, MoreResults, usePageScope } from '../components/MoreResults';
 import { ResolutionSelect, type WorkResolution } from '../components/CloseReasonDialog';
 import { useMutation, useQuery } from '@apollo/client/react';
@@ -190,6 +191,7 @@ export function ProjectsPage() {
   const [runUpdate] = useMutation<IssueUpdateMutationData, IssueUpdateMutationVariables>(ISSUE_UPDATE_MUTATION);
   const [runDelete] = useMutation<IssueDeleteMutationData, IssueDeleteMutationVariables>(ISSUE_DELETE_MUTATION);
 
+  const [showGoals, setShowGoals] = useState(false);
   const projects = data?.issues.nodes ?? [];
   const isLoading = teamsLoading || loading;
   const loadError = teamsError ?? error;
@@ -552,6 +554,8 @@ export function ProjectsPage() {
       />
 
       <PageBody width="wide">
+        <Btn aria-expanded={showGoals} onClick={() => setShowGoals(!showGoals)}>{t('projects.goal.list')}</Btn>
+        {showGoals && <PortfolioGoals />}
         {!error && (
           <MoreResults key={currentTeamKey}
             page={data?.issues?.pageInfo}

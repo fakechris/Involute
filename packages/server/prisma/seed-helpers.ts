@@ -119,6 +119,7 @@ export async function resetAndSeed(prisma: PrismaClient): Promise<void> {
   }
 
   // ActorAudit references users with Restrict (INV-586), so it goes first.
+  await prisma.portfolioGoal.deleteMany();
   await prisma.executorDeliveryReceipt.deleteMany();
   await prisma.executorEffect.deleteMany();
   await prisma.executorDispatch.deleteMany();
