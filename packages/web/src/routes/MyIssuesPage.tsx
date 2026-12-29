@@ -108,11 +108,11 @@ export function MyIssuesPage() {
   return (
     <div className="observation-page">
       <PageHeader icon={<Avatar user={viewerUser} size={20} />} title={t('projects.myIssues.title')} count={personal || loading || error ? undefined : myIssues.length} />
-      <PersonalTabs team={teamKey} />
-      {personal ? <PersonalWork key={view + ':' + teamKey} view={view} team={teamKey} /> : <>
+
       <PageToolbar
         aria-label={t('projects.myIssues.filters')}
-        projects={
+        view={<PersonalTabs team={teamKey} />}
+        projects={!personal &&
           <ProjectFilterCombobox
             projects={projects}
             selectedProjectKey={project || null}
@@ -122,7 +122,7 @@ export function MyIssuesPage() {
             showQuickPills
           />
         }
-        filters={
+        filters={!personal &&
           <>
             <WorkFilterBar {...workFilters} />
             <Select
@@ -140,6 +140,7 @@ export function MyIssuesPage() {
         }
       />
 
+      {personal ? <PersonalWork key={view + ':' + teamKey} view={view} team={teamKey} /> : <>
       <PageBody width="full" padding={loading || error || myIssues.length === 0 ? 'default' : 'none'}>
         {!error && (
           <MoreResults key={teamKey}

@@ -31,3 +31,17 @@ it('opens due items from the reminder count', async () => {
   fireEvent.click(await screen.findByText('Due for follow-up (2)'));
   expect(screen.getByRole('combobox')).toHaveValue('due');
 });
+
+it('retries loading in place and displays a refused save reason', async () => {
+  const request = { query: PERSONAL_QUERY, variables: { view: 'following', team: null, issueId: 'work', after: null } };
+  render(<MockedProvider mocks={[
+    { request, error: new Error('Offline') },
+    { request, result: { data: { personalWork: { nodes: [], next: null, dueCount: 0 } } } },
+    { request: { query: PERSONAL_FOLLOW_MUTATION, variables: { issueId: 'work', action: 'follow' } },
+      result: { data: { personalFollow: { success: false, message: 'Session expired', following: false, revisitAt: null } } } },
+  ]}><FollowMenu issueId="work" /></MockedProvider>);
+  fireEvent.click(screen.getByText('Follow-up settings'));
+  fireEvent.click(await screen.findByText('Retry'));
+  fireEvent.click(await screen.findByText('Follow'));
+  expect(await screen.findByText(/Session expired/)).toBeTruthy();
+});

@@ -4,10 +4,11 @@ import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Btn } from '../components/Primitives';
 import { IssueRow, type IssueRowWork } from '../components/list';
-import { PageBody, PageToolbar } from '../components/layout';
+import { PageBody } from '../components/layout';
 import { Select } from '../components/controls';
 import { WorkReferenceText } from '../components/WorkReference';
-import { useT } from '../i18n';
+import { EmptyState, LoadingState, QueryErrorState } from '../components/status';
+import { formatNumber, formatDateTime, useT } from '../i18n';
 
 export const PERSONAL_QUERY = gql`
   query PersonalWork($view: String!, $team: String, $issueId: String, $after: String) {
@@ -39,7 +40,7 @@ export function PersonalTabs({ team }: Team) {
     variables: { team, view: 'count' }, fetchPolicy: 'no-cache', pollInterval: 60000,
   });
   const count = data?.personalWork?.dueCount;
-  return <PageToolbar aria-label={t('projects.personal.views')} filters={<>
+  return <>
     <Select aria-label={t('projects.personal.views')} value={params.get('personal') ?? ''}
       onChange={event => {
         const next = new URLSearchParams(params);
@@ -54,9 +55,9 @@ export function PersonalTabs({ team }: Team) {
       <option value="due">{t('projects.personal.due')}</option>
     </Select>
     {!!count && <Btn type="button" onClick={() => { const next = new URLSearchParams(params); next.set('personal', 'due'); setParams(next); }}>
-      {t('projects.personal.due')} ({count})
+      {t('projects.personal.due')} ({formatNumber(count)})
     </Btn>}
-  </>} />;
+  </>;
 }
 
 export function FollowMenu({ issueId }: { issueId: string }) {
@@ -71,7 +72,7 @@ export function FollowMenu({ issueId }: { issueId: string }) {
 export function PersonalWork({ view, team, issueId }: Team & { view: string; issueId?: string }) {
   const t = useT();
   const [after, setAfter] = useState<string | null>(null);
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState<{ saved: boolean; reason?: string | null }>();
   const { data, loading, error, refetch } = useQuery<Page>(PERSONAL_QUERY, {
     variables: { team, view, after, issueId: issueId ?? null }, fetchPolicy: 'no-cache',
     pollInterval: issueId ? 0 : 60000,
@@ -79,14 +80,14 @@ export function PersonalWork({ view, team, issueId }: Team & { view: string; iss
   const [save, state] = useMutation<{ personalFollow: { success: boolean; message: string | null } }>(PERSONAL_FOLLOW_MUTATION);
   const page = data?.personalWork;
   async function change(id: string, action: string) {
-    setNotice('');
+    setNotice(undefined);
     try {
       const result = await save({ variables: { issueId: id, action } });
-      if (!result.data?.personalFollow.success) throw new Error();
+      if (!result.data?.personalFollow.success) return setNotice({ saved: false, reason: result.data?.personalFollow.message ?? null });
       await refetch();
-      setNotice(t('projects.personal.saved'));
+      setNotice({ saved: true });
     } catch {
-      setNotice(t('projects.personal.failed'));
+      setNotice({ saved: false });
     }
   }
   function controls(id: string, row?: Item) {
@@ -107,27 +108,29 @@ export function PersonalWork({ view, team, issueId }: Team & { view: string; iss
       <Btn disabled={state.loading} type="button" onClick={() => void change(id, 'tomorrow')}>{t('projects.personal.tomorrow')}</Btn>
       <Btn disabled={state.loading} type="button" onClick={() => void change(id, 'week')}>{t('projects.personal.week')}</Btn>
       {row?.revisitAt && <>
-        <span>{t('projects.personal.revisit')} {new Date(row.revisitAt).toLocaleString()}</span>
+        <span>{t('projects.personal.revisit')} {formatDateTime(row.revisitAt)}</span>
         <Btn disabled={state.loading} type="button" onClick={() => void change(id, 'clear')}>{t('projects.personal.clear')}</Btn>
       </>}
     </>;
   }
-  if (error) return <p role="alert">{error.message}</p>;
-  if (!page) return <p role="status">{t('common.loading')}</p>;
-  const feedback = notice && <p role="status">{notice}</p>;
+  if (error) return <QueryErrorState title={error.message} onRetry={refetch} />;
+  if (!page) return <LoadingState />;
+  const feedback = notice && <p role={notice.saved ? 'status' : 'alert'}>
+    {notice.saved ? t('projects.personal.saved') : t('projects.personal.failed')} {notice.reason}
+  </p>;
   if (issueId) return <div>{controls(issueId, page.nodes[0])}{feedback}</div>;
   return <PageBody width="full">
     {feedback}
     <Btn type="button" disabled={loading} onClick={() => void refetch().catch(() => undefined)}>{t('projects.personal.refresh')}</Btn>
     {after && <Btn type="button" onClick={() => setAfter(null)}>{t('projects.personal.first')}</Btn>}
-    {!page.nodes.length && <p>{t('projects.personal.empty')}</p>}
+    {!page.nodes.length && <EmptyState title={t('projects.personal.empty')} />}
     <ul className="list-rows list-rows--divided">
       {page.nodes.map(row => <IssueRow key={row.rowId} issue={row} showState variant="divided" open="drawer"
         meta={<>{row.owner && <span>{t('projects.personal.owner')} {row.owner}</span>}
           {row.target && <span>{t('projects.personal.target')} {row.target}</span>}</>}
         detail={<>
-          {row.revisitAt && <span>{t('projects.personal.revisit')} {new Date(row.revisitAt).toLocaleString()}</span>}
-          {row.response && <p>{t('projects.personal.reply')} {row.respondedAt && new Date(row.respondedAt).toLocaleString()} <WorkReferenceText text={row.response} /></p>}
+          {row.revisitAt && <span>{t('projects.personal.revisit')} {formatDateTime(row.revisitAt)}</span>}
+          {row.response && <p>{t('projects.personal.reply')} {row.respondedAt && formatDateTime(row.respondedAt)} <WorkReferenceText text={row.response} /></p>}
         </>} trailing={controls(row.id, row)} />)}
     </ul>
     {page.next && <Btn type="button" disabled={loading} onClick={() => setAfter(page.next)}>{t('projects.personal.next')}</Btn>}

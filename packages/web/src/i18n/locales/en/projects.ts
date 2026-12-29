@@ -221,7 +221,7 @@ export const projects = {
   'projects.personal.week': 'Remind in one week',
   'projects.personal.clear': 'Clear reminder',
   'projects.personal.revisit': 'Review on',
-  'projects.personal.owner': 'Owner',
+  'projects.personal.owner': 'Assignee',
   'projects.personal.target': 'Requested from',
   'projects.personal.reply': 'Latest reply',
   'projects.personal.empty': 'Nothing here yet',

@@ -57,6 +57,17 @@ it('isolates both directions of requests and private reminders without changing 
     issueId, userId: guest.id, parentCommentId: pending.rootCommentId, body: 'Update', createdAt: new Date(+answer.createdAt + 1000),
   } });
   expect((await responses()).find(item => item.target === 'Reader')?.response).toBe('Update');
+  const top = await prisma.comment.create({ data: {
+    issueId, userId: guest.id, body: 'Top-level answer', createdAt: new Date(+answer.createdAt + 2000),
+  } });
+  await prisma.agentRequest.update({ where: { id: pending.id }, data: { answeredCommentId: top.id } });
+  expect((await responses()).find(item => item.target === 'Reader')?.response).toBe('Top-level answer');
+  const requests = await personalWork(a, { view: 'delegated', first: 1 });
+  await prisma.agentRequest.update({ where: { id: requests.nodes[0]!.rowId }, data: { updatedAt: new Date(0) } });
+  expect((await personalWork(a, { view: 'delegated', after: requests.next! })).nodes.some(
+    item => item.rowId !== requests.nodes[0]!.rowId,
+  )).toBe(true);
+  await expect(personalWork(a, { view: 'following', after: 'bad' })).rejects.toThrow();
   for (const id of ids) await setFollow(a, { issueId: id, action: 'follow' });
   const first = await personalWork(a, { view: 'following', first: 1 });
   const last = await personalWork(a, { view: 'following', first: 1, after: first.next! });

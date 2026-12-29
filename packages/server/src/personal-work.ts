@@ -59,9 +59,16 @@ export async function personalWork(ctx: GraphQLContext, args: PersonalFilter) {
   const requests = args.view === 'delegated' || args.view === 'waiting';
   if (!requests && args.view !== 'following' && args.view !== 'due') throw createValidationError('Unknown personal filter.');
   const first = Math.max(1, Math.min(args.first ?? 40, 100));
+  let boundary = {};
+  if (args.after != null) {
+    const parts = /^(\d{1,15}):([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})$/i.exec(args.after);
+    if (!parts) throw createValidationError('Invalid personal page cursor.');
+    const updatedAt = new Date(Number(parts[1]));
+    boundary = { OR: [{ updatedAt: { lt: updatedAt } }, { updatedAt, id: { lt: parts[2]! } }] };
+  }
   const page = {
     orderBy: [{ updatedAt: 'desc' as const }, { id: 'desc' as const }],
-    take: first + 1, ...(args.after ? { cursor: { id: args.after }, skip: 1 } : {}),
+    take: first + 1,
   };
   const work = {
     id: true, identifier: true, title: true, repository: true, priority: true, state: true,
@@ -70,20 +77,20 @@ export async function personalWork(ctx: GraphQLContext, args: PersonalFilter) {
   // A thread may have multiple recipients. Paginate requests, not distinct work IDs.
   const rows = requests
     ? await ctx.prisma.agentRequest.findMany({
-      ...page, where: { ...request, work: base },
+      ...page, where: { ...request, ...boundary, work: base },
       select: {
-        id: true, targetActorId: true, rootCommentId: true, createdAt: true, work: { select: work },
-        answeredComment: { select: { body: true, createdAt: true, parentCommentId: true, issueId: true } },
+        id: true, updatedAt: true, targetActorId: true, rootCommentId: true, createdAt: true, work: { select: work },
+        answeredComment: { select: { body: true, createdAt: true, issueId: true } },
       },
     })
     : (await ctx.prisma.issue.findMany({
-      ...page, where: { AND: [base, args.view === 'due' ? due : { personalFollows: { some: { userId } } }] },
+      ...page, where: { AND: [base, boundary, args.view === 'due' ? due : { personalFollows: { some: { userId } } }] },
       select: {
-        ...work,
+        ...work, updatedAt: true,
         comments: { where: { userId: { not: userId } }, orderBy: { createdAt: 'desc' }, take: 1, select: { body: true, createdAt: true } },
       },
-    })).map(({ comments, ...work }) => ({
-      id: work.id, work, targetActorId: null, rootCommentId: null, createdAt: null,
+    })).map(({ comments, updatedAt, ...work }) => ({
+      id: work.id, updatedAt, work, targetActorId: null, rootCommentId: null, createdAt: null,
       answeredComment: null, comment: comments[0],
     }));
   const users = await ctx.prisma.user.findMany({
@@ -105,7 +112,7 @@ export async function personalWork(ctx: GraphQLContext, args: PersonalFilter) {
     // An administrator may formally answer on behalf of the recipient.
     const latest = 'comment' in row ? row.comment :
       replies.find(c => c.parentCommentId === row.rootCommentId && c.userId === row.targetActorId && c.createdAt >= row.createdAt);
-    const reply = answer && answer.issueId === issue.id && answer.parentCommentId === row.rootCommentId &&
+    const reply = answer && answer.issueId === issue.id &&
       answer.createdAt >= row.createdAt && (!latest || answer.createdAt >= latest.createdAt) ? answer : latest;
     return {
       ...issue, rowId: row.id, owner: assigneeId && names.get(assigneeId), target: row.targetActorId && names.get(row.targetActorId),
@@ -113,5 +120,6 @@ export async function personalWork(ctx: GraphQLContext, args: PersonalFilter) {
       following: !!personalFollows.length, revisitAt: personalFollows[0]?.revisitAt,
     };
   });
-  return { dueCount, nodes, next: rows.length > first ? nodes.at(-1)?.rowId : null };
+  const last = rows[first - 1];
+  return { dueCount, nodes, next: rows.length > first && last ? last.updatedAt.getTime() + ':' + last.id : null };
 }
