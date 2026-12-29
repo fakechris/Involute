@@ -16,11 +16,14 @@ it('follows privately, refreshes and offers unfollow', async () => {
     { request, result: { data: { personalWork: { nodes: [], next: null, dueCount: 0 } } } },
     { request: { query: PERSONAL_FOLLOW_MUTATION, variables: { issueId: 'work', action: 'follow' } },
       result: { data: { personalFollow: { success: true, message: null, following: true, revisitAt: null } } } },
+    { request, error: new Error('Refresh failed') },
     { request, result: { data: { personalWork: { nodes: [item], next: null, dueCount: 0 } } } },
   ]}><FollowMenu issueId="work" /></MockedProvider>);
   fireEvent.click(screen.getByText('Follow-up settings'));
   fireEvent.click(await screen.findByText('Follow'));
+  fireEvent.click(await screen.findByText('Retry'));
   expect(await screen.findByText('Unfollow')).toBeTruthy();
+  expect(screen.getByText('Changes saved')).toBeTruthy();
 });
 
 it('opens due items from the reminder count', async () => {

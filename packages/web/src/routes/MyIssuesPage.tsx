@@ -38,6 +38,7 @@ interface IssueGroup {
 }
 
 export function MyIssuesPage() {
+  const [reminderRevision, setReminderRevision] = useState(0);
   const teamKey = readStoredTeamKey();
   const pageIsCurrent = usePageScope(teamKey);
   const t = useT();
@@ -111,7 +112,7 @@ export function MyIssuesPage() {
 
       <PageToolbar
         aria-label={t('projects.myIssues.filters')}
-        view={<PersonalTabs team={teamKey} />}
+        view={<PersonalTabs key={reminderRevision} team={teamKey} />}
         projects={!personal &&
           <ProjectFilterCombobox
             projects={projects}
@@ -140,7 +141,7 @@ export function MyIssuesPage() {
         }
       />
 
-      {personal ? <PersonalWork key={view + ':' + teamKey} view={view} team={teamKey} /> : <>
+      {personal ? <PersonalWork onSaved={() => setReminderRevision(n => n + 1)} key={view + ':' + teamKey} view={view} team={teamKey} /> : <>
       <PageBody width="full" padding={loading || error || myIssues.length === 0 ? 'default' : 'none'}>
         {!error && (
           <MoreResults key={teamKey}

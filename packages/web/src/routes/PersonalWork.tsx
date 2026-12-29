@@ -69,7 +69,7 @@ export function FollowMenu({ issueId }: { issueId: string }) {
   </>;
 }
 
-export function PersonalWork({ view, team, issueId }: Team & { view: string; issueId?: string }) {
+export function PersonalWork({ view, team, issueId, onSaved }: Team & { onSaved?: () => void; view: string; issueId?: string }) {
   const t = useT();
   const [after, setAfter] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ saved: boolean; reason?: string | null }>();
@@ -84,11 +84,13 @@ export function PersonalWork({ view, team, issueId }: Team & { view: string; iss
     try {
       const result = await save({ variables: { issueId: id, action } });
       if (!result.data?.personalFollow.success) return setNotice({ saved: false, reason: result.data?.personalFollow.message ?? null });
-      await refetch();
       setNotice({ saved: true });
     } catch {
-      setNotice({ saved: false });
+      return setNotice({ saved: false });
     }
+    onSaved?.();
+    // The query owns refresh errors and retries. The save already succeeded.
+    await refetch().catch(() => undefined);
   }
   function controls(id: string, row?: Item) {
     if (!issueId) return (
