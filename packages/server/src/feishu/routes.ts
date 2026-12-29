@@ -48,7 +48,7 @@ async function decodeFeishuBody(
   prisma: PrismaClient,
   rawBody: string,
   headers: IncomingMessage['headers'],
-): Promise<{ parsed: Record<string, unknown>; installationId?: string }> {
+): Promise<{ parsed: Record<string, unknown>; installationId?: string; cardVerified?: boolean }> {
   let body: Record<string, unknown>;
   try {
     body = JSON.parse(rawBody) as Record<string, unknown>;
@@ -76,7 +76,7 @@ async function decodeFeishuBody(
         const decrypted = JSON.parse(decryptedText) as Record<string, unknown>;
         const header = decrypted.header as { app_id?: string } | undefined;
         if (header?.app_id && header.app_id !== inst.appId) continue;
-        return { parsed: decrypted, installationId: inst.id };
+        return { parsed: decrypted, installationId: inst.id, cardVerified: Boolean(sig) };
       } catch {
         // Try next installation key.
       }
@@ -98,7 +98,7 @@ async function decodeFeishuBody(
       if (!verifyFeishuVerificationToken(token, verificationToken)) {
         throw new Error('Invalid Feishu verification token.');
       }
-      if (inst.status === 'ACTIVE') return { parsed: body, installationId: inst.id };
+      if (inst.status === 'ACTIVE') return { parsed: body, installationId: inst.id, cardVerified: true };
     }
   } else if (body.type === 'url_verification' && token) {
     const installations = await prisma.feishuInstallation.findMany({
@@ -155,10 +155,12 @@ export async function handleFeishuApiRoute(
 
   let decoded: Record<string, unknown>;
   let installationId: string | undefined;
+  let cardVerified = false;
   try {
     const result = await decodeFeishuBody(deps.prisma, rawBody, req.headers);
     decoded = result.parsed;
     installationId = result.installationId;
+    cardVerified = result.cardVerified === true;
   } catch (error) {
     sendJson(res, 401, { error: error instanceof Error ? error.message : 'Unauthorized.' });
     return true;
@@ -190,12 +192,17 @@ export async function handleFeishuApiRoute(
   }
 
   // /api/integrations/feishu/cards
+  if (!installationId || !cardVerified) {
+    sendJson(res, 401, { error: 'Card requires a verified installation.' });
+    return true;
+  }
   const cardOpts: { appOrigin?: string; env?: NodeJS.ProcessEnv } = {};
   if (deps.appOrigin !== undefined) cardOpts.appOrigin = deps.appOrigin;
   if (deps.env !== undefined) cardOpts.env = deps.env;
   const cardResult = await handleFeishuCardAction(
     deps.prisma,
     decoded as FeishuCardActionPayload,
+    installationId,
     cardOpts,
   );
   sendJson(res, 200, cardResult);

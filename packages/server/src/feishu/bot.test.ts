@@ -1,4 +1,4 @@
-import { createCipheriv, createHash, randomBytes } from 'node:crypto';
+import { createCipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -149,7 +149,7 @@ describe('feishu message parser & cards', () => {
 
     const workCard = buildFeishuWorkCard({
       issue: {
-        id: 'issue-1',
+        id: 'issue-1', revision: 7,
         identifier: 'INV-999',
         title: '修复飞书回调',
         priority: 2,
@@ -166,6 +166,8 @@ describe('feishu message parser & cards', () => {
     expect(serialized).toContain('INV-999');
     expect(serialized).toContain('feishu_set_priority');
     expect(serialized).toContain('feishu_cancel_linked_work');
+    expect(serialized.match(/"expectedRevision":7/g)).toHaveLength(3);
+    expect(serialized).toContain('拒绝候选');
   });
 });
 
@@ -212,6 +214,53 @@ describe('FeishuBotClient & routes', () => {
     expect(reply).toEqual({ messageId: 'om_reply_1' });
     // Token cached across both calls: 1 token call + 2 API calls = 3 fetches total.
     expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('requires card verification for the same application before resolving the operator', async () => {
+    vi.stubEnv('INVOLUTE_SECRET_KEY', 'test-key');
+    const app = {
+      id: 'installation', appId: 'app-1', status: 'ACTIVE',
+      appSecretEncrypted: sealSecret('secret'), verificationTokenEncrypted: sealSecret('verify'),
+    };
+    const findUnique = vi.fn(async () => null);
+    const prisma = {
+      feishuInstallation: { findUnique: async () => app },
+      feishuUserLink: { findUnique },
+    } as unknown as PrismaClient;
+    const deliver = async (header: object, installationId: string) => {
+      const http = mockHttp(JSON.stringify({
+        header, event: { operator: { open_id: 'reporter' }, action: { value: {
+          action: 'feishu_set_priority', priority: 2, issueId: randomUUID(), installationId, expectedRevision: 5,
+        } } },
+      }));
+      await handleFeishuApiRoute({ prisma }, http.req, http.res, '/api/integrations/feishu/cards');
+      return http;
+    };
+    expect((await deliver({}, app.id)).getStatus()).toBe(401);
+    expect((await deliver({ app_id: app.appId }, app.id)).getStatus()).toBe(401);
+    const verified = { app_id: app.appId, token: 'verify' };
+    expect((await deliver(verified, 'other')).getJson()).toMatchObject({ toast: { type: 'error' } });
+    expect(findUnique).not.toHaveBeenCalled();
+    expect((await deliver(verified, app.id)).getStatus()).toBe(200);
+    expect(findUnique).toHaveBeenCalledTimes(1);
+  });
+
+  it('requires a valid signature on encrypted card actions', async () => {
+    vi.stubEnv('INVOLUTE_SECRET_KEY', 'test-key');
+    const app = {
+      id: 'installation', appId: 'app-1', status: 'ACTIVE',
+      appSecretEncrypted: sealSecret('secret'), encryptKeyEncrypted: sealSecret('key'),
+    };
+    const prisma = { feishuInstallation: { findMany: async () => [app] } } as unknown as PrismaClient;
+    const body = JSON.stringify({ encrypt: encryptForFeishu(JSON.stringify({ header: { app_id: app.appId } }), 'key') });
+    const signature = createHash('sha256').update('1700000000noncekey' + body, 'utf8').digest('hex');
+    for (const sig of ['', 'invalid', signature]) {
+      const http = mockHttp(body, {
+        'x-lark-request-timestamp': '1700000000', 'x-lark-request-nonce': 'nonce', 'x-lark-signature': sig,
+      });
+      await handleFeishuApiRoute({ prisma }, http.req, http.res, '/api/integrations/feishu/cards');
+      expect(http.getStatus()).toBe(sig === signature ? 200 : 401);
+    }
   });
 
   it('waits for a receipt before acknowledging even when processing runs in the background', async () => {

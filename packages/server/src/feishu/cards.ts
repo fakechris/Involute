@@ -61,7 +61,7 @@ export function buildFeishuHelpCard(input: { appName: string }): Record<string, 
 }
 
 export interface FeishuWorkCardInput {
-  issue: Pick<Issue, 'id' | 'identifier' | 'title' | 'priority' | 'commitmentStatus'>;
+  issue: Pick<Issue, 'id' | 'identifier' | 'title' | 'priority' | 'revision' | 'commitmentStatus'>;
   statusName: string;
   isIncident?: boolean;
   isBug: boolean;
@@ -81,7 +81,7 @@ export function buildFeishuWorkCard(input: FeishuWorkCardInput): Record<string, 
   const priorityLabel = PRIORITY_LABELS[input.issue.priority ?? 0] ?? 'No priority';
 
   const metaLines = [
-    `**状态**：${input.canceled ? 'Canceled' : input.statusName}  |  **类型**：${kindBadge}  |  **优先级**：${priorityLabel}`,
+    `**状态**：${input.issue.commitmentStatus === 'REJECTED' ? 'Declined' : input.canceled ? 'Canceled' : input.statusName}  |  **类型**：${kindBadge}  |  **优先级**：${priorityLabel}`,
   ];
   if (input.parentIdentifier) {
     metaLines.push(`**所属上级**：${input.parentIdentifier}`);
@@ -119,6 +119,7 @@ export function buildFeishuWorkCard(input: FeishuWorkCardInput): Record<string, 
           action: 'feishu_set_priority',
           installationId: input.installationId,
           issueId: input.issue.id,
+          expectedRevision: input.issue.revision,
           priority: 1,
         },
       },
@@ -130,17 +131,19 @@ export function buildFeishuWorkCard(input: FeishuWorkCardInput): Record<string, 
           action: 'feishu_set_priority',
           installationId: input.installationId,
           issueId: input.issue.id,
+          expectedRevision: input.issue.revision,
           priority: 2,
         },
       },
       {
         tag: 'button',
         type: 'danger',
-        text: { tag: 'plain_text', content: '取消工单' },
+        text: { tag: 'plain_text', content: input.issue.commitmentStatus === 'CANDIDATE' ? '拒绝候选' : '取消工单' },
         value: {
           action: 'feishu_cancel_linked_work',
           installationId: input.installationId,
           issueId: input.issue.id,
+          expectedRevision: input.issue.revision,
         },
       },
     );
