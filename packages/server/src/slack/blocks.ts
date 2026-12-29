@@ -344,6 +344,9 @@ export function buildWorkCreatedBlocks(input: {
   assigneeName?: string | null;
   attachmentsCount?: number;
   skippedAttachmentsCount?: number;
+  extractionSource?: 'llm' | 'heuristic' | null;
+  threadSyncEnabled?: boolean;
+  allowCancel?: boolean;
 }): unknown[] {
   const fields: Array<{ type: 'mrkdwn'; text: string }> = [
     { type: 'mrkdwn', text: `*Type:*\n${input.isBug ? 'Bug' : 'Issue'}` },
@@ -371,6 +374,31 @@ export function buildWorkCreatedBlocks(input: {
     ? prioritySelectOptions.find((opt) => opt.value === `${input.issueId}:${input.priority}`)
     : undefined;
 
+  const actionElements: unknown[] = [
+    {
+      type: 'static_select',
+      action_id: 'involute_change_priority',
+      placeholder: { type: 'plain_text', text: 'Change priority' },
+      options: prioritySelectOptions,
+      ...(currentPriorityOption ? { initial_option: currentPriorityOption } : {}),
+    },
+    {
+      type: 'button',
+      text: { type: 'plain_text', text: 'Open in Involute' },
+      url: input.issueUrl,
+      action_id: 'involute_open_issue',
+    },
+  ];
+  if (input.allowCancel) {
+    actionElements.push({
+      type: 'button',
+      text: { type: 'plain_text', text: 'Cancel' },
+      style: 'danger',
+      action_id: 'involute_cancel_linked_work',
+      value: input.issueId,
+    });
+  }
+
   const blocks: unknown[] = [
     {
       type: 'section',
@@ -382,23 +410,25 @@ export function buildWorkCreatedBlocks(input: {
     },
     {
       type: 'actions',
-      elements: [
-        {
-          type: 'static_select',
-          action_id: 'involute_change_priority',
-          placeholder: { type: 'plain_text', text: 'Change priority' },
-          options: prioritySelectOptions,
-          ...(currentPriorityOption ? { initial_option: currentPriorityOption } : {}),
-        },
-        {
-          type: 'button',
-          text: { type: 'plain_text', text: 'Open in Involute' },
-          url: input.issueUrl,
-          action_id: 'involute_open_issue',
-        },
-      ],
+      elements: actionElements,
     },
   ];
+
+  if (input.threadSyncEnabled) {
+    const prefix =
+      input.extractionSource === 'llm'
+        ? '✨ Created with AI'
+        : '🔗 Linked to thread';
+    blocks.push({
+      type: 'context',
+      elements: [
+        {
+          type: 'mrkdwn',
+          text: `${prefix} · Replies and files in this thread automatically sync to ${input.identifier}.`,
+        },
+      ],
+    });
+  }
 
   if (input.skippedAttachmentsCount && input.skippedAttachmentsCount > 0) {
     blocks.push({
