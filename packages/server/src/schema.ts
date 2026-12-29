@@ -273,6 +273,16 @@ import {
   startSlackInstall,
   upsertSlackChannelRoute,
 } from './slack/service.js';
+import {
+  confirmFeishuUserLink,
+  connectFeishuInstallation,
+  disconnectFeishuInstallation,
+  inspectFeishuLinkToken,
+  loadFeishuSetup,
+  removeFeishuChatRoute,
+  removeFeishuUserLink,
+  upsertFeishuChatRoute,
+} from './feishu/service.js';
 
 const WORK_SCHEDULE_HUMAN_MESSAGE = 'Only a person sets, pauses or removes a schedule; the agent runs its rounds (INV-1582).';
 import { uncommitWork } from './work-uncommit.js';
@@ -566,6 +576,10 @@ const typeDefs = /* GraphQL */ `
     slackSetup: SlackSetup!
     """Inspect a signed Slack personal link token before confirming (INV-3838)."""
     slackLinkPreview(token: String!): SlackLinkPreview!
+    """Feishu / Lark native bot integration setup, chat routes, and personal links (INV-3881)."""
+    feishuSetup: FeishuSetup!
+    """Inspect a signed Feishu personal link token before confirming (INV-3881)."""
+    feishuLinkPreview(token: String!): FeishuLinkPreview!
     "The repositories a team connection can read, live from GitHub (INV-1677)."
     githubConnectionRepositories(connectionId: String!): [GitHubRepository!]!
     users: UserConnection!
@@ -710,6 +724,12 @@ const typeDefs = /* GraphQL */ `
     slackChannelRouteRemove(id: String!): SlackDeletePayload!
     slackUserLinkConfirm(token: String!): SlackUserLinkPayload!
     slackUserLinkRemove(id: String!): SlackDeletePayload!
+    feishuInstallationConnect(input: FeishuInstallationConnectInput!): FeishuInstallationPayload!
+    feishuInstallationDisconnect(id: String!): FeishuInstallationPayload!
+    feishuChatRouteUpsert(input: FeishuChatRouteInput!): FeishuChatRoutePayload!
+    feishuChatRouteRemove(id: String!): FeishuDeletePayload!
+    feishuUserLinkConfirm(token: String!): FeishuUserLinkPayload!
+    feishuUserLinkRemove(id: String!): FeishuDeletePayload!
     "Create or change a field definition (INV-1503): Admin for the workspace, team Owner for a team or project. A new version; values stay."
     fieldDefinitionSet(input: FieldDefinitionSetInput!): FieldDefinitionPayload!
     "Deactivate a field definition (INV-1503); values stay on items and return on reactivation."
@@ -3533,6 +3553,100 @@ const typeDefs = /* GraphQL */ `
   }
 
   "How this deployment connects to GitLab instances, self-hosted or gitlab.com (INV-3494)."
+type FeishuSetup {
+    secretKeyConfigured: Boolean!
+    canManageApps: Boolean!
+    eventsWebhookUrl: String!
+    cardsWebhookUrl: String!
+    installations: [FeishuInstallationInfo!]!
+    routes: [FeishuChatRouteInfo!]!
+    myLinks: [FeishuUserLinkInfo!]!
+    manageableTeams: [SlackTeamRef!]!
+  }
+
+  type FeishuInstallationInfo {
+    id: String!
+    appId: String!
+    appName: String!
+    domain: String!
+    botOpenId: String
+    status: String!
+    lastError: String
+    createdAt: DateTime!
+    updatedAt: DateTime!
+  }
+
+  type FeishuChatRouteInfo {
+    id: String!
+    installationId: String!
+    appName: String!
+    teamId: String!
+    teamKey: String!
+    teamName: String!
+    teamIsPrivate: Boolean!
+    chatId: String!
+    chatName: String!
+    eventTypes: [String!]!
+    allowPrivateSummary: Boolean!
+    enabled: Boolean!
+  }
+
+  type FeishuUserLinkInfo {
+    id: String!
+    installationId: String!
+    feishuAppId: String!
+    appName: String!
+    feishuOpenId: String!
+    createdAt: DateTime!
+  }
+
+  type FeishuLinkPreview {
+    feishuAppId: String!
+    appName: String!
+    feishuOpenId: String!
+  }
+
+  input FeishuInstallationConnectInput {
+    appId: String!
+    appSecret: String!
+    domain: String
+    verificationToken: String
+    encryptKey: String
+  }
+
+  input FeishuChatRouteInput {
+    installationId: String!
+    teamId: String!
+    chatId: String!
+    chatName: String!
+    eventTypes: [String!]!
+    allowPrivateSummary: Boolean
+    enabled: Boolean
+  }
+
+  type FeishuInstallationPayload {
+    success: Boolean!
+    message: String
+    installation: FeishuInstallationInfo
+  }
+
+  type FeishuChatRoutePayload {
+    success: Boolean!
+    message: String
+    route: FeishuChatRouteInfo
+  }
+
+  type FeishuUserLinkPayload {
+    success: Boolean!
+    message: String
+    link: FeishuUserLinkInfo
+  }
+
+  type FeishuDeletePayload {
+    success: Boolean!
+    message: String
+  }
+
   type SlackSetup {
     configured: Boolean!
     secretKeyConfigured: Boolean!
@@ -4444,6 +4558,58 @@ const resolvers = {
         teams: await githubTeamsFor(context),
       };
     },
+    feishuSetup: async (_parent: unknown, _args: unknown, context: GraphQLContext) => {
+      const appOrigin = await resolveEffectiveOrigin(context.prisma);
+      const setup = await loadFeishuSetup(context.prisma, context, { ...process.env, APP_ORIGIN: appOrigin });
+      const viewer = context.viewer;
+      return {
+        secretKeyConfigured: setup.secretKeyConfigured,
+        canManageApps: Boolean(viewer && viewer.actorKind === 'HUMAN' && viewer.globalRole === 'ADMIN'),
+        eventsWebhookUrl: setup.eventsWebhookUrl,
+        cardsWebhookUrl: setup.cardsWebhookUrl,
+        installations: setup.installations.map((inst) => ({
+          id: inst.id,
+          appId: inst.appId,
+          appName: inst.appName,
+          domain: inst.domain,
+          botOpenId: inst.botOpenId,
+          status: inst.status,
+          lastError: inst.lastError,
+          createdAt: inst.createdAt,
+          updatedAt: inst.updatedAt,
+        })),
+        routes: setup.chatRoutes.map((route) => ({
+          id: route.id,
+          installationId: route.installationId,
+          appName: route.installation.appName,
+          teamId: route.teamId,
+          teamKey: route.team.key,
+          teamName: route.team.name,
+          teamIsPrivate: route.team.visibility === 'PRIVATE',
+          chatId: route.chatId,
+          chatName: route.chatName,
+          eventTypes: route.eventTypes,
+          allowPrivateSummary: route.allowPrivateSummary,
+          enabled: route.enabled,
+        })),
+        myLinks: setup.myLinks.map((link) => ({
+          id: link.id,
+          installationId: link.installationId,
+          feishuAppId: link.feishuAppId,
+          appName: link.installation.appName,
+          feishuOpenId: link.feishuOpenId,
+          createdAt: link.createdAt,
+        })),
+        manageableTeams: setup.manageableTeams.map((team) => ({
+          id: team.id,
+          key: team.key,
+          name: team.name,
+          visibility: team.visibility,
+        })),
+      };
+    },
+    feishuLinkPreview: async (_parent: unknown, args: { token: string }, context: GraphQLContext) =>
+      inspectFeishuLinkToken(context.prisma, context, args.token),
     slackSetup: async (_parent: unknown, _args: unknown, context: GraphQLContext) => {
       const appOrigin = await resolveEffectiveOrigin(context.prisma);
       const setup = await loadSlackSetup(context.prisma, context, { ...getSlackEnvConfig(), appOrigin });
@@ -6997,6 +7163,118 @@ const resolvers = {
         await context.prisma.gitHubConnection.delete({ where: { id: connection.id } });
         return { success: true as const, removed: true };
       }, { success: false as const, removed: false }),
+    feishuInstallationConnect: async (
+      _parent: unknown,
+      args: {
+        input: {
+          appId: string;
+          appSecret: string;
+          domain?: string | null;
+          verificationToken?: string | null;
+          encryptKey?: string | null;
+        };
+      },
+      context: GraphQLContext,
+    ) =>
+      runMutationWithReason(async () => {
+        const inst = await connectFeishuInstallation(context.prisma, context, args.input);
+        return {
+          success: true as const,
+          installation: {
+            id: inst.id,
+            appId: inst.appId,
+            appName: inst.appName,
+            domain: inst.domain,
+            botOpenId: inst.botOpenId,
+            status: inst.status,
+            lastError: inst.lastError,
+            createdAt: inst.createdAt,
+            updatedAt: inst.updatedAt,
+          },
+        };
+      }, { success: false as const, installation: null }),
+    feishuInstallationDisconnect: async (_parent: unknown, args: { id: string }, context: GraphQLContext) =>
+      runMutationWithReason(async () => {
+        const inst = await disconnectFeishuInstallation(context.prisma, context, args.id);
+        return {
+          success: true as const,
+          installation: {
+            id: inst.id,
+            appId: inst.appId,
+            appName: inst.appName,
+            domain: inst.domain,
+            botOpenId: inst.botOpenId,
+            status: inst.status,
+            lastError: inst.lastError,
+            createdAt: inst.createdAt,
+            updatedAt: inst.updatedAt,
+          },
+        };
+      }, { success: false as const, installation: null }),
+    feishuChatRouteUpsert: async (
+      _parent: unknown,
+      args: {
+        input: {
+          installationId: string;
+          teamId: string;
+          chatId: string;
+          chatName: string;
+          eventTypes: string[];
+          allowPrivateSummary?: boolean | null;
+          enabled?: boolean | null;
+        };
+      },
+      context: GraphQLContext,
+    ) =>
+      runMutationWithReason(async () => {
+        const route = await upsertFeishuChatRoute(context.prisma, context, args.input);
+        const [team, inst] = await Promise.all([
+          context.prisma.team.findUniqueOrThrow({ where: { id: route.teamId } }),
+          context.prisma.feishuInstallation.findUniqueOrThrow({ where: { id: route.installationId } }),
+        ]);
+        return {
+          success: true as const,
+          route: {
+            id: route.id,
+            installationId: route.installationId,
+            appName: inst.appName,
+            teamId: route.teamId,
+            teamKey: team.key,
+            teamName: team.name,
+            teamIsPrivate: team.visibility === 'PRIVATE',
+            chatId: route.chatId,
+            chatName: route.chatName,
+            eventTypes: route.eventTypes,
+            allowPrivateSummary: route.allowPrivateSummary,
+            enabled: route.enabled,
+          },
+        };
+      }, { success: false as const, route: null }),
+    feishuChatRouteRemove: async (_parent: unknown, args: { id: string }, context: GraphQLContext) =>
+      runMutationWithReason(async () => {
+        await removeFeishuChatRoute(context.prisma, context, args.id);
+        return { success: true as const };
+      }, { success: false as const }),
+    feishuUserLinkConfirm: async (_parent: unknown, args: { token: string }, context: GraphQLContext) =>
+      runMutationWithReason(async () => {
+        const link = await confirmFeishuUserLink(context.prisma, context, args.token);
+        return {
+          success: true as const,
+          link: {
+            id: link.id,
+            installationId: link.installationId,
+            feishuAppId: link.feishuAppId,
+            appName: link.installation.appName,
+            feishuOpenId: link.feishuOpenId,
+            createdAt: link.createdAt,
+          },
+        };
+      }, { success: false as const, link: null }),
+    feishuUserLinkRemove: async (_parent: unknown, args: { id: string }, context: GraphQLContext) =>
+      runMutationWithReason(async () => {
+        await removeFeishuUserLink(context.prisma, context, args.id);
+        return { success: true as const };
+      }, { success: false as const }),
     slackInstallStart: async (_parent: unknown, _args: unknown, context: GraphQLContext) =>
       runMutationWithReason(async () => {
         const appOrigin = await resolveEffectiveOrigin(context.prisma);

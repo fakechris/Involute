@@ -94,6 +94,7 @@ import { getLocale, setLocale, useLocale, useT, type PlainMessageKey } from './i
 const BoardPage = lazyRoute(async () => (await import('./routes/BoardPage')).BoardPage);
 const ExtensionConnectPage = lazyRoute(async () => (await import('./routes/ExtensionConnectPage')).ExtensionConnectPage);
 const SlackLinkPage = lazyRoute(async () => (await import('./routes/SlackLinkPage')).SlackLinkPage);
+const FeishuLinkPage = lazyRoute(async () => (await import('./routes/FeishuLinkPage')).FeishuLinkPage);
 const AttentionPage = lazyRoute(async () => (await import('./routes/AttentionPage')).AttentionPage);
 const InboxPage = lazyRoute(async () => (await import('./routes/InboxPage')).InboxPage);
 const IssuePage = lazyRoute(async () => (await import('./routes/IssuePage')).IssuePage);
@@ -1519,6 +1520,7 @@ export function App() {
               <Route path="/todo/:ref?" element={<AttentionPage />} />
               <Route path="/extension/connect" element={<ExtensionConnectPage />} />
               <Route path="/slack/link" element={<SlackLinkPage />} />
+              <Route path="/feishu/link" element={<FeishuLinkPage />} />
               <Route path="/onboarding" element={<OnboardingPage />} />
               <Route path="/inbox" element={<InboxPage />} />
               <Route path="/my-issues" element={<MyIssuesPage />} />

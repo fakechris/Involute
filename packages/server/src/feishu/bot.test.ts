@@ -1,0 +1,231 @@
+import { createCipheriv, createHash, randomBytes } from 'node:crypto';
+import { Readable } from 'node:stream';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { describe, expect, it, vi } from 'vitest';
+
+import { FeishuBotClient } from './bot-client.js';
+import {
+  buildFeishuHelpCard,
+  buildFeishuLinkAccountCard,
+  buildFeishuWorkCard,
+} from './cards.js';
+import {
+  decryptFeishuPayload,
+  signFeishuToken,
+  verifyFeishuSignature,
+  verifyFeishuToken,
+  verifyFeishuVerificationToken,
+} from './crypto.js';
+import { handleFeishuApiRoute } from './routes.js';
+import { parseFeishuMessageContent, stripFeishuMentionPlaceholders } from './service.js';
+
+function encryptForFeishu(plaintext: string, encryptKey: string): string {
+  const key = createHash('sha256').update(encryptKey, 'utf8').digest();
+  const iv = randomBytes(16);
+  const cipher = createCipheriv('aes-256-cbc', key, iv);
+  const encrypted = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
+  return Buffer.concat([iv, encrypted]).toString('base64');
+}
+
+function mockHttp(body: string, headers: Record<string, string> = {}) {
+  const req = Readable.from([Buffer.from(body, 'utf8')]) as unknown as IncomingMessage;
+  req.method = 'POST';
+  req.headers = headers;
+
+  let statusCode = 0;
+  let responseBody = '';
+  const res = {
+    writeHead(code: number) {
+      statusCode = code;
+      return this;
+    },
+    end(chunk?: string) {
+      if (chunk) responseBody += chunk;
+    },
+  } as unknown as ServerResponse;
+
+  return {
+    req,
+    res,
+    getStatus: () => statusCode,
+    getJson: () => JSON.parse(responseBody) as Record<string, unknown>,
+  };
+}
+
+describe('feishu crypto', () => {
+  it('decrypts AES-256-CBC payloads encrypted with SHA-256(encryptKey)', () => {
+    const key = 'test-feishu-encrypt-key';
+    const plaintext = JSON.stringify({ type: 'url_verification', challenge: 'abc-123' });
+    const ciphertext = encryptForFeishu(plaintext, key);
+    expect(decryptFeishuPayload(ciphertext, key)).toBe(plaintext);
+  });
+
+  it('verifies X-Lark-Signature and verification tokens in constant time', () => {
+    const rawBody = '{"encrypt":"xyz"}';
+    const sig = createHash('sha256')
+      .update('1700000000nonce-1secret-key' + rawBody, 'utf8')
+      .digest('hex');
+
+    expect(
+      verifyFeishuSignature({
+        timestamp: '1700000000',
+        nonce: 'nonce-1',
+        encryptKey: 'secret-key',
+        rawBody,
+        signature: sig,
+      }),
+    ).toBe(true);
+    expect(
+      verifyFeishuSignature({
+        timestamp: '1700000000',
+        nonce: 'nonce-1',
+        encryptKey: 'wrong-key',
+        rawBody,
+        signature: sig,
+      }),
+    ).toBe(false);
+    expect(verifyFeishuVerificationToken('tok-abc', 'tok-abc')).toBe(true);
+    expect(verifyFeishuVerificationToken('tok-abc', 'tok-xyz')).toBe(false);
+  });
+
+  it('signs and verifies short-lived personal link tokens', () => {
+    const now = 1_700_000_000_000;
+    const token = signFeishuToken({ kind: 'feishu-link', openId: 'ou_1', exp: now + 60_000 }, 's3cr3t');
+    expect(verifyFeishuToken<{ openId: string; exp: number }>(token, 's3cr3t', now + 1000)?.openId).toBe('ou_1');
+    expect(verifyFeishuToken(token, 's3cr3t', now + 120_000)).toBeNull();
+    expect(verifyFeishuToken(token, 'wrong', now + 1000)).toBeNull();
+  });
+});
+
+describe('feishu message parser & cards', () => {
+  it('strips @_user_N mention placeholders and parses text, image, file, and post messages', () => {
+    expect(stripFeishuMentionPlaceholders('@_user_1  帮我建一个 bug  @_user_2')).toBe('帮我建一个 bug');
+
+    expect(
+      parseFeishuMessageContent('text', JSON.stringify({ text: '@_user_1 修复登录按钮' })),
+    ).toEqual({ text: '修复登录按钮', resources: [] });
+
+    expect(
+      parseFeishuMessageContent('image', JSON.stringify({ image_key: 'img_v3_12345678' })),
+    ).toEqual({
+      text: '',
+      resources: [{ type: 'image', fileKey: 'img_v3_12345678', filename: 'feishu-image-12345678.png' }],
+    });
+
+    expect(
+      parseFeishuMessageContent('file', JSON.stringify({ file_key: 'file_v3_abcd', file_name: 'report.pdf' })),
+    ).toEqual({
+      text: '',
+      resources: [{ type: 'file', fileKey: 'file_v3_abcd', filename: 'report.pdf' }],
+    });
+
+    const post = parseFeishuMessageContent(
+      'post',
+      JSON.stringify({
+        zh_cn: {
+          title: '报错截图',
+          content: [
+            [{ tag: 'text', text: '@_user_1 见下图' }],
+            [{ tag: 'img', image_key: 'img_v3_87654321' }],
+          ],
+        },
+      }),
+    );
+    expect(post.text).toBe('报错截图\n见下图');
+    expect(post.resources).toHaveLength(1);
+    expect(post.resources[0]?.fileKey).toBe('img_v3_87654321');
+  });
+
+  it('builds Feishu interactive cards for link onboarding, help, and created work', () => {
+    const linkCard = buildFeishuLinkAccountCard({ appName: 'Involute', linkUrl: 'https://inv.test/feishu/link?token=t' });
+    expect(JSON.stringify(linkCard)).toContain('https://inv.test/feishu/link?token=t');
+
+    const helpCard = buildFeishuHelpCard({ appName: 'Involute' });
+    expect(JSON.stringify(helpCard)).toContain('@Involute');
+
+    const workCard = buildFeishuWorkCard({
+      issue: {
+        id: 'issue-1',
+        identifier: 'INV-999',
+        title: '修复飞书回调',
+        priority: 2,
+        commitmentStatus: 'CANDIDATE',
+      },
+      statusName: 'Triage',
+      isBug: false,
+      parentIdentifier: 'INV-79',
+      assigneeName: null,
+      appOrigin: 'https://inv.test',
+      installationId: 'inst-1',
+    });
+    const serialized = JSON.stringify(workCard);
+    expect(serialized).toContain('INV-999');
+    expect(serialized).toContain('feishu_set_priority');
+    expect(serialized).toContain('feishu_cancel_linked_work');
+  });
+});
+
+describe('FeishuBotClient & routes', () => {
+  it('fetches tenant_access_token once and calls getBotInfo and replyMessage', async () => {
+    const fetchMock = vi.fn(async (url: string | URL) => {
+      const s = String(url);
+      if (s.includes('tenant_access_token')) {
+        return new Response(JSON.stringify({ code: 0, tenant_access_token: 't-token', expire: 7200 }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      if (s.includes('/bot/v3/info')) {
+        return new Response(JSON.stringify({ code: 0, bot: { app_name: 'Involute Bot', open_id: 'ou_bot_1' } }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      if (s.includes('/reply')) {
+        return new Response(JSON.stringify({ code: 0, data: { message_id: 'om_reply_1' } }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return new Response('{}', { status: 404 });
+    });
+
+    const client = new FeishuBotClient({
+      appId: 'cli_123',
+      appSecret: 'sec_456',
+      domain: 'larksuite.com',
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
+
+    const info = await client.getBotInfo();
+    expect(info).toEqual({ appName: 'Involute Bot', openId: 'ou_bot_1' });
+
+    const reply = await client.replyMessage({
+      messageId: 'om_orig',
+      msgType: 'text',
+      content: { text: 'hello' },
+    });
+    expect(reply).toEqual({ messageId: 'om_reply_1' });
+    // Token cached across both calls: 1 token call + 2 API calls = 3 fetches total.
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('answers url_verification handshake on /api/integrations/feishu/events', async () => {
+    const mockPrisma = {
+      feishuInstallation: {
+        findMany: vi.fn(async () => []),
+      },
+    } as unknown as Parameters<typeof handleFeishuApiRoute>[0]['prisma'];
+
+    const http = mockHttp(JSON.stringify({ type: 'url_verification', challenge: 'chal-777', token: 'v-tok' }));
+    const handled = await handleFeishuApiRoute(
+      { prisma: mockPrisma },
+      http.req,
+      http.res,
+      '/api/integrations/feishu/events',
+    );
+    expect(handled).toBe(true);
+    expect(http.getStatus()).toBe(200);
+    expect(http.getJson()).toEqual({ challenge: 'chal-777' });
+  });
+});

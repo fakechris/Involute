@@ -18,7 +18,7 @@ import { EXTENSION_TOKEN_PREFIX, EXTENSION_TOKEN_REFUSED_MESSAGE, extensionOpera
 
 export interface GraphQLContext {
   /** extension-token: the Involute Capture extension acting for a person, limited to filing bugs (INV-1145). */
-  authMode: 'agent-token' | 'extension-token' | 'none' | 'session' | 'slack-delegated' | 'token';
+  authMode: 'agent-token' | 'extension-token' | 'feishu-delegated' | 'none' | 'session' | 'slack-delegated' | 'token';
   agentCredentialId?: string | null;
   agentScopes?: string[] | null;
   /** The team the acting credential is bound to (INV-592). An agent's access is this, not a membership. */
