@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@apollo/client/react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { readStoredTeamKey } from '../board/utils';
 import { kindLabel, useT, type PlainMessageKey } from '../i18n';
@@ -8,7 +8,7 @@ import { refusal } from '../lib/failure';
 import { changeFailure, changeFailureNaming } from '../lib/load-errors';
 import { recordCommitGesture, recordDecisionGesture, recordFieldGesture, recordFinalDecision, type CommitUndoItem, type DecisionUndoItem } from '../undo/status-undo';
 import { placementProjects, type CreatePlacement } from '../work/placement';
-import { GRAPH_PROJECTS_QUERY, ISSUE_SNOOZE_MUTATION, PLACEMENT_OPTIONS_QUERY, WORK_COMMIT_MUTATION, WORK_LINK_MUTATION, WORK_REJECT_MUTATION } from '../work/queries';
+import { CLOSE_AS_DUPLICATE_MUTATION, GRAPH_PROJECTS_QUERY, ISSUE_SNOOZE_MUTATION, PLACEMENT_OPTIONS_QUERY, WORK_COMMIT_MUTATION, WORK_LINK_MUTATION, WORK_REJECT_MUTATION } from '../work/queries';
 import type {
   CandidateWork,
   GraphProjectsQueryData,
@@ -69,15 +69,27 @@ interface WorkLinkMutationData {
   workLink: {
     success: boolean;
     message?: string | null;
-    link?: { from?: { id: string; revision: number; commitmentStatus: string } | null; to?: { identifier: string } | null } | null;
   };
 }
 
 interface WorkLinkMutationVariables {
   fromId: string;
   toId: string;
-  type: 'DUPLICATE_OF' | 'BLOCKS';
-  expectedRevision?: number;
+  type: 'BLOCKS';
+}
+
+interface CloseAsDuplicateMutationData {
+  workLink: {
+    success: boolean;
+    message?: string | null;
+    link?: { from?: { id: string; revision: number; commitmentStatus: string } | null; to?: { identifier: string } | null } | null;
+  };
+}
+
+interface CloseAsDuplicateMutationVariables {
+  fromId: string;
+  toId: string;
+  expectedRevision: number;
 }
 
 export function isSnoozed(candidate: CandidateWork): boolean {
@@ -115,8 +127,8 @@ export function ParentField({
   onChange,
 }: {
   candidate: CandidateWork;
-  value: string;
-  onChange: (parentId: string) => void;
+  value: CreatePlacement | null;
+  onChange: (parent: CreatePlacement | null) => void;
 }) {
   const t = useT();
   const missing = needsParent(candidate);
@@ -124,6 +136,16 @@ export function ParentField({
     variables: { repository: candidate.repository ?? '' },
     skip: !missing || !candidate.repository,
   });
+  const legal = LEGAL_PARENT_KINDS[candidate.kind];
+  const options = [...(data?.projects?.nodes ?? []), ...(data?.milestones?.nodes ?? []), ...(data?.epics?.nodes ?? [])]
+    .filter((option) => legal.includes(option.kind))
+    .sort((left, right) => legal.indexOf(left.kind) - legal.indexOf(right.kind) || left.identifier.localeCompare(right.identifier, undefined, { numeric: true }));
+  const chosen = value ? options.find((option) => option.id === value.parentId || option.identifier === value.parentId) : undefined;
+  // A parent no longer offered here shows as an empty field, so it must not be sent either.
+  const gone = Boolean(missing && candidate.repository && value && !loading && !chosen);
+  useEffect(() => {
+    if (gone) onChange(null);
+  }, [gone, onChange]);
 
   if (candidate.kind === 'PROJECT') return null;
   if (candidate.parent) {
@@ -140,20 +162,16 @@ export function ParentField({
   if (!candidate.repository) {
     // Triaged reports (INV-749) arrive without a repository: choose the
     // project first, then where in it; committing gives it that repository.
-    return <UnscopedParentField candidate={candidate} onChange={onChange} />;
+    return <UnscopedParentField candidate={candidate} value={value} onChange={onChange} />;
   }
-  const legal = LEGAL_PARENT_KINDS[candidate.kind];
-  const options = [...(data?.projects?.nodes ?? []), ...(data?.milestones?.nodes ?? []), ...(data?.epics?.nodes ?? [])]
-    .filter((option) => legal.includes(option.kind))
-    .sort((left, right) => legal.indexOf(left.kind) - legal.indexOf(right.kind) || left.identifier.localeCompare(right.identifier, undefined, { numeric: true }));
   return (
     <label className="observation-field observation-parent observation-parent--missing">
       <span>{t('candidates.card.parentRequired')}</span>
       <Select
         size="sm"
         aria-label={t('candidates.card.parentFor', { identifier: candidate.identifier })}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
+        value={chosen?.id ?? ''}
+        onChange={(event) => onChange(event.target.value ? { repository: candidate.repository ?? '', parentId: event.target.value } : null)}
         disabled={loading}
       >
         <option value="">{loading ? t('common.loading') : options.length ? t('candidates.card.parent.choose') : t('candidates.card.parent.noneInRepository')}</option>
@@ -199,10 +217,9 @@ export function declineUndoItem(issue: { id: string; identifier: string; revisio
   return { issueId: issue.id, identifier: issue.identifier, decision: 'DECLINED', phase: 'decided', revision: issue.revision, resolution, ...(reason ? { reason } : {}) };
 }
 
-function UnscopedParentField({ candidate, onChange }: { candidate: CandidateWork; onChange: (parentId: string) => void }) {
+function UnscopedParentField({ candidate, value, onChange }: { candidate: CandidateWork; value: CreatePlacement | null; onChange: (parent: CreatePlacement | null) => void }) {
   const t = useT();
   const teamKey = readStoredTeamKey();
-  const [placement, setPlacement] = useState<CreatePlacement | null>(null);
   const { data } = useQuery<GraphProjectsQueryData>(GRAPH_PROJECTS_QUERY, {
     variables: teamKey ? { teamFilter: { key: { eq: teamKey } } } : {},
   });
@@ -211,12 +228,9 @@ function UnscopedParentField({ candidate, onChange }: { candidate: CandidateWork
       <span>{t('candidates.card.parentRequired')}</span>
       <PlacementPicker
         projects={placementProjects(data?.projectSummary)}
-        value={placement}
+        value={value}
         source={null}
-        onChange={(next) => {
-          setPlacement(next);
-          onChange(next?.parentId ?? '');
-        }}
+        onChange={onChange}
       />
     </div>
   );
@@ -300,7 +314,9 @@ export function useCandidateForm({
   const [error, setError] = useFailure(candidate.identifier, onRefused);
   const [pendingAction, setPendingAction] = useState<'commit' | 'reject' | 'snooze' | 'duplicate' | null>(null);
   const [duplicateOfId, setDuplicateOfId] = useState('');
-  const [parentChoice, setParentChoice] = useState('');
+  // Kept here and shown by the field, so what a commit sends is what the field says, after an undo too.
+  const [parentChoice, setParentChoice] = useState<CreatePlacement | null>(null);
+  const parentId = parentChoice?.parentId ?? '';
   const missingParent = needsParent(candidate);
   const unfixable = fixedBlockers(candidate);
   // Zero-bug (INV-750): a bug is committed with a priority (its SLA) or declined with a reason.
@@ -340,6 +356,7 @@ export function useCandidateForm({
   const [runReject] = useMutation<WorkRejectMutationData, WorkRejectMutationVariables>(WORK_REJECT_MUTATION);
   const [runSnooze] = useMutation<SnoozeMutationData, SnoozeMutationVariables>(ISSUE_SNOOZE_MUTATION);
   const [runLink] = useMutation<WorkLinkMutationData, WorkLinkMutationVariables>(WORK_LINK_MUTATION);
+  const [runCloseAsDuplicate] = useMutation<CloseAsDuplicateMutationData, CloseAsDuplicateMutationVariables>(CLOSE_AS_DUPLICATE_MUTATION);
 
   const snoozed = isSnoozed(candidate);
 
@@ -406,9 +423,7 @@ export function useCandidateForm({
     setError(null);
     setPendingAction('duplicate');
     try {
-      const result = await runLink({
-        variables: { fromId: candidate.id, toId: ofId, type: 'DUPLICATE_OF', expectedRevision: candidate.revision },
-      });
+      const result = await runCloseAsDuplicate({ variables: { fromId: candidate.id, toId: ofId, expectedRevision: candidate.revision } });
       if (!result.data?.workLink.success) {
         setError(refusal(result.data?.workLink.message, 'candidates.card.duplicateFailed'));
         return;
@@ -444,7 +459,7 @@ export function useCandidateForm({
             expectedRevision: candidate.revision,
             ...(acceptance.trim() ? { acceptance: acceptance.trim() } : {}),
             ...(assigneeId ? { assigneeId } : {}),
-            ...(missingParent && parentChoice ? { parentId: parentChoice } : {}),
+            ...(missingParent && parentId ? { parentId } : {}),
             ...(isBug ? { priority } : {}),
             ...(Object.fromEntries(
               (Object.keys(contract) as Array<keyof typeof contract>)
@@ -517,13 +532,13 @@ export function useCandidateForm({
     onDone({ kind: 'declined', revision: result.data.workReject.issue.revision, undoId, resolution: why, reason: said });
   }
 
-  const commitBlocked = readOnly || pendingAction !== null || snoozed || (missingParent && !parentChoice) || missingOwner || needsPriority || missingFields.length > 0 || unfixable.length > 0;
+  const commitBlocked = readOnly || pendingAction !== null || snoozed || (missingParent && !parentId) || missingOwner || needsPriority || missingFields.length > 0 || unfixable.length > 0;
 
   return {
     readOnly, acceptance, contract, reason, editField, setDraft, giveBackDraft, changedMeanwhile, takeTheirs, unsent, dropField,
     startStates, targetStateId, setTargetStateId, assigneeId, setAssigneeId, missingOwner,
     resolution, setResolution, needsReason, rejectBlockedReason, error, setError, pendingAction,
-    duplicateOfId, setDuplicateOfId, parentChoice, setParentChoice, missingParent, unfixable,
+    duplicateOfId, setDuplicateOfId, parentId, parentChoice, setParentChoice, missingParent, unfixable,
     isBug, priority, setPriority, needsPriority, fieldDefinitions, fieldValues, setFieldValues, missingFields,
     snoozed, commitBlocked, handleCommit, handleReject, handleSnooze, handleRecordBlocker, handleMarkDuplicate,
   };

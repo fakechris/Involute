@@ -12,6 +12,7 @@ import type { PropsWithChildren } from 'react';
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { VIEWER_ASSERTION_HEADER } from '@lumenopen/involute-shared';
 import { localeHeaders } from '../i18n';
+import { newestAnswerLink } from './newest-answer';
 import { rateLimitRetryAfterSeconds, reportRateLimited } from './rate-limit';
 import { readLocalStorageValue } from './storage';
 
@@ -228,7 +229,7 @@ export function createApolloClient(onAuthenticationError?: () => void) {
     // A refresh right after the proxy dropped an idle connection, or a blip
     // between the browser and the edge, must not turn the page into an error:
     // reads are tried up to three times before the error is shown.
-    link: errorLink.concat(retryLink).concat(authLink).concat(httpLink),
+    link: newestAnswerLink().concat(errorLink).concat(retryLink).concat(authLink).concat(httpLink),
     defaultOptions: {
       // Work changes behind the reader's back (agents propose, claim and
       // report), so opening a page must not show only what was cached on the
