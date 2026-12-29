@@ -1936,6 +1936,7 @@ const typeDefs = /* GraphQL */ `
     waitingOn: [Issue!]!
     "Everything that blocked this work is finished, so its decision is ready now."
     unblocked: Boolean!
+    reviewCanUndo: Boolean
     "While the item's team or project observes a higher level: what that level would have done, else null (INV-1489)."
     wouldBeAutomatic: String
   }

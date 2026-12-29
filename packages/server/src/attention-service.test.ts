@@ -70,6 +70,20 @@ describe('attention: what a person is waiting to decide (INV-1091)', () => {
     expect((await loadAttention(prisma, f.member, undefined))[0]!.reason).toBe('Bug waiting for triage');
   });
 
+  it('marks only ordinary reviews as reversible for batch acceptance', async () => {
+    const f = await fixture();
+    const review = await committed(f, { assigneeId: f.admin.id, stateId: f.review.id, title: 'Ordinary' });
+    const root = await committed(f, { assigneeId: f.admin.id, stateId: f.review.id, title: 'Package' });
+    await prisma.deliveryPackage.create({
+      data: { workId: root.id, approvedById: f.admin.id, policy: {}, contractDigest: 'test' },
+    });
+    const items = await loadAttention(prisma, f.admin, undefined);
+    expect(items).toEqual(expect.arrayContaining([
+      expect.objectContaining({ workId: review.id, reviewCanUndo: true }),
+      expect.objectContaining({ workId: root.id, reviewCanUndo: false }),
+    ]));
+  });
+
   it('finished work waits for its human assignee and leaves the list once reviewed', async () => {
     const f = await fixture();
     const work = await committed(f, { assigneeId: f.admin.id, stateId: f.review.id, title: 'Finished' });

@@ -64,6 +64,7 @@ export interface AttentionItem {
   waitingOnIds: string[];
   /** Everything that blocked this work is finished: the decision is ready now (INV-1053 → INV-1054). */
   unblocked: boolean;
+  reviewCanUndo?: boolean;
 }
 
 const HOUR = 60 * 60_000;
@@ -308,14 +309,17 @@ async function reviews(prisma: DatabaseClient, scope: Scope): Promise<AttentionI
       { deliveryRootId: null },
       scope.responsible,
     ),
-    select: { id: true },
+    select: { id: true, deliveryPackage: { select: { workId: true } } },
     take: KIND_LIMIT,
   });
   const waits = await loadReviewWaits(prisma, rows.map((row) => row.id), scope.now);
   return rows.flatMap((row) => {
     const wait = waits.get(row.id);
     if (!wait) return [];
-    return [item('WORK_REVIEW', row.id, row.id, wait.since, serverTranslate(scope.locale, wait.overdue ? 'attention.reviewOverdue' : 'attention.review'), ['ACCEPT', 'RETURN'])];
+    const review = item('WORK_REVIEW', row.id, row.id, wait.since, serverTranslate(scope.locale, wait.overdue ? 'attention.reviewOverdue' : 'attention.review'), ['ACCEPT', 'RETURN']);
+    // Match reviewWork's undoStateId rule, including previously revoked packages.
+    review.reviewCanUndo = row.deliveryPackage === null;
+    return [review];
   });
 }
 

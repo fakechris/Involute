@@ -48,8 +48,13 @@ import { ASK_AGAIN, useRestOfQueue } from '../work/use-rest-of-queue';
 // The page's tests read these two as the page's own.
 export { formatWait, packSummary };
 
-/** The kinds the batch bar decides without a reason (INV-1094). */
-const BATCHABLE = new Set<AttentionKind>(['CANDIDATE_COMMIT', 'CONTRACT_AMENDMENT', 'WORK_REVIEW']);
+/** Unknown review eligibility and final decisions stay on the individual confirmation path. */
+function canDecideTogether(item: AttentionItemNode): boolean {
+  if (!item.work || item.work.viewerCanWrite === false || item.waitingOn?.length) return false;
+  if (item.kind === 'CANDIDATE_COMMIT') return item.actions.includes('COMMIT');
+  return item.kind === 'WORK_REVIEW' && item.reviewCanUndo === true && item.actions.includes('ACCEPT');
+}
+
 /** What a pack's suggested decision is, as its confirm list says it. */
 const SUGGESTED_VERB: Partial<Record<AttentionKind, PlainMessageKey>> = {
   CANDIDATE_COMMIT: 'attention.pack.verb.commit',
@@ -564,10 +569,13 @@ export function AttentionPage() {
   }
 
   const selected = ordered.filter((item) => selectedIds.includes(item.id) && item.id !== heldId);
-  const batchable = selected.filter((item) => BATCHABLE.has(item.kind));
+  const eligible = selected.filter(canDecideTogether);
+  const mixed = eligible.some((item) => item.kind !== eligible[0]?.kind);
+  const batchable = mixed ? [] : eligible;
   const oneByOne = selected.length - batchable.length;
 
   async function runBatch() {
+    if (!batchable.length || batchPending) return;
     setBatchPending(true);
     const results: Array<{ id: string; label: string; message: string | null }> = [];
     const together: DecidedTogether = { reviews: [], commits: [] };
@@ -576,7 +584,8 @@ export function AttentionPage() {
     }
     recordTogether(together);
     setBatchResults(results);
-    setSelectedIds([]);
+    const decided = new Set(results.filter((result) => !result.message).map((result) => result.id));
+    setSelectedIds((ids) => ids.filter((id) => !decided.has(id)));
     setBatchPending(false);
     await refresh();
   }
@@ -819,11 +828,11 @@ export function AttentionPage() {
         aria-label={t('attention.batch.label')}
         count={selected.length}
         onClear={() => setSelectedIds([])}
-        status={oneByOne > 0 ? t('attention.batch.oneByOne', { count: oneByOne }) : undefined}
+        status={mixed ? t('attention.batch.sameKind') : oneByOne > 0 ? t('attention.batch.oneByOne', { count: oneByOne }) : undefined}
       >
         {batchable.length > 0 ? (
           <Btn variant="accent" disabled={batchPending} onClick={() => void runBatch()}>
-            {batchPending ? t('attention.pack.deciding') : t('attention.batch.accept', { count: batchable.length })}
+            {batchPending ? t('attention.pack.deciding') : t(batchable[0]?.kind === 'CANDIDATE_COMMIT' ? 'attention.batch.commit' : 'attention.batch.accept', { count: batchable.length })}
           </Btn>
         ) : null}
       </BulkActionBar>
