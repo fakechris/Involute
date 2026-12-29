@@ -28,7 +28,7 @@ function activates(pointerType: string) {
 }
 
 describe('App board sensors', () => {
-  it('drags with a mouse or a pen after the first pixel, and with a finger only after a hold', async () => {
+  it('drags with a mouse after the first pixel, and with a finger or a pen only after a hold', async () => {
     renderTestApp();
     await screen.findByRole('heading', { name: 'All issues' });
 
@@ -40,13 +40,14 @@ describe('App board sensors', () => {
     expect(dndMocks.useSensors).toHaveBeenCalled();
   });
 
-  it('leaves a finger to the touch sensor, so a swipe can scroll the board', () => {
+  it('leaves a finger and a pen to the touch sensor, so a swipe can scroll the board', () => {
     expect(activates('mouse').activated).toBe(true);
-    expect(activates('pen').activated).toBe(true);
 
-    const finger = activates('touch');
-    expect(finger.activated).toBe(false);
-    expect(finger.onActivation).not.toHaveBeenCalled();
+    for (const pointerType of ['touch', 'pen']) {
+      const swipe = activates(pointerType);
+      expect(swipe.activated, pointerType).toBe(false);
+      expect(swipe.onActivation, pointerType).not.toHaveBeenCalled();
+    }
   });
 
   it("stops the phone's own drag of a held card, and keeps the mouse's", async () => {

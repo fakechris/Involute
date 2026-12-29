@@ -335,10 +335,4 @@
   .list-row:has(> .list-row__trailing :is(select, .ui-action ~ .ui-action)) > .list-row__trailing {
     margin-left: auto;
   }
-
-  /* A held card is being moved, not read: no text selection under the finger. */
-  .issue-card {
-    -webkit-user-select: none;
-    user-select: none;
-  }
 }

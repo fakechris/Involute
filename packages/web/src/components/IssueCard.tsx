@@ -3,7 +3,7 @@ import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 
 import type { Html5BoardDragPayload, IssueSummary } from '../board/types';
-import { createHtml5BoardDragPayload } from '../board/utils';
+import { createHtml5BoardDragPayload, isTouchPointer } from '../board/utils';
 import { BugSlaBadge, FollowUpDeadlineBadge } from './BugSlaBadge';
 import { PullRequestBadge } from './PullRequestLinks';
 import { ReviewDeliveryIcons, reviewDeliveryMissing } from './ReviewDeliveryIcons';
@@ -107,7 +107,7 @@ export function IssueCard({
       data-sortable={sortable ? 'true' : 'false'}
       draggable={sortable}
       onPointerDownCapture={(event) => {
-        touchedRef.current = event.pointerType === 'touch';
+        touchedRef.current = isTouchPointer(event.pointerType);
       }}
       onDragStart={(event) => {
         // Holding a card also starts the phone's own drag, which would cancel the board's.

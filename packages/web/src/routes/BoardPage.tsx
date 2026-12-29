@@ -91,6 +91,7 @@ import {
   areIssuesEquivalent,
   getBoardColumns,
   getInitialTeamKey,
+  isTouchPointer,
   getStoredTeamKey,
   mergeBoardIssues,
   mergeBoardPageQueryResults,
@@ -184,11 +185,11 @@ const DND_ACTIVATION_DISTANCE = 1;
    picks it up. The tolerance is how far a resting finger may drift. */
 const DND_TOUCH_HOLD = { delay: 250, tolerance: 8 };
 
-/** Mouse and pen only: a finger also raises pointer events, and would pick a card up on its first pixel. */
+/** Mouse only: a finger and a pen also raise pointer events, and would pick a card up on the first pixel of a swipe. */
 class MousePointerSensor extends PointerSensor {
   static override activators: typeof PointerSensor.activators = PointerSensor.activators.map((activator) => ({
     ...activator,
-    handler: (event, options) => event.nativeEvent.pointerType !== 'touch' && activator.handler(event, options),
+    handler: (event, options) => !isTouchPointer(event.nativeEvent.pointerType) && activator.handler(event, options),
   }));
 }
 const EMPTY_LABELS: BoardPageQueryData['issueLabels']['nodes'] = [];

@@ -1835,6 +1835,14 @@ kbd {
   -webkit-touch-callout: none;
 }
 
+/* A held card is being moved, not read: no text selection under the finger. */
+@media (pointer: coarse) {
+  .issue-card {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+}
+
 .issue-card--selected {
   border-color: var(--accent);
   box-shadow: 0 0 0 1px var(--accent);
