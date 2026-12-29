@@ -19,6 +19,7 @@ export const settings: Record<keyof typeof english, MessageTemplate> = {
   'settings.tab.gitlab': 'GitLab',
   'settings.tab.slack': 'Slack',
   'settings.tab.feishu': '飞书',
+  'settings.tab.dingtalk': '钉钉',
   'settings.tab.llm': 'AI 与大模型',
   'settings.tab.members': '成员',
   'settings.tab.teams': '团队',

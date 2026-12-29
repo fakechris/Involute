@@ -82,6 +82,7 @@ import { githubWebhookSecret, instanceAppTokenSource, loadInstanceApp, onGitHubC
 import { handleGitHubAppRoute } from './github-app-routes.js';
 import { handleSlackApiRoute, handleSlackAuthRoute } from './slack/routes.js';
 import { handleFeishuApiRoute } from './feishu/routes.js';
+import { handleDingTalkBridgeApiRoute } from './dingtalk/bridge-routes.js';
 import { resolveGitHubToken } from './github-credentials.js';
 
 loadServerEnvironment();
@@ -532,6 +533,33 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
         })
         .catch((error: unknown) => {
           console.error('[feishu] API request failed:', error);
+          if (!response.headersSent) {
+            response.statusCode = 500;
+            response.setHeader('content-type', 'application/json; charset=utf-8');
+            response.end(JSON.stringify({ error: 'Internal server error' }));
+          }
+        });
+      return;
+    }
+
+    if (request.method === 'POST' && pathname.startsWith('/api/integrations/dingtalk/')) {
+      handleDingTalkBridgeApiRoute(
+        {
+          prisma,
+          appOrigin: options.appOrigin ?? environment.appOrigin,
+        },
+        request,
+        response,
+        pathname,
+      )
+        .then((handled) => {
+          if (!handled && !response.headersSent) {
+            response.statusCode = 404;
+            response.end();
+          }
+        })
+        .catch((error: unknown) => {
+          console.error('[dingtalk-bridge] API request failed:', error);
           if (!response.headersSent) {
             response.statusCode = 500;
             response.setHeader('content-type', 'application/json; charset=utf-8');

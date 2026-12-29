@@ -1,0 +1,23 @@
+{
+  "name": "@lumenopen/involute-dingtalk-bridge",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "involute-dingtalk-bridge": "./dist/cli.js"
+  },
+  "scripts": {
+    "build": "pnpm exec tsc -p tsconfig.json",
+    "typecheck": "pnpm exec tsc -p tsconfig.json --noEmit",
+    "lint": "pnpm exec tsc -p tsconfig.json --noEmit",
+    "test": "pnpm exec vitest --config vitest.config.ts --passWithNoTests",
+    "start": "node ./dist/cli.js"
+  },
+  "devDependencies": {
+    "@types/node": "^24.7.2",
+    "typescript": "^5.9.3",
+    "vitest": "^4.0.8"
+  }
+}
