@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@apollo/client/react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Btn } from '../components/Primitives';
 import { Field, Select, TextArea } from '../components/controls';
 import { useT } from '../i18n';
@@ -23,7 +23,7 @@ function ReplyEditor({ issueId }: { issueId: string }) {
   const [open, setOpen] = useState(true);
   const [targetId, setTargetId] = useState('');
   const [text, setText] = useState('');
-  const [image, setImage] = useState<string | null>(null);
+  const [image, setImage] = useState<File | null>(null);
   const [reading, setReading] = useState(false);
   const [notice, setNotice] = useState('');
   const request = useRef('');
@@ -38,29 +38,49 @@ function ReplyEditor({ issueId }: { issueId: string }) {
     : value === 'failed' ? t('issue.feishu.failed') : t('issue.feishu.unknown');
   const changed = () => { request.current = ''; setNotice(''); };
 
+  useEffect(() => {
+    if (!options?.threads.length && !loading) {
+      setImage(null);
+      setTargetId('');
+    }
+  }, [options, loading]);
+
   function chooseImage(selected?: File) {
     changed();
-    setImage(null);
-    if (!selected) return;
-    if (selected.size > 2 * 1024 ** 2 || !['image/png', 'image/jpeg'].includes(selected.type)) {
+    if (selected && (selected.size > 2 * 1024 ** 2 || !['image/png', 'image/jpeg'].includes(selected.type))) {
       setNotice(t('issue.feishu.badImage'));
       if (file.current) file.current.value = '';
+      setImage(null);
       return;
     }
-    const reader = new FileReader();
-    setReading(true);
-    reader.onload = () => setImage(String(reader.result));
-    reader.onerror = () => setNotice(t('issue.feishu.badImage'));
-    reader.onloadend = () => setReading(false);
-    reader.readAsDataURL(selected);
+    setImage(selected ?? null);
   }
 
   async function submit() {
-    if (!target || state.loading || !window.confirm([t('issue.feishu.confirm'), target.label, text, file.current?.files?.[0]?.name].join('\n'))) return;
+    const selected = file.current?.files?.[0] ?? null;
+    if (!target || reading || state.loading || selected !== image ||
+        !window.confirm([t('issue.feishu.confirm'), target.label, text, selected?.name].join('\n'))) return;
+    let dataUrl: string | null = null;
+    if (selected) {
+      setReading(true);
+      try {
+        dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result));
+          reader.onerror = reject;
+          reader.readAsDataURL(selected);
+        });
+      } catch {
+        setNotice(t('issue.feishu.badImage'));
+        return;
+      } finally {
+        setReading(false);
+      }
+    }
     request.current ||= crypto.randomUUID();
     try {
       const result = await send({ variables: { input: {
-        issueId, threadId: target.id, version: target.version, text, image, requestId: request.current,
+        issueId, threadId: target.id, version: target.version, text, image: dataUrl, requestId: request.current,
       } } });
       const payload = result.data?.feishuThreadReply;
       const receipt = payload?.receipt;
@@ -89,16 +109,16 @@ function ReplyEditor({ issueId }: { issueId: string }) {
         {options && !options.threads.length && <p>{t('issue.feishu.empty')}</p>}
         {options && options.threads.length > 0 && <>
           <Field label={t('issue.feishu.target')}>
-            <Select aria-label={t('issue.feishu.target')} value={targetId} disabled={state.loading}
+            <Select aria-label={t('issue.feishu.target')} value={targetId} disabled={reading || state.loading}
               onChange={event => { changed(); setTargetId(event.target.value); }}>
               <option value="">{t('issue.feishu.choose')}</option>
               {options.threads.map(thread => <option key={thread.id} value={thread.id}>{thread.label}</option>)}
             </Select>
           </Field>
-          <TextArea aria-label={t('issue.feishu.text')} value={text} maxLength={4000} disabled={state.loading}
+          <TextArea aria-label={t('issue.feishu.text')} value={text} maxLength={4000} disabled={reading || state.loading}
             onChange={event => { changed(); setText(event.target.value); }} />
           <Field label={t('issue.feishu.image')}>
-            <input ref={file} type="file" accept="image/png,image/jpeg" disabled={reading || state.loading}
+            <input ref={file} aria-label={t('issue.feishu.image')} type="file"  accept="image/png,image/jpeg" disabled={reading || state.loading}
               onChange={event => chooseImage(event.target.files?.[0])} />
           </Field>
           <Btn type="button" disabled={reading || state.loading || !target || (!text.trim() && !image)} onClick={() => void submit()}>
@@ -106,7 +126,7 @@ function ReplyEditor({ issueId }: { issueId: string }) {
           </Btn>
         </>}
         {notice && <p role="status">{notice}</p>}
-        <Btn type="button" onClick={() => void refetch().catch(() => undefined)}>{t('issue.feishu.refresh')}</Btn>
+        <Btn type="button" disabled={reading || state.loading || loading} onClick={() => void refetch().catch(() => undefined)}>{t('issue.feishu.refresh')}</Btn>
         {options && options.receipts.length > 0 && <>
           <h4>{t('issue.feishu.recent')}</h4>
           {options.receipts.map(row => <p key={row.id}>

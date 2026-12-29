@@ -34,3 +34,28 @@ it('requires an explicit destination and confirmation for the separate reply', a
   expect(await screen.findByText('Reply delivered')).toBeTruthy();
   expect(result).toHaveBeenCalledOnce();
 });
+
+it('drops a selected file when the account is unlinked and reconnected', async () => {
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+  const request = { query: FEISHU_REPLY_OPTIONS, variables: { issueId: 'work' } };
+  const linked = { request, result: { data: { feishuReplyOptions: {
+    threads: [{ id: 'thread', label: 'Team · group · topic', version: 'v1' }], receipts: [],
+  } } } };
+  const unlinked = { request, result: { data: { feishuReplyOptions: { threads: [], receipts: [] } } } };
+  render(<MockedProvider mocks={[linked, unlinked, linked]}><FeishuThreadReply issueId="work" /></MockedProvider>);
+  fireEvent.click(screen.getByText('Reply to a Feishu group'));
+  fireEvent.change(await screen.findByLabelText('Group and original thread'), { target: { value: 'thread' } });
+  fireEvent.change(screen.getByLabelText(/Attach PNG/), { target: { files: [new File(['test'], 'private.png', { type: 'image/png' })] } });
+  fireEvent.click(screen.getByText('Send reply to group'));
+  expect(confirm).toHaveBeenCalledWith(expect.stringContaining('private.png'));
+  fireEvent.click(screen.getByText('Refresh replies'));
+  await screen.findByText('No verified group threads for your linked account.');
+  fireEvent.click(screen.getByText('Refresh replies'));
+  fireEvent.change(await screen.findByLabelText('Group and original thread'), { target: { value: 'thread' } });
+  fireEvent.click(screen.getByText('Send reply to group'));
+  expect(confirm).toHaveBeenCalledTimes(1);
+  fireEvent.change(screen.getByLabelText('External reply'), { target: { value: 'Text only' } });
+  fireEvent.click(screen.getByText('Send reply to group'));
+  expect(confirm).toHaveBeenCalledTimes(2);
+  expect(confirm.mock.calls[1]?.[0]).not.toContain('private.png');
+});
