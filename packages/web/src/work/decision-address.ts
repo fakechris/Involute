@@ -26,6 +26,14 @@ export function findDecision<T extends Addressed>(items: T[], ref: string): T | 
   return [...onWork].sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind))[0] ?? null;
 }
 
+/**
+ * Whether nothing further down the queue could take this address: it is the
+ * decision's own id, or the kind that comes first on its work.
+ */
+export function isFirstOnWork(item: Addressed, ref: string): boolean {
+  return item.id === ref || item.kind === KIND_ORDER[0];
+}
+
 export function decisionRef<T extends Addressed>(item: T, items: T[]): string {
   if (item.work && findDecision(items, item.work.identifier)?.id === item.id) return item.work.identifier;
   return item.id;

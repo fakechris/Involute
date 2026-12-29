@@ -108,12 +108,12 @@ export const shortcuts = {
   'shortcuts.list.copyLink.description': 'Copy a link to the focused issue',
 
   'shortcuts.needsYou.title': 'Needs you',
-  'shortcuts.needsYou.accept': 'Accept or commit',
-  'shortcuts.needsYou.accept.description': 'Commit the focused candidate; accept a contract change or finished work by pressing twice, it cannot be undone',
+  'shortcuts.needsYou.accept': 'Accept, commit or approve',
+  'shortcuts.needsYou.accept.description': 'Accept finished work, commit a candidate or approve a contract change; what cannot be undone asks for a second press',
   'shortcuts.needsYou.reason': 'Write a reason',
-  'shortcuts.needsYou.reason.description': 'Put the cursor in the decision note to decline or return',
+  'shortcuts.needsYou.reason.description': 'Return finished work, decline, or go to your answer; the cursor lands where the words go',
   'shortcuts.needsYou.snooze': 'Snooze candidate',
   'shortcuts.needsYou.snooze.description': 'Snooze the focused candidate for a week',
   'shortcuts.needsYou.undo': 'Undo',
-  'shortcuts.needsYou.undo.description': 'Undo the last commit or snooze',
+  'shortcuts.needsYou.undo.description': 'Undo the last decision that can be undone',
 } as const satisfies Record<string, MessageTemplate>;

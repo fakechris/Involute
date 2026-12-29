@@ -743,13 +743,22 @@ export const WORK_REVIEW_MUTATION = gql`
 `;
 
 export const WORK_LINK_MUTATION = gql`
-  mutation WorkLink($fromId: String!, $toId: String!, $type: WorkLinkType!) {
-    workLink(fromId: $fromId, toId: $toId, type: $type) {
+  mutation WorkLink($fromId: String!, $toId: String!, $type: WorkLinkType!, $expectedRevision: Int) {
+    workLink(fromId: $fromId, toId: $toId, type: $type, expectedRevision: $expectedRevision) {
       success
       message
       link {
         id
         type
+        from {
+          id
+          revision
+          commitmentStatus
+        }
+        to {
+          id
+          identifier
+        }
       }
     }
   }
