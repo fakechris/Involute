@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@apollo/client/react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { Btn } from '../components/Primitives';
 import { Checkbox, Field, Select, TextInput } from '../components/controls';
@@ -65,6 +65,13 @@ function LlmSettingsForm({
   const [notice, setNotice] = useState<Notice>(null);
   const [testNotice, setTestNotice] = useState<Notice>(null);
   const [modelsNotice, setModelsNotice] = useState<Notice>(null);
+  const actionsRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (notice || testNotice) {
+      actionsRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+    }
+  }, [notice, testNotice]);
 
   const [saveSettings, { loading: saving }] = useMutation<{
     llmProviderSettingsUpdate: {
@@ -371,17 +378,16 @@ function LlmSettingsForm({
 
       <p className="settings-section__sub">{t('admin.llm.securityNote')}</p>
 
-      <div className="form-actions">
+      <div className="form-actions" ref={actionsRef}>
         <Btn type="submit" variant="accent" size="md" disabled={saving || testing || refreshingModels}>
           {saving ? t('admin.llm.saving') : t('admin.llm.save')}
         </Btn>
         <Btn type="button" size="md" onClick={() => void handleTest()} disabled={testing || saving || refreshingModels}>
           {testing ? t('admin.llm.testing') : t('admin.llm.test')}
         </Btn>
+        <NoticeLine notice={testNotice} />
+        <NoticeLine notice={notice} />
       </div>
-
-      <NoticeLine notice={notice} />
-      <NoticeLine notice={testNotice} />
     </form>
   );
 }
