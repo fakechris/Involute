@@ -22,7 +22,7 @@ function day(value?: string | null) {
 }
 export type GoalInput = {
   title?: string | null; projectIds?: string[] | null; goalId?: string | null; revision?: number | null;
-  projectId?: string | null; health?: string | null; note?: string | null; startsOn?: string | null; endsOn?: string | null;
+  reviewedStale?: boolean | null; projectId?: string | null; health?: string | null; note?: string | null; startsOn?: string | null; endsOn?: string | null;
 };
 export async function saveGoal(ctx: GraphQLContext, input: GoalInput) {
   const user = person(ctx);
@@ -56,6 +56,8 @@ export async function saveGoal(ctx: GraphQLContext, input: GoalInput) {
   if (!projectId || !ids.includes(projectId) || !health || !['onTrack', 'atRisk', 'offTrack', 'unknown'].includes(health) ||
       !note || note.length > 2000 || (startsOn && endsOn && startsOn > endsOn)) throw createValidationError('Check the project, health, dates and update text.');
   await db.$transaction(async tx => {
+    const last = await tx.goalUpdate.findFirst({ where: { goalId: goal.id, projectId }, orderBy: { revision: 'desc' } });
+    if (last && Date.now() - last.createdAt.getTime() >= week && !input.reviewedStale) throw unavailable();
     const result = await tx.portfolioGoal.updateMany({ where: { id: goal.id, revision: goal.revision }, data: { revision: { increment: 1 } } });
     if (!result.count) throw unavailable();
     await tx.goalUpdate.create({ data: {
@@ -113,7 +115,7 @@ export async function portfolioGoals(ctx: GraphQLContext) {
       const project = projects.get(id)!;
       const latest = current.get(goal.id + id);
       const stale = !!latest && now - latest.createdAt.getTime() >= week;
-      return { project, owner: names.get(project.assigneeId ?? goal.ownerId), stale,
+      return { project, owner: project.assigneeId ? names.get(project.assigneeId) : null, stale,
         health: !latest || stale ? 'unknown' : latest.health, note: latest?.note, author: latest && names.get(latest.authorId),
         at: latest?.createdAt, startsOn: latest?.startsOn, endsOn: latest?.endsOn };
     });
@@ -123,7 +125,7 @@ export async function portfolioGoals(ctx: GraphQLContext) {
       if (!source || !target || source === target) return [];
       const finish = from.cycle?.endsAt.toISOString().slice(0, 10) ?? (source.stale ? null : source.endsOn);
       const start = to.cycle?.startsAt.toISOString().slice(0, 10) ?? (target.stale ? null : target.startsOn);
-      return [{ from, to, finish, start, owner: from.assigneeId ? names.get(from.assigneeId) : source.owner,
+      return [{ from, to, finish, start, owner: from.assigneeId ? names.get(from.assigneeId) : null,
         conflict: from.cycle && to.cycle ? from.cycle.endsAt > to.cycle.startsAt : finish && start ? finish > start : null,
         overdue: from.cycle ? from.cycle.endsAt.getTime() < now : finish ? finish < today : null,
         finishFromCycle: !!from.cycle, startFromCycle: !!to.cycle }];

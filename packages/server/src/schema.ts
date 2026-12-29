@@ -541,7 +541,7 @@ const typeDefs = /* GraphQL */ `
   }
   type PortfolioView { editableIds: [ID!]! choices: [WorkProject!]! goals: [PortfolioGoal!]! }
   input GoalInput {
-    title: String projectIds: [ID!] goalId: ID revision: Int projectId: ID health: String note: String startsOn: String endsOn: String
+    title: String projectIds: [ID!] goalId: ID revision: Int projectId: ID health: String note: String startsOn: String endsOn: String reviewedStale: Boolean
   }
   type GoalResult { success: Boolean! message: String }
   type AgentActivityRow {

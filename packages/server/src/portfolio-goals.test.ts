@@ -40,6 +40,11 @@ it('reports live blockers across projects, discards stale forecasts and hides a 
   await prisma.goalUpdate.updateMany({ where: { goalId, projectId: a.id }, data: { createdAt: new Date(0) } });
   expect((await read()).members[0]).toMatchObject({ health: 'unknown', stale: true });
   expect((await read()).dependencies[0]?.conflict).toBeNull();
+  await expect(saveGoal(ctx, { ...input, revision: 4, projectId: a.id })).rejects.toThrow();
+  await prisma.issue.updateMany({ where: { id: { in: [a.id, from.id] } }, data: { assigneeId: null } });
+  expect((await read()).members[0]?.owner).toBeNull();
+  expect((await read()).dependencies[0]?.owner).toBeNull();
+  expect((await read()).owner).toBe(viewer.name);
   const cycle = await prisma.cycle.create({ data: {
     number: 28882, teamId: team.id, name: 'Delivery window', startsAt: new Date('2020-03-01'), endsAt: new Date('2020-03-05'),
   } });

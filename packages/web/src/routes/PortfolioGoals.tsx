@@ -51,6 +51,8 @@ function GoalForm({ choices, edit, refresh }: {
 }) {
   const t = useT();
   const [base, setBase] = useState(edit?.goal.revision);
+  const [reviewedStale, setReviewedStale] = useState(false);
+  const outdated = edit && (base !== edit.goal.revision || (edit.member.stale && !reviewedStale));
   const [ids, setIds] = useState<string[]>([]);
   const [text, setText] = useState('');
   const [start, setStart] = useState(edit?.member.startsOn ?? '');
@@ -61,7 +63,7 @@ function GoalForm({ choices, edit, refresh }: {
   async function submit() {
     const input = edit ? {
       goalId: edit.goal.id, revision: base, projectId: edit.member.project.id,
-      health: status, note: text.trim(), startsOn: start || null, endsOn: end || null,
+      ...(reviewedStale ? { reviewedStale: true } : {}), health: status, note: text.trim(), startsOn: start || null, endsOn: end || null,
     } : { title: text.trim(), projectIds: ids };
     setMessage('');
     try {
@@ -71,6 +73,7 @@ function GoalForm({ choices, edit, refresh }: {
     setText('');
     if (base != null) setBase(base + 1);
     setIds([]);
+    setReviewedStale(false);
     await refresh().catch(() => undefined);
   }
   return <details>
@@ -91,13 +94,14 @@ function GoalForm({ choices, edit, refresh }: {
       {choices?.map(project => <Checkbox key={project.id} label={project.title + ' · ' + project.identifier}
         checked={ids.includes(project.id)} onChange={e => setIds(e.target.checked ? [...ids, project.id] : ids.filter(id => id !== project.id))} />)}
     </>}
-    {edit && base !== edit.goal.revision && <Btn onClick={() => {
+    {edit && outdated && <Btn onClick={() => {
       setBase(edit.goal.revision);
-      setStart(edit.member.startsOn ?? '');
-      setEnd(edit.member.endsOn ?? '');
+      setReviewedStale(edit.member.stale);
+      setStart(edit.member.stale ? '' : edit.member.startsOn ?? '');
+      setEnd(edit.member.stale ? '' : edit.member.endsOn ?? '');
       setStatus(edit.member.health);
     }}>{t('projects.goal.reload')}</Btn>}
-    <Btn disabled={loading || base !== edit?.goal.revision || !text.trim() || (!edit && (ids.length < 2 || ids.length > 20)) || (!!start && !!end && end < start)}
+    <Btn disabled={loading || !!outdated || !text.trim() || (!edit && (ids.length < 2 || ids.length > 20)) || (!!start && !!end && end < start)}
       onClick={() => void submit()}>{edit ? t('projects.goal.post') : t('projects.goal.create')}</Btn>
     {message && <p role="alert">{message}</p>}
   </details>;

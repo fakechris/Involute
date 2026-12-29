@@ -37,3 +37,20 @@ it('posts a versioned update from the project card', async () => {
   fireEvent.click(screen.getAllByText('Post update')[0]!);
   expect(await screen.findByText('Delayed')).toBeTruthy();
 });
+
+it('requires fresh dates and health after an update expires without changing the revision', async () => {
+  const current = { ...members[0], startsOn: '2026-01-01', health: 'onTrack' };
+  render(<MemoryRouter><MockedProvider mocks={[
+    read([{ ...goal, members: [current] }]),
+    read([{ ...goal, members: [{ ...current, stale: true, health: 'unknown' }] }]),
+  ]}><PortfolioGoals /></MockedProvider></MemoryRouter>);
+  fireEvent.click(await screen.findByText('Report progress'));
+  fireEvent.change(screen.getByLabelText('Progress and risks'), { target: { value: 'Draft' } });
+  fireEvent.click(screen.getByText('Refresh list'));
+  const reload = await screen.findByText(/Reload dates and health/);
+  expect(screen.getByRole('button', { name: 'Post update' })).toBeDisabled();
+  fireEvent.click(reload);
+  expect(screen.getByLabelText('Health')).toHaveValue('unknown');
+  expect(screen.getByLabelText('Planned start')).toHaveValue('');
+  expect(screen.getByLabelText('Progress and risks')).toHaveValue('Draft');
+});
