@@ -1,3 +1,4 @@
+import { getExposedError } from '../errors.js';
 import type {
   Attachment,
   CommitmentStatus,
@@ -47,6 +48,8 @@ const MAX_THREAD_CONTEXT_CHARS = 8000;
 export interface ImAgentCreatedWork {
   issue: Issue;
   installation?: SlackInstallation;
+  replayed?: boolean;
+  isIncident?: boolean;
   statusName: string;
   isBug: boolean;
   parentIdentifier: string | null;
@@ -129,6 +132,11 @@ function clampPriority(value: unknown): number | null {
   const n = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : NaN;
   if (Number.isInteger(n) && n >= 1 && n <= 4) return n;
   return null;
+}
+
+function referenceSet(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return [...new Set(value.flatMap((ref) => typeof ref === 'string' && ref.trim() ? [ref.trim().toLowerCase()] : []))].sort();
 }
 
 function normalizeLabelIds(
@@ -326,6 +334,7 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
   ];
 
   const createdItems: ImAgentCreatedWork[] = [];
+  const declared = new Map<string, { id: string; identifier: string; details: string }>();
   let toolCallsExecuted = 0;
   const zh = input.principal.context.locale === 'zh-CN';
   const confirmations: string[] = [];
@@ -878,21 +887,10 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
 
       // 6. create_work
       if (name === 'create_work') {
-        if (createdItems.length >= MAX_CREATED_ITEMS_PER_MENTION) {
-          return {
-            content: JSON.stringify({
-              ok: false,
-              error: `Limit reached: at most ${MAX_CREATED_ITEMS_PER_MENTION} work items can be created in one turn.`,
-            }),
-            isError: true,
-          };
-        }
         const title = typeof args.title === 'string' ? args.title.trim().slice(0, 140) : '';
-        if (!title) {
-          return { content: JSON.stringify({ ok: false, error: 'title is required.' }), isError: true };
-        }
         const isBug = args.isBug === true;
-        const isIncident = args.isIncident === true;
+        const isIncident = args.isIncident === true || (Array.isArray(args.labelNames)
+          && args.labelNames.some((name) => typeof name === 'string' && name.trim().toLowerCase() === 'incident'));
         const description = typeof args.description === 'string' ? args.description.trim() : '';
         const acceptance =
           typeof args.acceptance === 'string' && args.acceptance.trim()
@@ -922,6 +920,17 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
           args.severity === 'SEV1' || args.severity === 'SEV2' || args.severity === 'SEV3'
             ? args.severity
             : null;
+        const askForIncident = () => ({
+          content: '', isError: false,
+          handoffText: zh
+            ? '请单独申报事故，提供标题、可写的父项、影响说明和严重性（SEV1、SEV2 或 SEV3）。本次未申报该事故。'
+            : 'Declare the incident separately with a title, writable parent, impact and severity (SEV1, SEV2 or SEV3). This incident was not declared.',
+        });
+        if (isIncident && (!title || isBug || kind !== 'ISSUE' || !description || !severity ||
+          typeof args.parentIdentifier !== 'string' || !args.parentIdentifier.trim())) return askForIncident();
+        if (!title) {
+          return { content: JSON.stringify({ ok: false, error: 'title is required.' }), isError: true };
+        }
         const initialState =
           args.initialState === 'BACKLOG' ||
           args.initialState === 'UNSTARTED' ||
@@ -942,6 +951,7 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
         if (typeof args.parentIdentifier === 'string' && args.parentIdentifier.trim()) {
           const parentIssue = await resolveWorkByIdOrIdentifier(input.prisma, args.parentIdentifier);
           if (!parentIssue) {
+            if (isIncident) return askForIncident();
             return {
               rejectedField: 'parentIdentifier',
               content: JSON.stringify({
@@ -951,12 +961,21 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
               isError: true,
             };
           }
+          if (isIncident) {
+            if (parentIssue.commitmentStatus === 'REJECTED' || !input.teams.some((team) => team.id === parentIssue.teamId)) return askForIncident();
+            try {
+              await assertCanWriteIssue(input.prisma, input.principal.context, parentIssue.id);
+            } catch (error) {
+              if (!getExposedError(error)) throw error;
+              return askForIncident();
+            }
+          }
           parentId = parentIssue.id;
           parentTeamId = parentIssue.teamId;
         }
 
         let assigneeId: string | null | undefined;
-        if (typeof args.assignee === 'string' && args.assignee.trim()) {
+        if (!isIncident && typeof args.assignee === 'string' && args.assignee.trim()) {
           const resolved = await resolveAssignee(input.prisma, input.principal, args.assignee);
           if (!resolved.ok) {
             return { content: JSON.stringify(resolved), isError: true, rejectedField: 'assignee' };
@@ -975,6 +994,29 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
 
         const labelIds = normalizeLabelIds(args.labelNames, input.labels, isBug || isIncident);
 
+        const incidentKey = isIncident ? JSON.stringify([parentId, title]) : null;
+        const details = JSON.stringify([
+          severity, description, acceptance, priority, outcome, scope, constraints, verification,
+          [...labelIds].sort(), referenceSet(args.blocks), referenceSet(args.blockedBy),
+        ]);
+        const previous = incidentKey && declared.get(incidentKey);
+        if (previous) {
+          if (previous.details !== details) {
+            return handoff('/issue/' + previous.id,
+              previous.identifier, zh ? '申报内容有变化，未修改已有事故，请核对。' : 'The declaration changed. Review the existing incident. No changes were applied.');
+          }
+          return { content: JSON.stringify({ ok: true, identifier: previous.identifier, alreadyDeclared: true }), isError: false };
+        }
+
+        if (createdItems.length >= MAX_CREATED_ITEMS_PER_MENTION) {
+          return {
+            content: JSON.stringify({
+              ok: false,
+              error: `Limit reached: at most ${MAX_CREATED_ITEMS_PER_MENTION} work items can be created in one turn.`,
+            }),
+            isError: true,
+          };
+        }
         pendingWrite = zh ? '建单' : 'Work creation';
         const created = await input.createWork({
           onCreated: recordCreation,
@@ -998,6 +1040,14 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
           labelIds,
         });
 
+        if (created.replayed) {
+          pendingWrite = '';
+          return handoff('/issue/' + created.issue.id, created.issue.identifier, zh
+            ? '该事故已申报。未重复写入，请核对当前内容、附件和依赖。'
+            : 'Already declared. No changes were replayed. Check the current details, attachments and dependencies.');
+        }
+        if (incidentKey) declared.set(incidentKey, { id: created.issue.id, identifier: created.issue.identifier, details });
+        created.isIncident = isIncident;
         createdItems.push(created);
         recordCreation(created.issue.identifier);
         pendingWrite = '';
@@ -1009,7 +1059,7 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
         if (constraints && !created.issue.constraints) extraPatch.constraints = constraints;
         if (verification && !created.issue.verification) extraPatch.verification = verification;
         if (kind !== 'ISSUE' && created.issue.kind !== kind) extraPatch.kind = kind;
-        if (severity && created.issue.severity !== severity) extraPatch.severity = severity;
+        if (!isIncident && severity && created.issue.severity !== severity) extraPatch.severity = severity;
         if (assigneeId !== undefined && created.issue.assigneeId !== assigneeId) {
           extraPatch.assigneeId = assigneeId;
         }

@@ -63,6 +63,7 @@ export function buildFeishuHelpCard(input: { appName: string }): Record<string, 
 export interface FeishuWorkCardInput {
   issue: Pick<Issue, 'id' | 'identifier' | 'title' | 'priority' | 'commitmentStatus'>;
   statusName: string;
+  isIncident?: boolean;
   isBug: boolean;
   parentIdentifier: string | null;
   assigneeName: string | null;
@@ -76,7 +77,7 @@ export interface FeishuWorkCardInput {
 export function buildFeishuWorkCard(input: FeishuWorkCardInput): Record<string, unknown> {
   const origin = input.appOrigin.replace(/\/$/, '');
   const issueUrl = `${origin}/issues/${input.issue.identifier}`;
-  const kindBadge = input.isBug ? 'Bug' : input.issue.commitmentStatus === 'CANDIDATE' ? 'Candidate' : 'Issue';
+  const kindBadge = input.isIncident ? 'Incident' : input.isBug ? 'Bug' : input.issue.commitmentStatus === 'CANDIDATE' ? 'Candidate' : 'Issue';
   const priorityLabel = PRIORITY_LABELS[input.issue.priority ?? 0] ?? 'No priority';
 
   const metaLines = [

@@ -135,6 +135,7 @@ export function buildDingTalkHelpCard(input: {
 export interface DingTalkWorkCardInput {
   issue: Pick<Issue, 'id' | 'identifier' | 'title' | 'priority' | 'commitmentStatus'>;
   statusName: string;
+  isIncident?: boolean;
   isBug: boolean;
   parentIdentifier: string | null;
   assigneeName: string | null;
@@ -149,7 +150,7 @@ export interface DingTalkWorkCardInput {
 export function buildDingTalkWorkCard(input: DingTalkWorkCardInput): DingTalkA2uiCardBundle {
   const origin = input.appOrigin.replace(/\/$/, '');
   const issueUrl = `${origin}/issues/${input.issue.identifier}`;
-  const kindBadge = input.isBug
+  const kindBadge = input.isIncident ? 'Incident' : input.isBug
     ? 'Bug'
     : input.issue.commitmentStatus === 'CANDIDATE'
       ? 'Candidate'

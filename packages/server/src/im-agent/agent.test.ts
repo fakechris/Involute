@@ -195,6 +195,7 @@ const mockPrisma = {
   issue: {
     findFirst: vi.fn(async ({ where }: { where?: { identifier?: { equals?: string } } }) => {
       const id = where?.identifier?.equals?.toUpperCase();
+      if (id === 'INV-3999') return { ...mockIssue, commitmentStatus: 'REJECTED' };
       if (id === 'INV-3890') return mockIssue;
       if (id === 'INV-3891') return { ...mockIssue, id: 'issue-2', identifier: 'INV-3891' };
       return null;
@@ -318,6 +319,77 @@ describe('shared 13-tool IM Agent (INV-3893)', () => {
     messageText: '处理工作', teams: [{ id: 'team-1', key: 'INV', name: 'Involute' }],
     parents: [], labels: [], llmConfig,
   };
+
+  const incident = { title: 'Service outage', isIncident: true, severity: 'SEV1', parentIdentifier: 'INV-3890', description: 'All orders fail.' };
+  it.each([{ title: '', description: '' }, { parentIdentifier: 'INV-3999' }, { parentIdentifier: '' }, { severity: 'unknown' }, { description: ' ' }, { isBug: true }])(
+    'asks for a complete incident before any write when given %j', async (missing) => {
+      const createWork = vi.fn();
+      const fetcher = makeSequencedFetcher([{ toolCalls: [
+        { id: 'incident', name: 'create_work', args: { ...incident, ...missing } },
+        { id: 'fallback', name: 'create_work', args: { title: 'Ordinary candidate' } },
+      ] }]);
+      const result = await runImAgent({ ...request, fetcher, createWork });
+      expect(createWork).not.toHaveBeenCalled();
+      expect(result).toMatchObject({ ok: true, replyText: expect.stringContaining('事故') });
+    },
+  );
+
+  it.each(['slack', 'feishu', 'dingtalk'] as const)('preserves the incident lead on %s', async (channel) => {
+    const createWork = vi.fn().mockResolvedValue({ issue: { ...mockIssue, severity: 'SEV1', assigneeId: 'u-1' }, uploadedAttachments: [] });
+    const fetcher = makeSequencedFetcher([
+      { toolCalls: [
+        { id: 'declare', name: 'create_work', args: { ...incident, assignee: 'another member' } },
+        { id: 'again', name: 'create_work', args: incident },
+      ] },
+      { text: 'Declared' },
+    ]);
+    await runImAgent({ ...request, channel, fetcher, createWork });
+    expect(createWork).toHaveBeenCalledTimes(1);
+    expect(createWork).toHaveBeenCalledWith(expect.objectContaining({ isIncident: true, parentId: 'issue-1', severity: 'SEV1' }));
+    expect(updateIssue).not.toHaveBeenCalled();
+  });
+
+  it.each([{ severity: 'SEV2' }, { description: 'New impact' }])('does not confirm changed incident details %j', async (changes) => {
+    const createWork = vi.fn().mockResolvedValue({ issue: { ...mockIssue, severity: 'SEV1' }, uploadedAttachments: [] });
+    const fetcher = makeSequencedFetcher([{ toolCalls: [
+      { id: 'declare', name: 'create_work', args: incident },
+      { id: 'changed', name: 'create_work', args: { ...incident, ...changes } },
+    ] }]);
+    const result = await runImAgent({ ...request, fetcher, createWork });
+    expect(createWork).toHaveBeenCalledTimes(1);
+    expect(result.replyText).toContain('INV-3890');
+    expect(result.replyText).toContain('未修改已有事故');
+    expect(updateIssue).not.toHaveBeenCalled();
+  });
+
+  it('leaves removed fields and dependencies alone when an incident is replayed', async () => {
+    const createWork = vi.fn().mockResolvedValue({ issue: { ...mockIssue, outcome: null }, replayed: true });
+    const fetcher = makeSequencedFetcher([{ toolCalls: [{
+      id: 'replay', name: 'create_work', args: { ...incident, outcome: 'Original', blockedBy: ['INV-3891'] },
+    }] }]);
+    const result = await runImAgent({ ...request, fetcher, createWork });
+    expect(result.replyText).toContain('该事故已申报');
+    expect(result.replyText).toContain('INV-3890');
+    expect(updateIssue).not.toHaveBeenCalled();
+    expect(createWorkLink).not.toHaveBeenCalled();
+  });
+
+  it('recognizes a repeat with reordered labels even at the creation limit', async () => {
+    const createWork = vi.fn().mockResolvedValue({ issue: { ...mockIssue, severity: 'SEV1' }, uploadedAttachments: [] });
+    const labels = [{ id: 'a', name: 'Billing' }, { id: 'b', name: 'Checkout' }];
+    const fetcher = makeSequencedFetcher([
+      { toolCalls: [
+        { id: 'one', name: 'create_work', args: { ...incident, labelNames: ['Billing', 'Checkout'] } },
+        { id: 'two', name: 'create_work', args: { title: 'Other' } },
+        { id: 'three', name: 'create_work', args: { title: 'Third' } },
+        { id: 'repeat', name: 'create_work', args: { ...incident, labelNames: ['Checkout', 'Billing'] } },
+      ] },
+      { text: 'Saved' },
+    ]);
+    const result = await runImAgent({ ...request, fetcher, createWork, labels });
+    expect(createWork).toHaveBeenCalledTimes(3);
+    expect(result).toMatchObject({ ok: true, replyText: 'Saved' });
+  });
 
   it.each([{ status: 503 }, { text: 'Done.' }])('never reports a rejected write as complete after %j', async (last) => {
     const createWork = vi.fn();

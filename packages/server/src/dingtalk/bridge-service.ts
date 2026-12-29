@@ -1,3 +1,5 @@
+import { isIncidentWork } from '../labels.js';
+import { declareImIncident } from '../im-agent/declare-incident.js';
 import { recordInboundEvent } from '../im-agent/inbound-receipt.js';
 import type {
   Attachment,
@@ -771,7 +773,7 @@ async function resolveReadableDingTalkContext(
   return { teams, parents, labels };
 }
 
-async function createWorkFromDingTalk(
+export async function createWorkFromDingTalk(
   prisma: PrismaClient,
   principal: DingTalkPrincipal,
   args: {
@@ -786,6 +788,7 @@ async function createWorkFromDingTalk(
     verification?: string | null;
     kind?: Issue['kind'] | null;
     isBug: boolean;
+    isIncident?: boolean;
     severity?: string | null;
     priority: number | null;
     stepsToReproduce: string | null;
@@ -801,7 +804,7 @@ async function createWorkFromDingTalk(
   const actor = writeActorFromViewer(principal.user);
 
   let effectiveParentId = args.parentId;
-  if (!effectiveParentId) {
+  if (!effectiveParentId && !args.isIncident) {
     const defaultProject = await prisma.issue.findFirst({
       where: { teamId: args.teamId, kind: 'PROJECT', commitmentStatus: 'COMMITTED' },
       orderBy: { createdAt: 'asc' },
@@ -837,7 +840,10 @@ async function createWorkFromDingTalk(
   }
 
   let issue: Issue;
-  if (args.isBug) {
+  let replayed = false;
+  if (args.isIncident) {
+    ({ issue, replayed } = await declareImIncident(prisma, principal, 'dingtalk', [principal.installation.id, args.chatId, args.rootMessageId], args));
+  } else if (args.isBug) {
     const priority = args.priority && args.priority >= 1 && args.priority <= 4 ? args.priority : 2;
     issue = await reportBug(
       prisma,
@@ -882,31 +888,33 @@ async function createWorkFromDingTalk(
     );
   }
 
-  args.onCreated?.(issue.identifier);
+  if (!replayed) args.onCreated?.(issue.identifier);
   const { uploaded, skipped } = await storeBridgeAttachments(prisma, principal, {
     issueId: issue.id,
     teamId: args.teamId,
-    attachments: args.attachments,
+    attachments: replayed ? [] : args.attachments,
   });
 
-  await prisma.dingTalkThreadLink.upsert({
-    where: {
-      installationId_chatId_rootMessageId: {
+  if (!replayed) {
+    await prisma.dingTalkThreadLink.upsert({
+      where: {
+        installationId_chatId_rootMessageId: {
+          installationId: principal.installation.id,
+          chatId: args.chatId,
+          rootMessageId: args.rootMessageId,
+        },
+      },
+      update: { issueId: issue.id, syncComments: true },
+      create: {
         installationId: principal.installation.id,
         chatId: args.chatId,
         rootMessageId: args.rootMessageId,
+        issueId: issue.id,
+        syncComments: true,
+        createdById: principal.user.id,
       },
-    },
-    update: { issueId: issue.id, syncComments: true },
-    create: {
-      installationId: principal.installation.id,
-      chatId: args.chatId,
-      rootMessageId: args.rootMessageId,
-      issueId: issue.id,
-      syncComments: true,
-      createdById: principal.user.id,
-    },
-  });
+    });
+  }
 
   const state = await prisma.workflowState.findUnique({
     where: { id: issue.stateId },
@@ -918,6 +926,7 @@ async function createWorkFromDingTalk(
 
   return {
     issue,
+    replayed,
     statusName: state?.name ?? 'Ready',
     isBug: args.isBug,
     parentIdentifier,
@@ -1239,6 +1248,7 @@ async function prepareDingTalkReply(
           issue: created.issue,
           statusName: created.statusName,
           isBug: created.isBug,
+          isIncident: Boolean(created.isIncident),
           parentIdentifier: created.parentIdentifier,
           assigneeName: created.assigneeName,
           appOrigin,
@@ -1302,6 +1312,7 @@ async function prepareDingTalkReply(
           issue: created.issue,
           statusName: created.statusName,
           isBug: created.isBug,
+          isIncident: await isIncidentWork(prisma, created.issue.id),
           parentIdentifier: created.parentIdentifier,
           assigneeName: created.assigneeName,
           appOrigin,
@@ -1379,6 +1390,7 @@ export async function handleDingTalkBridgeCardAction(
         issue: updated,
         statusName: state?.name ?? 'Ready',
         isBug: false,
+        isIncident: await isIncidentWork(prisma, issueId),
         parentIdentifier: null,
         assigneeName: null,
         appOrigin,
@@ -1439,6 +1451,7 @@ export async function handleDingTalkBridgeCardAction(
         issue: refreshed ?? issue,
         statusName: 'Canceled',
         isBug: false,
+        isIncident: await isIncidentWork(prisma, issueId),
         parentIdentifier: null,
         assigneeName: null,
         appOrigin,

@@ -1,3 +1,5 @@
+import { isIncidentWork } from '../labels.js';
+import { declareImIncident } from '../im-agent/declare-incident.js';
 import { consumeReceipt } from '../im-agent/receipt-queue.js';
 import { recordInboundEvent } from '../im-agent/inbound-receipt.js';
 import type {
@@ -623,6 +625,8 @@ export async function createWorkFromFeishu(
     title: string;
     description?: string | null;
     acceptance?: string | null;
+    isIncident?: boolean;
+    severity?: string | null;
     isBug?: boolean;
     priority?: number | null;
     stepsToReproduce?: string | null;
@@ -667,8 +671,12 @@ export async function createWorkFromFeishu(
   }
 
   let issue: Issue;
+  let replayed = false;
   const isBug = Boolean(input.isBug);
-  if (isBug) {
+  if (input.isIncident) {
+    ({ issue, replayed } = await declareImIncident(prisma, principal, 'feishu', [principal.installation.id, input.chatId, input.messageId], input));
+    if (!replayed) input.onCreated?.(issue.identifier);
+  } else if (isBug) {
     issue = await reportBug(
       prisma,
       {
@@ -710,7 +718,7 @@ export async function createWorkFromFeishu(
 
   let uploadedAttachments: Attachment[] = [];
   let skippedAttachments: Array<{ name: string; reason: string }> = [];
-  if (input.resources && input.resources.length > 0) {
+  if (!replayed && input.resources && input.resources.length > 0) {
     const synced = await syncFeishuResourcesToInvolute(prisma, client, {
       messageId: input.messageId,
       resources: input.resources,
@@ -730,24 +738,26 @@ export async function createWorkFromFeishu(
     }
   }
 
-  await prisma.feishuThreadLink.upsert({
-    where: {
-      installationId_chatId_rootMessageId: {
+  if (!replayed) {
+    await prisma.feishuThreadLink.upsert({
+      where: {
+        installationId_chatId_rootMessageId: {
+          installationId: principal.installation.id,
+          chatId: input.chatId,
+          rootMessageId: input.rootMessageId,
+        },
+      },
+      update: { issueId: issue.id, syncComments: true },
+      create: {
         installationId: principal.installation.id,
         chatId: input.chatId,
         rootMessageId: input.rootMessageId,
+        issueId: issue.id,
+        syncComments: true,
+        createdById: principal.user.id,
       },
-    },
-    update: { issueId: issue.id, syncComments: true },
-    create: {
-      installationId: principal.installation.id,
-      chatId: input.chatId,
-      rootMessageId: input.rootMessageId,
-      issueId: issue.id,
-      syncComments: true,
-      createdById: principal.user.id,
-    },
-  });
+    });
+  }
 
   const state = await prisma.workflowState.findUnique({
     where: { id: issue.stateId },
@@ -756,10 +766,13 @@ export async function createWorkFromFeishu(
 
   return {
     issue,
+    replayed,
     statusName: state?.name ?? 'Triage',
     isBug,
     parentIdentifier,
-    assigneeName: null,
+    assigneeName: issue.assigneeId
+      ? (await prisma.user.findUnique({ where: { id: issue.assigneeId }, select: { name: true } }))?.name ?? null
+      : null,
     uploadedAttachments,
     skippedAttachments,
   };
@@ -1077,6 +1090,8 @@ async function processFeishuMessage(
           description: args.description,
           acceptance: args.acceptance ?? null,
           isBug: args.isBug,
+          isIncident: Boolean(args.isIncident),
+          severity: args.severity ?? null,
           priority: args.priority,
           stepsToReproduce: args.stepsToReproduce,
           parentId: args.parentId,
@@ -1101,6 +1116,7 @@ async function processFeishuMessage(
             issue: created.issue,
             statusName: created.statusName,
             isBug: created.isBug,
+            isIncident: Boolean(created.isIncident),
             parentIdentifier: created.parentIdentifier,
             assigneeName: created.assigneeName,
             appOrigin,
@@ -1162,6 +1178,7 @@ async function processFeishuMessage(
       issue: created.issue,
       statusName: created.statusName,
       isBug: created.isBug,
+      isIncident: await isIncidentWork(prisma, created.issue.id),
       parentIdentifier: created.parentIdentifier,
       assigneeName: created.assigneeName,
       appOrigin,
@@ -1238,6 +1255,7 @@ export async function handleFeishuCardAction(
         issue: updated,
         statusName: state?.name ?? 'Ready',
         isBug: false,
+        isIncident: await isIncidentWork(prisma, issueId),
         parentIdentifier: null,
         assigneeName: null,
         appOrigin,
@@ -1288,6 +1306,7 @@ export async function handleFeishuCardAction(
         issue: refreshed ?? issue,
         statusName: 'Canceled',
         isBug: false,
+        isIncident: await isIncidentWork(prisma, issueId),
         parentIdentifier: null,
         assigneeName: null,
         appOrigin,
