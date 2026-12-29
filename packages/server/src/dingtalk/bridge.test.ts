@@ -213,7 +213,7 @@ describe('dingtalk bridge HTTP route', () => {
       },
       dingTalkInboundEvent: {
         create: vi.fn(async ({ data }: { data: { eventId: string } }) => {
-          if (seenEvents.has(data.eventId)) throw new Error('Unique constraint failed');
+          if (seenEvents.has(data.eventId)) throw Object.assign(new Error('Unique constraint failed'), { code: 'P2002', meta: { target: ['eventId'] } });
           seenEvents.add(data.eventId);
           return data;
         }),
@@ -302,6 +302,20 @@ describe('dingtalk bridge HTTP route', () => {
       ],
     });
     const msgSig = signDingTalkBridgeRequest({ secret, timestamp: ts, rawBody: msgBody });
+    const failure = mockHttp(msgBody, {
+      'x-involute-dingtalk-corp': 'ding-test-corp',
+      'x-involute-dingtalk-timestamp': ts,
+      'x-involute-dingtalk-signature': msgSig,
+    });
+    vi.mocked(prisma.dingTalkInboundEvent.create).mockRejectedValueOnce(new Error('receipt unavailable'));
+    await expect(handleDingTalkBridgeApiRoute(
+      { prisma, appOrigin: 'https://involute.test' },
+      failure.req,
+      failure.res,
+      '/api/integrations/dingtalk/bridge/events',
+    )).rejects.toThrow('receipt unavailable');
+    expect(prisma.dingTalkUserLink.findUnique).not.toHaveBeenCalled();
+
     const msgHttp = mockHttp(msgBody, {
       'x-involute-dingtalk-corp': 'ding-test-corp',
       'x-involute-dingtalk-timestamp': ts,

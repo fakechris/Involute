@@ -9,7 +9,7 @@ import {
 } from './crypto.js';
 import {
   handleFeishuCardAction,
-  handleFeishuMessageEvent,
+  receiveFeishuMessage,
   openFeishuInstallationSecrets,
   type FeishuCardActionPayload,
   type FeishuMessageReceiveEvent,
@@ -177,7 +177,8 @@ export async function handleFeishuApiRoute(
       if (deps.appOrigin !== undefined) eventOpts.appOrigin = deps.appOrigin;
       if (deps.env !== undefined) eventOpts.env = deps.env;
       if (deps.fetcher !== undefined) eventOpts.fetcher = deps.fetcher;
-      const work = handleFeishuMessageEvent(deps.prisma, eventPayload, eventOpts).catch((err) => {
+      const processMessage = await receiveFeishuMessage(deps.prisma, eventPayload, eventOpts);
+      const work = processMessage?.().catch((err) => {
         console.error('[feishu] event handling failed:', err);
       });
       if (deps.awaitEventProcessing) {

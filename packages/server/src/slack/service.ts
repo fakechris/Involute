@@ -1,3 +1,4 @@
+import { recordInboundEvent } from '../im-agent/inbound-receipt.js';
 import type { Attachment, Issue, PrismaClient, SlackChannelRoute, SlackInstallation, SlackUserLink, Team, User } from '@prisma/client';
 
 import {
@@ -1137,12 +1138,10 @@ export async function handleSlackEventPayload(
   const eventType = typeof event.type === 'string' ? event.type : '';
 
   if (eventId) {
-    try {
-      await prisma.slackInboundEvent.create({
-        data: { eventId, slackTeamId, eventType },
-      });
-    } catch {
-      // Duplicate Slack delivery retry — acknowledge cleanly.
+    const receipt = await recordInboundEvent(prisma.slackInboundEvent.create({
+      data: { eventId, slackTeamId, eventType },
+    }));
+    if (receipt === 'duplicate') {
       return { status: 200, body: { ok: true, duplicate: true } };
     }
   }

@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto';
 import { PrismaClient, type Team, type User } from '@prisma/client';
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { loadProjectEnvironment } from '../../prisma/env.ts';
 import { DEFAULT_TEAM_KEY, resetAndSeed } from '../../prisma/seed-helpers.ts';
@@ -351,6 +351,12 @@ describe('Multi-workspace Slack integration (INV-3838)', () => {
         text: 'Follow-up details from Slack',
       },
     };
+    const receipt = vi.spyOn(prisma.slackInboundEvent, 'create').mockRejectedValueOnce(new Error('receipt unavailable'));
+    try {
+      await expect(handleSlackEventPayload(prisma, replyPayload, TEST_CONFIG)).rejects.toThrow('receipt unavailable');
+    } finally {
+      receipt.mockRestore();
+    }
     const first = await handleSlackEventPayload(prisma, replyPayload, TEST_CONFIG);
     const second = await handleSlackEventPayload(prisma, replyPayload, TEST_CONFIG);
     expect(first.body).toMatchObject({ ok: true, synced: true });
