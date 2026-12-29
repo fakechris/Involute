@@ -997,14 +997,31 @@ export async function recordDingTalkThreadCard(
   const { chatId, rootMessageId, issueId, cardBizId, cardSurfaceId, expectedRevision } = payload;
   if (!validId(issueId) || !present(chatId, rootMessageId, cardBizId, cardSurfaceId) ||
       !validRevision(expectedRevision) || !allowedChat(installation, chatId)) return { ok: true, updated: 0 };
-  const res = await prisma.dingTalkThreadLink.updateMany({
-    where: {
-      installationId: installation.id, chatId, rootMessageId, issueId,
-      cardSurfaceId: cardSurfaceId!, cardBizId: null, issue: { revision: expectedRevision },
-    },
-    data: { cardBizId, cardRevision: expectedRevision },
-  });
-  return { ok: true, updated: res.count };
+  // Reserve each provider ID permanently, including after its thread moves to another issue.
+  // Roll back the tentative binding when another thread already owns that ID.
+  const duplicate = new Error('Card already bound');
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const res = await tx.dingTalkThreadLink.updateMany({
+        where: {
+          installationId: installation.id, chatId, rootMessageId, issueId,
+          cardSurfaceId: cardSurfaceId!, cardBizId: null, issue: { revision: expectedRevision },
+        },
+        data: { cardBizId, cardRevision: expectedRevision },
+      });
+      if (res.count) {
+        const receipt = await tx.dingTalkInboundEvent.createMany({
+          data: [{ eventId: 'bound:' + installation.id + ':' + cardBizId, corpId: installation.corpId, eventType: 'bridge.card_bound' }],
+          skipDuplicates: true,
+        });
+        if (!receipt.count) throw duplicate;
+      }
+      return { ok: true as const, updated: res.count };
+    });
+  } catch (error) {
+    if (error !== duplicate) throw error;
+    return { ok: true, updated: 0 };
+  }
 }
 
 export async function handleDingTalkBridgeMessage(

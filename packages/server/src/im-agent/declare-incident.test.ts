@@ -95,15 +95,19 @@ it.each([true, false])('consumes only the bound DingTalk decision for a bug=%s',
   const link = await prisma.dingTalkUserLink.create({ data: { installationId: installation.id, userId: user.id, corpId, openDingTalkId: 'reporter' } });
   const context = await createDingTalkDelegatedContext(prisma, user);
   const eventId = randomUUID();
+  const originalCard = randomUUID();
   for (const rootMessageId of ['first', 'second']) {
     const { issue, cardSurfaceId } = await createWorkFromDingTalk(prisma, { user, installation, link, context }, {
       teamId: team.id, title: 'Cannot submit ' + rootMessageId, description: 'Submit fails', parentId,
       chatId: 'room', rootMessageId, isBug, priority: 2, stepsToReproduce: 'Click Submit', labelIds: [], attachments: [],
     });
-    const ids = { issueId: issue.id, chatId: 'room', expectedRevision: issue.revision, cardBizId: randomUUID() };
-    expect((await recordDingTalkThreadCard(prisma, installation, {
-      ...ids, kind: 'card_bound', rootMessageId, cardSurfaceId: cardSurfaceId!,
-    })).updated).toBe(1);
+    const ids = { issueId: issue.id, chatId: 'room', expectedRevision: issue.revision, cardBizId: rootMessageId === 'first' ? originalCard : randomUUID() };
+    const bind = (cardBizId: string) => recordDingTalkThreadCard(prisma, installation, {
+      ...ids, cardBizId, kind: 'card_bound', rootMessageId, cardSurfaceId: cardSurfaceId!,
+    });
+    if (rootMessageId === 'second') expect((await bind(originalCard)).updated).toBe(0);
+    const bindings = await Promise.all([bind(ids.cardBizId), bind(ids.cardBizId)]);
+    expect(bindings.map((entry) => entry.updated).sort()).toEqual([0, 1]);
     const click = (id: string) => handleDingTalkBridgeCardAction(prisma, installation, {
       ...ids, kind: 'card_action', surfaceId: cardSurfaceId!, eventId: id,
       action: 'dingtalk_cancel_linked_work', operatorOpenDingTalkId: 'reporter',
