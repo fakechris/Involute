@@ -1225,43 +1225,47 @@ async function prepareDingTalkReply(
         }),
     });
 
-    if (agentResult.ok) {
-      if (agentResult.createdItems.length > 0) {
-        const cards = agentResult.createdItems.map((created, idx) => ({
-          ...buildDingTalkWorkCard({
-            issue: created.issue,
-            statusName: created.statusName,
-            isBug: created.isBug,
-            parentIdentifier: created.parentIdentifier,
-            assigneeName: created.assigneeName,
-            appOrigin,
-            uploadedAttachments: created.uploadedAttachments,
-            skippedAttachments: created.skippedAttachments,
-            replyNote: idx === 0 ? agentResult.replyText : null,
-          }),
-          issueId: created.issue.id,
-          rootMessageId: messageId,
-        }));
-        return {
-          status: 'agent-created',
-          action: 'reply_a2ui',
-          cards,
-          createdIdentifiers: agentResult.createdItems.map((c) => c.issue.identifier),
-        };
-      }
+    if (!agentResult.ok) {
+      return {
+        status: agentResult.error, action: 'reply_text', text: agentResult.replyText,
+        createdIdentifiers: agentResult.createdItems.map((item) => item.issue.identifier),
+      };
+    }
+    if (agentResult.createdItems.length > 0) {
+      const cards = agentResult.createdItems.map((created, idx) => ({
+        ...buildDingTalkWorkCard({
+          issue: created.issue,
+          statusName: created.statusName,
+          isBug: created.isBug,
+          parentIdentifier: created.parentIdentifier,
+          assigneeName: created.assigneeName,
+          appOrigin,
+          uploadedAttachments: created.uploadedAttachments,
+          skippedAttachments: created.skippedAttachments,
+          replyNote: idx === 0 ? agentResult.replyText : null,
+        }),
+        issueId: created.issue.id,
+        rootMessageId: messageId,
+      }));
+      return {
+        status: 'agent-created',
+        action: 'reply_a2ui',
+        cards,
+        createdIdentifiers: agentResult.createdItems.map((c) => c.issue.identifier),
+      };
+    }
 
-      if (agentResult.replyText) {
-        return {
-          status: 'agent-replied',
-          action: 'reply_a2ui',
-          cards: [
-            buildDingTalkReplyCard({
-              botName: installation.botName,
-              replyText: agentResult.replyText,
-            }),
-          ],
-        };
-      }
+    if (agentResult.replyText) {
+      return {
+        status: 'agent-replied',
+        action: 'reply_a2ui',
+        cards: [
+          buildDingTalkReplyCard({
+            botName: installation.botName,
+            replyText: agentResult.replyText,
+          }),
+        ],
+      };
     }
   }
 

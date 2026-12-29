@@ -1350,79 +1350,59 @@ export async function processReceivedSlackEvent(
         },
       });
 
-      if (agentRes.ok) {
-        if (agentRes.createdItems.length > 0) {
-          for (let i = 0; i < agentRes.createdItems.length; i += 1) {
-            const item = agentRes.createdItems[i]!;
-            const issueUrl = `${config.appOrigin}/issues/${item.issue.identifier}`;
-            const cardBlocks = buildWorkCreatedBlocks({
-              issueId: item.issue.id,
-              identifier: item.issue.identifier,
-              title: item.issue.title,
-              issueUrl,
-              isBug: item.isBug,
-              statusName: item.issue.commitmentStatus === 'CANDIDATE' ? 'Candidate' : item.statusName,
-              priority: item.issue.priority,
-              parentIdentifier: item.parentIdentifier,
-              assigneeName: item.assigneeName,
-              attachmentsCount: item.uploadedAttachments.length,
-              skippedAttachmentsCount: item.skippedAttachments.length,
-              extractionSource: 'llm',
-              threadSyncEnabled: true,
-              allowCancel: true,
-            });
-            const blocks =
-              i === 0 && agentRes.replyText.trim()
-                ? [
-                    {
-                      type: 'section',
-                      text: { type: 'mrkdwn', text: agentRes.replyText.trim().slice(0, 1500) },
-                    },
-                    ...cardBlocks,
-                  ]
-                : cardBlocks;
-            await postSlackMessage(
-              botToken,
-              {
-                channel: channelId,
-                threadTs,
-                text: `Created ${item.issue.identifier}: ${item.issue.title}`,
-                blocks,
-              },
-              fetcher,
-            );
-          }
-          const first = agentRes.createdItems[0]!;
-          return {
-            status: 200,
-            body: {
-              ok: true,
-              created: true,
-              issueId: first.issue.id,
-              identifier: first.issue.identifier,
-              source: 'llm',
-              steps: agentRes.steps,
-              toolCalls: agentRes.toolCallsExecuted,
-            },
-          };
-        }
-
-        if (agentRes.replyText.trim()) {
+      if (!agentRes.ok) {
+        await postSlackMessage(botToken, { channel: channelId, threadTs, text: agentRes.replyText.slice(0, 3000) }, fetcher);
+        return { status: 200, body: { ok: true, replied: true, outcome: agentRes.error } };
+      }
+      if (agentRes.createdItems.length > 0) {
+        for (let i = 0; i < agentRes.createdItems.length; i += 1) {
+          const item = agentRes.createdItems[i]!;
+          const issueUrl = `${config.appOrigin}/issues/${item.issue.identifier}`;
+          const cardBlocks = buildWorkCreatedBlocks({
+            issueId: item.issue.id,
+            identifier: item.issue.identifier,
+            title: item.issue.title,
+            issueUrl,
+            isBug: item.isBug,
+            statusName: item.issue.commitmentStatus === 'CANDIDATE' ? 'Candidate' : item.statusName,
+            priority: item.issue.priority,
+            parentIdentifier: item.parentIdentifier,
+            assigneeName: item.assigneeName,
+            attachmentsCount: item.uploadedAttachments.length,
+            skippedAttachmentsCount: item.skippedAttachments.length,
+            extractionSource: 'llm',
+            threadSyncEnabled: true,
+            allowCancel: true,
+          });
+          const blocks =
+            i === 0 && agentRes.replyText.trim()
+              ? [
+                  {
+                    type: 'section',
+                    text: { type: 'mrkdwn', text: agentRes.replyText.trim().slice(0, 1500) },
+                  },
+                  ...cardBlocks,
+                ]
+              : cardBlocks;
           await postSlackMessage(
             botToken,
             {
               channel: channelId,
               threadTs,
-              text: agentRes.replyText.trim().slice(0, 3000),
+              text: `Created ${item.issue.identifier}: ${item.issue.title}`,
+              blocks,
             },
             fetcher,
           );
         }
+        const first = agentRes.createdItems[0]!;
         return {
           status: 200,
           body: {
             ok: true,
-            replied: true,
+            created: true,
+            issueId: first.issue.id,
+            identifier: first.issue.identifier,
             source: 'llm',
             steps: agentRes.steps,
             toolCalls: agentRes.toolCallsExecuted,
@@ -1430,10 +1410,28 @@ export async function processReceivedSlackEvent(
         };
       }
 
-      // LLM transport error: if thread is already linked, do not create a duplicate via heuristic fallback.
-      if (existingThreadLink) {
-        return { status: 200, body: { ok: true, alreadyLinked: true, issueId: existingThreadLink.issueId } };
+      if (agentRes.replyText.trim()) {
+        await postSlackMessage(
+          botToken,
+          {
+            channel: channelId,
+            threadTs,
+            text: agentRes.replyText.trim().slice(0, 3000),
+          },
+          fetcher,
+        );
       }
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          replied: true,
+          source: 'llm',
+          steps: agentRes.steps,
+          toolCalls: agentRes.toolCallsExecuted,
+        },
+      };
+
     }
 
     const draft = extractWorkDraftHeuristically({
