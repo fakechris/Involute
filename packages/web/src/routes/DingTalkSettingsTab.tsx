@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@apollo/client/react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { Btn } from '../components/Primitives';
 import { Checkbox, Field, Select, TextInput } from '../components/controls';
@@ -26,7 +26,15 @@ export function DingTalkSettingsTab() {
     DINGTALK_SETUP_QUERY,
   );
   const [notice, setNotice] = useState<Notice>(null);
+  const [routeError, setRouteError] = useState<string | null>(null);
   const [issuedSecret, setIssuedSecret] = useState<string | null>(null);
+  const noticeAnchorRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (notice && typeof noticeAnchorRef.current?.scrollIntoView === 'function') {
+      noticeAnchorRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }, [notice]);
 
   const [corpId, setCorpId] = useState('');
   const [corpName, setCorpName] = useState('');
@@ -110,6 +118,7 @@ export function DingTalkSettingsTab() {
     }
     setCorpId('');
     setCorpName('');
+    setBotName('旺财');
     setDwsProfile('');
     setAllowedChatIdsText('');
     if (payload.bridgeSecret) {
@@ -151,6 +160,7 @@ export function DingTalkSettingsTab() {
   async function handleSaveRoute(e: React.FormEvent) {
     e.preventDefault();
     setNotice(null);
+    setRouteError(null);
     const eventTypes = eventTypesText
       .split(/[\s,]+/)
       .map((s) => s.trim())
@@ -170,7 +180,9 @@ export function DingTalkSettingsTab() {
     });
     const payload = res.data?.dingTalkChatRouteUpsert;
     if (!payload?.success) {
-      setNotice({ ok: false, text: payload?.message ?? t('admin.dingtalk.routeSaveFailed') });
+      const message = payload?.message ?? t('admin.dingtalk.routeSaveFailed');
+      setRouteError(message);
+      setNotice({ ok: false, text: message });
       return;
     }
     setChatId('');
@@ -209,7 +221,9 @@ export function DingTalkSettingsTab() {
       <SettingsSectionHeader title={t('admin.dingtalk.title')} />
       <p className="settings-section__sub">{t('admin.dingtalk.subtitle')}</p>
 
-      <NoticeLine notice={notice} />
+      <div ref={noticeAnchorRef}>
+        <NoticeLine notice={notice} />
+      </div>
 
       <div className="github-setup__step" role="group" aria-label={t('admin.dingtalk.endpointTitle')}>
         <h3>{t('admin.dingtalk.endpointTitle')}</h3>
@@ -290,6 +304,11 @@ export function DingTalkSettingsTab() {
                 {inst.profileExpiresAt && (
                   <span className="observation-card__meta">
                     {t('admin.dingtalk.tokenExpiry', { date: inst.profileExpiresAt.slice(0, 10) })}
+                  </span>
+                )}
+                {inst.status !== 'ACTIVE' && (
+                  <span className="observation-card__meta" data-status={inst.status}>
+                    {t('admin.dingtalk.statusDisconnected')}
                   </span>
                 )}
                 {setup.canManageApps && inst.status === 'ACTIVE' && (
@@ -375,6 +394,7 @@ export function DingTalkSettingsTab() {
                 label={t('admin.dingtalk.allowPrivateSummary')}
               />
             )}
+            {routeError && <p role="alert">{routeError}</p>}
             <div className="form-actions">
               <Btn type="submit" variant="primary" disabled={savingRoute}>
                 {t('admin.dingtalk.saveRouteAction')}

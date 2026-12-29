@@ -750,6 +750,7 @@ export const admin = {
   'admin.dingtalk.disconnectAction': 'Disconnect DingTalk bridge',
   'admin.dingtalk.disconnectFailed': 'Could not disconnect the DingTalk bridge.',
   'admin.dingtalk.disconnected': 'DingTalk bridge disconnected.',
+  'admin.dingtalk.statusDisconnected': 'Disconnected',
   'admin.dingtalk.routesTitle': 'Team chat routes',
   'admin.dingtalk.routeBridgeLabel': 'Organization',
   'admin.dingtalk.routeTeamLabel': 'Team',

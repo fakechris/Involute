@@ -8328,6 +8328,14 @@ kbd {
   gap: 8px;
 }
 
+.issue-children__row.github-setup__connection-head {
+  height: auto;
+  min-height: 36px;
+  padding: 8px 12px;
+  align-items: center;
+  cursor: default;
+}
+
 .github-setup__connections {
   display: flex;
   flex-direction: column;
