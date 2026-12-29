@@ -7,6 +7,7 @@ import { DEFAULT_ADMIN_EMAIL, DEFAULT_TEAM_KEY, seedDatabase } from '../prisma/s
 import { loadProjectEnvironment } from '../prisma/env.ts';
 import { claimWork, commitWork, proposeWork } from './claim-service.js';
 import {
+  notificationPath,
   processNotificationEmails,
   sweepStaleNotifications,
 } from './notification-email.js';
@@ -355,16 +356,32 @@ describe('work notifications', () => {
       },
     };
     const sent: Array<{ subject: string; to: string }> = [];
+    let html = '';
     const notified = await processNotificationEmails(prisma, runtime, async (mail) => {
       sent.push({ subject: mail.subject, to: mail.to });
+      html = mail.html;
     });
 
     expect(notified).toBe(1);
+    // The item to decide opens in Needs you (INV-1092).
+    expect(html).toContain(`href="http://127.0.0.1:4201/todo/${work.id}"`);
     expect(sent).toEqual([
       { subject: 'Involute: 2 work items need your attention', to: DEFAULT_ADMIN_EMAIL },
     ]);
     expect(await prisma.notification.count({ where: { userId: human.id, emailedAt: { not: null } } })).toBe(2);
     expect(await prisma.notification.count({ where: { userId: optedOut.id, emailedAt: { not: null } } })).toBe(0);
+  });
+
+  it('leads a mailed notification to the decision it asks for, else to the work (INV-1092)', () => {
+    const work = { id: 'w1' };
+    expect(notificationPath({ payload: {}, type: 'review.overdue', work })).toBe('/todo/w1');
+    expect(notificationPath({ payload: {}, type: 'work.accepted', work })).toBe('/work/w1');
+    // Only whoever triages the bug decides it; the others are told.
+    expect(notificationPath({ payload: { triage: true }, type: 'bug.reported', work })).toBe('/todo/w1');
+    expect(notificationPath({ payload: {}, type: 'bug.reported', work })).toBe('/work/w1');
+    expect(notificationPath({ payload: {}, type: 'work.proposed_batch', work: null })).toBe('/todo');
+    expect(notificationPath({ payload: {}, type: 'attention.digest', work: null })).toBe('/todo');
+    expect(notificationPath({ payload: {}, type: 'ops.github_sync.dead_letter', work: null })).toBe('');
   });
 
   it('sweeps read and unread notifications past their retention window', async () => {

@@ -2,6 +2,7 @@ import { HandoffCard } from '../components/HandoffCard';
 import { WorkSchedulePanel } from '../components/WorkSchedulePanel';
 import { isBugIssue, resolutionLabel, supersededPrefill, useCloseReason, type WorkResolution } from '../components/CloseReasonDialog';
 import { useMutation, useQuery } from '@apollo/client/react';
+import { DecisionLink } from '../components/DecisionLink';
 import { DeliverySection } from '../components/DeliveryPanel';
 import { WorkLinks } from '../components/WorkLinks';
 import { PullRequestList } from '../components/PullRequestLinks';
@@ -673,6 +674,7 @@ export function IssuePage() {
         ) : undefined}
         actions={(
           <>
+            <DecisionLink workId={activeIssue.id} version={activeIssue.state.id} />
             <Btn variant="subtle" onClick={() => navigate(`/work/${activeIssue.id}`)}>
               {t('issue.action.workContext')}
             </Btn>

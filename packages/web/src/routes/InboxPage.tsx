@@ -21,6 +21,7 @@ import { ListRow } from '../components/list';
 import { PageBody, PageHeader } from '../components/layout';
 import { EmptyState, LoadingState, QueryErrorState, SegmentedControl } from '../components/status';
 import { formatCompactRelativeTime, useT } from '../i18n';
+import { NEEDS_YOU_PATH, notificationPath } from '../work/decision-address';
 import { formatNotificationType } from '../work/notification-labels';
 import { notificationSummary, resolutionText } from '../work/notification-text';
 
@@ -106,10 +107,10 @@ export function InboxPage() {
 
   const handleOpenGroup = (group: NotificationRecordItem[]) => {
     markGroupRead(group);
-    const work = group[0]?.work;
-    if (work) {
-      navigate(`/work/${work.id}`);
-    }
+    // The row speaks for the item's newest notification, but a decision still open among them comes first.
+    const open = group.find((entry) => entry.actionable && !entry.resolvedAt) ?? group[0];
+    const path = open ? notificationPath(open) : null;
+    if (path) navigate(path);
   };
 
   const handleMarkGroupRead = (e: React.MouseEvent, group: NotificationRecordItem[]) => {
@@ -204,7 +205,7 @@ export function InboxPage() {
                         resolved ? (
                           <span className="inbox-item__resolution">{resolved}</span>
                         ) : (
-                          <Link className="inbox-item__ops-link" to="/todo" onClick={(event) => event.stopPropagation()}>
+                          <Link className="inbox-item__ops-link" to={notificationPath(item) ?? NEEDS_YOU_PATH} onClick={(event) => event.stopPropagation()}>
                             {t('activity.page.waitingOnYou')}
                           </Link>
                         )

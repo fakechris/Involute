@@ -1516,7 +1516,7 @@ export function App() {
               <Route path="/hygiene" element={<HygienePage />} />
               <Route path="/ops" element={<OpsPage />} />
               <Route path="/work/:id" element={<WorkContextPage />} />
-              <Route path="/todo" element={<AttentionPage />} />
+              <Route path="/todo/:ref?" element={<AttentionPage />} />
               <Route path="/extension/connect" element={<ExtensionConnectPage />} />
               <Route path="/slack/link" element={<SlackLinkPage />} />
               <Route path="/onboarding" element={<OnboardingPage />} />

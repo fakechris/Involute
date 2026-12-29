@@ -1051,7 +1051,7 @@ export const SEARCH_LABELS_QUERY = gql`
 // carries the candidate fields so a candidate is committed from the queue
 // with the same card as on Candidates; teams give the card its owners and states.
 export const ATTENTION_PAGE_QUERY = gql`
-  query AttentionPage($first: Int) {
+  query AttentionPage($first: Int, $after: String) {
     attentionSummary {
       total
       byKind {
@@ -1071,7 +1071,7 @@ export const ATTENTION_PAGE_QUERY = gql`
       reversible
       work { id identifier title revision team { id } }
     }
-    attention(first: $first) {
+    attention(first: $first, after: $after) {
       nodes {
         id
         kind
@@ -1136,6 +1136,47 @@ export const ATTENTION_SUMMARY_QUERY = gql`
   query AttentionSummary {
     attentionSummary {
       total
+    }
+  }
+`;
+
+/** What waits on the viewer, by work: a page about one item links to its decision (INV-1092). */
+export const WAITING_DECISIONS_QUERY = gql`
+  query WaitingDecisions($after: String) {
+    attention(first: 200, after: $after) {
+      nodes {
+        id
+        kind
+        work {
+          id
+          identifier
+        }
+      }
+      pageInfo {
+        hasNextPage
+        endCursor
+      }
+    }
+  }
+`;
+
+/** What an address in Needs you is about when nothing waits there any more. */
+export const DECIDED_WORK_QUERY = gql`
+  query DecidedWork($id: String!) {
+    issue(id: $id) {
+      id
+      identifier
+      title
+      state {
+        id
+        name
+        type
+      }
+      assignee {
+        id
+        name
+        email
+      }
     }
   }
 `;

@@ -6938,16 +6938,47 @@ kbd {
   }
 }
 
+.attention-page__back {
+  display: none;
+}
+
+.attention-gone__links {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+/* A narrow screen shows the list or one decision, each with the whole page. */
 @media (max-width: 900px) {
+  .attention-page__back {
+    display: inline-flex;
+  }
+
+  .attention-page__keys,
+  .attention-page--open .page-header__actions {
+    display: none;
+  }
+
   .attention-layout {
     grid-template-columns: minmax(0, 1fr);
   }
+
+  .attention-layout--open > .attention-list,
+  .attention-layout--open ~ .attention-handled,
+  .attention-layout:not(.attention-layout--open) > .attention-decision {
+    display: none;
+  }
+
+  .finished-review {
+    min-height: calc(100dvh - 130px);
+  }
 }
 
-/* As tall as the screen under the headers, so choosing an item brings its top to the top. */
-@media (max-width: 900px) {
-  .finished-review {
-    min-height: calc(100dvh - 110px);
+/* The page's own name comes before how many wait: each section says its count. */
+@media (max-width: 520px) {
+  .attention-page:not(.attention-page--open) .page-header__hint {
+    display: none;
   }
 }
 

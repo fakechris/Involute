@@ -1,6 +1,7 @@
-import type { PrismaClient } from '@prisma/client';
+import type { Prisma, PrismaClient } from '@prisma/client';
 
 import type { NotificationEmailEnvironment } from './environment.js';
+import { isActionableNotification } from './notification-service.js';
 
 // Small batching window: notifications produced by a burst of run reports
 // collapse into one digest mail instead of one mail per event.
@@ -134,6 +135,19 @@ export async function processNotificationEmails(
   return notifiedUsers;
 }
 
+/**
+ * Where a mailed notification leads. One that asks for a decision opens that
+ * decision in Needs you (INV-1092); the rest open the work it is about. The
+ * address holds the work's id, which outlives a move to another team. Links in
+ * mail sent before still open the work page.
+ */
+export function notificationPath(notification: { payload: unknown; type: string; work: { id: string } | null }): string {
+  const { payload, type, work } = notification;
+  const asks = isActionableNotification(type, payload as Prisma.JsonValue);
+  if (work) return asks ? `/todo/${work.id}` : `/work/${work.id}`;
+  return asks || type === 'attention.digest' ? '/todo' : '';
+}
+
 function buildDigestMail(
   appOrigin: string,
   to: string,
@@ -164,7 +178,7 @@ function buildDigestMail(
       const label = notification.work
         ? `[${notification.work.identifier}] ${escapeHtml(notification.work.title)}`
         : notification.type;
-      const href = notification.work ? `${appOrigin}/work/${notification.work.id}` : appOrigin;
+      const href = `${appOrigin}${notificationPath(notification)}`;
       return `  <li><a href="${href}">${label}</a> — ${escapeHtml(notification.type)}</li>`;
     }),
     '</ul>',

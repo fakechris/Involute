@@ -214,7 +214,7 @@ describe('InboxPage', () => {
       </MemoryRouter>,
     );
     // decision.requested on INV-1 is actionable and still open.
-    expect(screen.getByRole('link', { name: 'Waiting on you · Needs you' })).toHaveAttribute('href', '/todo');
+    expect(screen.getByRole('link', { name: 'Waiting on you · Needs you' })).toHaveAttribute('href', '/todo/INV-1');
   });
 
   it('shows both bug reports but links only the triage report to Needs you (INV-2113)', () => {
@@ -232,7 +232,7 @@ describe('InboxPage', () => {
       <MemoryRouter initialEntries={['/inbox']}>
         <Routes>
           <Route path="/inbox" element={<InboxPage />} />
-          <Route path="/todo" element={<h1>Needs you queue</h1>} />
+          <Route path="/todo/INV-101" element={<h1>Needs you queue</h1>} />
         </Routes>
       </MemoryRouter>,
     );

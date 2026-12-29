@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LOCALE_STORAGE_KEY, resetLocaleForTests, setLocale } from '../i18n';
@@ -11,6 +11,8 @@ import { NotificationsBell } from './NotificationsBell';
 // of the app. Its type is already named beside it; naming it again said nothing.
 
 interface BellItem {
+  actionable?: boolean;
+  resolvedAt?: string | null;
   createdAt: string;
   id: string;
   payload: Record<string, unknown> | null;
@@ -50,6 +52,10 @@ function openPanel() {
   return within(screen.getByRole('dialog'));
 }
 
+function Address() {
+  return <output data-testid="address">{useLocation().pathname}</output>;
+}
+
 function titleOf(row: HTMLElement): string | null | undefined {
   return row.querySelector('.notif-bell__item-title')?.textContent;
 }
@@ -67,6 +73,18 @@ describe('the notification bell', () => {
     setLocale('zh-CN');
     panel = openPanel();
     expect(titleOf(panel.getByRole('listitem'))).toBe('认领在 35 分钟前到期 · 1 个运行被判为失败 · 工作已退回就绪');
+  });
+
+  it('opens the decision a notification asks for, and the work for one that only tells (INV-1092)', () => {
+    const work = { id: 'w1', identifier: 'INV-7', title: 'Ship it' };
+    for (const [actionable, path] of [[true, '/todo/INV-7'], [false, '/work/w1']] as const) {
+      items = [{ ...item('n1', 'run.completed', null, work), actionable, resolvedAt: null }];
+      render(<MemoryRouter><NotificationsBell authenticated /><Address /></MemoryRouter>);
+      fireEvent.click(screen.getByTestId('notifications-bell'));
+      fireEvent.click(screen.getByText('[INV-7] Ship it'));
+      expect(screen.getByTestId('address')).toHaveTextContent(path);
+      cleanup();
+    }
   });
 
   it('names the type of a notification that carries no facts, and the work of one that does', () => {

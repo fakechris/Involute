@@ -717,6 +717,20 @@ export interface AttentionPageQueryData {
   teams: { nodes: Array<Omit<CandidatesPageQueryData['teams']['nodes'][number], 'name'>> };
 }
 
+export interface WaitingDecisionsQueryData {
+  attention: { nodes: Array<{ id: string; kind: AttentionKind; work: { id: string; identifier: string } | null }>; pageInfo?: { hasNextPage: boolean; endCursor: string | null } };
+}
+
+export interface DecidedWorkQueryData {
+  issue: {
+    id: string;
+    identifier: string;
+    title: string;
+    state: { id: string; name: string; type?: string | null };
+    assignee: { id: string; name: string | null; email: string | null } | null;
+  } | null;
+}
+
 export interface AttentionSummaryQueryData {
   attentionSummary: { total: number };
 }

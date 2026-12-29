@@ -21,7 +21,7 @@ export function RespondToAgent({ workId, agent }: { workId: string; agent: { id:
   const [sent, setSent] = useState(false);
   const [runComment, state] = useMutation<{ commentCreate: { success: boolean; message?: string | null } }, CommentCreateMutationVariables>(COMMENT_CREATE_MUTATION, {
     // A person's word on the work closes the decision request in Needs you (INV-1092).
-    refetchQueries: ['WorkContextPage', 'AttentionPage'],
+    refetchQueries: ['WorkContextPage', 'AttentionPage', 'WaitingDecisions'],
   });
   if (!agent.handle) return null;
 

@@ -28,9 +28,11 @@ export function useContractAmendmentDecisions(refresh: () => Promise<unknown>) {
   const t = useT();
   const [runAccept] = useMutation<{ contractAmendmentAccept: Decision }, { input: { amendmentId: string; note?: string | null } }>(
     CONTRACT_AMENDMENT_ACCEPT_MUTATION,
+    { refetchQueries: ['WaitingDecisions'] },
   );
   const [runReject] = useMutation<{ contractAmendmentReject: Decision }, { input: { amendmentId: string; note: string } }>(
     CONTRACT_AMENDMENT_REJECT_MUTATION,
+    { refetchQueries: ['WaitingDecisions'] },
   );
 
   async function decide(run: () => Promise<Decision | undefined>, done: PlainMessageKey): Promise<string | null> {
