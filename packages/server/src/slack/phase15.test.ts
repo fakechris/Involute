@@ -234,6 +234,82 @@ describe('Slack Phase 1.5 natural language extractor', () => {
     expect(draft.source).toBe('llm');
     expect(draft.title).toBe('Sync Slack attachments to Involute');
   });
+
+  it('deduplicates mutually-exclusive Type labels from LLM output and strips Type labels on bugs', async () => {
+    const richLabels = [
+      { id: 'l-bug', name: 'Bug' },
+      { id: 'l-feat', name: 'Feature' },
+      { id: 'l-imp', name: 'Improvement' },
+      { id: 'l-fe', name: 'frontend' },
+    ];
+    const llmCfg = {
+      provider: 'openai' as const,
+      baseUrl: 'https://api.openai.com/v1',
+      apiKey: 'sk-test',
+      model: 'gpt-5',
+      wire: 'openai' as const,
+      auth: 'bearer' as const,
+    };
+
+    const multiTypeFetcher: typeof fetch = async () =>
+      new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  isBug: false,
+                  title: 'Improve burndown milestone selector UX',
+                  description: 'Improve selector discoverability.',
+                  priority: 3,
+                  teamKey: 'INV',
+                  parentIdentifier: null,
+                  labelNames: ['Improvement', 'Feature', 'frontend'],
+                }),
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+
+    const nonBugDraft = await extractWorkDraftFromSlackText(
+      { messageText: '<@U0BOT> 看看这个feature如何提升', teams, parents, labels: richLabels },
+      llmCfg,
+      multiTypeFetcher,
+    );
+    expect(nonBugDraft.labelNames).toEqual(['Improvement', 'frontend']);
+
+    const bugFetcher: typeof fetch = async () =>
+      new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  isBug: true,
+                  title: 'Dropdown crashes on scroll',
+                  description: 'Crashes on long milestone list.',
+                  stepsToReproduce: '1. Open burndown\n2. Scroll dropdown',
+                  priority: 2,
+                  teamKey: 'INV',
+                  parentIdentifier: null,
+                  labelNames: ['Bug', 'Improvement', 'frontend'],
+                }),
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+
+    const bugDraft = await extractWorkDraftFromSlackText(
+      { messageText: '<@U0BOT> bug dropdown crashes', teams, parents, labels: richLabels },
+      llmCfg,
+      bugFetcher,
+    );
+    expect(bugDraft.labelNames).toEqual(['frontend']);
+  });
 });
 
 describe('Slack Phase 1.5 Block Kit builders and compact tokens', () => {
