@@ -5583,7 +5583,7 @@ const resolvers = {
       const request = await context.prisma.agentRequest.findFirst({
         where: { id, work: { is: buildReadableIssueWhere(context) ?? {} } },
         select: {
-          work: { include: buildIssueDetailInclude() },
+          work: { include: buildIssueListInclude() },
           body: true, rootCommentId: true, answeredCommentId: true,
         },
       });

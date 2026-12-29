@@ -695,6 +695,23 @@ describe('Every decision has its own address (INV-1092)', () => {
     </MemoryRouter>,
   );
 
+  it.each([true, false])('keeps the question address after a cached request disappears (others waiting: %s)', (others) => {
+    const at = '/todo/AGENT_REQUEST%3Aq-old';
+    firstPage = queuePage([node('AGENT_REQUEST', 'q-old', work('w-amend', 'INV-30'), ago(HOUR)), ...nodes], null);
+    request = { networkStatus: 1 };
+    const shown = openAt(at);
+    firstPage = queuePage(others ? nodes : [], null);
+    request = { networkStatus: 7 };
+    again(shown, at);
+    expect(address()).toBe(decodeURIComponent(at));
+    expect(screen.getByText('Use the ferry.')).toBeInTheDocument();
+    expect(current()).toBeUndefined();
+    if (others) {
+      press('j');
+      expect(address()).toBe('/todo/INV-30');
+    }
+  });
+
   it('opens the decision to make first on a work item, also when it is further down than another one', async () => {
     const both = work('w-both', 'INV-60');
     firstPage = queuePage([node('WORK_REVIEW', 'w-both', both, ago(9 * HOUR))], 'more');

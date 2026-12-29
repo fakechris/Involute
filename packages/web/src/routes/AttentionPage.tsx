@@ -405,7 +405,10 @@ export function AttentionPage() {
   // A page further down can hold the decision to make first on the same work.
   const addressed = named && address && (named.id === focusedId || !queue.long || queue.complete || isFirstOnWork(named, address)) ? named : null;
   /** The address the focus has already gone to. */
-  const [followed, setFollowed] = useState<string | null>(null);
+  const [lastFollowed, setFollowed] = useState<string | null>(null);
+  // A cached question may disappear on refresh. Resolve its history before
+  // the list's automatic focus advance can replace the original address.
+  const followed = address?.startsWith('AGENT_REQUEST:') && !named ? null : lastFollowed;
   /** An address nothing waits at: decided, someone else's, or never there. */
   const [goneAddress, setGoneAddress] = useState<string | null>(null);
   const arriving = Boolean(address && address !== followed && addressed?.id !== focusedId);
@@ -454,6 +457,7 @@ export function AttentionPage() {
     } else if (morePages) {
       setWholeQueue(true);
     } else if (settled && goneAddress !== address) {
+      setFollowed(null);
       setGoneAddress(address);
       setFocusedId(null);
     }
