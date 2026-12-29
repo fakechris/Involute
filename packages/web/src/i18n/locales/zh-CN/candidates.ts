@@ -87,6 +87,7 @@ export const candidates: Record<keyof typeof english, MessageTemplate> = {
   'candidates.card.markDuplicateFor': '将 {{identifier}} 标记为重复，原项为',
   'candidates.card.selectWork': '选择工作',
   'candidates.card.linking': '关联中…',
+  'candidates.card.duplicateReason': '与 {{identifier}} 重复',
   'candidates.card.linkDuplicate': '关联重复项',
   'candidates.rejected.loadFailed': '无法加载被拒绝的工作。',
   'candidates.rejected.loading': '正在加载被拒绝的工作…',

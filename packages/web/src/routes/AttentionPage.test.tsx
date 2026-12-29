@@ -432,6 +432,9 @@ describe('Needs you (INV-1092)', () => {
     const decision = within(screen.getByLabelText('Decision'));
     expect(decision.getByText('You cannot undo this. Press again to confirm.')).toBeInTheDocument();
     expect(mutations.ContractAmendmentAccept).not.toHaveBeenCalled();
+    // Holding the key down is still the first press.
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'a', repeat: true })); });
+    expect(mutations.ContractAmendmentAccept).not.toHaveBeenCalled();
     // Looking at another item takes the first press back.
     press('j');
     press('k');
@@ -441,6 +444,21 @@ describe('Needs you (INV-1092)', () => {
     await waitFor(() => expect(mutations.ContractAmendmentAccept).toHaveBeenCalledWith({ variables: { input: { amendmentId: 'amend-1' } } }));
     expect(await decision.findByText('The change is approved, and the contract now says it.')).toBeInTheDocument();
     expect(decision.queryByRole('button', { name: /Undo/ })).toBeNull();
+  });
+
+  it('says which decision was refused when the answer comes after moving on', async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    mutation('ContractAmendmentAccept').mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+    renderPage();
+    press('a');
+    press('a');
+    press('j');
+    await act(async () => answer({ data: { contractAmendmentAccept: { success: false, message: 'The contract was edited.' } } }));
+    const decision = within(screen.getByLabelText('Decision'));
+    expect(decision.getByText('INV-30: The contract was edited.')).toBeInTheDocument();
+    expect(decision.getByRole('article', { name: 'Review INV-20' })).toBeInTheDocument();
+    press('j');
+    expect(decision.queryByText('INV-30: The contract was edited.')).toBeNull();
   });
 
   it('undoes a batch accepted in one press with one undo', async () => {

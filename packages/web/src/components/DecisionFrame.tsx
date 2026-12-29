@@ -80,6 +80,8 @@ export interface DecisionProps {
   onDecided: (outcome: DecisionOutcome) => void;
   onNext: () => void;
   refresh: () => Promise<unknown>;
+  /** Said by the page when the refusal comes after the person has moved on. */
+  onRefused?: (message: string) => void;
 }
 
 export const actorName = (actor: { name?: string | null; handle?: string | null; email?: string | null } | null | undefined): string | null =>
@@ -162,6 +164,8 @@ export function DecisionArticle({
   const { listed, work, failed, reload } = about;
 
   function onKeyDown(event: KeyboardEvent<HTMLElement>) {
+    // Enter held on a button presses it again and again; only a press of its own confirms.
+    if (event.key === 'Enter' && event.repeat && event.target instanceof Element && event.target.closest('button')) event.preventDefault();
     // Enter on a button or link here presses it; the queue's own Enter opens the work page.
     if (event.key === 'Enter' && event.target instanceof Element && event.target.closest('button, a, summary, textarea, input, select')) event.stopPropagation();
     if (event.key === 'Escape' && onEscape) {
@@ -284,14 +288,13 @@ const FIELDS = 'textarea, input, select, button';
 /** Sets the cursor in a field, or in the first one of a group, once it is on screen. */
 export function useFocusOnce<T extends HTMLElement>() {
   const field = useRef<T>(null);
-  const wanted = useRef(false);
+  const [asked, setAsked] = useState(0);
   useEffect(() => {
-    if (!wanted.current) return;
-    wanted.current = false;
+    if (!asked) return;
     const target = field.current;
     (target?.matches(FIELDS) ? target : target?.querySelector<HTMLElement>(FIELDS))?.focus();
-  });
-  return { field, focusSoon: () => { wanted.current = true; } };
+  }, [asked]);
+  return { field, focusSoon: () => setAsked((count) => count + 1) };
 }
 
 type DecisionComment = NonNullable<FinishedWorkQueryData['issue']>['comments']['nodes'][number];

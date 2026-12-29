@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 
 import { formatDateTime, formatList, Message, useT, type PlainMessageKey } from '../i18n';
 import { useDraft } from '../lib/drafts';
-import { refusal, type Failure } from '../lib/failure';
+import { refusal } from '../lib/failure';
 import { changeErrorMessage } from '../lib/load-errors';
 import { recordReviewGesture } from '../undo/review-gesture';
 import { WORK_REVIEW_MUTATION } from '../work/queries';
@@ -18,6 +18,7 @@ import { PullRequestBadge, PullRequestList } from './PullRequestLinks';
 import { EvidenceVerificationStatus } from './ReviewEvidence';
 import { SafeImage } from './SafeImage';
 import { EmptyState, LoadingState } from './status';
+import { useFailure } from './use-failure';
 import { WorkReferenceText } from './WorkReference';
 
 const EVIDENCE_KIND: Record<string, PlainMessageKey> = {
@@ -48,7 +49,7 @@ function oneRowPerPullRequest(evidence: WorkEvidenceSummary[]): WorkEvidenceSumm
  * the evidence and the comments, with Accept and Return always in view. After
  * the decision the item stays, with its result, Undo and the next item.
  */
-export function FinishedWorkReview({ item, viewer, outcome, nextLabel, onDecided, onNext, refresh }: DecisionProps) {
+export function FinishedWorkReview({ item, viewer, outcome, nextLabel, onDecided, onNext, refresh, onRefused }: DecisionProps) {
   const t = useT();
   const about = useDecisionWork(item, refresh);
   const { listed, bundle, work, issue, pullRequests, isPackage, readOnly, loading, unread, failed, reload } = about;
@@ -64,7 +65,7 @@ export function FinishedWorkReview({ item, viewer, outcome, nextLabel, onDecided
   const [returning, setReturning] = useState(() => Boolean(reason.trim()));
   const [armed, setArmed] = useState<'ACCEPTED' | 'REJECTED' | null>(null);
   const [needsReason, setNeedsReason] = useState(false);
-  const [error, setError] = useState<Failure | null>(null);
+  const [error, setError] = useFailure(listed.identifier, onRefused);
   const [pending, setPending] = useState<'ACCEPTED' | 'REJECTED' | null>(null);
   const [runReview] = useMutation<WorkReviewMutationData, WorkReviewMutationVariables>(WORK_REVIEW_MUTATION);
 
@@ -192,7 +193,7 @@ export function FinishedWorkReview({ item, viewer, outcome, nextLabel, onDecided
                   aria-invalid={needsReason && !reason.trim()}
                   placeholder={t('review.finished.reasonPlaceholder')}
                   onChange={(event) => { setReason(event.target.value); setNeedsReason(false); setArmed(null); }}
-                  onKeyDown={(event) => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); void decide('REJECTED'); } }}
+                  onKeyDown={(event) => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); if (!event.repeat) void decide('REJECTED'); } }}
                 />
               </label>
             </div>

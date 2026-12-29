@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom';
 import { CONTRACT_AMENDMENT_ACCEPT_MUTATION, CONTRACT_AMENDMENT_REJECT_MUTATION } from '../board/queries';
 import { formatDateTime, useT } from '../i18n';
 import { useDraft } from '../lib/drafts';
-import { refusal, type Failure } from '../lib/failure';
+import { refusal } from '../lib/failure';
 import { changeErrorMessage } from '../lib/load-errors';
 import { recordFinalDecision } from '../undo/status-undo';
 import { FIELD_LABEL_KEYS } from './ContractAmendmentPanel';
@@ -14,6 +14,7 @@ import { actorName, blockerWarnings, DecisionArticle, DecisionBar, DecisionComme
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { Btn } from './Primitives';
 import { EmptyState, LoadingState } from './status';
+import { useFailure } from './use-failure';
 
 type Result = { success: boolean; message?: string | null };
 
@@ -22,7 +23,7 @@ type Result = { success: boolean; message?: string | null };
  * (INV-1092): the text now and the text proposed, why, and the comments.
  * Neither decision can be undone, so each asks for a second press.
  */
-export function ContractChangeDecision({ item, outcome, nextLabel, onDecided, onNext, refresh }: DecisionProps) {
+export function ContractChangeDecision({ item, outcome, nextLabel, onDecided, onNext, refresh, onRefused }: DecisionProps) {
   const t = useT();
   const about = useDecisionWork(item, refresh);
   const { listed, bundle, work, readOnly, loading, unread, failed, reload } = about;
@@ -37,7 +38,7 @@ export function ContractChangeDecision({ item, outcome, nextLabel, onDecided, on
   const [declining, setDeclining] = useState(() => Boolean(note.trim()));
   const [armed, setArmed] = useState<'approve' | 'decline' | null>(null);
   const [needsNote, setNeedsNote] = useState(false);
-  const [error, setError] = useState<Failure | null>(null);
+  const [error, setError] = useFailure(listed.identifier, onRefused);
   const [pending, setPending] = useState<'approve' | 'decline' | null>(null);
   const { field: noteField, focusSoon } = useFocusOnce<HTMLTextAreaElement>();
   const [runAccept] = useMutation<{ contractAmendmentAccept: Result }, { input: { amendmentId: string } }>(CONTRACT_AMENDMENT_ACCEPT_MUTATION, { refetchQueries: ['WaitingDecisions'] });
@@ -140,7 +141,7 @@ export function ContractChangeDecision({ item, outcome, nextLabel, onDecided, on
                   value={note}
                   aria-invalid={needsNote && !note.trim()}
                   onChange={(event) => { setNote(event.target.value); setNeedsNote(false); setArmed(null); }}
-                  onKeyDown={(event) => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); void decide('decline'); } }}
+                  onKeyDown={(event) => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); if (!event.repeat) void decide('decline'); } }}
                 />
               </label>
             </div>

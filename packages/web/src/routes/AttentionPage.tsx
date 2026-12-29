@@ -779,6 +779,7 @@ export function AttentionPage() {
                   setSelectedIds((current) => current.filter((id) => id !== focused.id));
                 }}
                 onNext={moveOn}
+                onRefused={setNotice}
               />
             ) : gone ? (
               <DecisionGone address={address!} othersWait />
@@ -883,6 +884,7 @@ function AttentionDecision({
   nextLabel,
   onDecided,
   onNext,
+  onRefused,
 }: {
   item: AttentionItemNode;
   viewer: SessionViewer | null;
@@ -893,6 +895,7 @@ function AttentionDecision({
   nextLabel: string | null;
   onDecided: (outcome: DecisionOutcome) => void;
   onNext: () => void;
+  onRefused: (message: string) => void;
 }) {
   const t = useT();
   const header = item.work ? (
@@ -902,7 +905,7 @@ function AttentionDecision({
     </div>
   ) : null;
 
-  const decision = { item, viewer, outcome, nextLabel, onDecided, onNext, refresh };
+  const decision = { item, viewer, outcome, nextLabel, onDecided, onNext, refresh, onRefused };
   switch (item.kind) {
     case 'CANDIDATE_COMMIT':
       return item.work ? <CandidateDecision {...decision} humans={humans} states={states} /> : null;

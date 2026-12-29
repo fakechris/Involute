@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { readStoredTeamKey } from '../board/utils';
 import { kindLabel, useT, type PlainMessageKey } from '../i18n';
 import { useDraft } from '../lib/drafts';
-import { refusal, type Failure } from '../lib/failure';
+import { refusal } from '../lib/failure';
 import { changeErrorMessage } from '../lib/load-errors';
 import { recordCommitGesture, recordDecisionGesture, recordFieldGesture, recordFinalDecision, type CommitUndoItem, type DecisionUndoItem } from '../undo/status-undo';
 import { placementProjects, type CreatePlacement } from '../work/placement';
@@ -24,6 +24,7 @@ import type { WorkResolution } from './CloseReasonDialog';
 import { Select } from './controls';
 import { missingRequiredFields, type FieldValues } from './DialogFields';
 import { PlacementPicker } from './PlacementPicker';
+import { useFailure } from './use-failure';
 
 /**
  * What a proposal holds while a person decides it, and the four things they
@@ -65,7 +66,11 @@ interface SnoozeMutationVariables {
 }
 
 interface WorkLinkMutationData {
-  workLink: { success: boolean; message?: string | null };
+  workLink: {
+    success: boolean;
+    message?: string | null;
+    link?: { from?: { id: string; revision: number; commitmentStatus: string } | null; to?: { identifier: string } | null } | null;
+  };
 }
 
 interface WorkLinkMutationVariables {
@@ -230,6 +235,7 @@ export function useCandidateForm({
   states,
   quiet = false,
   onDone,
+  onRefused,
 }: {
   candidate: CandidateWork;
   humans: WorkUserSummary[];
@@ -238,6 +244,8 @@ export function useCandidateForm({
   /** The page shows the result itself, so no message comes up. */
   quiet?: boolean;
   onDone: (done: CandidateDone) => void;
+  /** Hears of a refusal that comes once this is no longer on screen. */
+  onRefused?: ((message: string) => void) | undefined;
 }) {
   const t = useT();
   const readOnly = candidate.viewerCanWrite === false;
@@ -275,7 +283,7 @@ export function useCandidateForm({
   const missingOwner = !assigneeId;
   // Rejecting says why first (INV-1118): a resolution, then the reason.
   const [resolution, setResolution] = useState<WorkResolution | ''>('');
-  const [error, setError] = useState<Failure | null>(null);
+  const [error, setError] = useFailure(candidate.identifier, onRefused);
   const [pendingAction, setPendingAction] = useState<'commit' | 'reject' | 'snooze' | 'duplicate' | null>(null);
   const [duplicateOfId, setDuplicateOfId] = useState('');
   const [parentChoice, setParentChoice] = useState('');
@@ -372,9 +380,15 @@ export function useCandidateForm({
         setError(refusal(result.data?.workLink.message, 'candidates.card.duplicateFailed'));
         return;
       }
+      const { from, to } = result.data.workLink.link ?? {};
+      if (from?.commitmentStatus === 'CANDIDATE') {
+        // An agent had linked the two already, and only a person closes the proposal: this is that decline.
+        await reject('DUPLICATE', from.revision, reason.trim() || t('candidates.card.duplicateReason', { identifier: to?.identifier ?? duplicateOfId }));
+        return;
+      }
       // The link and the closed proposal go together, so one undo cannot take both back.
       recordFinalDecision(t('issue.undo.closedAsDuplicate', { identifier: candidate.identifier }), { quiet });
-      onDone({ kind: 'duplicate', revision: candidate.revision, undoId: null, of: duplicateOfId });
+      onDone({ kind: 'duplicate', revision: candidate.revision, undoId: null, of: to?.identifier ?? duplicateOfId });
     } catch (failure) {
       setError({ text: changeErrorMessage(failure, t('candidates.card.duplicateFailed')) });
     } finally {
@@ -436,30 +450,34 @@ export function useCandidateForm({
     setError(null);
     setPendingAction('reject');
     try {
-      const result = await runReject({
-        variables: {
-          id: candidate.id,
-          input: {
-            expectedRevision: candidate.revision,
-            resolution,
-            ...(reason.trim() ? { reason: reason.trim() } : {}),
-          },
-        },
-      });
-
-      if (!result.data?.workReject.success || !result.data.workReject.issue) {
-        setError(refusal(result.data?.workReject.message, REJECT_ERROR_MESSAGE));
-        return;
-      }
-
-      const undoId = recordDecisionGesture([declineUndoItem(result.data.workReject.issue, resolution, reason.trim())], { quiet });
-      setDraft(EMPTY_CANDIDATE_DRAFT);
-      onDone({ kind: 'declined', revision: result.data.workReject.issue.revision, undoId, resolution, reason: reason.trim() });
+      await reject(resolution, candidate.revision);
     } catch (err) {
       setError({ text: changeErrorMessage(err, t(REJECT_ERROR_MESSAGE)) });
     } finally {
       setPendingAction(null);
     }
+  }
+
+  async function reject(why: WorkResolution, expectedRevision: number, said = reason.trim()) {
+    const result = await runReject({
+      variables: {
+        id: candidate.id,
+        input: {
+          expectedRevision,
+          resolution: why,
+          ...(said ? { reason: said } : {}),
+        },
+      },
+    });
+
+    if (!result.data?.workReject.success || !result.data.workReject.issue) {
+      setError(refusal(result.data?.workReject.message, REJECT_ERROR_MESSAGE));
+      return;
+    }
+
+    const undoId = recordDecisionGesture([declineUndoItem(result.data.workReject.issue, why, said)], { quiet });
+    setDraft(EMPTY_CANDIDATE_DRAFT);
+    onDone({ kind: 'declined', revision: result.data.workReject.issue.revision, undoId, resolution: why, reason: said });
   }
 
   const commitBlocked = readOnly || pendingAction !== null || snoozed || (missingParent && !parentChoice) || missingOwner || needsPriority || missingFields.length > 0 || unfixable.length > 0;

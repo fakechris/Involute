@@ -750,6 +750,15 @@ export const WORK_LINK_MUTATION = gql`
       link {
         id
         type
+        from {
+          id
+          revision
+          commitmentStatus
+        }
+        to {
+          id
+          identifier
+        }
       }
     }
   }

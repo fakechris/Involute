@@ -25,7 +25,7 @@ type Missing = 'acceptance' | 'parent' | 'owner' | 'priority' | 'fields' | 'reso
  * be undone; closing it as a duplicate of another item links the two and
  * cannot, so it asks for a second press.
  */
-export function CandidateDecision({ item, viewer, outcome, nextLabel, onDecided, onNext, refresh, humans, states }: DecisionProps & {
+export function CandidateDecision({ item, viewer, outcome, nextLabel, onDecided, onNext, refresh, onRefused, humans, states }: DecisionProps & {
   humans: WorkUserSummary[];
   states: Array<{ id: string; name: string; type: string }>;
 }) {
@@ -34,12 +34,14 @@ export function CandidateDecision({ item, viewer, outcome, nextLabel, onDecided,
   const { listed: candidate, reload } = about;
   const decided = outcome !== null;
 
-  const form = useCandidateForm({ candidate, humans, states, quiet: true, onDone });
+  const form = useCandidateForm({ candidate, humans, states, quiet: true, onDone, onRefused });
   const { isBug, pendingAction, resolution, reason, acceptance, missingFields, error } = form;
   const readOnly = about.readOnly || form.readOnly;
   const [mode, setMode] = useState<'decline' | 'snooze' | null>(() => (reason.trim() ? 'decline' : null));
   const [editing, setEditing] = useState(false);
   const [missing, setMissing] = useState<Missing | null>(null);
+  /** Where the cursor goes: what is missing, or the first field of what was just opened. */
+  const [goTo, setGoTo] = useState<Missing | 'snooze' | null>(null);
   const [armed, setArmed] = useState(false);
   const { field, focusSoon } = useFocusOnce<HTMLDivElement>();
   // The queue holds the whole proposal, so nothing has to load before it is decided.
@@ -98,6 +100,7 @@ export function CandidateDecision({ item, viewer, outcome, nextLabel, onDecided,
       : missingFields.length ? 'fields'
       : null;
     setMissing(first);
+    setGoTo(first);
     if (!first) {
       void form.handleCommit();
       return;
@@ -110,6 +113,7 @@ export function CandidateDecision({ item, viewer, outcome, nextLabel, onDecided,
     if (cannotDecide) return;
     const first: Missing | null = !resolution ? 'resolution' : !duplicate && form.needsReason ? 'reason' : null;
     setMissing(first);
+    setGoTo(first);
     if (first) {
       focusSoon();
       return;
@@ -131,6 +135,7 @@ export function CandidateDecision({ item, viewer, outcome, nextLabel, onDecided,
     setMissing(null);
     setArmed(false);
     setMode(next);
+    setGoTo(next === 'snooze' ? 'snooze' : resolution ? 'reason' : 'resolution');
     focusSoon();
   }
 
@@ -158,8 +163,7 @@ export function CandidateDecision({ item, viewer, outcome, nextLabel, onDecided,
     ['constraints', 'issue.contract.constraints'],
     ['verification', 'issue.contract.verification'],
   ] as const).filter(([name]) => form.contract[name].trim());
-  // The field that is asked for takes the cursor.
-  const here = (name: Missing) => (missing === name ? { ref: field } : {});
+  const here = (name: Missing | 'snooze') => (goTo === name ? { ref: field } : {});
   const need = missing === 'acceptance' ? t('attention.candidate.need.acceptance')
     : missing === 'parent' ? t('candidates.card.commitNeedParent')
     : missing === 'owner' ? t('candidates.card.commitNeedOwner')
@@ -213,7 +217,7 @@ export function CandidateDecision({ item, viewer, outcome, nextLabel, onDecided,
                     aria-labelledby={`why-${candidate.id}`}
                     value={reason}
                     onChange={(event) => { const { value } = event.target; form.setDraft((current) => ({ ...current, reason: value })); setMissing(null); }}
-                    onKeyDown={(event) => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); decline(); } }}
+                    onKeyDown={(event) => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); if (!event.repeat) decline(); } }}
                   />
                 </div>
               )}
@@ -236,8 +240,10 @@ export function CandidateDecision({ item, viewer, outcome, nextLabel, onDecided,
           ) : mode === 'snooze' ? (
             <>
               <Btn size="md" variant="ghost" onClick={close}>{t('common.cancel')}</Btn>
-              <Btn size="md" variant="subtle" disabled={cannotDecide} onClick={() => void form.handleSnooze(7)}>{t.plural('attention.candidate.days', 7)}</Btn>
-              <Btn size="md" variant="subtle" disabled={cannotDecide} onClick={() => void form.handleSnooze(30)}>{t.plural('attention.candidate.days', 30)}</Btn>
+              <span {...here('snooze')} className="finished-review__buttons">
+                <Btn size="md" variant="subtle" disabled={cannotDecide} onClick={() => void form.handleSnooze(7)}>{t.plural('attention.candidate.days', 7)}</Btn>
+                <Btn size="md" variant="subtle" disabled={cannotDecide} onClick={() => void form.handleSnooze(30)}>{t.plural('attention.candidate.days', 30)}</Btn>
+              </span>
             </>
           ) : (
             <>
@@ -256,7 +262,7 @@ export function CandidateDecision({ item, viewer, outcome, nextLabel, onDecided,
         <section className="finished-review__asked" aria-label={t('issue.contract.acceptance')}>
           <h3>
             {t('issue.contract.acceptance')}
-            {!readOnly && !decided && !editing ? <Btn size="sm" variant="ghost" onClick={() => { setMissing('acceptance'); setEditing(true); focusSoon(); }}>{t('attention.candidate.edit')}</Btn> : null}
+            {!readOnly && !decided && !editing ? <Btn size="sm" variant="ghost" onClick={() => { setGoTo('acceptance'); setEditing(true); focusSoon(); }}>{t('attention.candidate.edit')}</Btn> : null}
           </h3>
           {editing && !decided ? (
             <div {...here('acceptance')}>
@@ -264,7 +270,7 @@ export function CandidateDecision({ item, viewer, outcome, nextLabel, onDecided,
                 rows={5}
                 aria-label={t('candidates.card.fieldFor', { field: t('issue.contract.acceptance'), identifier: candidate.identifier })}
                 value={acceptance}
-                onChange={(event) => { form.editField('acceptance', event.target.value); }}
+                onChange={(event) => { form.editField('acceptance', event.target.value); setMissing(null); }}
               />
               <p className="observation-card__meta">{t('attention.candidate.editHint')}</p>
             </div>
@@ -329,7 +335,7 @@ export function CandidateDecision({ item, viewer, outcome, nextLabel, onDecided,
             ) : null}
           </div>
           <div {...here('parent')}><ParentField candidate={candidate} value={form.parentChoice} onChange={(value) => { form.setParentChoice(value); setMissing(null); }} /></div>
-          <div {...here('fields')}><DialogFields definitions={form.fieldDefinitions} values={form.fieldValues} onChange={form.setFieldValues} disabled={pendingAction !== null} /></div>
+          <div {...here('fields')}><DialogFields definitions={form.fieldDefinitions} values={form.fieldValues} onChange={(values) => { form.setFieldValues(values); setMissing(null); }} disabled={pendingAction !== null} /></div>
           {(candidate.dependencyHints ?? []).length > 0 ? (
             <div className="observation-dependency-hint" role="note" aria-label={t('candidates.card.dependencyHintsFor', { identifier: candidate.identifier })}>
               <span>{t('candidates.card.readsLikeDepends')}</span>

@@ -6,7 +6,7 @@ import { AGENT_REQUEST_ANSWER_MUTATION, AGENT_REQUEST_REPLY_MUTATION, COMMENT_CR
 import type { CommentCreateMutationVariables } from '../board/types';
 import { useT } from '../i18n';
 import { useDraft } from '../lib/drafts';
-import { refusal, type Failure } from '../lib/failure';
+import { refusal } from '../lib/failure';
 import { changeErrorMessage } from '../lib/load-errors';
 import { recordFinalDecision } from '../undo/status-undo';
 import { TextArea } from './controls';
@@ -14,6 +14,7 @@ import { actorName, blockerWarnings, DecisionArticle, DecisionBar, DecisionComme
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { Btn } from './Primitives';
 import { EmptyState, LoadingState } from './status';
+import { useFailure } from './use-failure';
 
 type Result = { success: boolean; message?: string | null };
 /** A page that shows the work says that nothing waits there any more. */
@@ -25,7 +26,7 @@ const ELSEWHERE = { refetchQueries: ['IssuePage', 'WaitingDecisions'] };
  * was asked back, and a run that needs a decision, which is answered with a
  * comment that names its agent. A sent answer cannot be taken back.
  */
-export function QuestionDecision({ item, outcome, nextLabel, onDecided, onNext, refresh }: DecisionProps) {
+export function QuestionDecision({ item, outcome, nextLabel, onDecided, onNext, refresh, onRefused }: DecisionProps) {
   const t = useT();
   const about = useDecisionWork(item, refresh);
   const { listed, bundle, work, comments, readOnly, loading, unread, failed, reload } = about;
@@ -38,11 +39,13 @@ export function QuestionDecision({ item, outcome, nextLabel, onDecided, onNext, 
   const from = askedBack ? request?.targetActor : request?.requestedByActor ?? agent;
   const who = actorName(from) ?? t('graph.context.someone');
   const askedBackIn = askedBack ? comments.find((comment) => comment.id === request?.answeredCommentId) ?? null : null;
-  const question = (askedBack ? askedBackIn?.body : request?.body ?? run?.summary)?.trim() || item.reason;
+  // The run may have reported something else since it asked; the queue keeps what it asked.
+  const askedByRun = run?.summary && item.reason.includes(run.summary.trim()) ? run.summary : null;
+  const question = (askedBack ? askedBackIn?.body : request?.body ?? askedByRun)?.trim() || item.reason;
 
   const [body, setBody] = useDraft(agent ? `respond:${listed.id}:${agent.id}` : `answer:${item.subjectId}`, '');
   const [needsText, setNeedsText] = useState(false);
-  const [error, setError] = useState<Failure | null>(null);
+  const [error, setError] = useFailure(listed.identifier, onRefused);
   const [pending, setPending] = useState<'answer' | 'back' | null>(null);
   const { field, focusSoon } = useFocusOnce<HTMLTextAreaElement>();
   const [runAnswer] = useMutation<{ agentRequestAnswer: Result }, { input: { requestId: string; body: string; state: 'completed' | 'input-required' } }>(AGENT_REQUEST_ANSWER_MUTATION, ELSEWHERE);
@@ -117,7 +120,7 @@ export function QuestionDecision({ item, outcome, nextLabel, onDecided, onNext, 
                 ref={field}
                 rows={3}
                 value={body}
-                disabled={nobody}
+                disabled={nobody || unread}
                 aria-invalid={needsText && !body.trim()}
                 placeholder={t('attention.question.placeholder')}
                 onChange={(event) => { setBody(event.target.value); setNeedsText(false); }}

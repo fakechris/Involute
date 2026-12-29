@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -161,6 +161,43 @@ describe('A candidate', () => {
     expect(bar().queryByRole('button', { name: /Undo/ })).toBeNull();
   });
 
+  it('is declined, with Undo, when an agent had linked the duplicate already and nothing closed yet', async () => {
+    answers('WorkLink', 'workLink', { link: { id: 'l', type: 'DUPLICATE_OF', from: { id: 'w-1', revision: 5, commitmentStatus: 'CANDIDATE' }, to: { id: 'w-5', identifier: 'INV-5' } } });
+    const reject = answers('WorkReject', 'workReject', { issue: { id: 'w-1', identifier: 'INV-7', revision: 6 } });
+    const page = open();
+    press(/Decline…/);
+    fireEvent.change(bar().getByLabelText('Why not?'), { target: { value: 'DUPLICATE' } });
+    fireEvent.change(bar().getByLabelText('Duplicate of (optional)'), { target: { value: 'INV-5' } });
+    press('Close as duplicate');
+    press('Close as duplicate');
+    await waitFor(() => expect(reject).toHaveBeenCalledWith({ variables: { id: 'w-1', input: { expectedRevision: 5, resolution: 'DUPLICATE', reason: 'Duplicate of INV-5' } } }));
+    await waitFor(() => expect(onDecided).toHaveBeenCalled());
+    page.result();
+    expect(bar().getByRole('button', { name: /Undo/ })).toBeInTheDocument();
+  });
+
+  it('puts the cursor in what was just opened, so typed letters are not taken for shortcuts', () => {
+    open();
+    act(() => sendDecisionKey('CANDIDATE_COMMIT:w-1', 'other'));
+    expect(bar().getByLabelText('Why not?')).toHaveFocus();
+    press('Cancel');
+    press(/Snooze…/);
+    expect(bar().getByRole('button', { name: '7 days' })).toHaveFocus();
+    press('Cancel');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(screen.getByLabelText('Acceptance for INV-7')).toHaveFocus();
+    // Editing a text that is there already is no complaint.
+    expect(bar().queryByText(/Write the acceptance first/)).toBeNull();
+    // Asking again puts the cursor back, and later work on the page leaves it alone.
+    press(/Commit/);
+    screen.getByLabelText('Comment on this work').focus();
+    press(/Commit/);
+    expect(screen.getByLabelText('Owner for INV-7')).toHaveFocus();
+    screen.getByLabelText('Comment on this work').focus();
+    fireEvent.change(screen.getByLabelText('Comment on this work'), { target: { value: 'One more' } });
+    expect(screen.getByLabelText('Comment on this work')).toHaveFocus();
+  });
+
   it('is snoozed for a week with H, which can be undone', async () => {
     const snooze = answers('IssueSnooze', 'issueUpdate', { issue: { id: 'w-1', revision: 4, snoozedUntil: '2026-10-08T09:00:00.000Z' } });
     const page = open();
@@ -241,6 +278,19 @@ describe('A contract change', () => {
     await waitFor(() => expect(reject).toHaveBeenCalledWith({ variables: { input: { amendmentId: 'a-1', note: 'Not this month' } } }));
   });
 
+  it('is not decided by a key that is held down', () => {
+    const reject = answers('ContractAmendmentReject', 'contractAmendmentReject');
+    open();
+    press(/Decline/);
+    const why = bar().getByLabelText('Why not? The proposer reads this.');
+    fireEvent.change(why, { target: { value: 'Not now' } });
+    fireEvent.keyDown(why, { key: 'Enter', ctrlKey: true });
+    fireEvent.keyDown(why, { key: 'Enter', ctrlKey: true, repeat: true });
+    expect(reject).not.toHaveBeenCalled();
+    // The browser presses a button again for every repeat it is not told to skip.
+    expect(fireEvent.keyDown(bar().getByRole('button', { name: 'Decline change' }), { key: 'Enter', repeat: true })).toBe(false);
+  });
+
   it('can only be declined once the contract has moved on', () => {
     (bundle.work as Record<string, unknown>).pendingContractAmendment = { ...change, stale: true };
     open(['REJECT']);
@@ -259,8 +309,8 @@ describe('A contract change', () => {
 
 describe('A question', () => {
   const request = { id: 'q-1', body: 'Which couriers first?', state: 'submitted', requestedByActor: juniper, targetActor: lin, answeredCommentId: null };
-  const open = (kind: 'AGENT_REQUEST' | 'DECISION_REQUESTED' = 'AGENT_REQUEST', actions = ['ANSWER'], subject = 'q-1') => {
-    const item = itemOf(kind, subject, actions);
+  const open = (kind: 'AGENT_REQUEST' | 'DECISION_REQUESTED' = 'AGENT_REQUEST', actions = ['ANSWER'], subject = 'q-1', reason = 'Why it waits') => {
+    const item = { ...itemOf(kind, subject, actions), reason };
     return shows((outcome) => <QuestionDecision {...shared(item, outcome)} />);
   };
   beforeEach(() => { (bundle.work as Record<string, unknown>).agentRequests = [request]; });
@@ -309,11 +359,25 @@ describe('A question', () => {
   it('from a run is answered with a comment that names its agent', async () => {
     const comment = answers('CommentCreate', 'commentCreate');
     bundle.runs = [{ id: 'r-1', status: 'NEEDS_DECISION', summary: 'Postcode or city?', startedAt: AT, endedAt: AT, actor: juniper }];
-    open('DECISION_REQUESTED', ['REPLY_TO_AGENT'], 'r-1');
+    open('DECISION_REQUESTED', ['RESPOND'], 'r-1', 'An agent asked for a decision: Postcode or city?');
     expect(screen.getByText('Postcode or city?')).toBeInTheDocument();
     fireEvent.change(bar().getByLabelText('Your answer'), { target: { value: 'City.' } });
     press('Send answer');
     await waitFor(() => expect(comment).toHaveBeenCalledWith({ variables: { input: { issueId: 'w-1', body: '@juniper City.' } } }));
+  });
+
+  it('from a run stays the one it asked, whatever the run reported later', () => {
+    bundle.runs = [{ id: 'r-1', status: 'RUNNING', summary: 'Tests are running.', startedAt: AT, endedAt: null, actor: juniper }];
+    open('DECISION_REQUESTED', ['RESPOND'], 'r-1', 'An agent asked for a decision: Postcode or city?');
+    expect(screen.getByText('An agent asked for a decision: Postcode or city?')).toBeInTheDocument();
+    expect(screen.queryByText('Tests are running.')).toBeNull();
+  });
+
+  it('takes no words before it is known who they go to', () => {
+    bundle = null as never;
+    issue = null;
+    open('DECISION_REQUESTED', ['RESPOND'], 'r-1');
+    expect(bar().getByLabelText('Your answer')).toBeDisabled();
   });
 
   it('keeps the answer when it could not be sent', async () => {
