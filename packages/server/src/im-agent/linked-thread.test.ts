@@ -46,7 +46,7 @@ it.each(['disabled', 'limited', 'unlinked'])('protects existing links during fal
     await prisma.feishuThreadLink.create({ data: { ...thread, installationId: feishu.id } });
   }
   const dingReply = await handleDingTalkBridgeMessage(prisma, ding, {
-    kind: 'message', eventId: id, chatType: 'group', chatId, messageId: 'followup', rootMessageId,
+    kind: 'message', eventId: id, chatType: 'group', chatId, messageId: 'followup', quotedMessage: { messageId: rootMessageId },
     mentionsBot: true, senderOpenDingTalkId: sender, text,
   });
   const answers: string[] = [];

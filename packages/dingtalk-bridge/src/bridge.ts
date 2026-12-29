@@ -224,6 +224,9 @@ export async function processIncomingDwsMessage(
     }
   }
 
+  // Some delivery events lack the quote ID even though the history entry
+  // has it. Only forward the fields used by the bridge, never nested media.
+  const quoteId = event.quotedMessage?.messageId?.trim() || matchingRecent?.quotedMessage?.messageId?.trim();
   const attachments: DwsDownloadedAttachment[] = [];
   for (const item of mediaRefs) {
     try {
@@ -245,7 +248,7 @@ export async function processIncomingDwsMessage(
     text: event.text,
     mentionsBot: triggered,
     forceTrigger: event.forceTrigger,
-    quotedMessage: event.quotedMessage,
+    quotedMessage: quoteId ? { ...event.quotedMessage, messageId: quoteId } : event.quotedMessage,
     forwardMessages: event.forwardMessages,
     recentMessages: recentMessages.map((m) => ({
       messageId: m.messageId,

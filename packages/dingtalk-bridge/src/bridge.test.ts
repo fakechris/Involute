@@ -62,7 +62,7 @@ describe('dingtalk bridge event parsing & processing', () => {
     expect(parsed?.forwardMessages).toHaveLength(1);
   });
 
-  it('fetches recent group messages, posts signed request, delivers A2UI card, and reports card_bound', async () => {
+  it.each([undefined, 'event-quote'])('routes a signed message using history only when the quote ID is absent (%s)', async (quoteId) => {
     const calls: Array<{ url: string; body: Record<string, unknown>; headers: Record<string, string> }> = [];
     const fetcher = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
       const rawBody = String(init?.body ?? '');
@@ -98,6 +98,7 @@ describe('dingtalk bridge event parsing & processing', () => {
       fetchGroupMessages: vi.fn(async () => [
         {
           conversationId: 'cid-test',
+          quotedMessage: { conversationId: 'cid-test', messageId: 'history-quote', resourceRefs: [] },
           messageId: 'msg-2',
           sender: '宋传胜',
           senderId: 'open-chris',
@@ -133,6 +134,7 @@ describe('dingtalk bridge event parsing & processing', () => {
 
     const reply = await processIncomingDwsMessage(config, dws, {
       eventId: 'evt-2',
+      quotedMessage: { messageId: quoteId },
       chatId: 'cid-test',
       chatType: 'group',
       messageId: 'msg-2',
@@ -145,6 +147,7 @@ describe('dingtalk bridge event parsing & processing', () => {
     expect(dws.sendA2uiCard).toHaveBeenCalledTimes(1);
     expect(calls).toHaveLength(2);
     expect(calls[0]!.body.kind).toBe('message');
+    expect(calls[0]!.body.quotedMessage).toEqual({ messageId: quoteId ?? 'history-quote' });
     expect(Array.isArray(calls[0]!.body.recentMessages)).toBe(true);
     expect((calls[0]!.body.recentMessages as unknown[]).length).toBe(2);
 
