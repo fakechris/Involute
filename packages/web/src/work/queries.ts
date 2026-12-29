@@ -1140,6 +1140,43 @@ export const ATTENTION_SUMMARY_QUERY = gql`
   }
 `;
 
+/** What waits on the viewer, by work: a page about one item links to its decision (INV-1092). */
+export const WAITING_DECISIONS_QUERY = gql`
+  query WaitingDecisions {
+    attention(first: 200) {
+      nodes {
+        id
+        kind
+        work {
+          id
+          identifier
+        }
+      }
+    }
+  }
+`;
+
+/** What an address in Needs you is about when nothing waits there any more. */
+export const DECIDED_WORK_QUERY = gql`
+  query DecidedWork($id: String!) {
+    issue(id: $id) {
+      id
+      identifier
+      title
+      state {
+        id
+        name
+        type
+      }
+      assignee {
+        id
+        name
+        email
+      }
+    }
+  }
+`;
+
 /** Set or replace the schedule on an item (INV-1582); a person's action. */
 export const WORK_SCHEDULE_SET_MUTATION = gql`
   mutation WorkScheduleSet($input: WorkScheduleSetInput!) {

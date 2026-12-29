@@ -9,6 +9,7 @@ import { Message, useT } from '../i18n';
 import { IssueFieldsPanel } from './IssueFieldsPanel';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { ActorBadge } from './ActorBadge';
+import { DecisionLink } from './DecisionLink';
 import { DeliverySection } from './DeliveryPanel';
 import { WorkLinks } from './WorkLinks';
 import { WorkFiles } from './WorkFiles';
@@ -530,6 +531,7 @@ export function IssueDetailDrawer({
 
             <DeliverySection key={`delivery-${activeIssue.id}`} workId={activeIssue.id} compact />
             <div className="issue-panel__section" style={{ display: 'flex', gap: 6 }}>
+              <DecisionLink key={`decision-${activeIssue.id}`} workId={activeIssue.id} version={activeIssue.state.id} />
               {onContractSave ? null : (
                 <button
                   type="button"

@@ -17,6 +17,7 @@ import { EvidenceAttachForm } from '../components/EvidenceAttachForm';
 import { readOnlyTeamMessage } from '../lib/load-errors';
 import { fetchSessionState, type SessionViewer } from '../lib/session';
 import { WORK_CONTEXT_PAGE_QUERY } from '../work/queries';
+import { DecisionLink } from '../components/DecisionLink';
 import { HumanReviewSection } from '../components/HumanReviewSection';
 import { PageBody, PageHeader } from '../components/layout';
 import { Badge, EmptyState, LoadingState } from '../components/status';
@@ -208,9 +209,12 @@ export function WorkContextPage() {
           </>
         )}
         actions={(
-          <Btn variant="subtle" onClick={() => navigate(`/issue/${work.id}`)}>
-            {t('graph.context.openIssuePage')}
-          </Btn>
+          <>
+            <DecisionLink workId={work.id} version={work.revision} />
+            <Btn variant="subtle" onClick={() => navigate(`/issue/${work.id}`)}>
+              {t('graph.context.openIssuePage')}
+            </Btn>
+          </>
         )}
       />
       <PageBody width="default" className="work-context">

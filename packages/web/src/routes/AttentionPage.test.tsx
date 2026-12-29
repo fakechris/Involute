@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { NeedsYouNavLink } from '../components/NeedsYouNavLink';
@@ -83,6 +83,9 @@ vi.mock('@apollo/client/react', () => ({
         refetch: mockRefetch,
       };
     }
+    if (name === 'DecidedWork') {
+      return { data: { issue: options?.variables?.id === 'INV-99' ? { id: 'w-99', identifier: 'INV-99', title: 'Shipped', state: { id: 's', name: 'Done', type: 'COMPLETED' }, assignee: null } : null }, loading: false };
+    }
     if (name === 'AttentionSummary') return { data: { attentionSummary: { total } }, loading: false };
     if (name === 'FinishedWork') {
       return {
@@ -141,6 +144,25 @@ vi.mock('../lib/session', () => ({
 
 function renderPage() {
   return render(<MemoryRouter><AttentionPage /></MemoryRouter>);
+}
+
+function Address() {
+  const location = useLocation();
+  return <output data-testid="address">{decodeURIComponent(location.pathname)}</output>;
+}
+
+function openAt(path: string) {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <Address />
+      <Routes><Route path="/todo/:ref?" element={<AttentionPage />} /></Routes>
+    </MemoryRouter>,
+  );
+}
+const address = () => screen.getByTestId('address').textContent;
+
+function narrowScreen(matches: boolean) {
+  window.matchMedia = ((query: string) => ({ matches, media: query, addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia;
 }
 
 function press(key: string) {
@@ -464,6 +486,78 @@ describe('Needs you (INV-1092)', () => {
     expect(formatWait('2026-10-10T11:59:30Z', now)).toBe('1m');
     expect(formatWait('2026-10-10T09:00:00Z', now)).toBe('3h');
     expect(formatWait('2026-10-07T12:00:00Z', now)).toBe('3d');
+  });
+});
+
+describe('Every decision has its own address (INV-1092)', () => {
+  const before = window.matchMedia;
+  afterEach(() => { window.matchMedia = before; });
+  const decision = () => within(screen.getByLabelText('Decision'));
+  const current = () => document.querySelector('[aria-current="true"]')?.getAttribute('data-list-key-id');
+
+  it('opens the decision an address names, and writes the address as J and K move', () => {
+    openAt('/todo/w-review');
+    expect(decision().getByRole('article', { name: 'Review INV-20' })).toBeInTheDocument();
+    expect(current()).toBe('WORK_REVIEW:w-review');
+    press('j');
+    expect(address()).toBe('/todo/INV-41');
+    press('k');
+    expect(address()).toBe('/todo/INV-20');
+  });
+
+  it('leaves the list its own address until someone moves', () => {
+    openAt('/todo');
+    expect(address()).toBe('/todo');
+    expect(current()).toBe('CONTRACT_AMENDMENT:amend-1');
+    fireEvent.click(screen.getByText('Title of INV-42'));
+    expect(address()).toBe('/todo/INV-42');
+  });
+
+  it('follows the queue when the decision it named is made', async () => {
+    const shown = openAt('/todo/INV-42');
+    nodes = nodes.filter((entry) => entry.subjectId !== 'c-2');
+    shown.rerender(
+      <MemoryRouter initialEntries={['/todo/INV-42']}>
+        <Address />
+        <Routes><Route path="/todo/:ref?" element={<AttentionPage />} /></Routes>
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(address()).toBe('/todo/INV-43'));
+  });
+
+  it('says where the work stands when nothing waits there, and decides nothing else instead', () => {
+    openAt('/todo/INV-99');
+    expect(screen.getByText('INV-99 is not waiting on your decision')).toBeInTheDocument();
+    expect(screen.getByText('Shipped is in Done.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open the issue' })).toHaveAttribute('href', '/issue/w-99');
+    expect(screen.getByRole('link', { name: 'All runs and history' })).toHaveAttribute('href', '/work/w-99');
+    expect(current()).toBeUndefined();
+    press('a');
+    expect(mutations.WorkReview).not.toHaveBeenCalled();
+    expect(mutations.WorkCommit).not.toHaveBeenCalled();
+    press('j');
+    expect(address()).toBe('/todo/INV-30');
+  });
+
+  it('names no work for an address nobody knows', () => {
+    nodes = [];
+    openAt('/todo/NOPE-1');
+    expect(screen.getByText('This is not waiting on your decision')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'See what waits on you' })).toBeNull();
+  });
+
+  it('on a narrow screen opens a decision before a key can make it, and goes back to the list', () => {
+    narrowScreen(true);
+    nodes = nodes.filter((entry) => entry.kind === 'WORK_REVIEW');
+    openAt('/todo');
+    expect(document.querySelector('.attention-layout--open')).toBeNull();
+    press('a');
+    expect(mutations.WorkReview).not.toHaveBeenCalled();
+    expect(address()).toBe('/todo/INV-20');
+    expect(document.querySelector('.attention-layout--open')).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to the list' }));
+    expect(address()).toBe('/todo');
+    expect(document.querySelector('.attention-layout--open')).toBeNull();
   });
 });
 

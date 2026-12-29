@@ -4,6 +4,7 @@ import { useMutation, useQuery } from '@apollo/client/react';
 import { useNavigate } from 'react-router-dom';
 
 import { useT } from '../i18n';
+import { notificationPath } from '../work/decision-address';
 import { formatNotificationType } from '../work/notification-labels';
 import { notificationSummary } from '../work/notification-text';
 import { IcoBell } from './Icons';
@@ -23,6 +24,8 @@ const NOTIFICATIONS_QUERY = gql`
         payload
         readAt
         createdAt
+        actionable
+        resolvedAt
         work {
           id
           identifier
@@ -51,6 +54,8 @@ const MARK_ALL_READ_MUTATION = gql`
 `;
 
 interface NotificationItem {
+  actionable?: boolean;
+  resolvedAt?: string | null;
   createdAt: string;
   id: string;
   payload: Record<string, unknown> | null;
@@ -117,9 +122,8 @@ export function NotificationsBell({ authenticated }: { authenticated: boolean })
       void markRead({ variables: { id: item.id } });
     }
     setIsOpen(false);
-    if (item.work) {
-      navigate(`/work/${item.work.id}`);
-    }
+    const path = notificationPath(item);
+    if (path) navigate(path);
   };
 
   return (

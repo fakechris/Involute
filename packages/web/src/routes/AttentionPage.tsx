@@ -1,25 +1,27 @@
 import { useMutation, useQuery } from '@apollo/client/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { MarkdownRenderer } from '../components/MarkdownRenderer';
 
 import { AgentRequestActions } from '../components/AgentRequestActions';
 import { ContractAmendmentPanel, useContractAmendmentDecisions } from '../components/ContractAmendmentPanel';
 import { DELIVERY_DECIDE_MUTATION, DeliveryChangeQueue } from '../components/DeliveryPanel';
 import { FinishedWorkReview, REVIEW_ACCEPT_EVENT, REVIEW_RETURN_EVENT, type ReviewOutcome } from '../components/FinishedWorkReview';
+import { IcoChevL } from '../components/Icons';
 import { PageBody, PageHeader } from '../components/layout';
 import { Btn } from '../components/Primitives';
 import { ListRow } from '../components/list';
 import { Badge, BulkActionBar, EmptyState, InlineError, LoadingState, SegmentedControl, type BadgeTone } from '../components/status';
 import { RespondToAgent } from '../components/RespondToAgent';
 import { useListKeys } from '../components/useListKeys';
-import { Message, formatDateTime, useLocale, useT, type PlainMessageKey, type Translate } from '../i18n';
+import { Message, formatDateTime, stateLabel, useLocale, useT, type PlainMessageKey, type Translate } from '../i18n';
 import { fetchSessionState, type SessionViewer } from '../lib/session';
 import { changeErrorMessage } from '../lib/load-errors';
 import { recordReviewGesture } from '../undo/review-gesture';
 import { announceGesture, recordCommitGesture, recordFinalDecision, undoStatusGesture, type CommitUndoItem } from '../undo/status-undo';
 import { useUndoRefresh } from '../undo/useUndoRefresh';
-import { ATTENTION_PAGE_QUERY, CONTRACT_AMENDMENT_REOPEN_MUTATION, WORK_COMMIT_MUTATION, WORK_CONTEXT_PAGE_QUERY, WORK_REVIEW_MUTATION, WORK_UNCOMMIT_MUTATION } from '../work/queries';
+import { NEEDS_YOU_PATH, decisionPath, decisionRef, findDecision } from '../work/decision-address';
+import { ATTENTION_PAGE_QUERY, CONTRACT_AMENDMENT_REOPEN_MUTATION, DECIDED_WORK_QUERY, WORK_COMMIT_MUTATION, WORK_CONTEXT_PAGE_QUERY, WORK_REVIEW_MUTATION, WORK_UNCOMMIT_MUTATION } from '../work/queries';
 import { ISSUE_UPDATE_MUTATION } from '../board/queries';
 import { SECTIONS, formatWait, packSummary } from '../work/attention-text';
 import type {
@@ -27,6 +29,7 @@ import type {
   AttentionItemNode,
   AttentionKind,
   AttentionPageQueryData,
+  DecidedWorkQueryData,
   WorkCommitMutationData,
   WorkCommitMutationVariables,
   WorkContextPageQueryData,
@@ -68,8 +71,9 @@ interface Section {
 
 export type AttentionView = 'kind' | 'tree';
 const VIEW_STORAGE_KEY = 'involute.todo.view';
-/** Where styles/app.css puts the list above the decision. */
+/** Where styles/app.css shows either the list or one decision. */
 const NARROW_SCREEN = '(max-width: 900px)';
+const isNarrow = () => Boolean(window.matchMedia?.(NARROW_SCREEN).matches);
 
 /** Group header kind chip (INV-1385): a project reads as success, a milestone as accent. */
 const KIND_TONE: Partial<Record<WorkKind, BadgeTone>> = {
@@ -198,6 +202,9 @@ export function AttentionPage() {
   const t = useT();
   const locale = useLocale();
   const navigate = useNavigate();
+  const location = useLocation();
+  /** The decision the address names (`/todo/INV-20`); none is the list. */
+  const { ref: address } = useParams<{ ref?: string }>();
   const [viewer, setViewer] = useState<SessionViewer | null>(null);
   useEffect(() => {
     fetchSessionState()
@@ -402,9 +409,14 @@ export function AttentionPage() {
     onToggle: (item) => toggleSelected(item.id),
     onSelectAll: () => setSelectedIds(ordered.filter((item) => item.id !== heldId).map((item) => item.id)),
     onClear: () => setSelectedIds([]),
-    onOpen: (item) => navigate(item.work ? `/work/${item.work.id}` : item.kind === 'GITHUB_DISCONNECTED' ? '/settings?tab=github' : '/ops'),
-    onPrimary: (item) => void acceptFocused(item),
+    onOpen: (item) => (listOnly() ? openDecision(item) : navigate(item.work ? `/work/${item.work.id}` : item.kind === 'GITHUB_DISCONNECTED' ? '/settings?tab=github' : '/ops')),
+    onPrimary: (item) => (listOnly() ? openDecision(item) : void acceptFocused(item)),
     onKey: (key, item) => {
+      // With only the list on screen, a decision is opened before it is made.
+      if (listOnly() && ['a', 'r', 'h'].includes(key)) {
+        openDecision(item);
+        return true;
+      }
       // C is the shell's create-issue key, so A is every item's main decision.
       if (key === 'a') {
         void acceptFocused(item);
@@ -432,24 +444,106 @@ export function AttentionPage() {
     },
   });
 
-  // The queue opens on its first item, so the first J goes to the second.
   const { focusedId, setFocusedId } = listKeys;
+
+  // The address and the item in focus follow each other: opening an address
+  // brings its decision up, and moving to another decision writes its address.
+  const addressed = useMemo(() => (address ? findDecision(items, address) : null), [address, items]);
+  /** The address the focus has already gone to. */
+  const [followed, setFollowed] = useState<string | null>(null);
+  /** An address nothing waits at: decided, someone else's, or never there. */
+  const [goneAddress, setGoneAddress] = useState<string | null>(null);
+  const arriving = Boolean(address && address !== followed && addressed?.id !== focusedId);
+  const gone = Boolean(address && address === goneAddress && !focusedId);
+
+  const settled = Boolean(data) && !loading;
+
+  function goTo(item: AttentionItemNode, options: { push?: boolean } = {}) {
+    void navigate(
+      { pathname: decisionPath(decisionRef(item, items)), search: location.search },
+      options.push ? { state: { fromList: true } } : { replace: true, state: location.state },
+    );
+  }
+
+  /** On a narrow screen a decision takes the whole page, and going back returns to the list. */
+  function openDecision(item: AttentionItemNode) {
+    setFocusedId(item.id);
+    goTo(item, { push: listOnly() });
+  }
+
+  function backToList() {
+    if ((location.state as { fromList?: boolean } | null)?.fromList) void navigate(-1);
+    else void navigate(NEEDS_YOU_PATH, { replace: true });
+  }
+
+  function listOnly(): boolean {
+    return !address && isNarrow();
+  }
+
   useEffect(() => {
-    if (!focusedId && ordered[0]) setFocusedId(ordered[0].id);
-  }, [focusedId, setFocusedId, ordered]);
-  const focused = ordered.find((item) => item.id === listKeys.focusedId) ?? ordered[0] ?? null;
+    if (!address) {
+      setFollowed(null);
+      setGoneAddress(null);
+      return;
+    }
+    if (address === followed) return;
+    if (addressed) {
+      setFollowed(address);
+      setGoneAddress(null);
+      setFocusedId(addressed.id);
+      // A group folded earlier must not hide what the address opens.
+      setCollapsedGroups((current) => (current.size ? new Set() : current));
+    } else if (settled && goneAddress !== address) {
+      setGoneAddress(address);
+      setFocusedId(null);
+    }
+  }, [address, addressed, followed, goneAddress, setFocusedId, settled]);
+
+  // The queue opens on its first item, so the first J goes to the second. That one is not written to the address.
+  const openedOn = useRef<string | null>(null);
+  useEffect(() => {
+    if (focusedId || address || !ordered[0]) return;
+    openedOn.current = ordered[0].id;
+    setFocusedId(ordered[0].id);
+  }, [address, focusedId, setFocusedId, ordered]);
+
+  useEffect(() => {
+    if (address && address === followed && settled && items.length === 0) {
+      void navigate(NEEDS_YOU_PATH, { replace: true });
+      return;
+    }
+    const current = focusedId ? items.find((item) => item.id === focusedId) : undefined;
+    if (!current) return;
+    const moved = address
+      ? (address === followed || address === goneAddress) && addressed?.id !== current.id
+      : !isNarrow() && current.id !== openedOn.current;
+    if (moved) goTo(current);
+  }, [address, addressed, focusedId, followed, goneAddress, items, settled]);
+
+  const focused = arriving || gone ? addressed : ordered.find((item) => item.id === focusedId) ?? ordered[0] ?? null;
   useEffect(() => {
     if (decisionPane.current) decisionPane.current.scrollTop = 0;
     setArmed(null);
     setNotice(null);
   }, [focused?.id]);
 
-  // On a narrow screen the decision sits under the list, so choosing an item goes to it.
+  // On a narrow screen the list and the decision take turns on the page: a
+  // decision starts at its top, and the list comes back at the row it was left on.
   // It comes after useListKeys, which first brings the chosen row into view.
-  const [reveal, setReveal] = useState(0);
+  const shownDecision = address ? focused?.id ?? null : null;
+  const wasShown = useRef<string | null>(null);
   useEffect(() => {
-    if (reveal && window.matchMedia?.(NARROW_SCREEN).matches) decisionPane.current?.scrollIntoView?.({ block: 'start' });
-  }, [reveal]);
+    const before = wasShown.current;
+    wasShown.current = shownDecision;
+    if (!isNarrow()) return;
+    if (shownDecision) {
+      decisionPane.current?.scrollIntoView?.({ block: 'start' });
+      // Chosen from the list, which is no longer there to hold the focus.
+      if ((location.state as { fromList?: boolean } | null)?.fromList && !decisionPane.current?.contains(document.activeElement)) decisionPane.current?.focus({ preventScroll: true });
+    } else if (before) {
+      document.querySelector(`[data-list-key-id="${CSS.escape(before)}"]`)?.scrollIntoView?.({ block: 'center' });
+    }
+  }, [shownDecision]);
 
   // Moving to another item lets the decided one go; its message, with Undo, comes up instead.
   const { focusedId: shownId } = listKeys;
@@ -457,11 +551,11 @@ export function AttentionPage() {
     if (!heldState) return;
     if (takenBack) {
       setHeld(null);
-    } else if (shownId && shownId !== heldState.item.id) {
+    } else if ((shownId && shownId !== heldState.item.id) || (!address && isNarrow())) {
       announceGesture(heldState.outcome.undoId);
       setHeld(null);
     }
-  }, [heldState, shownId, takenBack]);
+  }, [address, heldState, shownId, takenBack]);
 
   // The next item still waiting, after the one in focus, else the first.
   const focusedIndex = focused ? ordered.findIndex((item) => item.id === focused.id) : -1;
@@ -476,7 +570,6 @@ export function AttentionPage() {
       setHeld(null);
     }
     decisionPane.current?.focus({ preventScroll: true });
-    setReveal((count) => count + 1);
   }
 
   const selected = ordered.filter((item) => selectedIds.includes(item.id) && item.id !== heldId);
@@ -511,13 +604,16 @@ export function AttentionPage() {
   }
 
   return (
-    <div className="observation-page attention-page">
+    <div className={`observation-page attention-page${address ? ' attention-page--open' : ''}`}>
       <PageHeader
+        back={address ? (
+          <Btn className="attention-page__back" variant="ghost" icon={<IcoChevL size={14} />} aria-label={t('attention.page.back')} onClick={backToList} />
+        ) : undefined}
         title={t('attention.page.title')}
         hint={data ? t('attention.page.waiting', { total: data.attentionSummary.total }) : undefined}
         actions={
           <>
-          <span className="page-note">{t('attention.page.keys')}</span>
+          <span className="page-note attention-page__keys">{t('attention.page.keys')}</span>
           <SegmentedControl
             aria-label={t('attention.page.groupBy')}
             semantics="tabs"
@@ -530,6 +626,7 @@ export function AttentionPage() {
       />
       <PageBody width="full">
       {loading && !data ? <LoadingState>{t('common.loading')}</LoadingState> : null}
+      {gone && allItems.length === 0 ? <DecisionGone address={address!} othersWait={false} /> : null}
       {data && allItems.length === 0 ? (
         <EmptyState
           title={t('attention.page.empty')}
@@ -537,7 +634,7 @@ export function AttentionPage() {
         />
       ) : null}
       {allItems.length > 0 ? (
-        <div className="attention-layout">
+        <div className={`attention-layout${address ? ' attention-layout--open' : ''}`}>
           <div className="attention-list" role="region" aria-label={t('attention.page.listLabel')} tabIndex={0}>
             {sections.map((section) => {
               const isSectionParent = view === 'tree';
@@ -632,7 +729,7 @@ export function AttentionPage() {
                                     aria-current={focused?.id === item.id ? 'true' : undefined}
                                     current={focused?.id === item.id}
                                     alert={item.overdue && item.id !== heldId}
-                                    onClick={() => { listKeys.setFocusedId(item.id); setReveal((count) => count + 1); }}
+                                    onClick={() => openDecision(item)}
                                     leading={
                                       <input
                                         type="checkbox"
@@ -690,6 +787,10 @@ export function AttentionPage() {
                 }}
                 onNext={moveOn}
               />
+            ) : gone ? (
+              <DecisionGone address={address!} othersWait />
+            ) : arriving ? (
+              <LoadingState>{t('common.loading')}</LoadingState>
             ) : (
               <EmptyState size="inline" title={t('attention.decision.choose')} />
             )}
@@ -722,6 +823,33 @@ export function AttentionPage() {
         ) : null}
       </BulkActionBar>
       </PageBody>
+    </div>
+  );
+}
+
+/** An address nothing waits at: says where the work stands instead of showing another decision. */
+function DecisionGone({ address, othersWait }: { address: string; othersWait: boolean }) {
+  const t = useT();
+  // An address that is a decision's own id (`<kind>:<id>`) names no work to look up.
+  const { data, loading } = useQuery<DecidedWorkQueryData, { id: string }>(DECIDED_WORK_QUERY, { variables: { id: address }, skip: address.includes(':') });
+  const work = data?.issue ?? null;
+  if (loading && !work) return <LoadingState>{t('common.loading')}</LoadingState>;
+  const state = work ? stateLabel(work.state) : '';
+  return (
+    <div className="attention-gone" role="status">
+      <EmptyState
+        title={work ? t('attention.gone.title', { identifier: work.identifier }) : t('attention.gone.titleUnknown')}
+        body={!work ? t('attention.gone.unknown')
+          : work.state.type === 'REVIEW' ? t('attention.gone.review', { title: work.title, state, who: work.assignee?.name ?? work.assignee?.email ?? t('review.finished.nobody') })
+          : t('attention.gone.state', { title: work.title, state })}
+        action={(
+          <span className="attention-gone__links">
+            {work ? <Link className="ui-action ui-action--subtle" to={`/issue/${work.id}`}>{t('attention.gone.openIssue')}</Link> : null}
+            {work ? <Link className="ui-action ui-action--subtle" to={`/work/${work.id}`}>{t('attention.decision.runs')}</Link> : null}
+            {othersWait ? <Link className="ui-action ui-action--accent" to={NEEDS_YOU_PATH}>{t('attention.gone.openList')}</Link> : null}
+          </span>
+        )}
+      />
     </div>
   );
 }

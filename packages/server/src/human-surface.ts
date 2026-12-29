@@ -277,8 +277,9 @@ export const HUMAN_GATE_PATTERN =
 
 export type NotificationLanding =
   /**
-   * Opens the work page, where the person can act on it. The action text is on
-   * the work page, or in `component` when the page renders it through one.
+   * Opens the decision in Needs you while it waits, else the work page, where
+   * the person can act on it too (INV-1092). The action text is on the work
+   * page, or in `component` when it is rendered through one.
    */
   | { kind: 'work'; action: string; component?: string }
   /** No work item: the inbox row shows the details and links itself. */
