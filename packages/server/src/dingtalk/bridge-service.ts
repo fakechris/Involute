@@ -775,6 +775,7 @@ async function createWorkFromDingTalk(
   prisma: PrismaClient,
   principal: DingTalkPrincipal,
   args: {
+    onCreated?: (identifier: string) => void;
     teamId: string;
     title: string;
     description: string | null;
@@ -881,6 +882,7 @@ async function createWorkFromDingTalk(
     );
   }
 
+  args.onCreated?.(issue.identifier);
   const { uploaded, skipped } = await storeBridgeAttachments(prisma, principal, {
     issueId: issue.id,
     teamId: args.teamId,
@@ -1228,7 +1230,7 @@ async function prepareDingTalkReply(
     if (!agentResult.ok) {
       return {
         status: agentResult.error, action: 'reply_text', text: agentResult.replyText,
-        createdIdentifiers: agentResult.createdItems.map((item) => item.issue.identifier),
+        createdIdentifiers: agentResult.createdIdentifiers,
       };
     }
     if (agentResult.createdItems.length > 0) {

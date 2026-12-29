@@ -350,6 +350,32 @@ describe('shared 13-tool IM Agent (INV-3893)', () => {
     expect(createWork).toHaveBeenCalledTimes(1);
   });
 
+  it('retains the confirmed identifier if the channel cannot link the thread', async () => {
+    const createWork = vi.fn(async ({ onCreated }) => {
+      onCreated('INV-3890');
+      throw new Error('thread error');
+    });
+    const fetcher = makeSequencedFetcher([{ toolCalls: [{ id: 'new', name: 'create_work', args: { title: 'One' } }] }]);
+    const result = await runImAgent({ ...request, fetcher, createWork });
+    expect(result).toMatchObject({ ok: false, createdIdentifiers: ['INV-3890'], replyText: expect.stringContaining('INV-3890 建单后的同步') });
+  });
+
+  it.each([
+    [{ assignee: 'Alice', identifier: 'INV-3890' }, true],
+    [{ assignee: 'Alice', identifier: 'INV-3891' }, false],
+    [{ title: 'Changed', identifier: 'INV-3890' }, false],
+  ])('distinguishes a corrected assignment from an unrelated success %j', async (args, expected) => {
+    mockPrisma.user.findMany.mockResolvedValueOnce([]);
+    const fetcher = makeSequencedFetcher([
+      { toolCalls: [{ id: 'bad', name: 'update_work', args: { identifier: 'INV-3890', assignee: 'missing' } }] },
+      { toolCalls: [{ id: 'fix', name: 'update_work', args }] },
+      { text: 'Saved' },
+    ]);
+    const result = await runImAgent({ ...request, fetcher, createWork: vi.fn() });
+    expect(updateIssue).toHaveBeenCalledOnce();
+    expect(result.ok).toBe(expected);
+  });
+
   it('scopes both assignee matches and the agent catalog to people visible to the sender', async () => {
     const user = { ...principal.user, globalRole: 'MEMBER' as const };
     const context = { ...principal.context, viewer: user };

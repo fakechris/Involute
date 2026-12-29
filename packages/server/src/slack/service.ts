@@ -707,6 +707,7 @@ export async function collectSlackThreadContext(
 export async function createWorkFromSlack(
   prisma: PrismaClient,
   input: {
+    onCreated?: (identifier: string) => void;
     slackTeamId: string;
     slackUserId: string;
     teamId: string;
@@ -824,6 +825,7 @@ export async function createWorkFromSlack(
         actor,
       );
 
+  input.onCreated?.(issue.identifier);
   if (input.isBug) {
     const bugPatch: Record<string, unknown> = {};
     if (input.assigneeId && issue.assigneeId !== input.assigneeId) {
@@ -1327,6 +1329,7 @@ export async function processReceivedSlackEvent(
         fetcher,
         createWork: async (args) => {
           const result = await createWorkFromSlack(prisma, {
+            onCreated: args.onCreated,
             slackTeamId,
             slackUserId,
             teamId: args.teamId,
@@ -1352,7 +1355,7 @@ export async function processReceivedSlackEvent(
 
       if (!agentRes.ok) {
         await postSlackMessage(botToken, { channel: channelId, threadTs, text: agentRes.replyText.slice(0, 3000) }, fetcher);
-        return { status: 200, body: { ok: true, replied: true, outcome: agentRes.error } };
+        return { status: 200, body: { ok: true, replied: true, outcome: agentRes.error, createdIdentifiers: agentRes.createdIdentifiers } };
       }
       if (agentRes.createdItems.length > 0) {
         for (let i = 0; i < agentRes.createdItems.length; i += 1) {

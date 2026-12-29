@@ -56,6 +56,8 @@ export interface ImAgentCreatedWork {
 }
 
 export interface ImAgentCreateWorkArgs {
+  /** Called as soon as the issue exists, before attachment or thread synchronization. */
+  onCreated: (identifier: string) => void;
   teamId: string;
   title: string;
   description: string | null;
@@ -112,8 +114,19 @@ export type RunImAgentResult =
       ok: false;
       error: 'interrupted' | 'rejected' | 'unconfirmed';
       replyText: string;
-      createdItems: ImAgentCreatedWork[];
+      createdIdentifiers: string[];
     };
+
+// Match a corrected request by its operation, target and fields, independent of argument order.
+function correctionKey(name: string, args: Record<string, unknown>): string | null {
+  if (name === 'create_work' && typeof args.title === 'string' && args.title.trim()) {
+    return JSON.stringify([name, args.teamKey, args.kind, args.isBug, args.title.trim()]);
+  }
+  if (name === 'update_work' && typeof args.identifier === 'string') {
+    return JSON.stringify([name, args.identifier.trim().toUpperCase(), Object.keys(args).sort()]);
+  }
+  return null;
+}
 
 function clampPriority(value: unknown): number | null {
   const n = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : NaN;
@@ -284,7 +297,7 @@ async function resolveCycle(
  */
 export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResult> {
   if (!input.llmConfig.baseUrl || !input.llmConfig.apiKey) {
-    return { ok: false, error: 'interrupted', replyText: input.principal.context.locale === 'zh-CN' ? '模型尚未配置，未执行操作。' : 'No model configured. No action taken.', createdItems: [] };
+    return { ok: false, error: 'interrupted', replyText: input.principal.context.locale === 'zh-CN' ? '模型尚未配置，未执行操作。' : 'No model configured. No action taken.', createdIdentifiers: [] };
   }
 
   const channel: ImAgentChannel = input.channel ?? 'slack';
@@ -319,6 +332,13 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
   let toolCallsExecuted = 0;
   const zh = input.principal.context.locale === 'zh-CN';
   const confirmations: string[] = [];
+  const createdIdentifiers = new Set<string>();
+  function recordCreation(identifier: string) {
+    if (createdIdentifiers.has(identifier)) return;
+    createdIdentifiers.add(identifier);
+    confirmations.push((zh ? '已创建 ' : 'Created ') + identifier + ' ' + input.appOrigin.replace(/\/$/, '') + '/issues/' + identifier);
+    pendingWrite = identifier + (zh ? ' 建单后的同步' : ' post-creation sync');
+  }
   const failures = new Map<string, string>();
   let pendingWrite = '';
 
@@ -331,7 +351,7 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
           ? (zh ? '处理已中断。请先核对已保存的操作。' : 'Processing stopped. Check the saved changes first.')
           : (zh ? '处理已中断，未执行写入。请稍后重试。' : 'Processing stopped before any changes. Try again later.');
     const replyText = [summary, ...confirmations, ...failures.values()].join('\n');
-    return { ok: false, error, replyText, createdItems };
+    return { ok: false, error, replyText, createdIdentifiers: [...createdIdentifiers] };
   }
 
   const actor = writeActorFromViewer(input.principal.user, channel);
@@ -959,6 +979,7 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
 
         pendingWrite = zh ? '建单' : 'Work creation';
         const created = await input.createWork({
+          onCreated: recordCreation,
           teamId: team.id,
           title,
           description: description || null,
@@ -980,7 +1001,7 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
         });
 
         createdItems.push(created);
-        confirmations.push((zh ? '已创建 ' : 'Created ') + created.issue.identifier + ' ' + input.appOrigin.replace(/\/$/, '') + '/issues/' + created.issue.identifier);
+        recordCreation(created.issue.identifier);
         pendingWrite = '';
 
         // Apply optional contract/kind/severity/assignee fields if channel createWork didn't set them.
@@ -1391,13 +1412,10 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
       toolCallsExecuted += 1;
       const result = await executeTool(tc.name, tc.arguments);
       if (pendingWrite) return interrupted('unconfirmed');
-      // A corrected parent can rescue this creation, but a different successful tool cannot.
-      const title = tc.name === 'create_work' && typeof tc.arguments.title === 'string' ? tc.arguments.title.trim() : '';
-      const { parentIdentifier: _parent, ...creation } = tc.arguments;
-      const key = title ? 'create:' + JSON.stringify(creation) : 'step:' + toolCallsExecuted;
+      const key = correctionKey(tc.name, tc.arguments) ?? 'step:' + toolCallsExecuted;
       if (result.isError) {
         failures.set(key, zh ? '第 ' + toolCallsExecuted + ' 步未执行。' : 'Step ' + toolCallsExecuted + ' did not run.');
-      } else if (title) {
+      } else if (!result.handoffText) {
         failures.delete(key);
       }
       if (result.handoffText) {

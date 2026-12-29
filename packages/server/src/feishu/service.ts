@@ -618,6 +618,7 @@ export async function createWorkFromFeishu(
   principal: FeishuPrincipal,
   client: FeishuBotClient,
   input: {
+    onCreated?: (identifier: string) => void;
     teamId: string;
     title: string;
     description?: string | null;
@@ -681,6 +682,7 @@ export async function createWorkFromFeishu(
       },
       actor,
     );
+    input.onCreated?.(issue.identifier);
     if (input.acceptance?.trim()) {
       issue = await updateIssue(prisma, issue.id, { acceptance: input.acceptance.trim() }, actor);
     }
@@ -703,6 +705,7 @@ export async function createWorkFromFeishu(
       },
       actor,
     );
+    input.onCreated?.(issue.identifier);
   }
 
   let uploadedAttachments: Attachment[] = [];
@@ -1068,6 +1071,7 @@ async function processFeishuMessage(
       fetcher,
       createWork: async (args) =>
         createWorkFromFeishu(prisma, principal, client, {
+          onCreated: args.onCreated,
           teamId: args.teamId,
           title: args.title,
           description: args.description,
@@ -1086,7 +1090,7 @@ async function processFeishuMessage(
 
     if (!agentResult.ok) {
       await client.replyMessage({ messageId, msgType: 'text', content: { text: agentResult.replyText }, replyInThread: !isP2p });
-      return { status: agentResult.error, createdIdentifiers: agentResult.createdItems.map((item) => item.issue.identifier) };
+      return { status: agentResult.error, createdIdentifiers: agentResult.createdIdentifiers };
     }
     if (agentResult.createdItems.length > 0) {
       for (const created of agentResult.createdItems) {
