@@ -14,6 +14,7 @@ import * as settings from '../llm-settings.js';
 import { consumeMention } from './mention-queue.js';
 import { handleSlackApiRoute } from './routes.js';
 import {
+  cancelWorkFromSlack,
   createWorkFromSlack,
   handleSlackEventPayload,
   type SlackEnvConfig,
@@ -325,7 +326,7 @@ describe('Slack Phase 1.5 Postgres integration', () => {
     });
 
     const slackApiCalls: Array<{ method: string; body: Record<string, unknown> }> = [];
-    let capturedCancelIssueId = '';
+    let cancelValue = '';
     const pngBytes = Buffer.from(
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
       'base64',
@@ -387,6 +388,14 @@ describe('Slack Phase 1.5 Postgres integration', () => {
                     content: null,
                     tool_calls: [
                       {
+                        id: 'additional',
+                        type: 'function',
+                        function: {
+                          name: 'create_work',
+                          arguments: JSON.stringify({ title: 'Additional work', parentIdentifier: repoMilestone.identifier }),
+                        },
+                      },
+                      {
                         id: 'call_good_parent',
                         type: 'function',
                         function: {
@@ -437,7 +446,7 @@ describe('Slack Phase 1.5 Postgres integration', () => {
         const blocks = (body.blocks ?? []) as Array<{ type?: string; elements?: Array<{ action_id?: string; value?: string }> }>;
         const actionsBlock = blocks.find((b) => b.type === 'actions');
         const cancelBtn = actionsBlock?.elements?.find((e) => e.action_id === 'involute_cancel_linked_work');
-        if (cancelBtn?.value) capturedCancelIssueId = cancelBtn.value;
+        if (cancelBtn?.value) cancelValue = cancelBtn.value;
         return new Response(JSON.stringify({ ok: true, ts: '1700000200.000200' }), { status: 200 });
       }
       if (target.includes('/api/chat.update')) {
@@ -474,7 +483,7 @@ describe('Slack Phase 1.5 Postgres integration', () => {
     expect(mentionRes.body.source).toBe('llm');
     expect(llmCallCount).toBe(3);
     expect(seenToolErrorMessages.some((m) => m.includes('INV-NONEXISTENT'))).toBe(true);
-    expect(await prisma.issue.count({ where: { teamId } })).toBe(issuesBefore + 1);
+    expect(await prisma.issue.count({ where: { teamId } })).toBe(issuesBefore + 2);
 
     const createdIssue = await prisma.issue.findFirst({
       where: { teamId, title: 'Add dark mode toggle in Slack settings' },
@@ -484,7 +493,12 @@ describe('Slack Phase 1.5 Postgres integration', () => {
     expect(createdIssue!.priority).toBe(3);
     expect(createdIssue!.parentId).toBe(repoMilestone.id);
     expect(createdIssue!.repository).toBe('fakechris/Involute');
-    expect(capturedCancelIssueId).toBe(createdIssue!.id);
+    const cards = slackApiCalls.filter((call) => call.method === 'chat.postMessage').map((call) => JSON.stringify(call.body.blocks));
+    expect(cards).toHaveLength(2);
+    expect(cards[0]).not.toContain('involute_cancel_linked_work');
+    expect(cards[0]).not.toContain('automatically sync');
+    expect(cards[1]).toContain('automatically sync');
+    expect(cancelValue).toBe(`${createdIssue!.id}:${createdIssue!.revision}:decline`);
 
     // Second @Involute in the same thread does NOT create a duplicate issue.
     const secondMentionRes = await handleSlackEventPayload(
@@ -506,7 +520,7 @@ describe('Slack Phase 1.5 Postgres integration', () => {
       mockFetcher,
     );
     expect(secondMentionRes.body.alreadyLinked).toBe(true);
-    expect(await prisma.issue.count({ where: { teamId } })).toBe(issuesBefore + 1);
+    expect(await prisma.issue.count({ where: { teamId } })).toBe(issuesBefore + 2);
 
     // Plain reply in the thread (no @Involute) with a screenshot syncs comment + file AND posts confirmation.
     const replyRes = await handleSlackEventPayload(
@@ -554,7 +568,7 @@ describe('Slack Phase 1.5 Postgres integration', () => {
         team: { id: TEST_SLACK_TEAM },
         user: { id: TEST_SLACK_USER_EDITOR },
         channel: { id: 'C_GENERAL' },
-        message: { ts: '1700000200.000200' },
+        message: { ts: '1700000200.000200', thread_ts: '1700000200.000100' },
         actions: [
           {
             action_id: 'involute_change_priority',
@@ -574,7 +588,7 @@ describe('Slack Phase 1.5 Postgres integration', () => {
         team: { id: TEST_SLACK_TEAM },
         user: { id: TEST_SLACK_USER_VIEWER },
         channel: { id: 'C_GENERAL' },
-        message: { ts: '1700000200.000200' },
+        message: { ts: '1700000200.000200', thread_ts: '1700000200.000100' },
         actions: [
           {
             action_id: 'involute_change_priority',
@@ -587,6 +601,17 @@ describe('Slack Phase 1.5 Postgres integration', () => {
     const updatedAfterViewer = await prisma.issue.findUnique({ where: { id: createdIssue!.id } });
     expect(updatedAfterViewer!.priority).toBe(1);
 
+    const currentValue = `${createdIssue!.id}:${updatedAfterEditor!.revision}:decline`;
+    expect(JSON.stringify(slackApiCalls.filter((call) => call.method === 'chat.update'))).toContain(currentValue);
+    for (const value of [createdIssue!.id, cancelValue, currentValue.replace('decline', 'cancel')]) {
+      await invokeSlackRoute({
+        type: 'block_actions', team: { id: TEST_SLACK_TEAM }, user: { id: TEST_SLACK_USER_EDITOR },
+        channel: { id: 'C_GENERAL' }, message: { ts: '1700000200.000200', thread_ts: '1700000200.000100' },
+        actions: [{ action_id: 'involute_cancel_linked_work', value }],
+      }, mockFetcher);
+      expect(await prisma.slackThreadLink.count({ where: { issueId: createdIssue!.id } })).toBe(1);
+    }
+
     // Viewer-only user cannot cancel via in-card Cancel button.
     await invokeSlackRoute(
       {
@@ -594,8 +619,8 @@ describe('Slack Phase 1.5 Postgres integration', () => {
         team: { id: TEST_SLACK_TEAM },
         user: { id: TEST_SLACK_USER_VIEWER },
         channel: { id: 'C_GENERAL' },
-        message: { ts: '1700000200.000200' },
-        actions: [{ action_id: 'involute_cancel_linked_work', value: createdIssue!.id }],
+        message: { ts: '1700000200.000200', thread_ts: '1700000200.000100' },
+        actions: [{ action_id: 'involute_cancel_linked_work', value: currentValue }],
       },
       mockFetcher,
     );
@@ -609,8 +634,8 @@ describe('Slack Phase 1.5 Postgres integration', () => {
         team: { id: TEST_SLACK_TEAM },
         user: { id: TEST_SLACK_USER_EDITOR },
         channel: { id: 'C_GENERAL' },
-        message: { ts: '1700000200.000200' },
-        actions: [{ action_id: 'involute_cancel_linked_work', value: createdIssue!.id }],
+        message: { ts: '1700000200.000200', thread_ts: '1700000200.000100' },
+        actions: [{ action_id: 'involute_cancel_linked_work', value: currentValue }],
       },
       mockFetcher,
     );
@@ -618,8 +643,25 @@ describe('Slack Phase 1.5 Postgres integration', () => {
     expect(afterEditorCancel!.commitmentStatus).toBe('REJECTED');
     expect(await prisma.slackThreadLink.count({ where: { issueId: createdIssue!.id } })).toBe(0);
     expect(
-      slackApiCalls.some((c) => c.method === 'chat.update' && String(c.body.text ?? '').includes('Cancelled')),
+      slackApiCalls.some((c) => c.method === 'chat.update' && String(c.body.text ?? '').includes('Declined') && String(c.body.text).includes('sync stopped')),
     ).toBe(true);
+  });
+
+  it('keeps the thread linked if cancellation is unavailable, then stops sync on a successful cancellation', async () => {
+    const owner = { slackTeamId: TEST_SLACK_TEAM, slackUserId: TEST_SLACK_USER_EDITOR };
+    const { issue } = await createWorkFromSlack(prisma, {
+      ...owner, title: 'Cancel only on success', teamId, parentId: projectId, commitmentStatus: 'COMMITTED',
+      channelId: 'C_TEST', threadTs: '1700000200.000900', syncAttachments: false,
+    });
+    const cancel = () => cancelWorkFromSlack(prisma, {
+      ...owner, issueId: issue.id, expectedRevision: issue.revision, action: 'cancel', channelId: 'C_TEST', threadTs: '1700000200.000900',
+    });
+    const links = () => prisma.slackThreadLink.count({ where: { issueId: issue.id } });
+    await expect(cancel()).rejects.toThrow(/Canceled/);
+    expect(await links()).toBe(1);
+    const state = await prisma.workflowState.create({ data: { teamId, type: 'CANCELED', name: 'Canceled', position: 4 } });
+    expect((await cancel()).issue.stateId).toBe(state.id);
+    expect(await links()).toBe(0);
   });
 
   it('answers @Involute status questions via get_work tool without creating unnecessary issues', async () => {

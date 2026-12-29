@@ -147,15 +147,24 @@ settings:
   fetches thread context via `conversations.replies`, downloads attached images,
   videos, and logs via `files:read`, and persists them through Involute's
   `storeUpload` pipeline (SHA-256 deduplication and team-scoped ACL).
-- **Interactive Confirmation Cards**: Created items post a rich Block Kit card
-  with Type, Status, Priority, Parent, Assignee, synced attachment count, an
-  in-place **Change priority** selector, and a deep link to Involute.
-- **`@Involute` Natural Language Extraction**: Mentioning `@Involute` in a
-  channel or thread extracts a structured draft (via `SLACK_LLM_*` when
-  configured, or deterministic heuristics otherwise) and posts an interactive
-  preview card (**Confirm & Create / Edit in Modal / Cancel**). Nothing is
-  created until the person clicks Confirm, and every write runs under
-  `isTrustedSystem: false` with `WorkAudit` recorded under the bound `userId`.
+- **Mentions can write immediately.** In a new thread, `@Involute` can create
+  work and link the thread without a preview. With a model configured, it can
+  also answer questions or ask for missing details. The person makes review
+  decisions in Involute. If the model is disabled or rate limited, automatic
+  extraction can turn even a question in an unlinked thread into work.
+  Use `/involute [title]` to review the form before submitting.
+- **Linked threads.** Replies and files from linked people with write access
+  can sync to the work. When automatic extraction is the fallback, mentioning
+  the bot in an already linked thread skips creation. Start a new thread for a
+  separate request.
+- **Result cards.** Check the linked identifier and status. Decline rejects a
+  candidate. Cancel moves committed work to the team's Canceled state. Both
+  actions require write access and stop all thread links to that work in the
+  current Slack workspace. They leave the work record in Involute. If the
+  team has no Canceled state, cancellation fails and the links remain.
+  Older cards without a revision and cards for a previous revision cannot
+  decline or cancel work. Open the current record in Involute if the card
+  does not refresh.
 
 ### Outbound: Channel Routing (`SlackChannelRoute`)
 - Team **Owners** or workspace **Admins** configure routes in **Settings →

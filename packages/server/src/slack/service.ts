@@ -991,6 +991,10 @@ export async function cancelWorkFromSlack(
   input: {
     slackTeamId: string;
     slackUserId: string;
+    channelId: string;
+    threadTs: string;
+    expectedRevision: number;
+    action: 'decline' | 'cancel';
     issueId: string;
   },
 ): Promise<{
@@ -1002,53 +1006,37 @@ export async function cancelWorkFromSlack(
     throw createValidationError('Connect your Involute account before cancelling work from Slack.');
   }
   await assertCanWriteIssue(prisma, principal.context, input.issueId);
-  const existing = await prisma.issue.findUnique({ where: { id: input.issueId } });
-  if (!existing) {
-    throw createNotFoundError('Work item not found.');
-  }
   const actor = writeActorFromViewer(principal.user, 'slack');
-  let updated: Issue = existing;
-  if (existing.commitmentStatus === 'CANDIDATE') {
-    updated = await rejectWork(
-      prisma,
-      existing.id,
-      {
-        expectedRevision: existing.revision,
-        resolution: 'WONT_DO',
-        reason: 'Cancelled from Slack',
-      },
-      actor,
-    );
-  } else {
-    const canceledState = await prisma.workflowState.findFirst({
-      where: { teamId: existing.teamId, type: 'CANCELED' },
-      orderBy: { position: 'asc' },
+  // Changing the decision and stopping sync are one operation. A refused
+  // transition or failed unlink must leave the original thread intact.
+  return prisma.$transaction(async (tx) => {
+    const existing = await tx.issue.findUnique({ where: { id: input.issueId }, include: { state: true } });
+    if (!existing) throw createNotFoundError('Work item not found.');
+    const expectedStatus = input.action === 'decline' ? 'CANDIDATE' : 'COMMITTED';
+    const link = await tx.slackThreadLink.deleteMany({
+      where: { installationId: principal.installation.id, issueId: existing.id, channelId: input.channelId, threadTs: input.threadTs },
     });
-    if (canceledState && existing.stateId !== canceledState.id) {
-      updated = await updateIssue(
-        prisma,
-        existing.id,
-        {
-          stateId: canceledState.id,
-          resolution: 'WONT_DO',
-          reason: 'Cancelled from Slack',
-        },
-        actor,
-      );
+    if (link.count !== 1 || existing.commitmentStatus !== expectedStatus || existing.revision !== input.expectedRevision) {
+      throw createValidationError('This card is out of date. Open the current work in Involute.');
     }
-  }
-
-  await prisma.slackThreadLink.deleteMany({
-    where: {
-      installationId: principal.installation.id,
-      issueId: existing.id,
-    },
+    let issue: Issue = existing;
+    const decision = { expectedRevision: input.expectedRevision, resolution: 'WONT_DO', reason: input.action === 'decline' ? 'Declined from Slack' : 'Canceled from Slack' } as const;
+    if (existing.commitmentStatus === 'CANDIDATE') {
+      issue = await rejectWork(tx, existing.id, decision, actor);
+    } else if (existing.state.type !== 'CANCELED') {
+      if (existing.state.type === 'COMPLETED') throw createValidationError('Completed work cannot be canceled from Slack.');
+      const canceled = await tx.workflowState.findFirst({
+        where: { teamId: existing.teamId, type: 'CANCELED' },
+        orderBy: { position: 'asc' },
+      });
+      if (!canceled) throw createValidationError('This team has no Canceled state.');
+      issue = await updateIssue(tx, existing.id, { ...decision, stateId: canceled.id }, actor);
+    }
+    await tx.slackThreadLink.deleteMany({
+      where: { installationId: principal.installation.id, issueId: existing.id },
+    });
+    return { issue, installation: principal.installation };
   });
-
-  return {
-    issue: updated,
-    installation: principal.installation,
-  };
 }
 
 export async function handleSlackSlashCommand(
@@ -1094,7 +1082,9 @@ export async function handleSlackSlashCommand(
       response_type: 'ephemeral',
       text: [
         '*Involute Slack commands & usage*',
-        '• `@Involute <message>` — Describe a task or bug naturally in any channel or thread. AI creates it in Involute and automatically syncs all follow-up replies and files in the thread.',
+        '• `@Involute <message>` can create work immediately without a preview. Without AI or when rate limited, even a question in an unlinked thread can create work.',
+        '• The assistant can ask for missing details. Review decisions open in Involute. For a separate request, start a new thread.',
+        '• Once linked, replies and files from people with write access sync to the work. Decline rejects a candidate. Cancel moves committed work to Canceled. Either stops sync for that work across this Slack workspace.',
         '• `/involute [title]` — Open the dialog to create a work item manually.',
         '• `/involute bug [title]` — Open the dialog to report a bug with priority and steps.',
         '• *Message menu (`⋮`)* — Turn any Slack message and its thread/attachments into an Involute work item.',
@@ -1379,8 +1369,13 @@ export async function processReceivedSlackEvent(
         return { status: 200, body: { ok: true, replied: true, outcome: agentRes.error, createdIdentifiers: agentRes.createdIdentifiers } };
       }
       if (agentRes.createdItems.length > 0) {
+        const binding = await prisma.slackThreadLink.findUnique({
+          where: { installationId_channelId_threadTs: { installationId: installation.id, channelId, threadTs } },
+          select: { issueId: true, syncComments: true },
+        });
         for (let i = 0; i < agentRes.createdItems.length; i += 1) {
           const item = agentRes.createdItems[i]!;
+          const linked = binding?.issueId === item.issue.id;
           const issueUrl = `${config.appOrigin}/issues/${item.issue.identifier}`;
           const cardBlocks = buildWorkCreatedBlocks({
             issueId: item.issue.id,
@@ -1396,8 +1391,8 @@ export async function processReceivedSlackEvent(
             attachmentsCount: item.uploadedAttachments.length,
             skippedAttachmentsCount: item.skippedAttachments.length,
             extractionSource: 'llm',
-            threadSyncEnabled: true,
-            allowCancel: true,
+            threadSyncEnabled: linked && binding.syncComments,
+            cancellation: linked ? { revision: item.issue.revision, candidate: item.issue.commitmentStatus === 'CANDIDATE' } : undefined,
           });
           const blocks =
             i === 0 && agentRes.replyText.trim()
@@ -1526,7 +1521,7 @@ export async function processReceivedSlackEvent(
           skippedAttachmentsCount: created.skippedAttachments.length,
           extractionSource: 'heuristic',
           threadSyncEnabled: true,
-          allowCancel: true,
+          cancellation: { revision: created.issue.revision, candidate: created.issue.commitmentStatus === 'CANDIDATE' },
         }),
       },
       fetcher,

@@ -265,6 +265,10 @@ describe('Multi-workspace Slack integration (INV-3838)', () => {
     );
     expect(helpRes.response_type).toBe('ephemeral');
     expect(helpRes.text).toContain('@Involute');
+    expect(helpRes.text).toContain('without a preview');
+    expect(helpRes.text).toContain('new thread');
+    expect(helpRes.text).toContain('Decline');
+    expect(helpRes.text).toContain('Cancel');
     expect(helpRes.text).toContain('/involute help');
     expect(modalOpened).toBe(false);
 
