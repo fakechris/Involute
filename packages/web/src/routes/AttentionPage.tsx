@@ -21,7 +21,7 @@ import { changeErrorMessage } from '../lib/load-errors';
 import { recordReviewGesture } from '../undo/review-gesture';
 import { announceGesture, recordCommitGesture, recordFinalDecision, undoStatusGesture, type CommitUndoItem } from '../undo/status-undo';
 import { useUndoRefresh } from '../undo/useUndoRefresh';
-import { NEEDS_YOU_PATH, decisionPath, decisionRef, findDecision } from '../work/decision-address';
+import { NEEDS_YOU_PATH, decisionPath, decisionRef, findDecision, isFirstOnWork } from '../work/decision-address';
 import { ATTENTION_PAGE_QUERY, CONTRACT_AMENDMENT_REOPEN_MUTATION, DECIDED_WORK_QUERY, WORK_COMMIT_MUTATION, WORK_CONTEXT_PAGE_QUERY, WORK_REVIEW_MUTATION, WORK_UNCOMMIT_MUTATION } from '../work/queries';
 import { ISSUE_UPDATE_MUTATION } from '../board/queries';
 import { SECTIONS, formatWait, packSummary } from '../work/attention-text';
@@ -214,7 +214,7 @@ export function AttentionPage() {
       .catch(() => setViewer(null));
   }, []);
 
-  const { data, error, loading, refetch, fetchMore } = useQuery<AttentionPageQueryData, { first: number; after?: string }>(ATTENTION_PAGE_QUERY, {
+  const { data, error, loading, networkStatus, refetch, fetchMore } = useQuery<AttentionPageQueryData, { first: number; after?: string }>(ATTENTION_PAGE_QUERY, {
     variables: { first: 200 },
     fetchPolicy: 'cache-and-network',
   });
@@ -224,7 +224,7 @@ export function AttentionPage() {
   const [heldState, setHeld] = useState<Held>(null);
   // An address may name a decision past the first page: then the whole queue is read, and stays read.
   const [wholeQueue, setWholeQueue] = useState(false);
-  const queue = useRestOfQueue(data, wholeQueue, async (after) => (await fetchMore({ variables: { after }, updateQuery: (shown) => shown as AttentionPageQueryData })).data);
+  const queue = useRestOfQueue({ data, error, networkStatus }, wholeQueue, async (after) => (await fetchMore({ variables: { after }, updateQuery: (shown) => shown as AttentionPageQueryData })).data);
   const loadedItems = useMemo(() => {
     if (!queue.rest?.length) return firstItems;
     const shown = new Set(firstItems.map((item) => item.id));
@@ -458,7 +458,10 @@ export function AttentionPage() {
 
   // The address and the item in focus follow each other: opening an address
   // brings its decision up, and moving to another decision writes its address.
-  const addressed = useMemo(() => (address ? findDecision(items, address) : null), [address, items]);
+  const named = useMemo(() => (address ? findDecision(items, address) : null), [address, items]);
+  // A page further down can hold the decision to make first on the same work.
+  const longQueue = Boolean(data?.attention.pageInfo.hasNextPage);
+  const addressed = named && address && (named.id === focusedId || !longQueue || queue.complete || isFirstOnWork(named, address)) ? named : null;
   /** The address the focus has already gone to. */
   const [followed, setFollowed] = useState<string | null>(null);
   /** An address nothing waits at: decided, someone else's, or never there. */
@@ -466,8 +469,10 @@ export function AttentionPage() {
   const arriving = Boolean(address && address !== followed && addressed?.id !== focusedId);
   const gone = Boolean(address && address === goneAddress && !focusedId);
 
-  const settled = queue.complete && !loading;
-  const morePages = Boolean(data) && !queue.complete && !loading;
+  const settled = queue.complete;
+  const morePages = longQueue && !queue.complete;
+  const couldNotCheck = Boolean(error) || queue.failed;
+  const checkAgain = async () => { if (error) await refetch(); else queue.retry(); };
 
   function goTo(item: AttentionItemNode, options: { push?: boolean } = {}) {
     void navigate(
@@ -639,8 +644,15 @@ export function AttentionPage() {
       />
       <PageBody width="full">
       {loading && !data ? <LoadingState>{t('common.loading')}</LoadingState> : null}
-      {gone && allItems.length === 0 ? <DecisionGone address={address!} othersWait={false} /> : null}
-      {data && allItems.length === 0 ? (
+      {gone && !error && allItems.length === 0 ? <DecisionGone address={address!} othersWait={false} /> : null}
+      {error && allItems.length > 0 ? (
+        <div className="attention-stale">
+          <InlineError>{t('attention.page.refreshFailed')}</InlineError>
+          <Btn variant="subtle" onClick={() => void refetch().catch(() => undefined)}>{t('common.retry')}</Btn>
+        </div>
+      ) : null}
+      {error && allItems.length === 0 ? <QueryErrorState title={t('attention.page.loadFailed')} onRetry={checkAgain} /> : null}
+      {data && !error && allItems.length === 0 ? (
         <EmptyState
           title={t('attention.page.empty')}
           body={<Message id="attention.page.emptyBody" values={{ activity: <Link to="/inbox">{t('activity.page.title')}</Link> }} />}
@@ -802,8 +814,8 @@ export function AttentionPage() {
               />
             ) : gone ? (
               <DecisionGone address={address!} othersWait />
-            ) : arriving && queue.failed ? (
-              <QueryErrorState title={t('attention.page.loadFailed')} onRetry={async () => queue.retry()} />
+            ) : arriving && couldNotCheck ? (
+              <QueryErrorState title={t('attention.page.loadFailed')} onRetry={checkAgain} />
             ) : arriving ? (
               <LoadingState>{t('common.loading')}</LoadingState>
             ) : (

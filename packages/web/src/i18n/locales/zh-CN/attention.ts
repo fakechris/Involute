@@ -64,6 +64,7 @@ export const attention: Record<keyof typeof english, MessageTemplate> = {
   'attention.page.groupBy': '分组方式',
   'attention.page.byKind': '按类别',
   'attention.page.byTree': '按工作树',
+  'attention.page.refreshFailed': '没能刷新，这个列表可能不是最新的。',
   'attention.page.loadFailed': '无法加载需要你的事项',
   'attention.page.empty': '没有等你决定的事项',
   'attention.page.emptyBody': '最近发生的事在{{activity}}里。',

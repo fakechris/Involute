@@ -62,6 +62,7 @@ export const attention = {
   'attention.page.groupBy': 'Group by',
   'attention.page.byKind': 'By kind',
   'attention.page.byTree': 'By work tree',
+  'attention.page.refreshFailed': 'Could not refresh. This list may be out of date.',
   'attention.page.loadFailed': 'Could not load what needs you',
   'attention.page.empty': 'Nothing is waiting on your decision',
   'attention.page.emptyBody': 'What happened recently is in {{activity}}.',

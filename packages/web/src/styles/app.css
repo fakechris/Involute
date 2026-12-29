@@ -7316,6 +7316,13 @@ kbd {
   }
 }
 
+.attention-stale {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 .attention-notice {
   margin: 0;
   padding: 6px 10px;

@@ -49,6 +49,8 @@ function node(kind: AttentionItemNode['kind'], subjectId: string, w: CandidateWo
 let nodes: AttentionItemNode[] = [];
 let handled: Array<Record<string, unknown>> = [];
 let total = 0;
+/** What Apollo says of the queue's own request, when it is not simply there. */
+let request: { error?: unknown; networkStatus?: number } = {};
 /** A queue longer than one page: what the first request gives, kept between renders as Apollo keeps it. */
 let firstPage: unknown = null;
 const fetchMore = vi.fn();
@@ -68,7 +70,7 @@ function operationName(doc: { definitions: Array<{ name?: { value: string } }> }
 vi.mock('@apollo/client/react', () => ({
   useQuery: vi.fn((doc: { definitions: Array<{ name?: { value: string } }> }, options?: { variables?: { id?: string } }) => {
     const name = operationName(doc);
-    if (name === 'AttentionPage' && firstPage) return { data: firstPage, error: undefined, loading: false, refetch: mockRefetch, fetchMore };
+    if (name === 'AttentionPage' && firstPage) return { data: firstPage, error: undefined, loading: false, refetch: mockRefetch, fetchMore, ...request };
     if (name === 'AttentionPage') {
       return {
         data: {
@@ -498,7 +500,7 @@ describe('Needs you (INV-1092)', () => {
 
 describe('Every decision has its own address (INV-1092)', () => {
   const before = window.matchMedia;
-  afterEach(() => { window.matchMedia = before; firstPage = null; lookupFails = false; });
+  afterEach(() => { window.matchMedia = before; firstPage = null; lookupFails = false; request = {}; });
   const decision = () => within(screen.getByLabelText('Decision'));
   const current = () => document.querySelector('[aria-current="true"]')?.getAttribute('data-list-key-id');
 
@@ -567,10 +569,70 @@ describe('Every decision has its own address (INV-1092)', () => {
     expect(fetchMore.mock.calls.map(([options]) => options.variables.after)).toEqual(['after-2', 'after-2', 'after-5']);
   });
 
-  it('reads no further than the first page when the address is on it', () => {
+  const queuePage = (list: AttentionItemNode[], endCursor: string | null) => ({ handledForYou: [], attentionSummary: { byKind: [], total: 300 }, teams: { nodes: [] }, attention: { nodes: list, pageInfo: { endCursor, hasNextPage: endCursor !== null } } });
+  const again = (shown: ReturnType<typeof render>, at: string) => shown.rerender(
+    <MemoryRouter initialEntries={[at]}>
+      <Address />
+      <Routes><Route path="/todo/:ref?" element={<AttentionPage />} /></Routes>
+    </MemoryRouter>,
+  );
+
+  it('opens the decision to make first on a work item, also when it is further down than another one', async () => {
+    const both = work('w-both', 'INV-60');
+    firstPage = queuePage([node('WORK_REVIEW', 'w-both', both, ago(9 * HOUR))], 'more');
+    fetchMore.mockReset().mockResolvedValue({ data: queuePage([node('CONTRACT_AMENDMENT', 'amend-1', both, ago(HOUR))], null) });
+    openAt('/todo/INV-60');
+    expect(current()).toBeUndefined();
+    await waitFor(() => expect(current()).toBe('CONTRACT_AMENDMENT:amend-1'));
+    expect(address()).toBe('/todo/INV-60');
+  });
+
+  it('does not say that nothing waits when the queue could not be refreshed', () => {
+    firstPage = queuePage(nodes, null);
+    request = { error: new Error('offline'), networkStatus: 8 };
+    mockRefetch.mockClear();
+    openAt('/todo/INV-99');
+    expect(screen.queryByText(/not waiting on your decision/)).toBeNull();
+    expect(screen.getByText('Could not refresh. This list may be out of date.')).toBeInTheDocument();
+    fireEvent.click(decision().getByRole('button', { name: 'Retry' }));
+    expect(mockRefetch).toHaveBeenCalled();
+    cleanup();
+    firstPage = queuePage([], null);
+    openAt('/todo');
+    expect(screen.queryByText('Nothing is waiting on your decision')).toBeNull();
+    expect(screen.getByText('Could not load what needs you')).toBeInTheDocument();
+    cleanup();
+    firstPage = queuePage(nodes, null);
+    openAt('/todo/INV-42');
+    expect(current()).toBe('CANDIDATE_COMMIT:c-2');
+  });
+
+  it('reads the later pages again after a refresh, and does not take the last reading for this one', async () => {
+    firstPage = queuePage(nodes.slice(0, 1), 'more');
+    const far = node('WORK_REVIEW', 'w-far', work('w-far', 'INV-77'), ago(HOUR));
+    let answer: (value: unknown) => void = () => undefined;
+    fetchMore.mockReset().mockResolvedValueOnce({ data: queuePage([far], null) }).mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+    const shown = openAt('/todo/INV-77');
+    await waitFor(() => expect(current()).toBe('WORK_REVIEW:w-far'));
+    request = { networkStatus: 4 };
+    again(shown, '/todo/INV-77');
+    expect(current()).toBe('WORK_REVIEW:w-far');
+    request = { networkStatus: 7 };
+    again(shown, '/todo/INV-77');
+    await waitFor(() => expect(fetchMore).toHaveBeenCalledTimes(2));
+    const row = () => document.querySelector('[data-list-key-id="WORK_REVIEW:w-far"]');
+    expect(row()).not.toBeNull();
+    await act(async () => answer({ data: queuePage([], null) }));
+    expect(row()).toBeNull();
+  });
+
+  it('reads no further than the first page when the address can only mean what is on it', () => {
     firstPage = { handledForYou: [], attentionSummary: { byKind: [], total: 300 }, teams: { nodes: [] }, attention: { nodes, pageInfo: { endCursor: 'more', hasNextPage: true } } };
     fetchMore.mockReset();
-    openAt('/todo/INV-42');
+    openAt('/todo/INV-30');
+    expect(current()).toBe('CONTRACT_AMENDMENT:amend-1');
+    cleanup();
+    openAt('/todo/CANDIDATE_COMMIT:c-2');
     expect(current()).toBe('CANDIDATE_COMMIT:c-2');
     expect(fetchMore).not.toHaveBeenCalled();
   });

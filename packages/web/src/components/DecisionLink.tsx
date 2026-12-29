@@ -15,7 +15,7 @@ import { useRestOfQueue } from '../work/use-rest-of-queue';
  */
 export function DecisionLink({ workId, version }: { workId: string; version?: string | number | null }) {
   const t = useT();
-  const { data, refetch, fetchMore } = useQuery<WaitingDecisionsQueryData, { after?: string }>(WAITING_DECISIONS_QUERY, { fetchPolicy: 'cache-and-network' });
+  const { data, error, networkStatus, refetch, fetchMore } = useQuery<WaitingDecisionsQueryData, { after?: string }>(WAITING_DECISIONS_QUERY, { fetchPolicy: 'cache-and-network' });
   const asked = useRef(version);
   useEffect(() => {
     if (asked.current === version) return;
@@ -23,8 +23,8 @@ export function DecisionLink({ workId, version }: { workId: string; version?: st
     void refetch?.()?.catch(() => undefined);
   }, [refetch, version]);
   const first = findDecision(data?.attention?.nodes ?? [], workId);
-  const { rest } = useRestOfQueue(data, !first, async (after) => (await fetchMore({ variables: { after }, updateQuery: (shown) => shown as WaitingDecisionsQueryData })).data);
-  const waiting = first ?? findDecision(rest ?? [], workId);
+  const { rest, failed } = useRestOfQueue({ data, error, networkStatus }, !first, async (after) => (await fetchMore({ variables: { after }, updateQuery: (shown) => shown as WaitingDecisionsQueryData })).data);
+  const waiting = first ?? findDecision(failed ? [] : rest ?? [], workId);
   if (!waiting?.work) return null;
   return (
     <Link className="ui-action ui-action--accent" to={decisionPath(waiting.work.identifier)}>
