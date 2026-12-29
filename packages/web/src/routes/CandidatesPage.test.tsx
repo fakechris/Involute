@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -878,11 +878,15 @@ describe('CandidatesPage', () => {
         const button = within(row).getByRole('button', { name: 'Restore to candidate' });
         expect(button).toBeDisabled();
         fireEvent.change(within(row).getByLabelText('Reason to restore INV-77'), { target: { value: 'Rejected by mistake' } });
-        mockRefetch.mockClear();
+        let finish!: () => void;
+        mockRefetch.mockClear().mockReturnValueOnce(new Promise<void>((resolve) => { finish = resolve; }));
         fireEvent.click(button);
         await waitFor(() => expect(restore).toHaveBeenCalledWith({ variables: { id: 'rej-1', expectedRevision: 7, reason: 'Rejected by mistake' } }));
         await waitFor(() => expect(mockRefetch).toHaveBeenCalled());
+        expect(button).toBeDisabled();
+        fireEvent.click(button);
         expect(restore).toHaveBeenCalledTimes(1);
+        await act(async () => { finish(); });
         if (!success) expect(row).toHaveTextContent('Review the new decision.');
       } finally {
         vi.mocked(useQuery).mockImplementation(originalQuery);
