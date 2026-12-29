@@ -251,14 +251,13 @@ export const IM_AGENT_TOOLS: LlmToolDefinition[] = [
   },
   {
     name: 'add_comment',
-    description: 'Post a comment on an existing Involute work item.',
+    description: 'Open the issue for the person to write their own comment. This tool never posts on their behalf.',
     parameters: {
       type: 'object',
       properties: {
         identifier: { type: 'string', description: 'Work identifier (e.g. "INV-3890") or UUID.' },
-        body: { type: 'string', description: 'Markdown comment body.' },
       },
-      required: ['identifier', 'body'],
+      required: ['identifier'],
     },
   },
   {

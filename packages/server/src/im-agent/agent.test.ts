@@ -164,7 +164,7 @@ import { commitWork } from '../claim-service.js';
 import { searchWork } from '../context-service.js';
 import { acceptContractAmendment } from '../contract-amendment.js';
 import { assertCanWriteIssue } from '../access-control.js';
-import { updateIssue } from '../issue-service.js';
+import { createComment, updateIssue } from '../issue-service.js';
 import { createWorkLink, deleteWorkLink } from '../link-service.js';
 import { reviewWork } from '../run-service-review.js';
 import { IM_AGENT_TOOLS, runImAgent } from './agent.js';
@@ -388,7 +388,9 @@ describe('shared 13-tool IM Agent (INV-3893)', () => {
 
   it.each([
     ['decide_candidate', { identifier: 'INV-3890', action: 'commit', acceptance: 'Ready' }, '/todo/CANDIDATE_COMMIT%3Aissue-1'],
-    ['decide_candidate', { identifier: 'INV-3890', action: 'restore' }, '/work/issue-1'],
+    ['decide_candidate', { identifier: 'INV-3890', action: 'restore' }, '/candidates?view=rejected'],
+    ['decide_candidate', { identifier: 'INV-3890', action: 'uncommit' }, '/todo'],
+    ['add_comment', { identifier: 'INV-3890', body: 'Approved' }, '/issue/issue-1'],
     ['review_work', { identifier: 'INV-3890', decision: 'accept' }, '/todo/WORK_REVIEW%3Aissue-1'],
     ['decide_amendment', { amendmentId: 'amd-1', decision: 'accept' }, '/todo/CONTRACT_AMENDMENT%3Aamd-1'],
     ['answer_agent_request', { requestId: 'req-1', body: 'Yes' }, '/todo/AGENT_REQUEST%3Areq-1'],
@@ -410,7 +412,7 @@ describe('shared 13-tool IM Agent (INV-3893)', () => {
     });
     expect(result).toMatchObject({ ok: true, toolCallsExecuted: 1, replyText: expect.stringContaining('https://involute.test' + path) });
     if (result.ok) expect(result.replyText).not.toContain('Done!');
-    for (const write of [commitWork, reviewWork, acceptContractAmendment, answerAgentRequestAsHuman, updateIssue, createWorkLink]) {
+    for (const write of [createComment, commitWork, reviewWork, acceptContractAmendment, answerAgentRequestAsHuman, updateIssue, createWorkLink]) {
       expect(write).not.toHaveBeenCalled();
     }
   });

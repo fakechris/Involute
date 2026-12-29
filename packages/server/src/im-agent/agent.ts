@@ -25,7 +25,7 @@ import { commitBlockers } from '../commit-blockers.js';
 import { listReadyWork, searchWork } from '../context-service.js';
 import { resolveDefinitionsFor } from '../field-definitions.js';
 import { loadIncidentSummary } from '../incident-metrics.js';
-import { createComment, updateIssue, type UpdateIssueInput } from '../issue-service.js';
+import { updateIssue, type UpdateIssueInput } from '../issue-service.js';
 import { isTypeLabel } from '../labels.js';
 import { createWorkLink, deleteWorkLink } from '../link-service.js';
 import {
@@ -320,12 +320,12 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
   const actor = writeActorFromViewer(input.principal.user, channel);
 
   // The model may point to a decision. Only the authenticated web UI submits it.
-  function handoff(path: string) {
+  function handoff(path: string, identifier?: string, message?: string) {
     const url = input.appOrigin.replace(/\/$/, '') + path;
     const handoffText = input.principal.context.locale === 'zh-CN'
       ? '此操作尚未执行。请在 Involute 核对最新内容后亲自决定。'
       : 'This action was not applied. Review the current details and decide in Involute.';
-    return { content: '', isError: false, handoffText: handoffText + ' ' + url };
+    return { content: '', isError: false, handoffText: (identifier ? identifier + ' · ' : '') + (message ?? handoffText) + ' ' + url };
   }
 
   function decision(kind: string, id: string) {
@@ -1175,32 +1175,6 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
         };
       }
 
-      // 8. add_comment
-      if (name === 'add_comment') {
-        const identifier = typeof args.identifier === 'string' ? args.identifier.trim() : '';
-        const body = typeof args.body === 'string' ? args.body.trim() : '';
-        if (!body) {
-          return { content: JSON.stringify({ ok: false, error: 'body is required.' }), isError: true };
-        }
-        const issue = await resolveWorkByIdOrIdentifier(input.prisma, identifier);
-        if (!issue) {
-          return {
-            content: JSON.stringify({ ok: false, error: `Work item "${identifier}" not found.` }),
-            isError: true,
-          };
-        }
-        await assertCanWriteIssue(input.prisma, input.principal.context, issue.id);
-        await createComment(input.prisma, { issueId: issue.id, body }, input.principal.user.id);
-        return {
-          content: JSON.stringify({
-            ok: true,
-            identifier: issue.identifier,
-            url: `${input.appOrigin}/issues/${issue.identifier}`,
-          }),
-          isError: false,
-        };
-      }
-
       // 9. manage_links
       if (name === 'manage_links') {
         const action = args.action === 'link' || args.action === 'unlink' ? args.action : null;
@@ -1294,12 +1268,20 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
         };
       }
 
-      if (name === 'decide_candidate' || name === 'review_work') {
+      if (name === 'decide_candidate' || name === 'review_work' || name === 'add_comment') {
         const issue = await resolveWorkByIdOrIdentifier(input.prisma, typeof args.identifier === 'string' ? args.identifier : '');
         if (!issue) return handoff('/todo');
         await assertCanWriteIssue(input.prisma, input.principal.context, issue.id);
         if (name === 'review_work') return decision('WORK_REVIEW', issue.id);
-        if (args.action === 'restore' || args.action === 'uncommit') return handoff('/work/' + issue.id);
+        // A person's comment also answers need-info and outstanding decision requests.
+        if (name === 'add_comment') return handoff('/issue/' + issue.id);
+        if (args.action === 'restore') return handoff('/candidates?view=rejected', issue.identifier);
+        if (args.action === 'uncommit') {
+          const help = input.principal.context.locale === 'zh-CN'
+            ? '尚未撤回。请在原会话中使用撤销（如仍可用），或在“需要你处理”中检查自动承诺。'
+            : 'No change made. Use Undo in the original session if available, or check Handled for you in Needs you for automatic commits.';
+          return handoff('/todo', issue.identifier, help);
+        }
         return decision('CANDIDATE_COMMIT', issue.id);
       }
 
@@ -1322,7 +1304,7 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
       };
     } catch (error) {
       // A denied or stale request must not disclose the target or invite a retry as another action.
-      if (['decide_candidate', 'review_work', 'decide_amendment', 'answer_agent_request'].includes(name)) {
+      if (['decide_candidate', 'review_work', 'decide_amendment', 'answer_agent_request', 'add_comment'].includes(name)) {
         return handoff('/todo');
       }
       return {
