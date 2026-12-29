@@ -27,7 +27,7 @@ import {
 import { createComment, createIssue, updateIssue } from '../issue-service.js';
 import { checkLlmExtractRateLimit, resolveEffectiveLlmConfig } from '../llm-settings.js';
 import { hasSecretKey, openSecret, sealSecret, SECRET_KEY_MISSING_MESSAGE } from '../secret-box.js';
-import { runSlackAgent, type SlackAgentCreatedWork } from '../slack/agent.js';
+import { runImAgent, type ImAgentCreatedWork } from '../im-agent/agent.js';
 import { extractWorkDraftHeuristically, type SlackLlmConfig } from '../slack/extractor.js';
 import { inferMimeType, storeUpload } from '../uploads.js';
 import { writeActorFromViewer } from '../work-service.js';
@@ -776,16 +776,24 @@ async function createWorkFromDingTalk(
     teamId: string;
     title: string;
     description: string | null;
+    acceptance?: string | null;
+    outcome?: string | null;
+    scope?: string | null;
+    constraints?: string | null;
+    verification?: string | null;
+    kind?: Issue['kind'] | null;
     isBug: boolean;
+    severity?: string | null;
     priority: number | null;
     stepsToReproduce: string | null;
     parentId: string | null;
+    assigneeId?: string | null;
     labelIds: string[];
     chatId: string;
     rootMessageId: string;
     attachments: DingTalkBridgeAttachmentInput[];
   },
-): Promise<SlackAgentCreatedWork> {
+): Promise<ImAgentCreatedWork> {
   await assertCanWriteTeam(prisma, principal.context, args.teamId);
   const actor = writeActorFromViewer(principal.user);
 
@@ -848,8 +856,15 @@ async function createWorkFromDingTalk(
         teamId: args.teamId,
         title: args.title,
         description: args.description,
+        acceptance: args.acceptance ?? null,
+        outcome: args.outcome ?? null,
+        scope: args.scope ?? null,
+        constraints: args.constraints ?? null,
+        verification: args.verification ?? null,
+        kind: args.kind ?? 'ISSUE',
         priority: args.priority ?? 0,
         parentId: effectiveParentId,
+        assigneeId: args.assigneeId ?? null,
         labelIds: args.labelIds,
         commitmentStatus: 'CANDIDATE',
         ...(parentRepo?.repository
@@ -1162,7 +1177,8 @@ export async function handleDingTalkBridgeMessage(
 
   if (llmConfig && rateOk) {
 
-    const agentResult = await runSlackAgent({
+    const agentResult = await runImAgent({
+      channel: 'dingtalk',
       prisma,
       principal: { user: principal.user, context: principal.context },
       appOrigin,

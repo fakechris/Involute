@@ -1292,6 +1292,7 @@ export async function handleSlackEventPayload(
       };
 
       const agentRes = await runSlackAgent({
+        channel: 'slack',
         prisma,
         principal,
         appOrigin: config.appOrigin,

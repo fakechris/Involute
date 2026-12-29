@@ -27,7 +27,7 @@ import {
 import { createComment, createIssue, updateIssue } from '../issue-service.js';
 import { checkLlmExtractRateLimit, resolveEffectiveLlmConfig } from '../llm-settings.js';
 import { hasSecretKey, openSecret, sealSecret, SECRET_KEY_MISSING_MESSAGE } from '../secret-box.js';
-import { runSlackAgent, type SlackAgentCreatedWork } from '../slack/agent.js';
+import { runImAgent, type ImAgentCreatedWork } from '../im-agent/agent.js';
 import { extractWorkDraftHeuristically, type SlackLlmConfig } from '../slack/extractor.js';
 import { inferMimeType, storeUpload } from '../uploads.js';
 import { writeActorFromViewer } from '../work-service.js';
@@ -629,7 +629,7 @@ export async function createWorkFromFeishu(
     messageId: string;
     resources?: ParsedFeishuResource[];
   },
-): Promise<SlackAgentCreatedWork> {
+): Promise<ImAgentCreatedWork> {
   await assertCanWriteTeam(prisma, principal.context, input.teamId);
 
   const actor = writeActorFromViewer(principal.user);
@@ -1017,7 +1017,8 @@ export async function handleFeishuMessageEvent(
     checkLlmExtractRateLimit(principal.user.id, installation.appId).allowed;
 
   if (llmConfig && rateOk) {
-    const agentResult = await runSlackAgent({
+    const agentResult = await runImAgent({
+      channel: 'feishu',
       prisma,
       principal: { user: principal.user, context: principal.context },
       appOrigin,
