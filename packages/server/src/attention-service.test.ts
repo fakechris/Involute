@@ -16,7 +16,7 @@ import { decideDeliveryChange, proposeDeliveryChange } from './delivery-change-s
 import { WEBHOOK_AUTO_DISABLE_THRESHOLD } from './event-outbox.ts';
 import { createComment, createIssue, updateIssue } from './issue-service.ts';
 import { startServer } from './index.ts';
-import { reviewWork } from './run-service-review.ts';
+import { reviewWork, reviewWorkInTransaction } from './run-service-review.ts';
 import { testParentId } from './test-placement.ts';
 
 loadProjectEnvironment();
@@ -82,6 +82,30 @@ describe('attention: what a person is waiting to decide (INV-1091)', () => {
       expect.objectContaining({ workId: review.id, reversibleReviewRevision: review.revision }),
       expect.objectContaining({ workId: root.id, reversibleReviewRevision: null }),
     ]));
+  });
+
+  it('requires individual review once comments span more than one page', async () => {
+    const f = await fixture();
+    const work = await committed(f, { assigneeId: f.admin.id, stateId: f.review.id, title: 'Long discussion' });
+    const comment = { body: 'Update', issueId: work.id, userId: f.member.id };
+    await prisma.comment.createMany({ data: Array.from({ length: 100 }, () => comment) });
+    const review = async () => (await loadAttention(prisma, f.admin, undefined)).find((item) => item.workId === work.id);
+    expect((await review())?.reversibleReviewRevision).toBe(work.revision);
+    await prisma.comment.create({ data: comment });
+    expect((await review())?.reversibleReviewRevision).toBeNull();
+    await expect(reviewWork(prisma, work.id, {
+      decision: 'ACCEPTED', expectedRevision: work.revision, maxComments: 100,
+    }, asPerson(f.admin))).rejects.toThrow(/revision/);
+    const accepted = await prisma.$transaction(async (tx) => {
+      const result = await reviewWorkInTransaction(tx, work.id, {
+        decision: 'ACCEPTED', expectedRevision: work.revision, maxComments: 101,
+      }, asPerson(f.admin));
+      // A comment insert needs this foreign-key lock until the review commits.
+      await expect(prisma.$queryRaw`SELECT id FROM "Issue" WHERE id = ${work.id}::uuid FOR KEY SHARE NOWAIT`)
+        .rejects.toThrow(/55P03|could not obtain lock/);
+      return result;
+    });
+    expect(accepted.decision.decision).toBe('ACCEPTED');
   });
 
   it('finished work waits for its human assignee and leaves the list once reviewed', async () => {

@@ -532,6 +532,7 @@ export interface WorkReviewMutationData {
 export interface WorkReviewMutationVariables {
   id: string;
   input: {
+    maxComments?: number;
     expectedRevision: number;
     decision: 'ACCEPTED' | 'REJECTED';
     reason?: string;

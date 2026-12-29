@@ -363,7 +363,7 @@ describe('Needs you (INV-1092)', () => {
       return { data: { workReview: { decision: null, issue: { id: 'w-review', identifier: 'INV-20', revision: 4 }, success: true, undoStateId: 'state-review' } } };
     });
     press('a');
-    await waitFor(() => expect(mutations.WorkReview).toHaveBeenCalledWith({ variables: { id: 'w-review', input: { decision: 'ACCEPTED', expectedRevision: 3 } } }));
+    await waitFor(() => expect(mutations.WorkReview).toHaveBeenCalledWith({ variables: { id: 'w-review', input: { decision: 'ACCEPTED', expectedRevision: 3, maxComments: 0 } } }));
     expect(await within(decision).findByText('Accepted. INV-20 is Done.')).toBeInTheDocument();
     expect(mockRefetch).toHaveBeenCalled();
 
@@ -409,7 +409,7 @@ describe('Needs you (INV-1092)', () => {
 
     fireEvent.change(reason, { target: { value: 'The empty state is missing.' } });
     fireEvent.click(within(review).getByRole('button', { name: 'Return to Ready' }));
-    await waitFor(() => expect(mutations.WorkReview).toHaveBeenCalledWith({ variables: { id: 'w-review', input: { decision: 'REJECTED', expectedRevision: 3, reason: 'The empty state is missing.' } } }));
+    await waitFor(() => expect(mutations.WorkReview).toHaveBeenCalledWith({ variables: { id: 'w-review', input: { decision: 'REJECTED', expectedRevision: 3, maxComments: 0, reason: 'The empty state is missing.' } } }));
     expect(await within(review).findByText(/Your reason: The empty state is missing\.$/)).toBeInTheDocument();
   });
 

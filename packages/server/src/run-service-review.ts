@@ -17,6 +17,7 @@ import {
   WORK_CLAIM_REQUIRES_ACTOR_MESSAGE,
   WORK_IDEMPOTENCY_CONFLICT_MESSAGE,
   WORK_IDEMPOTENCY_RESULT_UNAVAILABLE_MESSAGE,
+  WORK_REVISION_CONFLICT_MESSAGE,
   WORK_REVIEW_REQUIRED_MESSAGE,
   WORK_REVIEW_STATE_MISSING_MESSAGE,
   WORK_RUN_NOT_FOUND_MESSAGE,
@@ -72,7 +73,12 @@ export async function reviewWorkInTransaction(
   {
     const initial = await requireWork(transaction, id);
     await lockWorkGraph(transaction, initial.teamId);
-    await transaction.$queryRaw`SELECT id FROM "Issue" WHERE id = ${initial.id}::uuid FOR NO KEY UPDATE`;
+    // Block the foreign-key check of concurrent comment inserts until commit.
+    if (input.maxComments != null) {
+      await transaction.$queryRaw`SELECT id FROM "Issue" WHERE id = ${initial.id}::uuid FOR UPDATE`;
+    } else {
+      await transaction.$queryRaw`SELECT id FROM "Issue" WHERE id = ${initial.id}::uuid FOR NO KEY UPDATE`;
+    }
     const work = await requireWork(transaction, initial.id);
     if (work.deliveryRootId) throw createValidationError('Review the delivery package to accept or return its implementation units together.');
     if (work.supersededById) throw createValidationError('Review the replacement work instead of this superseded item.');
@@ -108,6 +114,10 @@ export async function reviewWorkInTransaction(
       select: { type: true },
     });
     if (state?.type !== 'REVIEW') throw createValidationError(WORK_REVIEW_REQUIRED_MESSAGE);
+    // Comments do not advance the issue revision. Recheck what the review screen could show.
+    if (input.maxComments != null && await transaction.comment.count({ where: { issueId: work.id } }) > input.maxComments) {
+      throw createValidationError(WORK_REVISION_CONFLICT_MESSAGE);
+    }
     // Accepting an incident closes it: its follow-ups and postmortem must be there (INV-1126).
     if (input.decision === 'ACCEPTED') await assertIncidentMayClose(transaction, work);
     const deliveryTasks = input.decision === 'ACCEPTED' ? await prepareDeliveryAcceptance(transaction, work) : [];

@@ -212,7 +212,7 @@ import { loadWorkTimelines } from './work-timeline.js';
 import { dependencyHints } from './mention-links.js';
 import { loadWorkHygiene } from './work-hygiene.js';
 import { EXTENSION_TOKEN_HUMAN_ONLY_MESSAGE, EXTENSION_TOKEN_REFUSED_MESSAGE, createExtensionToken, listExtensionTokens, revokeExtensionToken } from './extension-tokens.js';
-import { type AttentionItem, type AttentionKind, loadAttention, pageAttention, summarizeAttention } from './attention-service.js';
+import { type AttentionItem, type AttentionKind, loadAttention, pageAttention, summarizeAttention, MAX_COMMENTS_CONNECTION_FIRST } from './attention-service.js';
 import { BUG_LABEL_NAME, findSimilarBugs, reportBug, type BugReportInput } from './bug-report.js';
 import { normalizeWebOrigin } from './web-origins.js';
 import { loadBugSlas } from './bug-sla.js';
@@ -373,7 +373,6 @@ const COMMENT_ORDER_BY: Prisma.CommentOrderByWithRelationInput[] = [
   { createdAt: 'asc' },
   { id: 'asc' },
 ];
-const MAX_COMMENTS_CONNECTION_FIRST = 100;
 const MAX_AGENT_REQUESTS_CONNECTION_FIRST = 200;
 
 const MAX_ISSUES_CONNECTION_FIRST = 200;
@@ -4539,6 +4538,8 @@ type FeishuSetup {
   }
 
   input WorkReviewInput {
+    "Refuse if more comments have arrived than this view can account for."
+    maxComments: Int
     expectedRevision: Int!
     decision: WorkReviewDecisionKind!
     reason: String
@@ -6453,6 +6454,7 @@ const resolvers = {
       args: {
         id: string;
         input: {
+          maxComments?: number | null;
           decision: 'ACCEPTED' | 'REJECTED';
           expectedRevision: number;
           idempotencyKey?: string | null;

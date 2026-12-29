@@ -80,6 +80,7 @@ export const review = {
   'review.finished.added': 'Added {{when}}',
   'review.finished.comments': 'Comments',
   'review.finished.noComments': 'No comments yet.',
+  'review.finished.waitForComments': 'Wait for all comments to load before accepting or returning this work.',
   'review.finished.moreComments': 'Not all comments are loaded. Open the issue to read the rest.',
   'review.finished.waitsForYou': 'Waits for your answer',
   'review.finished.commentLabel': 'Comment on this work',
