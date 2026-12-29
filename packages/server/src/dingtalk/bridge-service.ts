@@ -1,3 +1,4 @@
+import { isIncidentWork } from '../labels.js';
 import { declareImIncident } from '../im-agent/declare-incident.js';
 import { recordInboundEvent } from '../im-agent/inbound-receipt.js';
 import type {
@@ -840,7 +841,7 @@ export async function createWorkFromDingTalk(
 
   let issue: Issue;
   if (args.isIncident) {
-    issue = await declareImIncident(prisma, principal, 'dingtalk', args);
+    issue = await declareImIncident(prisma, principal, 'dingtalk', [principal.installation.id, args.chatId, args.rootMessageId], args);
   } else if (args.isBug) {
     const priority = args.priority && args.priority >= 1 && args.priority <= 4 ? args.priority : 2;
     issue = await reportBug(
@@ -1384,6 +1385,7 @@ export async function handleDingTalkBridgeCardAction(
         issue: updated,
         statusName: state?.name ?? 'Ready',
         isBug: false,
+        isIncident: await isIncidentWork(prisma, issueId),
         parentIdentifier: null,
         assigneeName: null,
         appOrigin,
@@ -1444,6 +1446,7 @@ export async function handleDingTalkBridgeCardAction(
         issue: refreshed ?? issue,
         statusName: 'Canceled',
         isBug: false,
+        isIncident: await isIncidentWork(prisma, issueId),
         parentIdentifier: null,
         assigneeName: null,
         appOrigin,

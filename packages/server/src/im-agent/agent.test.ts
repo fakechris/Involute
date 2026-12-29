@@ -195,6 +195,7 @@ const mockPrisma = {
   issue: {
     findFirst: vi.fn(async ({ where }: { where?: { identifier?: { equals?: string } } }) => {
       const id = where?.identifier?.equals?.toUpperCase();
+      if (id === 'INV-3999') return { ...mockIssue, commitmentStatus: 'REJECTED' };
       if (id === 'INV-3890') return mockIssue;
       if (id === 'INV-3891') return { ...mockIssue, id: 'issue-2', identifier: 'INV-3891' };
       return null;
@@ -320,7 +321,7 @@ describe('shared 13-tool IM Agent (INV-3893)', () => {
   };
 
   const incident = { title: 'Service outage', isIncident: true, severity: 'SEV1', parentIdentifier: 'INV-3890', description: 'All orders fail.' };
-  it.each([{ parentIdentifier: '' }, { severity: 'unknown' }, { description: ' ' }, { isBug: true }])(
+  it.each([{ title: '', description: '' }, { parentIdentifier: 'INV-3999' }, { parentIdentifier: '' }, { severity: 'unknown' }, { description: ' ' }, { isBug: true }])(
     'asks for a complete incident before any write when given %j', async (missing) => {
       const createWork = vi.fn();
       const fetcher = makeSequencedFetcher([{ toolCalls: [
@@ -336,10 +337,14 @@ describe('shared 13-tool IM Agent (INV-3893)', () => {
   it.each(['slack', 'feishu', 'dingtalk'] as const)('preserves the incident lead on %s', async (channel) => {
     const createWork = vi.fn().mockResolvedValue({ issue: { ...mockIssue, severity: 'SEV1', assigneeId: 'u-1' }, uploadedAttachments: [] });
     const fetcher = makeSequencedFetcher([
-      { toolCalls: [{ id: 'declare', name: 'create_work', args: { ...incident, assignee: 'another member' } }] },
+      { toolCalls: [
+        { id: 'declare', name: 'create_work', args: { ...incident, assignee: 'another member' } },
+        { id: 'again', name: 'create_work', args: incident },
+      ] },
       { text: 'Declared' },
     ]);
     await runImAgent({ ...request, channel, fetcher, createWork });
+    expect(createWork).toHaveBeenCalledTimes(1);
     expect(createWork).toHaveBeenCalledWith(expect.objectContaining({ isIncident: true, parentId: 'issue-1', severity: 'SEV1' }));
     expect(updateIssue).not.toHaveBeenCalled();
   });

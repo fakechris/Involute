@@ -715,6 +715,7 @@ export async function createWorkFromSlack(
     title: string;
     description?: string | null;
     acceptance?: string | null;
+    messageTs?: string;
     isIncident?: boolean;
     severity?: string | null;
     isBug?: boolean;
@@ -794,7 +795,8 @@ export async function createWorkFromSlack(
   let issue: Issue;
   if (input.isIncident) {
     // A permalink or a copied transcript alone is not an impact statement.
-    issue = await declareImIncident(prisma, principal, 'slack', {
+    const message = input.channelId && input.messageTs ? [input.slackTeamId, input.channelId, input.messageTs] : null;
+    issue = await declareImIncident(prisma, principal, 'slack', message, {
       ...input, description: input.description?.trim() ? composedDescription : null,
     });
   } else if (input.isBug) {
@@ -942,6 +944,7 @@ export async function updateIssuePriorityFromSlack(
   installation: SlackInstallation;
   statusName: string;
   isBug: boolean;
+  isIncident: boolean;
   parentIdentifier: string | null;
   assigneeName: string | null;
   attachmentsCount: number;
@@ -971,6 +974,7 @@ export async function updateIssuePriorityFromSlack(
     issue: updated,
     installation: principal.installation,
     statusName: details?.state.name ?? 'Ready',
+    isIncident: Boolean(details?.labels.some((l) => l.name.toLowerCase() === 'incident')),
     isBug: Boolean(details?.labels.some((l) => l.name.toLowerCase() === 'bug')),
     parentIdentifier: details?.parent?.identifier ?? null,
     assigneeName: details?.assignee?.name ?? null,
@@ -1347,6 +1351,7 @@ export async function processReceivedSlackEvent(
             description: args.description,
             acceptance: args.acceptance ?? null,
             isBug: args.isBug,
+            messageTs,
             isIncident: Boolean(args.isIncident),
             severity: args.severity ?? null,
             priority: args.priority,

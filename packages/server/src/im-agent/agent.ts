@@ -327,6 +327,7 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
   ];
 
   const createdItems: ImAgentCreatedWork[] = [];
+  const declared = new Map<string, string>();
   let toolCallsExecuted = 0;
   const zh = input.principal.context.locale === 'zh-CN';
   const confirmations: string[] = [];
@@ -889,9 +890,6 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
           };
         }
         const title = typeof args.title === 'string' ? args.title.trim().slice(0, 140) : '';
-        if (!title) {
-          return { content: JSON.stringify({ ok: false, error: 'title is required.' }), isError: true };
-        }
         const isBug = args.isBug === true;
         const isIncident = args.isIncident === true || (Array.isArray(args.labelNames)
           && args.labelNames.some((name) => typeof name === 'string' && name.trim().toLowerCase() === 'incident'));
@@ -927,11 +925,14 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
         const askForIncident = () => ({
           content: '', isError: false,
           handoffText: zh
-            ? '请单独申报事故，提供可写的父项、影响说明和严重性（SEV1、SEV2 或 SEV3）。本次未申报该事故。'
-            : 'Declare the incident separately with a writable parent, impact and severity (SEV1, SEV2 or SEV3). This incident was not declared.',
+            ? '请单独申报事故，提供标题、可写的父项、影响说明和严重性（SEV1、SEV2 或 SEV3）。本次未申报该事故。'
+            : 'Declare the incident separately with a title, writable parent, impact and severity (SEV1, SEV2 or SEV3). This incident was not declared.',
         });
-        if (isIncident && (isBug || kind !== 'ISSUE' || !description || !severity ||
+        if (isIncident && (!title || isBug || kind !== 'ISSUE' || !description || !severity ||
           typeof args.parentIdentifier !== 'string' || !args.parentIdentifier.trim())) return askForIncident();
+        if (!title) {
+          return { content: JSON.stringify({ ok: false, error: 'title is required.' }), isError: true };
+        }
         const initialState =
           args.initialState === 'BACKLOG' ||
           args.initialState === 'UNSTARTED' ||
@@ -963,8 +964,12 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
             };
           }
           if (isIncident) {
-            if (!input.teams.some((team) => team.id === parentIssue.teamId)) return askForIncident();
-            await assertCanWriteIssue(input.prisma, input.principal.context, parentIssue.id);
+            if (parentIssue.commitmentStatus === 'REJECTED' || !input.teams.some((team) => team.id === parentIssue.teamId)) return askForIncident();
+            try {
+              await assertCanWriteIssue(input.prisma, input.principal.context, parentIssue.id);
+            } catch {
+              return askForIncident();
+            }
           }
           parentId = parentIssue.id;
           parentTeamId = parentIssue.teamId;
@@ -990,6 +995,10 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
 
         const labelIds = normalizeLabelIds(args.labelNames, input.labels, isBug || isIncident);
 
+        const incidentKey = isIncident ? JSON.stringify([parentId, title]) : null;
+        const previous = incidentKey && declared.get(incidentKey);
+        if (previous) return { content: JSON.stringify({ ok: true, identifier: previous, alreadyDeclared: true }), isError: false };
+
         pendingWrite = zh ? '建单' : 'Work creation';
         const created = await input.createWork({
           onCreated: recordCreation,
@@ -1013,6 +1022,7 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
           labelIds,
         });
 
+        if (incidentKey) declared.set(incidentKey, created.issue.identifier);
         created.isIncident = isIncident;
         createdItems.push(created);
         recordCreation(created.issue.identifier);

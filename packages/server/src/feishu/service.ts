@@ -1,3 +1,4 @@
+import { isIncidentWork } from '../labels.js';
 import { declareImIncident } from '../im-agent/declare-incident.js';
 import { consumeReceipt } from '../im-agent/receipt-queue.js';
 import { recordInboundEvent } from '../im-agent/inbound-receipt.js';
@@ -672,7 +673,7 @@ export async function createWorkFromFeishu(
   let issue: Issue;
   const isBug = Boolean(input.isBug);
   if (input.isIncident) {
-    issue = await declareImIncident(prisma, principal, 'feishu', input);
+    issue = await declareImIncident(prisma, principal, 'feishu', [principal.installation.id, input.chatId, input.messageId], input);
     input.onCreated?.(issue.identifier);
   } else if (isBug) {
     issue = await reportBug(
@@ -1247,6 +1248,7 @@ export async function handleFeishuCardAction(
         issue: updated,
         statusName: state?.name ?? 'Ready',
         isBug: false,
+        isIncident: await isIncidentWork(prisma, issueId),
         parentIdentifier: null,
         assigneeName: null,
         appOrigin,
@@ -1297,6 +1299,7 @@ export async function handleFeishuCardAction(
         issue: refreshed ?? issue,
         statusName: 'Canceled',
         isBug: false,
+        isIncident: await isIncidentWork(prisma, issueId),
         parentIdentifier: null,
         assigneeName: null,
         appOrigin,

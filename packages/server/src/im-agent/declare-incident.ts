@@ -3,6 +3,7 @@ import { assertCanWriteIssue, assertTeamNotArchived } from '../access-control.js
 import type { GraphQLContext } from '../auth.js';
 import { proposeWork } from '../claim-service.js';
 import { createValidationError } from '../errors.js';
+import { hashIdempotencyRequest } from '../idempotency.js';
 import { INCIDENT_LABEL_NAME } from '../labels.js';
 import { writeActorFromViewer } from '../work-service.js';
 import type { ImAgentChannel } from './tools.js';
@@ -12,6 +13,7 @@ export async function declareImIncident(
   prisma: PrismaClient,
   principal: { user: User; context: GraphQLContext },
   channel: ImAgentChannel,
+  message: readonly string[] | null,
   input: {
     teamId: string;
     title: string;
@@ -33,8 +35,9 @@ export async function declareImIncident(
     ? await prisma.issueLabel.findMany({ where: { id: { in: input.labelIds } }, select: { name: true } })
     : [];
   return proposeWork(prisma, {
+    idempotencyKey: message ? hashIdempotencyRequest(['incident', channel, ...message, input.parentId, input.title]) : null,
     title: input.title, teamId: input.teamId, parentId: input.parentId, source: channel,
     description: input.description, severity: input.severity, priority: input.priority ?? null,
-    acceptance: input.acceptance ?? null, labels: [INCIDENT_LABEL_NAME, ...labels.map(({ name }) => name)],
+    acceptance: input.acceptance ?? null, labels: [INCIDENT_LABEL_NAME, ...labels.map(({ name }) => name).sort()],
   }, writeActorFromViewer(principal.user, channel));
 }

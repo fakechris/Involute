@@ -4,9 +4,9 @@ import { afterAll, beforeEach, expect, it } from 'vitest';
 import { loadProjectEnvironment } from '../../prisma/env.js';
 import { DEFAULT_ADMIN_EMAIL, DEFAULT_TEAM_KEY, resetAndSeed } from '../../prisma/seed-helpers.js';
 import { createDingTalkDelegatedContext } from '../dingtalk/bridge-context.js';
-import { createWorkFromDingTalk } from '../dingtalk/bridge-service.js';
+import { createWorkFromDingTalk, handleDingTalkBridgeCardAction } from '../dingtalk/bridge-service.js';
 import { FeishuBotClient } from '../feishu/bot-client.js';
-import { createWorkFromFeishu, resolveFeishuPrincipal } from '../feishu/service.js';
+import { createWorkFromFeishu, handleFeishuCardAction, resolveFeishuPrincipal } from '../feishu/service.js';
 import { testParentId } from '../test-placement.js';
 
 loadProjectEnvironment();
@@ -30,6 +30,10 @@ it.each(['feishu', 'dingtalk'])('declares one investigation and links the thread
       const principal = await resolveFeishuPrincipal(prisma, id, 'reporter');
       const client = new FeishuBotClient({ appId: id, appSecret: 'unused' });
       const result = await createWorkFromFeishu(prisma, principal!, client, { ...input, messageId: 'message' });
+      const reply = await handleFeishuCardAction(prisma, { open_id: 'reporter', action: { value: {
+        action: 'feishu_set_priority', installationId: installation.id, issueId: result.issue.id, priority: 2,
+      } } });
+      expect(JSON.stringify(reply.card)).toContain('Incident');
       expect(await prisma.feishuThreadLink.count({ where: { issueId: result.issue.id } })).toBe(1);
       return result;
     }
@@ -39,6 +43,10 @@ it.each(['feishu', 'dingtalk'])('declares one investigation and links the thread
     const result = await createWorkFromDingTalk(prisma, { user, installation, link, context }, {
       ...input, isBug: false, priority: null, stepsToReproduce: null, labelIds: [], attachments: [],
     });
+    const reply = await handleDingTalkBridgeCardAction(prisma, installation, {
+      kind: 'card_action', operatorOpenDingTalkId: 'reporter', action: 'dingtalk_set_priority', issueId: result.issue.id, priority: 2,
+    });
+    expect(JSON.stringify(reply)).toContain('Incident');
     expect(await prisma.dingTalkThreadLink.count({ where: { issueId: result.issue.id } })).toBe(1);
     return result;
   })();

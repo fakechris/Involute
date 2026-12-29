@@ -612,6 +612,7 @@ export async function handleSlackApiRoute(
                   title: updated.issue.title,
                   issueUrl,
                   isBug: updated.isBug,
+                  isIncident: updated.isIncident,
                   statusName: updated.statusName,
                   priority: updated.issue.priority,
                   parentIdentifier: updated.parentIdentifier,
