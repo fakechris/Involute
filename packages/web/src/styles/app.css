@@ -7355,7 +7355,7 @@ kbd {
   gap: 4px;
   min-width: 0;
   padding: 10px 12px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-radius: var(--r-3);
 }
 
