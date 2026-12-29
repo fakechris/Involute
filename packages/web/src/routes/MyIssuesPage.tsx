@@ -1,3 +1,4 @@
+import { PersonalWork, PersonalTabs } from './PersonalWork';
 import { mergeRows, MoreResults, usePageScope } from '../components/MoreResults';
 import { useQuery } from '@apollo/client/react';
 import { useMemo, useState } from 'react';
@@ -37,16 +38,20 @@ interface IssueGroup {
 }
 
 export function MyIssuesPage() {
+  const [reminderRevision, setReminderRevision] = useState(0);
   const teamKey = readStoredTeamKey();
   const pageIsCurrent = usePageScope(teamKey);
   const t = useT();
   const locale = useLocale();
   const [filterStateType, setFilterStateType] = useState<WorkflowStateType | ''>('');
-  const [, setParams] = useSearchParams();
+  const [params, setParams] = useSearchParams();
+  const view = params.get('personal') ?? '';
+  const personal = ['delegated', 'waiting', 'following', 'due'].includes(view);
   const [project, setProject] = useProjectParam();
   const workFilters = useWorkFilters();
 
   const { data, loading, error, refetch, fetchMore } = useQuery<BoardPageQueryData, BoardPageQueryVariables>(BOARD_PAGE_QUERY, {
+    skip: personal,
     variables: {
       first: 500,
       // This page searches the bodies, so it asks for them (INV-1470); the
@@ -103,10 +108,12 @@ export function MyIssuesPage() {
 
   return (
     <div className="observation-page">
-      <PageHeader icon={<Avatar user={viewerUser} size={20} />} title={t('projects.myIssues.title')} count={loading || error ? undefined : myIssues.length} />
+      <PageHeader icon={<Avatar user={viewerUser} size={20} />} title={t('projects.myIssues.title')} count={personal || loading || error ? undefined : myIssues.length} />
+
       <PageToolbar
         aria-label={t('projects.myIssues.filters')}
-        projects={
+        view={<PersonalTabs key={reminderRevision} team={teamKey} />}
+        projects={!personal &&
           <ProjectFilterCombobox
             projects={projects}
             selectedProjectKey={project || null}
@@ -116,7 +123,7 @@ export function MyIssuesPage() {
             showQuickPills
           />
         }
-        filters={
+        filters={!personal &&
           <>
             <WorkFilterBar {...workFilters} />
             <Select
@@ -134,6 +141,7 @@ export function MyIssuesPage() {
         }
       />
 
+      {personal ? <PersonalWork onSaved={() => setReminderRevision(n => n + 1)} key={view + ':' + teamKey} view={view} team={teamKey} /> : <>
       <PageBody width="full" padding={loading || error || myIssues.length === 0 ? 'default' : 'none'}>
         {!error && (
           <MoreResults key={teamKey}
@@ -189,6 +197,7 @@ export function MyIssuesPage() {
           )
         )}
       </PageBody>
+      </>}
     </div>
   );
 }

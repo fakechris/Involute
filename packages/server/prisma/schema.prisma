@@ -226,6 +226,7 @@ model IssueLabel {
 }
 
 model User {
+  personalFollows PersonalFollow[]
   id             String    @id @default(uuid()) @db.Uuid
   agentTrust     AgentTrust? @relation("AgentTrustActor")
   name           String
@@ -429,6 +430,7 @@ model TeamMembership {
 }
 
 model Issue {
+  personalFollows PersonalFollow[]
   id                String            @id @default(uuid()) @db.Uuid
   identifier        String            @unique
   title             String
@@ -2275,4 +2277,15 @@ model FeishuReplyReceipt {
   updatedAt DateTime @updatedAt
 
   @@index([issueId, actorId, updatedAt])
+}
+
+model PersonalFollow {
+  userId String @db.Uuid
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  issueId String @db.Uuid
+  issue Issue @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  revisitAt DateTime?
+  @@id([userId, issueId])
+  @@index([userId, revisitAt])
+  @@index([issueId])
 }

@@ -69,6 +69,7 @@ export const MUTATION_SURFACES: Record<string, HumanSurface> = {
   feishuChatRouteUpsert: { kind: 'web', doc: 'FEISHU_CHAT_ROUTE_UPSERT_MUTATION', components: ['routes/FeishuSettingsTab.tsx'], label: 'Save chat route', test: 'routes/FeishuSettingsTab.test.tsx' },
   feishuChatRouteRemove: { kind: 'web', doc: 'FEISHU_CHAT_ROUTE_REMOVE_MUTATION', components: ['routes/FeishuSettingsTab.tsx'], label: 'Remove route', test: 'routes/FeishuSettingsTab.test.tsx' },
   feishuUserLinkConfirm: { kind: 'web', doc: 'FEISHU_USER_LINK_CONFIRM_MUTATION', components: ['routes/FeishuLinkPage.tsx'], label: 'Confirm Feishu link', test: 'routes/FeishuLinkPage.test.tsx' },
+  personalFollow: { kind: 'web', doc: 'PERSONAL_FOLLOW_MUTATION', components: ['routes/PersonalWork.tsx'], label: 'Unfollow', test: 'routes/PersonalWork.test.tsx' },
   feishuThreadReply: { kind: 'web', doc: 'FEISHU_THREAD_REPLY_MUTATION', components: ['routes/FeishuThreadReply.tsx'], label: 'Send reply to group', test: 'routes/FeishuThreadReply.test.tsx' },
   feishuUserLinkRemove: { kind: 'web', doc: 'FEISHU_USER_LINK_REMOVE_MUTATION', components: ['routes/FeishuSettingsTab.tsx'], label: 'Unlink account', test: 'routes/FeishuSettingsTab.test.tsx' },
   dingTalkInstallationConnect: { kind: 'web', doc: 'DINGTALK_INSTALLATION_CONNECT_MUTATION', components: ['routes/DingTalkSettingsTab.tsx'], label: 'Connect DingTalk bridge', test: 'routes/DingTalkSettingsTab.test.tsx' },
