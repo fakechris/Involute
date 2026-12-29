@@ -77,13 +77,17 @@ export function openCreateIssueSurface(
   navigate: (to: string, options?: { state?: unknown }) => void,
   pathname: string,
   placement?: CreatePlacement | null,
+  search = '',
 ) {
-  if (pathname === '/' || pathname === '/backlog') {
-    window.dispatchEvent(new CustomEvent(OPEN_CREATE_ISSUE_EVENT, { detail: placement ? { placement } : null }));
-    return;
+  const onBoard = pathname === '/' || pathname === '/backlog';
+  if (onBoard) {
+    // The board takes the request by preventing its default. Still loading, it does not hear it.
+    const event = new CustomEvent(OPEN_CREATE_ISSUE_EVENT, { cancelable: true, detail: placement ? { placement } : null });
+    if (!window.dispatchEvent(event)) return;
   }
 
-  navigate('/', {
+  // The board opens the dialog when it is there, with the team and filters of its address.
+  navigate(onBoard ? `/${search}` : '/', {
     state: {
       openCreateIssue: true,
       ...(placement ? { createPlacement: placement } : {}),

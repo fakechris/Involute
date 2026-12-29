@@ -1322,6 +1322,7 @@ export function BoardPage() {
 
   useEffect(() => {
     function handleOpenCreateIssue(event: Event) {
+      event.preventDefault();
       const detail = (event as CustomEvent<{ placement?: CreatePlacement; title?: string } | null>).detail;
       openCreateDialogRef.current(detail?.placement ?? null, detail?.title ?? '');
     }
@@ -1335,7 +1336,7 @@ export function BoardPage() {
     ) {
       const state = location.state as { createPlacement?: CreatePlacement };
       openCreateDialogRef.current(state.createPlacement ?? null);
-      navigate(location.pathname, {
+      navigate({ pathname: location.pathname, search: location.search }, {
         replace: true,
         state: {},
       });
@@ -1346,7 +1347,7 @@ export function BoardPage() {
     return () => {
       window.removeEventListener(OPEN_CREATE_ISSUE_EVENT, handleOpenCreateIssue as EventListener);
     };
-  }, [isBacklogView, location.pathname, location.state, navigate]);
+  }, [isBacklogView, location.pathname, location.search, location.state, navigate]);
 
   useEffect(() => {
     const visibleIssueIds = new Set(boardVisibleIssues.map((issue) => issue.id));

@@ -9,6 +9,7 @@ import { TweaksPanel } from './app/TweaksPanel';
 import { PhoneTabs } from './app/PhoneTabs';
 import { PHONE_TAB_PATHS, phoneTabOf } from './app/phone-tab';
 import { KeyboardShortcutsDialog } from './app/KeyboardShortcutsDialog';
+import { openCreateIssueSurface } from './app/shellStorage';
 import { LegacyTeamRedirect } from './routes/LegacyTeamRedirect';
 import { MorePage } from './routes/MorePage';
 import { NotificationsBell } from './components/NotificationsBell';
@@ -32,7 +33,6 @@ import {
 
 import {
   ACTIVE_TEAM_STORAGE_KEY,
-  OPEN_CREATE_ISSUE_EVENT,
   OPEN_WORK_SEARCH_EVENT,
   readStoredTeamKey,
   writeStoredTeamKey,
@@ -215,22 +215,6 @@ function persistSidebarWidth(nextSidebarWidth: number) {
   } catch {
     // Ignore localStorage failures.
   }
-}
-
-function openCreateIssueSurface(
-  navigate: ReturnType<typeof useNavigate>,
-  pathname: string,
-) {
-  if (pathname === '/' || pathname === '/backlog') {
-    window.dispatchEvent(new Event(OPEN_CREATE_ISSUE_EVENT));
-    return;
-  }
-
-  navigate('/', {
-    state: {
-      openCreateIssue: true,
-    },
-  });
 }
 
 // The workspace role in words (docs/permissions.md); USER is shown as Member.
@@ -1592,7 +1576,7 @@ export function App() {
         {isPhone && !signingIn && location.pathname !== '/onboarding' ? (
           <PhoneTabs
             authenticated={Boolean(session?.authenticated)}
-            onCreate={() => openCreateIssueSurface(navigate, location.pathname)}
+            onCreate={() => openCreateIssueSurface(navigate, location.pathname, null, location.search)}
           />
         ) : null}
       </div>

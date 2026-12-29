@@ -556,8 +556,9 @@
   }
 }
 
-/* On its side a phone has little height: the tabs are one line. */
-@media (pointer: coarse) and (max-height: 500px) {
+/* On its side a phone has little height, and room for a tab's icon and name on one line.
+   The width counts, not only the height: an open keyboard makes an upright phone low too. */
+@media (pointer: coarse) and (max-height: 500px) and (min-width: 640px) {
   :root:has(.phone-tabs) {
     --tabs-h: calc(45px + env(safe-area-inset-bottom, 0px));
   }

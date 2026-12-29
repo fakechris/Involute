@@ -1,7 +1,9 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { phoneTabOf } from './app/phone-tab';
+import { openCreateIssueSurface } from './app/shellStorage';
+import { OPEN_CREATE_ISSUE_EVENT } from './board/utils';
 import { PHONE_SCREEN } from './lib/phone-screen';
 import { boardQueryResult, mockSessionState, renderApp } from './test/app-test-helpers';
 
@@ -17,7 +19,7 @@ function screenIs(phone: boolean) {
 
 const open = (path: string) => renderApp({ data: boardQueryResult, loading: false }, [path]);
 const tabs = () => screen.findByRole('navigation', { name: 'Main pages' });
-const selected = (nav: HTMLElement) => nav.querySelector('[aria-current="page"]')?.children[1]?.textContent;
+const selected = (nav: HTMLElement) => within(nav).getByRole('link', { current: 'page' });
 
 describe('bottom tabs on a phone (INV-1385)', () => {
   const before = window.matchMedia;
@@ -30,8 +32,12 @@ describe('bottom tabs on a phone (INV-1385)', () => {
   it('take the place of the sidebar and its menu', async () => {
     open('/');
     const nav = await tabs();
-    expect([...nav.children].map((tab) => tab.children[1]?.textContent)).toEqual(['Needs you', 'Work', 'Create', 'Activity', 'More']);
-    expect(selected(nav)).toBe('Work');
+    expect(within(nav).getAllByRole('link').map((tab) => tab.getAttribute('href'))).toEqual(['/todo', '/', '/inbox', '/more']);
+    for (const name of [/^Needs you/, 'Work', /^Activity/, 'More']) {
+      expect(within(nav).getByRole('link', { name })).toBeInTheDocument();
+    }
+    expect(within(nav).getByRole('button', { name: 'Create issue' })).toBeInTheDocument();
+    expect(selected(nav)).toHaveAccessibleName('Work');
     expect(screen.queryByRole('complementary', { name: 'Workspace navigation' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Menu' })).not.toBeInTheDocument();
   });
@@ -63,7 +69,20 @@ describe('bottom tabs on a phone (INV-1385)', () => {
     open('/more');
     fireEvent.click(within(await tabs()).getByRole('button', { name: 'Create issue' }));
     expect(await screen.findByRole('dialog', { name: /Create issue/ })).toBeInTheDocument();
-    expect(selected(await tabs())).toBe('Work');
+    expect(selected(await tabs())).toHaveAccessibleName('Work');
+  });
+
+  it('keep a press on Create while the board is still loading, and the filters of its address', () => {
+    const navigate = vi.fn();
+    openCreateIssueSurface(navigate, '/', null, '?team=INV');
+    expect(navigate).toHaveBeenCalledWith('/?team=INV', { state: { openCreateIssue: true } });
+
+    navigate.mockClear();
+    const board = (event: Event) => event.preventDefault();
+    window.addEventListener(OPEN_CREATE_ISSUE_EVENT, board);
+    openCreateIssueSurface(navigate, '/', null, '?team=INV');
+    window.removeEventListener(OPEN_CREATE_ISSUE_EVENT, board);
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it('leave the search to the header of the page', async () => {
