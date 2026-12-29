@@ -458,7 +458,7 @@ export function RichTextEditor({
             whiteSpace: 'nowrap',
             ...(value.trim()
               ? { background: 'var(--accent-solid)', color: 'var(--accent-fg)', borderColor: 'var(--accent-border)' }
-              : { background: 'transparent', color: 'var(--fg-muted)', borderColor: 'var(--border)' }),
+              : { background: 'transparent', color: 'var(--fg-muted)', borderColor: 'var(--border-control)' }),
             ...(disabled || !value.trim() ? { opacity: 0.5, cursor: 'not-allowed' } : {}),
           }}
         >

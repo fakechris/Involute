@@ -681,7 +681,7 @@ export function IssuePage() {
             <Btn variant="ghost" icon={<IcoChevL />} title={t('issue.action.back')} aria-label={t('issue.action.back')} onClick={() => navigate(-1)} />
             <Btn variant="ghost" icon={<IcoChevR />} title={t('issue.action.forward')} aria-label={t('issue.action.forward')} onClick={() => navigate(1)} />
             <div className="issue-panel__menu">
-              <Btn variant="ghost" icon={<IcoMore />} title={t('issue.action.more')} onClick={() => setMoreMenuOpen(!moreMenuOpen)} />
+              <Btn variant="ghost" icon={<IcoMore />} title={t('issue.action.more')} aria-expanded={moreMenuOpen} onClick={() => setMoreMenuOpen(!moreMenuOpen)} />
               {moreMenuOpen && (
                 <div className="issue-panel__menu-popover">
                   <button
@@ -773,11 +773,7 @@ export function IssuePage() {
                 <div style={{ display: 'flex', gap: 6 }}>
                   <button
                     type="button"
-                    style={{
-                      height: 26, padding: '0 12px', fontSize: 14, fontWeight: 500,
-                      borderRadius: 'var(--r-2)', border: '1px solid var(--border)', cursor: 'pointer',
-                      background: 'transparent', color: 'var(--fg-muted)',
-                    }}
+                    className="ui-action"
                     onClick={() => {
                       drafts.dropDescription();
                       setIsEditingDescription(false);
@@ -826,13 +822,7 @@ export function IssuePage() {
                 <button
                   type="button"
                   disabled={readOnly}
-                  style={{
-                    position: 'absolute', top: 0, right: 0,
-                    height: 22, padding: '0 8px', fontSize: 13, fontWeight: 500,
-                    borderRadius: 'var(--r-2)', border: '1px solid var(--border)', cursor: readOnly ? 'default' : 'pointer',
-                    background: 'var(--bg-hover)', color: 'var(--fg-muted)',
-                    opacity: readOnly ? 0.4 : 0.7,
-                  }}
+                  className="ui-action ui-action--sm issue-panel__edit-description"
                   onClick={(e) => { e.stopPropagation(); setIsEditingDescription(true); }}
                 >{t('issue.action.edit')}</button>
               </div>
@@ -949,28 +939,28 @@ export function IssuePage() {
                   <div key={chain[0]!.id} className="issue-children" role="list" style={{ marginBottom: 10 }}>
                     {chain.map((request, index) => (
                       <div key={request.id} id={`request-${request.id}`} role="listitem" className="issue-children__row" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                        <span className="mono" style={{ fontSize: 11, color: 'var(--fg-faint)', minWidth: 44 }}>{request.needInfo ? t('issue.requests.question') : request.hopCount === 0 ? t('issue.requests.asked') : t('issue.requests.handedOn', { count: request.hopCount })}</span>
+                        <span className="mono" style={{ fontSize: 'max(11px, var(--text-min))', color: 'var(--fg-faint)', minWidth: 44 }}>{request.needInfo ? t('issue.requests.question') : request.hopCount === 0 ? t('issue.requests.asked') : t('issue.requests.handedOn', { count: request.hopCount })}</span>
                         {index === 0 && request.hopCount > 0 ? (
-                          <span style={{ fontSize: 12, color: 'var(--warn)' }} title={t('issue.requests.earlierTitle')}>{t('issue.requests.earlierNotShown')}</span>
+                          <span style={{ fontSize: 'max(12px, var(--text-min))', color: 'var(--warn)' }} title={t('issue.requests.earlierTitle')}>{t('issue.requests.earlierNotShown')}</span>
                         ) : null}
                         <ActorBadge actor={request.targetActor} onSelect={(picked) => navigate(`/agents/${picked}`)} />
-                        <span className="mono" style={{ fontSize: 12, color: 'var(--fg-dim)' }}>{request.state}</span>
-                        <span style={{ fontSize: 12, color: 'var(--fg-dim)' }} title={request.presenceDetail}>{request.presence}</span>
-                        <span style={{ fontSize: 12, color: 'var(--fg-faint)' }} title={t('issue.requests.deadlineTitle')}>{t('issue.requests.due', { date: new Date(request.deadlineAt).toLocaleString() })}</span>
+                        <span className="mono" style={{ fontSize: 'max(12px, var(--text-min))', color: 'var(--fg-dim)' }}>{request.state}</span>
+                        <span style={{ fontSize: 'max(12px, var(--text-min))', color: 'var(--fg-dim)' }} title={request.presenceDetail}>{request.presence}</span>
+                        <span style={{ fontSize: 'max(12px, var(--text-min))', color: 'var(--fg-faint)' }} title={t('issue.requests.deadlineTitle')}>{t('issue.requests.due', { date: new Date(request.deadlineAt).toLocaleString() })}</span>
                         {request.handedOffFromId ? (
-                          <a href={`#request-${request.handedOffFromId}`} style={{ fontSize: 12 }}>{t('issue.requests.fromPrevious')}</a>
+                          <a href={`#request-${request.handedOffFromId}`} style={{ fontSize: 'max(12px, var(--text-min))' }}>{t('issue.requests.fromPrevious')}</a>
                         ) : null}
                         {chain[index + 1] ? (
-                          <a href={`#request-${chain[index + 1]!.id}`} style={{ fontSize: 12 }}>{t('issue.requests.handedOff')}</a>
+                          <a href={`#request-${chain[index + 1]!.id}`} style={{ fontSize: 'max(12px, var(--text-min))' }}>{t('issue.requests.handedOff')}</a>
                         ) : null}
                         {request.answeredCommentId ? (
-                          <a href={`#comment-${request.answeredCommentId}`} style={{ fontSize: 12 }}>{t('issue.requests.answerLink')}</a>
+                          <a href={`#comment-${request.answeredCommentId}`} style={{ fontSize: 'max(12px, var(--text-min))' }}>{t('issue.requests.answerLink')}</a>
                         ) : null}
                         {request.failureReason ? (
-                          <span style={{ fontSize: 12, color: 'var(--fg-faint)' }}>{request.failureReason}</span>
+                          <span style={{ fontSize: 'max(12px, var(--text-min))', color: 'var(--fg-faint)' }}>{request.failureReason}</span>
                         ) : null}
                         {request.needInfo && request.body ? (
-                          <span style={{ fontSize: 12, color: 'var(--fg-dim)', flexBasis: '100%' }}>
+                          <span style={{ fontSize: 'max(12px, var(--text-min))', color: 'var(--fg-dim)', flexBasis: '100%' }}>
                             <Message
                               id="issue.requests.askedBy"
                               values={{ actor: request.requestedByActor?.name ?? t('issue.requests.someone'), body: request.body }}
@@ -1029,7 +1019,7 @@ export function IssuePage() {
                                 style={{ font: 'inherit', padding: 6 }}
                               />
                             ) : null}
-                            {answerError ? <span style={{ color: 'var(--danger)', fontSize: 12 }}>{answerError}</span> : null}
+                            {answerError ? <span style={{ color: 'var(--danger)', fontSize: 'max(12px, var(--text-min))' }}>{answerError}</span> : null}
                             <div style={{ display: 'flex', gap: 6 }}>
                               <Btn variant="subtle" onClick={() => setAnsweringRequestId(null)}>{t('common.cancel')}</Btn>
                               <button type="submit" className="ui-action" disabled={answerBody.trim().length === 0}>{t('issue.action.postAnswer')}</button>

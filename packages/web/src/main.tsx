@@ -11,6 +11,7 @@ import './styles/controls.css';
 import './styles/layout.css';
 import './styles/in-review.css';
 import './styles/content.css';
+import './styles/phone.css';
 
 const rootElement = document.getElementById('root');
 

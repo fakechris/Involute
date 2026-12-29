@@ -1,36 +1,68 @@
 import { MouseSensor, PointerSensor, TouchSensor } from '@dnd-kit/core';
-import { screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import type { PointerSensorOptions } from '@dnd-kit/core';
+import { createEvent, fireEvent, screen } from '@testing-library/react';
+import type { PointerEvent } from 'react';
+import { describe, expect, it, vi } from 'vitest';
 
 import { dndMocks, renderApp } from './test/app-test-helpers';
 import { App } from './App';
-import { DND_ACTIVATION_DISTANCE } from './routes/BoardPage';
+import { DND_ACTIVATION_DISTANCE, DND_TOUCH_HOLD, MousePointerSensor } from './routes/BoardPage';
 
 function renderTestApp() {
   return renderApp(App);
 }
 
+function sensorOptions(sensor: unknown) {
+  const calls = dndMocks.useSensor.mock.calls as unknown as [unknown, { activationConstraint: unknown }][];
+  return calls.find((call) => call[0] === sensor)?.[1].activationConstraint;
+}
+
+function activates(pointerType: string) {
+  const onActivation = vi.fn();
+  const nativeEvent = { pointerType, isPrimary: true, button: 0 };
+  const activated = MousePointerSensor.activators[0]!.handler(
+    { nativeEvent } as unknown as PointerEvent,
+    { onActivation } as unknown as PointerSensorOptions,
+  );
+  return { activated, onActivation };
+}
+
 describe('App board sensors', () => {
-  it('registers PointerSensor, MouseSensor, and TouchSensor for drag-and-drop', async () => {
+  it('drags with a mouse or a pen after the first pixel, and with a finger only after a hold', async () => {
     renderTestApp();
     await screen.findByRole('heading', { name: 'All issues' });
 
-    const sensorTypes = (dndMocks.useSensor.mock.calls as unknown[][]).map((call) => call[0]);
-
-    expect(sensorTypes).toContain(PointerSensor);
-    expect(sensorTypes).toContain(MouseSensor);
-    expect(sensorTypes).toContain(TouchSensor);
+    expect(sensorOptions(MousePointerSensor)).toEqual({ distance: DND_ACTIVATION_DISTANCE });
+    expect(sensorOptions(MouseSensor)).toEqual({ distance: DND_ACTIVATION_DISTANCE });
+    expect(sensorOptions(TouchSensor)).toEqual(DND_TOUCH_HOLD);
+    // It would pick a card up on the first pixel of a swipe.
+    expect(sensorOptions(PointerSensor)).toBeUndefined();
     expect(dndMocks.useSensors).toHaveBeenCalled();
   });
 
-  it('configures each sensor with a distance activation constraint', async () => {
-    renderTestApp();
-    await screen.findByRole('heading', { name: 'All issues' });
+  it('leaves a finger to the touch sensor, so a swipe can scroll the board', () => {
+    expect(activates('mouse').activated).toBe(true);
+    expect(activates('pen').activated).toBe(true);
 
-    for (const call of dndMocks.useSensor.mock.calls as unknown as [unknown, Record<string, unknown>][]) {
-      const options = call[1];
-      expect(options).toHaveProperty('activationConstraint');
-      expect((options.activationConstraint as { distance: number }).distance).toBe(DND_ACTIVATION_DISTANCE);
-    }
+    const finger = activates('touch');
+    expect(finger.activated).toBe(false);
+    expect(finger.onActivation).not.toHaveBeenCalled();
+  });
+
+  it("stops the phone's own drag of a held card, and keeps the mouse's", async () => {
+    renderTestApp();
+    const card = (await screen.findAllByTestId(/^issue-card-/))[0]!;
+    const press = (pointerType: string) => {
+      const down = createEvent.pointerDown(card);
+      Object.defineProperty(down, 'pointerType', { value: pointerType });
+      fireEvent(card, down);
+      const start = createEvent.dragStart(card);
+      Object.defineProperty(start, 'dataTransfer', { value: { setData: vi.fn(), effectAllowed: '' } });
+      fireEvent(card, start);
+      return start.defaultPrevented;
+    };
+
+    expect(press('touch')).toBe(true);
+    expect(press('mouse')).toBe(false);
   });
 });
