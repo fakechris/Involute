@@ -306,6 +306,22 @@ describe('Slack Phase 1.5 Postgres integration', () => {
   });
 
   it('handles @Involute Linear Asks mode -> immediate Candidate + thread sync + in-card priority & cancel with ACL', async () => {
+    // Seed a milestone with a repository to verify child work inherits parent repository (CONTAINS invariant).
+    const defaultState = await prisma.workflowState.findFirstOrThrow({ where: { teamId } });
+    const repoMilestone = await prisma.issue.create({
+      data: {
+        teamId,
+        stateId: defaultState.id,
+        identifier: 'INV-9901',
+        title: 'Slack & AI Milestone',
+        kind: 'MILESTONE',
+        commitmentStatus: 'COMMITTED',
+        repository: 'fakechris/Involute',
+        repositoryProvider: 'github',
+        repositoryHost: 'github.com',
+      },
+    });
+
     const slackApiCalls: Array<{ method: string; body: Record<string, unknown> }> = [];
     let capturedCancelIssueId = '';
     const pngBytes = Buffer.from(
@@ -327,7 +343,7 @@ describe('Slack Phase 1.5 Postgres integration', () => {
                     description: 'Requested in #general thread.',
                     priority: 3,
                     teamKey: null,
-                    parentIdentifier: null,
+                    parentIdentifier: repoMilestone.identifier,
                     labelNames: [],
                   }),
                 },
@@ -395,6 +411,8 @@ describe('Slack Phase 1.5 Postgres integration', () => {
     expect(createdIssue).toBeTruthy();
     expect(createdIssue!.commitmentStatus).toBe('CANDIDATE');
     expect(createdIssue!.priority).toBe(3);
+    expect(createdIssue!.parentId).toBe(repoMilestone.id);
+    expect(createdIssue!.repository).toBe('fakechris/Involute');
     expect(capturedCancelIssueId).toBe(createdIssue!.id);
 
     // Second @Involute in the same thread does NOT create a duplicate issue.
