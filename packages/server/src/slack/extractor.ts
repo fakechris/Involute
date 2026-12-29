@@ -1,6 +1,7 @@
 import {
   LLM_PROVIDER_PRESETS,
   resolveEnvLlmConfig,
+  sendLlmTextRequest,
   type LlmAuth,
   type LlmProviderPreset,
   type LlmWire,
@@ -186,69 +187,20 @@ async function callSlackLlm(
   fetcher: SlackFetcher,
 ): Promise<string | null> {
   if (!llmConfig.baseUrl || !llmConfig.apiKey) return null;
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 12_000);
-  const authHeaders: Record<string, string> =
-    llmConfig.auth === 'x-api-key'
-      ? { 'x-api-key': llmConfig.apiKey }
-      : { authorization: `Bearer ${llmConfig.apiKey}` };
-
-  try {
-    if (llmConfig.wire === 'anthropic') {
-      const endpoint = llmConfig.baseUrl.endsWith('/v1')
-        ? `${llmConfig.baseUrl}/messages`
-        : `${llmConfig.baseUrl}/v1/messages`;
-      const response = await fetcher(endpoint, {
-        method: 'POST',
-        headers: {
-          ...authHeaders,
-          'anthropic-version': '2023-06-01',
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify({
-          model: llmConfig.model,
-          max_tokens: 1024,
-          temperature: 0.1,
-          system: systemPrompt,
-          messages: [{ role: 'user', content: userContent }],
-        }),
-        signal: controller.signal,
-      });
-      if (!response.ok) return null;
-      const data = (await response.json()) as {
-        content?: Array<{ type?: string; text?: string }>;
-      };
-      const textBlock = data.content?.find((b) => b.type === 'text' && typeof b.text === 'string');
-      return textBlock?.text?.trim() || null;
-    }
-
-    // OpenAI Chat Completions wire.
-    const response = await fetcher(`${llmConfig.baseUrl}/chat/completions`, {
-      method: 'POST',
-      headers: {
-        ...authHeaders,
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({
-        model: llmConfig.model,
-        temperature: 0.1,
-        response_format: { type: 'json_object' },
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userContent },
-        ],
-      }),
-      signal: controller.signal,
-    });
-    if (!response.ok) return null;
-    const data = (await response.json()) as {
-      choices?: Array<{ message?: { content?: string | null } }>;
-    };
-    return data.choices?.[0]?.message?.content?.trim() || null;
-  } finally {
-    clearTimeout(timer);
-  }
+  const res = await sendLlmTextRequest({
+    baseUrl: llmConfig.baseUrl,
+    apiKey: llmConfig.apiKey,
+    model: llmConfig.model,
+    wire: llmConfig.wire,
+    auth: llmConfig.auth,
+    systemPrompt,
+    userContent,
+    maxTokens: 1024,
+    jsonMode: llmConfig.wire === 'openai',
+    timeoutMs: 12_000,
+    fetcher,
+  });
+  return res.ok && res.text ? res.text : null;
 }
 
 /**
