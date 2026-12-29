@@ -1,3 +1,7 @@
+import { isBugWork, isIncidentWork } from '../labels.js';
+import { declareImIncident } from '../im-agent/declare-incident.js';
+import { consumeReceipt } from '../im-agent/receipt-queue.js';
+import { recordInboundEvent } from '../im-agent/inbound-receipt.js';
 import type {
   Attachment,
   FeishuChatRoute,
@@ -21,6 +25,7 @@ import { reportBug } from '../bug-report.js';
 import { rejectWork } from '../claim-service.js';
 import {
   createNotFoundError,
+  getExposedError,
   createValidationError,
   TEAM_MANAGE_FORBIDDEN_MESSAGE,
 } from '../errors.js';
@@ -615,10 +620,13 @@ export async function createWorkFromFeishu(
   principal: FeishuPrincipal,
   client: FeishuBotClient,
   input: {
+    onCreated?: (identifier: string) => void;
     teamId: string;
     title: string;
     description?: string | null;
     acceptance?: string | null;
+    isIncident?: boolean;
+    severity?: string | null;
     isBug?: boolean;
     priority?: number | null;
     stepsToReproduce?: string | null;
@@ -663,8 +671,12 @@ export async function createWorkFromFeishu(
   }
 
   let issue: Issue;
+  let replayed = false;
   const isBug = Boolean(input.isBug);
-  if (isBug) {
+  if (input.isIncident) {
+    ({ issue, replayed } = await declareImIncident(prisma, principal, 'feishu', [principal.installation.id, input.chatId, input.messageId], input));
+    if (!replayed) input.onCreated?.(issue.identifier);
+  } else if (isBug) {
     issue = await reportBug(
       prisma,
       {
@@ -678,6 +690,7 @@ export async function createWorkFromFeishu(
       },
       actor,
     );
+    input.onCreated?.(issue.identifier);
     if (input.acceptance?.trim()) {
       issue = await updateIssue(prisma, issue.id, { acceptance: input.acceptance.trim() }, actor);
     }
@@ -700,11 +713,12 @@ export async function createWorkFromFeishu(
       },
       actor,
     );
+    input.onCreated?.(issue.identifier);
   }
 
   let uploadedAttachments: Attachment[] = [];
   let skippedAttachments: Array<{ name: string; reason: string }> = [];
-  if (input.resources && input.resources.length > 0) {
+  if (!replayed && input.resources && input.resources.length > 0) {
     const synced = await syncFeishuResourcesToInvolute(prisma, client, {
       messageId: input.messageId,
       resources: input.resources,
@@ -724,24 +738,26 @@ export async function createWorkFromFeishu(
     }
   }
 
-  await prisma.feishuThreadLink.upsert({
-    where: {
-      installationId_chatId_rootMessageId: {
+  if (!replayed) {
+    await prisma.feishuThreadLink.upsert({
+      where: {
+        installationId_chatId_rootMessageId: {
+          installationId: principal.installation.id,
+          chatId: input.chatId,
+          rootMessageId: input.rootMessageId,
+        },
+      },
+      update: { issueId: issue.id, syncComments: true },
+      create: {
         installationId: principal.installation.id,
         chatId: input.chatId,
         rootMessageId: input.rootMessageId,
+        issueId: issue.id,
+        syncComments: true,
+        createdById: principal.user.id,
       },
-    },
-    update: { issueId: issue.id, syncComments: true },
-    create: {
-      installationId: principal.installation.id,
-      chatId: input.chatId,
-      rootMessageId: input.rootMessageId,
-      issueId: issue.id,
-      syncComments: true,
-      createdById: principal.user.id,
-    },
-  });
+    });
+  }
 
   const state = await prisma.workflowState.findUnique({
     where: { id: issue.stateId },
@@ -750,10 +766,13 @@ export async function createWorkFromFeishu(
 
   return {
     issue,
+    replayed,
     statusName: state?.name ?? 'Triage',
     isBug,
     parentIdentifier,
-    assigneeName: null,
+    assigneeName: issue.assigneeId
+      ? (await prisma.user.findUnique({ where: { id: issue.assigneeId }, select: { name: true } }))?.name ?? null
+      : null,
     uploadedAttachments,
     skippedAttachments,
   };
@@ -793,34 +812,52 @@ export interface FeishuMessageReceiveEvent {
   };
 }
 
-export async function handleFeishuMessageEvent(
+interface FeishuMessageOptions {
+  appOrigin?: string;
+  env?: NodeJS.ProcessEnv;
+  fetcher?: FeishuFetcher;
+}
+
+export async function receiveFeishuMessage(prisma: PrismaClient, payload: FeishuMessageReceiveEvent, installationId: string, env = process.env) {
+  const eventId = payload.header?.event_id?.trim();
+  const appId = payload.header?.app_id?.trim();
+  if (!eventId || !appId) return null;
+  // Never queue the verification token or unneeded callback headers.
+  const payloadEncrypted = sealSecret(JSON.stringify({ eventId, appId, installationId, event: payload.event }), env);
+  return recordInboundEvent(prisma.feishuInboundEvent.create({
+    data: {
+      eventId, feishuAppId: appId, eventType: 'im.message.receive_v1',
+      payloadEncrypted, phase: 'queued', availableAt: new Date(),
+    },
+  }));
+}
+
+export async function consumeFeishuMessage(prisma: PrismaClient, options: FeishuMessageOptions) {
+  const queue = prisma.feishuInboundEvent;
+  const row = await queue.findFirst({
+    where: { eventType: 'im.message.receive_v1', availableAt: { lte: new Date() } },
+    orderBy: { availableAt: 'asc' },
+  });
+  if (!row) return false;
+  return consumeReceipt(queue, row, async (beforeEffects) => {
+    const stored = JSON.parse(openSecret(row.payloadEncrypted ?? '', options.env));
+    if (stored.eventId !== row.eventId || stored.appId !== row.feishuAppId) throw new Error('Receipt mismatch');
+    const result = await processFeishuMessage(row.feishuAppId, stored.installationId, prisma, { event: stored.event }, options, beforeEffects);
+    if (result.status === 'thread-sync-error' || result.status === 'unconfirmed') throw new Error('Message outcome unconfirmed');
+  });
+}
+
+async function processFeishuMessage(
+  appId: string,
+  installationId: string,
   prisma: PrismaClient,
   payload: FeishuMessageReceiveEvent,
-  options: {
-    appOrigin?: string;
-    env?: NodeJS.ProcessEnv;
-    fetcher?: FeishuFetcher;
-  } = {},
+  options: FeishuMessageOptions,
+  beforeEffects: () => Promise<void>,
 ): Promise<{ status: string; createdIdentifiers?: string[] }> {
   const env = options.env ?? process.env;
   const appOrigin = options.appOrigin ?? getFeishuAppOrigin(env);
   const fetcher = options.fetcher ?? fetch;
-
-  const eventId = payload.header?.event_id?.trim();
-  const appId = payload.header?.app_id?.trim();
-  const eventType = payload.header?.event_type?.trim() || 'im.message.receive_v1';
-  if (!eventId || !appId) {
-    return { status: 'ignored-missing-header' };
-  }
-
-  // Deduplicate Feishu retries.
-  try {
-    await prisma.feishuInboundEvent.create({
-      data: { eventId, feishuAppId: appId, eventType },
-    });
-  } catch {
-    return { status: 'duplicate' };
-  }
 
   const senderType = payload.event?.sender?.sender_type;
   if (senderType === 'app') {
@@ -835,7 +872,7 @@ export async function handleFeishuMessageEvent(
   }
 
   const installation = await prisma.feishuInstallation.findUnique({ where: { appId } });
-  if (!installation || installation.status !== 'ACTIVE' || !installation.appSecretEncrypted) {
+  if (!installation || installation.id !== installationId || installation.status !== 'ACTIVE' || !installation.appSecretEncrypted) {
     return { status: 'ignored-inactive-app' };
   }
 
@@ -875,6 +912,7 @@ export async function handleFeishuMessageEvent(
   const principal = await resolveFeishuPrincipal(prisma, installation.appId, senderOpenId);
   if (!principal) {
     if (mentionsBot || isP2p) {
+      await beforeEffects();
       const linkUrl = createFeishuLinkUrl(
         {
           feishuAppId: installation.appId,
@@ -903,6 +941,19 @@ export async function handleFeishuMessageEvent(
     }
     try {
       await assertCanWriteIssue(prisma, principal.context, existingLink.issue.id);
+    } catch (error) {
+      if (!getExposedError(error)) throw error;
+      await beforeEffects();
+      await client.replyMessage({
+        messageId,
+        msgType: 'text',
+        content: { text: '当前账号无法向关联工单添加评论。' },
+        replyInThread: !isP2p,
+      });
+      return { status: 'thread-sync-forbidden' };
+    }
+    await beforeEffects();
+    try {
       const comment = await createComment(
         prisma,
         {
@@ -935,13 +986,11 @@ export async function handleFeishuMessageEvent(
         }
       }
       return { status: 'synced-thread-reply' };
-    } catch (error) {
+    } catch {
       await client.replyMessage({
         messageId,
         msgType: 'text',
-        content: {
-          text: `同步到 ${existingLink.issue.identifier} 失败：${error instanceof Error ? error.message : '权限不足'}`,
-        },
+        content: { text: '同步结果尚未确认，请先查看关联工单。' },
         replyInThread: !isP2p,
       });
       return { status: 'thread-sync-error' };
@@ -951,6 +1000,7 @@ export async function handleFeishuMessageEvent(
   // Branch B: Mentioned @Involute or direct message.
   const trimmed = parsed.text.trim();
   if (/^(help|帮助|\?|？)$/i.test(trimmed)) {
+    await beforeEffects();
     await client.replyMessage({
       messageId,
       msgType: 'interactive',
@@ -968,6 +1018,7 @@ export async function handleFeishuMessageEvent(
     orderBy: { name: 'asc' },
   });
   if (teams.length === 0) {
+    await beforeEffects();
     await client.replyMessage({
       messageId,
       msgType: 'text',
@@ -996,7 +1047,7 @@ export async function handleFeishuMessageEvent(
     }),
   ]);
 
-  const llmResolved = await resolveEffectiveLlmConfig(prisma, env);
+  const llmResolved = await resolveEffectiveLlmConfig(prisma, env, { retryReadFailures: true });
   const llmConfig: SlackLlmConfig | null =
     llmResolved.enabled &&
     llmResolved.apiKey &&
@@ -1012,6 +1063,7 @@ export async function handleFeishuMessageEvent(
         }
       : null;
 
+  await beforeEffects();
   const rateOk =
     principal.user.globalRole !== 'GUEST' &&
     checkLlmExtractRateLimit(principal.user.id, installation.appId).allowed;
@@ -1032,11 +1084,14 @@ export async function handleFeishuMessageEvent(
       fetcher,
       createWork: async (args) =>
         createWorkFromFeishu(prisma, principal, client, {
+          onCreated: args.onCreated,
           teamId: args.teamId,
           title: args.title,
           description: args.description,
           acceptance: args.acceptance ?? null,
           isBug: args.isBug,
+          isIncident: Boolean(args.isIncident),
+          severity: args.severity ?? null,
           priority: args.priority,
           stepsToReproduce: args.stepsToReproduce,
           parentId: args.parentId,
@@ -1048,42 +1103,57 @@ export async function handleFeishuMessageEvent(
         }),
     });
 
-    if (agentResult.ok) {
-      if (agentResult.createdItems.length > 0) {
-        for (const created of agentResult.createdItems) {
-          await client.replyMessage({
-            messageId,
-            msgType: 'interactive',
-            content: buildFeishuWorkCard({
-              issue: created.issue,
-              statusName: created.statusName,
-              isBug: created.isBug,
-              parentIdentifier: created.parentIdentifier,
-              assigneeName: created.assigneeName,
-              appOrigin,
-              installationId: installation.id,
-              uploadedAttachments: created.uploadedAttachments,
-              skippedAttachments: created.skippedAttachments,
-            }),
-            replyInThread: !isP2p,
-          });
-        }
-        return {
-          status: 'agent-created',
-          createdIdentifiers: agentResult.createdItems.map((c) => c.issue.identifier),
-        };
-      }
-
-      if (agentResult.replyText) {
+    if (!agentResult.ok) {
+      await client.replyMessage({ messageId, msgType: 'text', content: { text: agentResult.replyText }, replyInThread: !isP2p });
+      return { status: agentResult.error, createdIdentifiers: agentResult.createdIdentifiers };
+    }
+    if (agentResult.createdItems.length > 0) {
+      for (const created of agentResult.createdItems) {
         await client.replyMessage({
           messageId,
-          msgType: 'text',
-          content: { text: agentResult.replyText },
+          msgType: 'interactive',
+          content: buildFeishuWorkCard({
+            issue: created.issue,
+            statusName: created.statusName,
+            isBug: created.isBug,
+            isIncident: Boolean(created.isIncident),
+            parentIdentifier: created.parentIdentifier,
+            assigneeName: created.assigneeName,
+            appOrigin,
+            installationId: installation.id,
+            uploadedAttachments: created.uploadedAttachments,
+            skippedAttachments: created.skippedAttachments,
+          }),
           replyInThread: !isP2p,
         });
-        return { status: 'agent-replied' };
       }
+      if (agentResult.requiresDecision) {
+        await client.replyMessage({
+          messageId, msgType: 'text', content: { text: agentResult.replyText }, replyInThread: !isP2p,
+        });
+      }
+      return {
+        status: 'agent-created',
+        createdIdentifiers: agentResult.createdItems.map((c) => c.issue.identifier),
+      };
     }
+
+    if (agentResult.replyText) {
+      await client.replyMessage({
+        messageId,
+        msgType: 'text',
+        content: { text: agentResult.replyText },
+        replyInThread: !isP2p,
+      });
+      return { status: 'agent-replied' };
+    }
+  }
+
+  if (existingLink) {
+    await client.replyMessage({
+      messageId, msgType: 'text', content: { text: '当前无法处理这条请求。原话题关联保持不变，未新建工单。如需另建工单，请发起新话题。' }, replyInThread: !isP2p,
+    });
+    return { status: 'already-linked' };
   }
 
   // Fallback: heuristic extraction so Feishu mentions never silently fail when LLM is unconfigured.
@@ -1115,6 +1185,7 @@ export async function handleFeishuMessageEvent(
       issue: created.issue,
       statusName: created.statusName,
       isBug: created.isBug,
+      isIncident: await isIncidentWork(prisma, created.issue.id),
       parentIdentifier: created.parentIdentifier,
       assigneeName: created.assigneeName,
       appOrigin,
@@ -1142,113 +1213,85 @@ export interface FeishuCardActionPayload {
 export async function handleFeishuCardAction(
   prisma: PrismaClient,
   payload: FeishuCardActionPayload,
+  verifiedInstallationId: string,
   options: { appOrigin?: string; env?: NodeJS.ProcessEnv } = {},
 ): Promise<{ toast?: { type: 'success' | 'error'; content: string }; card?: Record<string, unknown> }> {
   const env = options.env ?? process.env;
   const appOrigin = options.appOrigin ?? getFeishuAppOrigin(env);
-  const value = payload.event?.action?.value ?? payload.action?.value ?? {};
+  const value = (payload.event ? payload.event.action?.value : payload.action?.value) ?? {};
   const action = typeof value.action === 'string' ? value.action : '';
   const installationId = typeof value.installationId === 'string' ? value.installationId : '';
   const issueId = typeof value.issueId === 'string' ? value.issueId : '';
-  const operatorOpenId =
-    payload.event?.operator?.open_id?.trim() || payload.open_id?.trim() || '';
-
-  if (!action || !installationId || !issueId || !operatorOpenId) {
-    return { toast: { type: 'error', content: '无效的卡片操作参数。' } };
+  const operator = payload.event ? payload.event.operator?.open_id : payload.open_id;
+  const expectedRevision = value.expectedRevision;
+  const fail = (content: string) => ({ toast: { type: 'error' as const, content } });
+  const stale = () => fail('卡片已过期，请打开工单查看最新状态。');
+  const changingPriority = action === 'feishu_set_priority';
+  if (!installationId || installationId !== verifiedInstallationId ||
+      !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(issueId) ||
+      typeof operator !== 'string' || !operator.trim() ||
+      (!changingPriority && action !== 'feishu_cancel_linked_work')) {
+    return fail('无效的卡片操作参数。');
   }
-
-  const installation = await prisma.feishuInstallation.findUnique({ where: { id: installationId } });
-  if (!installation || installation.status !== 'ACTIVE') {
-    return { toast: { type: 'error', content: '该飞书应用未启用。' } };
+  if (typeof expectedRevision !== 'number' || !Number.isSafeInteger(expectedRevision)) return stale();
+  const priority = value.priority;
+  if (changingPriority && (typeof priority !== 'number' || !Number.isInteger(priority) || priority < 0 || priority > 4)) {
+    return fail('无效的优先级数值。');
   }
-
-  const principal = await resolveFeishuPrincipal(prisma, installation.appId, operatorOpenId);
-  if (!principal) {
-    return { toast: { type: 'error', content: '请先绑定你的 Involute 账号后再操作。' } };
+  const installation = await prisma.feishuInstallation.findUnique({ where: { id: verifiedInstallationId } });
+  if (!installation || installation.status !== 'ACTIVE' ||
+      (payload.header?.app_id !== undefined && payload.header.app_id !== installation.appId)) {
+    return fail('该飞书应用未启用。');
   }
-
+  const principal = await resolveFeishuPrincipal(prisma, installation.appId, operator.trim());
+  if (!principal || principal.installation.id !== installation.id || principal.user.deactivatedAt) {
+    return fail('请先绑定你的 Involute 账号后再操作。');
+  }
   try {
     await assertCanWriteIssue(prisma, principal.context, issueId);
-  } catch {
-    return { toast: { type: 'error', content: '你没有修改此工单的权限。' } };
+  } catch (error) {
+    if (!getExposedError(error)) throw error;
+    return fail('你没有修改此工单的权限。');
   }
 
-  const actor = writeActorFromViewer(principal.user);
+  const actor = writeActorFromViewer(principal.user, 'feishu');
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const issue = await tx.issue.findUnique({ where: { id: issueId }, include: { state: true } });
+      if (!issue || issue.revision !== expectedRevision || issue.commitmentStatus === 'REJECTED' ||
+          issue.state.type === 'COMPLETED' || issue.state.type === 'CANCELED') return stale();
 
-  if (action === 'feishu_set_priority') {
-    const priority = Number(value.priority);
-    if (!Number.isInteger(priority) || priority < 0 || priority > 4) {
-      return { toast: { type: 'error', content: '无效的优先级数值。' } };
-    }
-    const updated = await updateIssue(prisma, issueId, { priority }, actor);
-    const state = await prisma.workflowState.findUnique({
-      where: { id: updated.stateId },
-      select: { name: true },
-    });
-    return {
-      toast: { type: 'success', content: `已更新 ${updated.identifier} 优先级。` },
-      card: buildFeishuWorkCard({
-        issue: updated,
-        statusName: state?.name ?? 'Ready',
-        isBug: false,
-        parentIdentifier: null,
-        assigneeName: null,
-        appOrigin,
-        installationId,
-      }),
-    };
-  }
-
-  if (action === 'feishu_cancel_linked_work') {
-    const issue = await prisma.issue.findUnique({ where: { id: issueId } });
-    if (!issue) {
-      return { toast: { type: 'error', content: '工单不存在。' } };
-    }
-    if (issue.commitmentStatus === 'CANDIDATE') {
-      await rejectWork(
-        prisma,
-        issue.id,
-        {
-          expectedRevision: issue.revision,
-          resolution: 'OBSOLETE',
-          reason: 'Canceled from Feishu card.',
-        },
-        actor,
-      );
-    } else {
-      const canceledState = await prisma.workflowState.findFirst({
-        where: { teamId: issue.teamId, type: 'CANCELED' },
-        orderBy: { position: 'asc' },
-      });
-      if (!canceledState) {
-        return { toast: { type: 'error', content: '当前团队未配置 Canceled 状态。' } };
+      const decline = !changingPriority && issue.commitmentStatus === 'CANDIDATE';
+      let updated: Issue;
+      if (changingPriority) {
+        updated = await updateIssue(tx, issueId, { priority: priority as number, expectedRevision }, actor);
+      } else if (decline) {
+        updated = await rejectWork(tx, issueId, {
+          expectedRevision, resolution: 'OBSOLETE', reason: 'Declined from Feishu card.',
+        }, actor);
+      } else {
+        const canceledState = await tx.workflowState.findFirst({
+          where: { teamId: issue.teamId, type: 'CANCELED' }, orderBy: { position: 'asc' },
+        });
+        if (!canceledState) return fail('当前团队未配置取消状态。');
+        updated = await updateIssue(tx, issueId, {
+          expectedRevision, stateId: canceledState.id, resolution: 'OBSOLETE', reason: 'Canceled from Feishu card.',
+        }, actor);
       }
-      await updateIssue(
-        prisma,
-        issue.id,
-        {
-          stateId: canceledState.id,
-          resolution: 'OBSOLETE',
-          reason: 'Canceled from Feishu card.',
-        },
-        actor,
-      );
-    }
-    const refreshed = await prisma.issue.findUnique({ where: { id: issue.id } });
-    return {
-      toast: { type: 'success', content: `已取消 ${issue.identifier}。` },
-      card: buildFeishuWorkCard({
-        issue: refreshed ?? issue,
-        statusName: 'Canceled',
-        isBug: false,
-        parentIdentifier: null,
-        assigneeName: null,
-        appOrigin,
-        installationId,
-        canceled: true,
-      }),
-    };
+      const state = await tx.workflowState.findUniqueOrThrow({ where: { id: updated.stateId } });
+      return {
+        toast: { type: 'success' as const, content: changingPriority
+          ? `已更新 ${updated.identifier} 优先级。`
+          : `${decline ? '已拒绝' : '已取消'} ${updated.identifier}。` },
+        card: buildFeishuWorkCard({
+          issue: updated, statusName: state.name, isBug: await isBugWork(tx, issueId),
+          isIncident: await isIncidentWork(tx, issueId), parentIdentifier: null, assigneeName: null,
+          appOrigin, installationId, canceled: !changingPriority && !decline,
+        }),
+      };
+    });
+  } catch (error) {
+    if (!getExposedError(error)) throw error;
+    return fail('操作未完成，请打开工单核对最新状态和权限。');
   }
-
-  return { toast: { type: 'error', content: '未知的卡片操作。' } };
 }

@@ -69,7 +69,7 @@ describe('structured close reasons (INV-1118)', () => {
     expect(await eventData(candidate.id, 'work.rejected')).toMatchObject({ resolution: 'OBSOLETE', reason: 'Not now' });
 
     // Restoring undoes the decision, so the resolution goes with it.
-    const restored = await restoreWork(prisma, { id: candidate.id, reason: 'Wrong call' }, asHuman());
+    const restored = await restoreWork(prisma, { id: candidate.id, expectedRevision: rejected.revision, reason: 'Wrong call' }, asHuman());
     expect(restored.resolution).toBeNull();
   });
 

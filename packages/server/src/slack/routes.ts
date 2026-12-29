@@ -1,3 +1,5 @@
+import { isIncidentWork } from '../labels.js';
+import { enqueueMention } from './mention-queue.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import type { PrismaClient } from '@prisma/client';
@@ -171,6 +173,16 @@ export async function handleSlackApiRoute(
 
   if (isEvents) {
     const payload = JSON.parse(rawBody) as Record<string, unknown>;
+    const event = payload.event;
+    if (payload.type === 'event_callback' && event && typeof event === 'object' && 'type' in event && event.type === 'app_mention') {
+      if (typeof payload.event_id !== 'string' || !payload.event_id.trim() || typeof payload.team_id !== 'string' || !payload.team_id.trim()) {
+        sendJson(response, 400, { error: 'Missing event or workspace ID.' });
+        return true;
+      }
+      const receipt = await enqueueMention(options.prisma, payload.event_id, payload.team_id, event);
+      sendJson(response, 200, receipt === 'duplicate' ? { ok: true, duplicate: true } : { ok: true });
+      return true;
+    }
     const result = await handleSlackEventPayload(options.prisma, payload, config, options.fetcher);
     sendJson(response, result.status, result.body);
     return true;
@@ -449,6 +461,7 @@ export async function handleSlackApiRoute(
                 title: created.issue.title,
                 issueUrl,
                 isBug: draft.isBug,
+                isIncident: await isIncidentWork(options.prisma, created.issue.id),
                 statusName: created.statusName,
                 priority: created.issue.priority,
                 parentIdentifier: created.parentIdentifier,
@@ -533,30 +546,39 @@ export async function handleSlackApiRoute(
 
     // 4b. Linear Asks in-card Cancel button (rejects candidate / cancels issue and unlinks thread).
     if (action.action_id === 'involute_cancel_linked_work' && action.value) {
-      const issueId = action.value;
+      const [issueId, revision, operation, ...extra] = action.value.split(':');
       const channelId = (interaction.channel as { id?: string } | undefined)?.id ?? '';
-      const messageTs = (interaction.message as { ts?: string } | undefined)?.ts ?? '';
+      const message = interaction.message as { ts?: string; thread_ts?: string } | undefined;
+      const messageTs = message?.ts;
+      const threadTs = message?.thread_ts;
+      // Legacy cards carry only an ID. They cannot authorize the work's current revision.
+      if (!issueId || !channelId || !threadTs || !revision || !/^\d+$/.test(revision) || extra.length ||
+          (operation !== 'decline' && operation !== 'cancel')) {
+        sendJson(response, 200, { ok: true });
+        return true;
+      }
       try {
         const cancelled = await cancelWorkFromSlack(options.prisma, {
-          slackTeamId,
-          slackUserId,
-          issueId,
+          slackTeamId, slackUserId, issueId, channelId, threadTs,
+          expectedRevision: Number(revision), action: operation,
         });
         if (channelId && messageTs && cancelled.installation.botTokenEncrypted) {
           const botToken = openSecret(cancelled.installation.botTokenEncrypted);
+          const outcome = cancelled.issue.commitmentStatus === 'REJECTED' ? 'Declined' : 'Canceled';
+          const receipt = `${outcome} ${cancelled.issue.identifier}. Thread sync stopped for this work in this Slack workspace.`;
           await updateSlackMessage(
             botToken,
             {
               channel: channelId,
               ts: messageTs,
-              text: `Cancelled ${cancelled.issue.identifier}.`,
+              text: receipt,
               blocks: [
                 {
                   type: 'context',
                   elements: [
                     {
                       type: 'mrkdwn',
-                      text: `❌ Cancelled *${cancelled.issue.identifier}* — thread sync stopped.`,
+                      text: `${outcome} <${origin}/issue/${cancelled.issue.id}|${cancelled.issue.identifier}>. Thread sync stopped for this work in this Slack workspace.`,
                     },
                   ],
                 },
@@ -589,6 +611,11 @@ export async function handleSlackApiRoute(
           if (channelId && messageTs && updated.installation.botTokenEncrypted) {
             const botToken = openSecret(updated.installation.botTokenEncrypted);
             const issueUrl = `${origin}/issues/${updated.issue.identifier}`;
+            const threadTs = (interaction.message as { thread_ts?: string } | undefined)?.thread_ts;
+            const linked = threadTs && await options.prisma.slackThreadLink.findFirst({
+              where: { installationId: updated.installation.id, channelId, threadTs, issueId },
+              select: { id: true },
+            });
             await updateSlackMessage(
               botToken,
               {
@@ -601,6 +628,8 @@ export async function handleSlackApiRoute(
                   title: updated.issue.title,
                   issueUrl,
                   isBug: updated.isBug,
+                  isIncident: updated.isIncident,
+                  cancellation: linked ? { revision: updated.issue.revision, candidate: updated.issue.commitmentStatus === 'CANDIDATE' } : undefined,
                   statusName: updated.statusName,
                   priority: updated.issue.priority,
                   parentIdentifier: updated.parentIdentifier,
@@ -702,6 +731,7 @@ export async function handleSlackApiRoute(
               title: created.issue.title,
               issueUrl,
               isBug: Boolean(meta.isBug),
+              isIncident: await isIncidentWork(options.prisma, created.issue.id),
               statusName: created.statusName,
               priority: created.issue.priority,
               parentIdentifier: created.parentIdentifier,

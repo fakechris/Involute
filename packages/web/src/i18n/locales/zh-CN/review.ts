@@ -83,6 +83,7 @@ export const review: Record<keyof typeof english, MessageTemplate> = {
   'review.finished.added': '添加于 {{when}}',
   'review.finished.comments': '评论',
   'review.finished.noComments': '还没有评论。',
+  'review.finished.waitForComments': '请等全部评论加载后再接受或退回。',
   'review.finished.moreComments': '还有评论没有加载。打开工单可以读到其余评论。',
   'review.finished.waitsForYou': '等你回答',
   'review.finished.commentLabel': '评论这项工作',

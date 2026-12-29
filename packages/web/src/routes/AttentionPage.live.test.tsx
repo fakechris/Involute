@@ -40,11 +40,11 @@ function work(id: string, identifier: string, extra: Reply = {}): Reply {
 function item(kind: string, about: Reply, actions: string[], subjectId = about.id as string): Reply {
   return {
     __typename: 'AttentionItem', id: `${kind}:${subjectId}`, kind, subjectId, actions, reason: 'Waits', since, groupKey: 'm1', group: { __typename: 'Issue', id: 'm1', identifier: 'INV-1', title: 'M', kind: 'MILESTONE' },
-    overdue: false, unblocked: false, wouldBeAutomatic: null, waitingOn: [], work: about,
+    overdue: false, unblocked: false, wouldBeAutomatic: null, waitingOn: [], reversibleReviewRevision: null, work: about,
   };
 }
 const candidate = (about: Reply) => item('CANDIDATE_COMMIT', about, ['COMMIT', 'REJECT']);
-const finished = (about: Reply) => item('WORK_REVIEW', { commitmentStatus: 'COMMITTED', ...about }, ['ACCEPT', 'RETURN']);
+const finished = (about: Reply) => ({ ...item('WORK_REVIEW', { commitmentStatus: 'COMMITTED', ...about }, ['ACCEPT', 'RETURN']), reversibleReviewRevision: about.revision });
 
 const report = (summary: string): Reply => ({
   __typename: 'WorkRun', executionId: null, executionRevokedAt: null, id: `r-${summary}`, publicId: `p-${summary}`, actorId: 'a1', claimId: null, baseRevision: 1, status: 'COMPLETED', phase: null, summary, actor: agent, externalUrl: null,
@@ -263,7 +263,7 @@ describe('Deciding before the list has come back', () => {
     holding = 'AttentionPage';
     void client.refetchQueries({ include: ['AttentionPage'] });
     holding = 'WorkReview';
-    fireEvent.click(screen.getByRole('button', { name: 'Accept, commit or approve 2' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Accept 2' }));
     await settle();
     await letThrough(1);
     expect(rows()).toEqual(['INV-21', 'INV-22']);
@@ -343,7 +343,7 @@ describe('A report that an agent replaces while it is open', () => {
     expect(pane().getByText('The second report.')).toBeInTheDocument();
     expect(pane().getByText('This report arrived while the page was open and takes the place of the one you opened.')).toBeInTheDocument();
     await press('a');
-    expect(inputs('WorkReview')).toEqual([{ id: 'w1', input: { decision: 'ACCEPTED', expectedRevision: 6 } }]);
+    expect(inputs('WorkReview')).toEqual([{ id: 'w1', input: { decision: 'ACCEPTED', expectedRevision: 6, maxComments: 0 } }]);
   });
 
   it('stays closed to a decision while the new report cannot be loaded', async () => {
@@ -379,9 +379,13 @@ describe('A report that an agent replaces while it is open', () => {
     await press('x');
     replaced();
     await refreshed();
-    fireEvent.click(screen.getByRole('button', { name: 'Accept, commit or approve 1' }));
-    await settle();
-    expect(inputs('WorkReview').map((v) => v.input.expectedRevision)).toEqual([4]);
+    const accept = async () => { fireEvent.click(screen.getByRole('button', { name: 'Accept 1' })); await settle(); };
+    await accept();
+    expect(inputs('WorkReview')).toEqual([]);
+    expect(screen.getByText(/someone changed this after you opened it/)).toBeInTheDocument();
+    // Now it has been said, the next press is for the version on screen.
+    await accept();
+    expect(inputs('WorkReview').map((v) => v.input.expectedRevision)).toEqual([6]);
   });
 
   it('is accepted by the version that came with it, whatever the list says meanwhile', async () => {
@@ -451,7 +455,7 @@ describe('An item that somebody else decides while it is open', () => {
   it('does not get in the way of a person who clears the list themselves', async () => {
     await open();
     await press('x');
-    fireEvent.click(screen.getByRole('button', { name: 'Accept, commit or approve 1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Accept 1' }));
     await settle();
     expect(rows()).toEqual(['INV-21', 'INV-22']);
     expect(pane().queryByText(taken)).toBeNull();
@@ -518,17 +522,6 @@ describe('An item that leaves by what the person does', () => {
     await press('a');
     await press('z');
     await act(async () => { await redoStatusGesture(); });
-    await settle();
-    expect(rows()).toEqual(['INV-21']);
-    expect(screen.queryByText(says)).toBeNull();
-  });
-
-  it('says nothing after approving a contract change with others', async () => {
-    queue = [item('CONTRACT_AMENDMENT', work('w1', 'INV-20'), ['ACCEPT', 'REJECT'], 'c1'), finished(work('w2', 'INV-21'))];
-    answers.ContractAmendmentAccept = () => { queue = queue.slice(1); return ok('contractAmendmentAccept', null); };
-    await open('/todo/INV-20');
-    fireEvent.click(within(document.querySelector<HTMLElement>('[data-list-key-id^="CONTRACT_AMENDMENT"]')!).getByRole('checkbox'));
-    fireEvent.click(screen.getByRole('button', { name: 'Accept, commit or approve 1' }));
     await settle();
     expect(rows()).toEqual(['INV-21']);
     expect(screen.queryByText(says)).toBeNull();

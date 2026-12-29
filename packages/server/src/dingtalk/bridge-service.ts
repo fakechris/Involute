@@ -1,3 +1,7 @@
+import { randomUUID } from 'node:crypto';
+import { isBugWork, isIncidentWork } from '../labels.js';
+import { declareImIncident } from '../im-agent/declare-incident.js';
+import { recordInboundEvent } from '../im-agent/inbound-receipt.js';
 import type {
   Attachment,
   DingTalkChatRoute,
@@ -21,6 +25,7 @@ import { reportBug } from '../bug-report.js';
 import { rejectWork } from '../claim-service.js';
 import {
   createNotFoundError,
+  getExposedError,
   createValidationError,
   TEAM_MANAGE_FORBIDDEN_MESSAGE,
 } from '../errors.js';
@@ -555,7 +560,9 @@ export interface DingTalkBridgeMessagePayload {
 
 export interface DingTalkBridgeCardActionPayload {
   kind: 'card_action';
-  eventId?: string;
+  eventId: string;
+  chatId: string;
+  expectedRevision: number;
   operatorOpenDingTalkId: string;
   action: string;
   issueId: string;
@@ -566,6 +573,8 @@ export interface DingTalkBridgeCardActionPayload {
 
 export interface DingTalkBridgeCardBoundPayload {
   kind: 'card_bound';
+  expectedRevision: number;
+  issueId: string;
   chatId: string;
   rootMessageId: string;
   cardBizId: string;
@@ -583,7 +592,7 @@ export type DingTalkBridgeReply =
   | {
       status: string;
       action: 'reply_a2ui';
-      cards: Array<DingTalkA2uiCardBundle & { issueId?: string; rootMessageId?: string }>;
+      cards: Array<DingTalkA2uiCardBundle & { issueId?: string; expectedRevision?: number; rootMessageId?: string }>;
       createdIdentifiers?: string[];
     }
   | {
@@ -769,10 +778,11 @@ async function resolveReadableDingTalkContext(
   return { teams, parents, labels };
 }
 
-async function createWorkFromDingTalk(
+export async function createWorkFromDingTalk(
   prisma: PrismaClient,
   principal: DingTalkPrincipal,
   args: {
+    onCreated?: (identifier: string) => void;
     teamId: string;
     title: string;
     description: string | null;
@@ -783,6 +793,7 @@ async function createWorkFromDingTalk(
     verification?: string | null;
     kind?: Issue['kind'] | null;
     isBug: boolean;
+    isIncident?: boolean;
     severity?: string | null;
     priority: number | null;
     stepsToReproduce: string | null;
@@ -798,7 +809,7 @@ async function createWorkFromDingTalk(
   const actor = writeActorFromViewer(principal.user);
 
   let effectiveParentId = args.parentId;
-  if (!effectiveParentId) {
+  if (!effectiveParentId && !args.isIncident) {
     const defaultProject = await prisma.issue.findFirst({
       where: { teamId: args.teamId, kind: 'PROJECT', commitmentStatus: 'COMMITTED' },
       orderBy: { createdAt: 'asc' },
@@ -834,7 +845,10 @@ async function createWorkFromDingTalk(
   }
 
   let issue: Issue;
-  if (args.isBug) {
+  let replayed = false;
+  if (args.isIncident) {
+    ({ issue, replayed } = await declareImIncident(prisma, principal, 'dingtalk', [principal.installation.id, args.chatId, args.rootMessageId], args));
+  } else if (args.isBug) {
     const priority = args.priority && args.priority >= 1 && args.priority <= 4 ? args.priority : 2;
     issue = await reportBug(
       prisma,
@@ -879,30 +893,35 @@ async function createWorkFromDingTalk(
     );
   }
 
+  if (!replayed) args.onCreated?.(issue.identifier);
   const { uploaded, skipped } = await storeBridgeAttachments(prisma, principal, {
     issueId: issue.id,
     teamId: args.teamId,
-    attachments: args.attachments,
+    attachments: replayed ? [] : args.attachments,
   });
 
-  await prisma.dingTalkThreadLink.upsert({
-    where: {
-      installationId_chatId_rootMessageId: {
+  const cardSurfaceId = 'inv-' + randomUUID();
+  if (!replayed) {
+    await prisma.dingTalkThreadLink.upsert({
+      where: {
+        installationId_chatId_rootMessageId: {
+          installationId: principal.installation.id,
+          chatId: args.chatId,
+          rootMessageId: args.rootMessageId,
+        },
+      },
+      update: { issueId: issue.id, syncComments: true, cardSurfaceId, cardBizId: null, cardRevision: null },
+      create: {
+        cardSurfaceId,
         installationId: principal.installation.id,
         chatId: args.chatId,
         rootMessageId: args.rootMessageId,
+        issueId: issue.id,
+        syncComments: true,
+        createdById: principal.user.id,
       },
-    },
-    update: { issueId: issue.id, syncComments: true },
-    create: {
-      installationId: principal.installation.id,
-      chatId: args.chatId,
-      rootMessageId: args.rootMessageId,
-      issueId: issue.id,
-      syncComments: true,
-      createdById: principal.user.id,
-    },
-  });
+    });
+  }
 
   const state = await prisma.workflowState.findUnique({
     where: { id: issue.stateId },
@@ -914,6 +933,8 @@ async function createWorkFromDingTalk(
 
   return {
     issue,
+    replayed,
+    cardSurfaceId,
     statusName: state?.name ?? 'Ready',
     isBug: args.isBug,
     parentIdentifier,
@@ -973,18 +994,34 @@ export async function recordDingTalkThreadCard(
   installation: DingTalkInstallation,
   payload: DingTalkBridgeCardBoundPayload,
 ): Promise<{ ok: true; updated: number }> {
-  const res = await prisma.dingTalkThreadLink.updateMany({
-    where: {
-      installationId: installation.id,
-      chatId: payload.chatId,
-      rootMessageId: payload.rootMessageId,
-    },
-    data: {
-      cardBizId: payload.cardBizId,
-      ...(payload.cardSurfaceId ? { cardSurfaceId: payload.cardSurfaceId } : {}),
-    },
-  });
-  return { ok: true, updated: res.count };
+  const { chatId, rootMessageId, issueId, cardBizId, cardSurfaceId, expectedRevision } = payload;
+  if (!validId(issueId) || !present(chatId, rootMessageId, cardBizId, cardSurfaceId) ||
+      !validRevision(expectedRevision) || !allowedChat(installation, chatId)) return { ok: true, updated: 0 };
+  // Reserve each provider ID permanently, including after its thread moves to another issue.
+  // Roll back the tentative binding when another thread already owns that ID.
+  const duplicate = new Error('Card already bound');
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const res = await tx.dingTalkThreadLink.updateMany({
+        where: {
+          installationId: installation.id, chatId, rootMessageId, issueId,
+          cardSurfaceId: cardSurfaceId!, cardBizId: null, issue: { revision: expectedRevision },
+        },
+        data: { cardBizId, cardRevision: expectedRevision },
+      });
+      if (res.count) {
+        const receipt = await tx.dingTalkInboundEvent.createMany({
+          data: [{ eventId: 'bound:' + installation.id + ':' + cardBizId, corpId: installation.corpId, eventType: 'bridge.card_bound' }],
+          skipDuplicates: true,
+        });
+        if (!receipt.count) throw duplicate;
+      }
+      return { ok: true as const, updated: res.count };
+    });
+  } catch (error) {
+    if (error !== duplicate) throw error;
+    return { ok: true, updated: 0 };
+  }
 }
 
 export async function handleDingTalkBridgeMessage(
@@ -1013,19 +1050,39 @@ export async function handleDingTalkBridgeMessage(
     return { status: 'ignored-chat-not-allowed', action: 'noop' };
   }
 
-  // Deduplicate inbound bridge deliveries.
-  try {
-    await prisma.dingTalkInboundEvent.create({
-      data: {
-        eventId: payload.eventId.trim(),
-        corpId: installation.corpId,
-        eventType: 'bridge.message',
-      },
-    });
-  } catch {
-    return { status: 'duplicate', action: 'noop' };
+  const eventId = payload.eventId.trim();
+  const duplicate: DingTalkBridgeReply = { status: 'duplicate', action: 'noop' };
+  let admitted = false;
+  async function reserve() {
+    const receipt = await recordInboundEvent(prisma.dingTalkInboundEvent.create({
+      data: { eventId, corpId: installation.corpId, eventType: 'bridge.message' },
+    }));
+    admitted = receipt === 'received';
+    return admitted;
   }
 
+  try {
+    // Avoid repeated reads on redelivery. The unique insert below arbitrates concurrent callers.
+    if (await prisma.dingTalkInboundEvent.findUnique({ where: { eventId }, select: { id: true } })) return duplicate;
+    const reply = await prepareDingTalkReply(prisma, installation, payload, appOrigin, env, fetcher, reserve);
+    if (reply.status === 'duplicate' || admitted) return reply;
+    // Read-only replies also need a single winner before the bridge sends a card.
+    return await reserve() ? reply : duplicate;
+  } catch (error) {
+    if (admitted) throw error;
+    return { status: 'retry-before-write', action: 'noop' };
+  }
+}
+
+async function prepareDingTalkReply(
+  prisma: PrismaClient,
+  installation: DingTalkInstallation,
+  payload: DingTalkBridgeMessagePayload,
+  appOrigin: string,
+  env: NodeJS.ProcessEnv,
+  fetcher: typeof fetch,
+  reserve: () => Promise<boolean>,
+): Promise<DingTalkBridgeReply> {
   const chatId = payload.chatId.trim();
   const messageId = payload.messageId.trim();
   const quotedId = payload.quotedMessage?.messageId?.trim() || null;
@@ -1093,10 +1150,12 @@ export async function handleDingTalkBridgeMessage(
     }
     try {
       await assertCanWriteIssue(prisma, principal.context, existingLink.issue.id);
-    } catch {
+    } catch (error) {
+      if (!getExposedError(error)) throw error;
       return { status: 'thread-sync-forbidden', action: 'noop' };
     }
 
+    if (!await reserve()) return { status: 'duplicate', action: 'noop' };
     const comment = await createComment(
       prisma,
       {
@@ -1155,7 +1214,7 @@ export async function handleDingTalkBridgeMessage(
     forwardMessages: payload.forwardMessages,
   });
 
-  const llmResolved = await resolveEffectiveLlmConfig(prisma, env);
+  const llmResolved = await resolveEffectiveLlmConfig(prisma, env, { retryReadFailures: true });
   const llmConfig: SlackLlmConfig | null =
     llmResolved.enabled &&
     llmResolved.apiKey &&
@@ -1171,6 +1230,7 @@ export async function handleDingTalkBridgeMessage(
         }
       : null;
 
+  if (!await reserve()) return { status: 'duplicate', action: 'noop' };
   const rateOk =
     principal.user.globalRole !== 'GUEST' &&
     checkLlmExtractRateLimit(principal.user.id, installation.corpId).allowed;
@@ -1200,44 +1260,55 @@ export async function handleDingTalkBridgeMessage(
         }),
     });
 
-    if (agentResult.ok) {
-      if (agentResult.createdItems.length > 0) {
-        const cards = agentResult.createdItems.map((created, idx) => ({
-          ...buildDingTalkWorkCard({
-            issue: created.issue,
-            statusName: created.statusName,
-            isBug: created.isBug,
-            parentIdentifier: created.parentIdentifier,
-            assigneeName: created.assigneeName,
-            appOrigin,
-            uploadedAttachments: created.uploadedAttachments,
-            skippedAttachments: created.skippedAttachments,
-            replyNote: idx === 0 ? agentResult.replyText : null,
-          }),
-          issueId: created.issue.id,
-          rootMessageId: messageId,
-        }));
-        return {
-          status: 'agent-created',
-          action: 'reply_a2ui',
-          cards,
-          createdIdentifiers: agentResult.createdItems.map((c) => c.issue.identifier),
-        };
-      }
-
-      if (agentResult.replyText) {
-        return {
-          status: 'agent-replied',
-          action: 'reply_a2ui',
-          cards: [
-            buildDingTalkReplyCard({
-              botName: installation.botName,
-              replyText: agentResult.replyText,
-            }),
-          ],
-        };
-      }
+    if (!agentResult.ok) {
+      return {
+        status: agentResult.error, action: 'reply_text', text: agentResult.replyText,
+        createdIdentifiers: agentResult.createdIdentifiers,
+      };
     }
+    if (agentResult.createdItems.length > 0) {
+      const cards = agentResult.createdItems.map((created, idx) => ({
+        ...buildDingTalkWorkCard({
+          issue: created.issue,
+          surfaceId: created.cardSurfaceId,
+          statusName: created.statusName,
+          isBug: created.isBug,
+          isIncident: Boolean(created.isIncident),
+          parentIdentifier: created.parentIdentifier,
+          assigneeName: created.assigneeName,
+          appOrigin,
+          uploadedAttachments: created.uploadedAttachments,
+          skippedAttachments: created.skippedAttachments,
+          replyNote: idx === 0 ? agentResult.replyText : null,
+        }),
+        issueId: created.issue.id,
+        expectedRevision: created.issue.revision,
+        rootMessageId: messageId,
+      }));
+      return {
+        status: 'agent-created',
+        action: 'reply_a2ui',
+        cards,
+        createdIdentifiers: agentResult.createdItems.map((c) => c.issue.identifier),
+      };
+    }
+
+    if (agentResult.replyText) {
+      return {
+        status: 'agent-replied',
+        action: 'reply_a2ui',
+        cards: [
+          buildDingTalkReplyCard({
+            botName: installation.botName,
+            replyText: agentResult.replyText,
+          }),
+        ],
+      };
+    }
+  }
+
+  if (existingLink) {
+    return { status: 'already-linked', action: 'reply_text', text: '当前无法处理这条请求。原话题关联保持不变，未新建工单。如需另建工单，请发起新话题。' };
   }
 
   // Fallback: heuristic extraction when LLM is unconfigured or unavailable.
@@ -1269,8 +1340,10 @@ export async function handleDingTalkBridgeMessage(
       {
         ...buildDingTalkWorkCard({
           issue: created.issue,
+          surfaceId: created.cardSurfaceId,
           statusName: created.statusName,
           isBug: created.isBug,
+          isIncident: await isIncidentWork(prisma, created.issue.id),
           parentIdentifier: created.parentIdentifier,
           assigneeName: created.assigneeName,
           appOrigin,
@@ -1278,11 +1351,28 @@ export async function handleDingTalkBridgeMessage(
           skippedAttachments: created.skippedAttachments,
         }),
         issueId: created.issue.id,
+        expectedRevision: created.issue.revision,
         rootMessageId: messageId,
       },
     ],
     createdIdentifiers: [created.issue.identifier],
   };
+}
+
+function present(...values: unknown[]): boolean {
+  return values.every((value) => typeof value === 'string' && value.trim().length > 0);
+}
+
+function validRevision(value: number): boolean {
+  return Number.isInteger(value) && value >= 0 && value <= 2147483647;
+}
+
+function validId(value: unknown): value is string {
+  return typeof value === 'string' && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value);
+}
+
+function allowedChat(installation: DingTalkInstallation, chatId: string): boolean {
+  return installation.status === 'ACTIVE' && (!installation.allowedChatIds.length || installation.allowedChatIds.includes(chatId));
 }
 
 export async function handleDingTalkBridgeCardAction(
@@ -1291,135 +1381,69 @@ export async function handleDingTalkBridgeCardAction(
   payload: DingTalkBridgeCardActionPayload,
   options: { appOrigin?: string | undefined; env?: NodeJS.ProcessEnv | undefined } = {},
 ): Promise<DingTalkBridgeReply> {
-  const env = options.env ?? process.env;
-  const appOrigin = options.appOrigin ?? getDingTalkAppOrigin(env);
-  const operatorOpenId = payload.operatorOpenDingTalkId?.trim() || '';
-  const issueId = payload.issueId?.trim() || '';
-  const action = payload.action?.trim() || '';
-
-  if (!operatorOpenId || !issueId || !action) {
-    return {
-      status: 'invalid-card-action',
-      action: 'update_a2ui',
-      toast: { type: 'error', content: '无效的卡片操作参数。' },
-    };
+  const { eventId, operatorOpenDingTalkId, issueId, chatId, action, cardBizId, surfaceId, expectedRevision, priority } = payload;
+  const refuse = (status: string, content: string): DingTalkBridgeReply => ({
+    status, action: 'update_a2ui', toast: { type: 'error', content },
+  });
+  if (!validId(issueId) || !present(eventId, operatorOpenDingTalkId, chatId, cardBizId, surfaceId) ||
+      !allowedChat(installation, chatId) || !validRevision(expectedRevision) ||
+      (action !== 'dingtalk_set_priority' && action !== 'dingtalk_cancel_linked_work')) {
+    return refuse('invalid-card-action', '无效的卡片操作参数。');
   }
-
-  const principal = await resolveDingTalkPrincipal(prisma, installation.corpId, operatorOpenId);
-  if (!principal) {
-    return {
-      status: 'unlinked-operator',
-      action: 'update_a2ui',
-      toast: { type: 'error', content: '请先绑定你的 Involute 账号后再操作。' },
-    };
+  const changingPriority = action === 'dingtalk_set_priority';
+  if (changingPriority && (typeof priority !== 'number' || !Number.isInteger(priority) || priority < 0 || priority > 4)) {
+    return refuse('invalid-priority', '无效的优先级数值。');
   }
-
+  const principal = await resolveDingTalkPrincipal(prisma, installation.corpId, operatorOpenDingTalkId);
+  if (!principal || principal.installation.id !== installation.id || !allowedChat(principal.installation, chatId)) return refuse('unlinked-operator', '请先绑定你的 Involute 账号后再操作。');
   try {
     await assertCanWriteIssue(prisma, principal.context, issueId);
-  } catch {
-    return {
-      status: 'forbidden-card-action',
-      action: 'update_a2ui',
-      toast: { type: 'error', content: '你没有修改此工单的权限。' },
-    };
+  } catch (error) {
+    if (!getExposedError(error)) throw error;
+    return refuse('forbidden-card-action', '你没有修改此工单的权限。');
   }
-
-  const actor = writeActorFromViewer(principal.user);
-
-  if (action === 'dingtalk_set_priority') {
-    const priority = Number(payload.priority);
-    if (!Number.isInteger(priority) || priority < 0 || priority > 4) {
-      return {
-        status: 'invalid-priority',
-        action: 'update_a2ui',
-        toast: { type: 'error', content: '无效的优先级数值。' },
-      };
-    }
-    const updated = await updateIssue(prisma, issueId, { priority }, actor);
-    const state = await prisma.workflowState.findUnique({
-      where: { id: updated.stateId },
-      select: { name: true },
+  const actor = writeActorFromViewer(principal.user, 'dingtalk');
+  const stale = () => refuse('stale-card', '卡片已过期，请在 Involute 查看最新状态。');
+  const appOrigin = options.appOrigin ?? getDingTalkAppOrigin(options.env ?? process.env);
+  return prisma.$transaction(async (tx): Promise<DingTalkBridgeReply> => {
+    // Hold the exact binding until the event receipt and the work change commit together.
+    const links = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM "DingTalkThreadLink" WHERE "installationId" = ${installation.id}::uuid
+      AND "chatId" = ${chatId} AND "issueId" = ${issueId}::uuid
+      AND "cardBizId" = ${cardBizId} AND "cardSurfaceId" = ${surfaceId}
+      AND "cardRevision" = ${expectedRevision} FOR UPDATE`;
+    if (links.length !== 1) return stale();
+    const issue = await tx.issue.findUnique({ where: { id: issueId }, include: { state: true } });
+    if (!issue || issue.revision !== expectedRevision || issue.commitmentStatus === 'REJECTED' ||
+        issue.state.type === 'CANCELED' || issue.state.type === 'COMPLETED') return stale();
+    const decline = !changingPriority && issue.commitmentStatus === 'CANDIDATE';
+    const canceled = !changingPriority && !decline ? await tx.workflowState.findFirst({
+      where: { teamId: issue.teamId, type: 'CANCELED' }, orderBy: { position: 'asc' },
+    }) : null;
+    if (!changingPriority && !decline && !canceled) return refuse('no-canceled-state', '当前团队未配置取消状态。');
+    const receipt = await tx.dingTalkInboundEvent.createMany({
+      data: [{ eventId: 'card:' + installation.id + ':' + eventId, corpId: installation.corpId, eventType: 'bridge.card_action' }],
+      skipDuplicates: true,
     });
+    if (!receipt.count) return { status: 'duplicate', action: 'noop' };
+    const decision = { expectedRevision, resolution: 'OBSOLETE', reason: decline ? 'Declined from DingTalk card.' : 'Canceled from DingTalk card.' } as const;
+    const updated = changingPriority
+      ? await updateIssue(tx, issueId, { priority: priority!, expectedRevision }, actor)
+      : decline
+        ? await rejectWork(tx, issueId, decision, actor)
+        : await updateIssue(tx, issueId, { ...decision, stateId: canceled!.id }, actor);
+    // A rendered version is single-use, even when the requested priority was already set.
+    await tx.dingTalkThreadLink.update({ where: { id: links[0]!.id }, data: { cardRevision: null } });
+    const state = await tx.workflowState.findUniqueOrThrow({ where: { id: updated.stateId } });
     return {
-      status: 'priority-updated',
+      status: changingPriority ? 'priority-updated' : decline ? 'work-declined' : 'work-canceled',
       action: 'update_a2ui',
-      toast: { type: 'success', content: `已更新 ${updated.identifier} 优先级。` },
+      toast: { type: 'success', content: changingPriority ? `已更新 ${issue.identifier} 优先级。` : `${decline ? '已拒绝' : '已取消'} ${issue.identifier}。` },
       card: buildDingTalkWorkCard({
-        issue: updated,
-        statusName: state?.name ?? 'Ready',
-        isBug: false,
-        parentIdentifier: null,
-        assigneeName: null,
-        appOrigin,
-        surfaceId: payload.surfaceId ?? undefined,
+        issue: updated, statusName: decline ? 'Declined' : state.name,
+        isBug: await isBugWork(tx, issueId), isIncident: await isIncidentWork(tx, issueId),
+        parentIdentifier: null, assigneeName: null, appOrigin, surfaceId: surfaceId!,
       }),
     };
-  }
-
-  if (action === 'dingtalk_cancel_linked_work') {
-    const issue = await prisma.issue.findUnique({ where: { id: issueId } });
-    if (!issue) {
-      return {
-        status: 'issue-not-found',
-        action: 'update_a2ui',
-        toast: { type: 'error', content: '工单不存在。' },
-      };
-    }
-    if (issue.commitmentStatus === 'CANDIDATE') {
-      await rejectWork(
-        prisma,
-        issue.id,
-        {
-          expectedRevision: issue.revision,
-          resolution: 'OBSOLETE',
-          reason: 'Canceled from DingTalk card.',
-        },
-        actor,
-      );
-    } else {
-      const canceledState = await prisma.workflowState.findFirst({
-        where: { teamId: issue.teamId, type: 'CANCELED' },
-        orderBy: { position: 'asc' },
-      });
-      if (!canceledState) {
-        return {
-          status: 'no-canceled-state',
-          action: 'update_a2ui',
-          toast: { type: 'error', content: '当前团队未配置 Canceled 状态。' },
-        };
-      }
-      await updateIssue(
-        prisma,
-        issue.id,
-        {
-          stateId: canceledState.id,
-          resolution: 'OBSOLETE',
-          reason: 'Canceled from DingTalk card.',
-        },
-        actor,
-      );
-    }
-    const refreshed = await prisma.issue.findUnique({ where: { id: issue.id } });
-    return {
-      status: 'work-canceled',
-      action: 'update_a2ui',
-      toast: { type: 'success', content: `已取消 ${issue.identifier}。` },
-      card: buildDingTalkWorkCard({
-        issue: refreshed ?? issue,
-        statusName: 'Canceled',
-        isBug: false,
-        parentIdentifier: null,
-        assigneeName: null,
-        appOrigin,
-        canceled: true,
-        surfaceId: payload.surfaceId ?? undefined,
-      }),
-    };
-  }
-
-  return {
-    status: 'unknown-card-action',
-    action: 'update_a2ui',
-    toast: { type: 'error', content: '未知的卡片操作。' },
-  };
+  });
 }

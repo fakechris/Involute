@@ -79,7 +79,7 @@ export function FinishedWorkReview({ item, viewer, outcome, nextLabel, onDecided
   const { field: reasonField, focusSoon } = useFocusOnce<HTMLTextAreaElement>();
   const decided = outcome !== null;
   const criteria = acceptanceLines(work.acceptance);
-  const cannotDecide = readOnly || loading || unread || outdated || decided || pending !== null;
+  const cannotDecide = readOnly || loading || unread || outdated || failed || !about.allComments || decided || pending !== null;
 
   async function decide(decision: 'ACCEPTED' | 'REJECTED') {
     if (cannotDecide) return;
@@ -101,14 +101,14 @@ export function FinishedWorkReview({ item, viewer, outcome, nextLabel, onDecided
     setPending(decision);
     try {
       const result = await runReview({
-        variables: { id: listed.id, input: { decision, expectedRevision: work.revision, ...(said ? { reason: said } : {}) } },
+        variables: { id: listed.id, input: { decision, expectedRevision: work.revision, maxComments: about.comments.length, ...(said ? { reason: said } : {}) } },
       });
       const review = result.data?.workReview;
       if (!review?.success || !review.issue) {
         setError(refusal(review?.message, 'review.human.notAccepted'));
         return;
       }
-      const undoId = recordReviewGesture([{ review, decision, reason: said }], { quiet: true });
+      const undoId = recordReviewGesture([{ review, decision, reason: said, maxComments: about.comments.length }], { quiet: true });
       setReason(dropSent(reason, ''));
       setUnmet(dropSent(unmet, []));
       setReturning(false);
@@ -213,7 +213,8 @@ export function FinishedWorkReview({ item, viewer, outcome, nextLabel, onDecided
               {folded && !returning ? <strong>{t('review.finished.stillFolded')} </strong> : null}
               {needsReason ? <strong>{t('review.finished.reasonFirst')}</strong>
                 : armed ? <strong>{t('review.finished.pressAgain')}</strong>
-                : (failed && unread) || outdated ? t('review.finished.sayUnread')
+                : failed || outdated ? t('review.finished.sayUnread')
+                : !about.allComments ? t('review.finished.waitForComments')
                 : isPackage ? t('review.finished.sayPackage')
                 : t(returning ? 'review.finished.sayReturn' : 'review.finished.sayAccept')}
             </>

@@ -60,6 +60,7 @@ export const QUERY_EXEMPTIONS: Record<string, { reason: string; decision: string
   workTriageSuggestions: { reason: 'Human candidate and bug triage suggestions; no automated decisions (INV-648).', decision: 'INV-648' },
   triageSuggestionStats: { reason: 'Human triage correction and handling-time report (INV-648).', decision: 'INV-648' },
   deliveryLatency: { reason: 'Versioned reporting data for the delivery latency view (INV-269); agents can read source events in work_get_context.', decision: 'INV-267' },
+  attentionQuestion: { reason: 'Human Needs you link history. Agents read the discussion in work_get_context.', decision: 'INV-3933' },
   handledForYou: { reason: 'The Handled for you list on /todo for people; agents see the same decisions as audits on each item (work_get_context).', decision: 'INV-1486' },
   fieldDefinitions: { reason: 'The definitions of one scope for the settings pages; an agent reads the ones that apply on each item (work_get_context field_definitions) or a team\'s set with work_catalog(kind: fields).', decision: 'INV-1501' },
   applicableFieldDefinitions: { reason: 'Fields shown in the Report bug, create and commit dialogs; agents read the same with work_catalog(kind: fields) and the tool descriptions.', decision: 'INV-1501' },

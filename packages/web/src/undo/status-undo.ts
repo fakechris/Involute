@@ -169,6 +169,7 @@ export interface DecisionUndoItem {
   resolution?: WorkResolution;
   /** The review state an accepted or returned item goes back to. */
   reviewStateId?: string;
+  maxComments?: number;
 }
 
 export interface DecisionUndoEntry {

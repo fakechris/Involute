@@ -212,7 +212,7 @@ import { loadWorkTimelines } from './work-timeline.js';
 import { dependencyHints } from './mention-links.js';
 import { loadWorkHygiene } from './work-hygiene.js';
 import { EXTENSION_TOKEN_HUMAN_ONLY_MESSAGE, EXTENSION_TOKEN_REFUSED_MESSAGE, createExtensionToken, listExtensionTokens, revokeExtensionToken } from './extension-tokens.js';
-import { type AttentionItem, type AttentionKind, loadAttention, pageAttention, summarizeAttention } from './attention-service.js';
+import { type AttentionItem, type AttentionKind, loadAttention, loadAttentionDetails, pageAttention, summarizeAttention, MAX_COMMENTS_CONNECTION_FIRST } from './attention-service.js';
 import { BUG_LABEL_NAME, findSimilarBugs, reportBug, type BugReportInput } from './bug-report.js';
 import { normalizeWebOrigin } from './web-origins.js';
 import { loadBugSlas } from './bug-sla.js';
@@ -373,7 +373,6 @@ const COMMENT_ORDER_BY: Prisma.CommentOrderByWithRelationInput[] = [
   { createdAt: 'asc' },
   { id: 'asc' },
 ];
-const MAX_COMMENTS_CONNECTION_FIRST = 100;
 const MAX_AGENT_REQUESTS_CONNECTION_FIRST = 200;
 
 const MAX_ISSUES_CONNECTION_FIRST = 200;
@@ -633,6 +632,8 @@ const typeDefs = /* GraphQL */ `
     the same items.
     """
     attention(first: Int, after: String, kinds: [AttentionKind!], teamKey: String): AttentionConnection!
+    "Original question and discussion behind a Needs you link, subject to current issue visibility."
+    attentionQuestion(id: String!): AttentionQuestion
     attentionSummary(teamKey: String): AttentionSummary!
     "Saved board/backlog views the viewer may use in this team: their own and the team's shared ones (INV-1005)."
     savedViews(teamKey: String!): [SavedView!]!
@@ -769,7 +770,7 @@ const typeDefs = /* GraphQL */ `
     "Replay a dead inbound GitHub delivery; admins only, audited (INV-796)."
     opsInboundReplay(id: String!, reason: String!, expectedAttempts: Int!): OpsMutationPayload!
     "A person turns rejected work back into a candidate, with a reason (INV-792)."
-    workRestore(id: String!, reason: String!): WorkRestorePayload!
+    workRestore(id: String!, reason: String!, expectedRevision: Int!): WorkRestorePayload!
     teamMembershipUpsert(input: TeamMembershipUpsertInput!): TeamMembershipUpsertPayload!
     teamMembershipRemove(input: TeamMembershipRemoveInput!): TeamMembershipRemovePayload!
     projectCreate(input: ProjectCreateInput!): ProjectCreatePayload! @deprecated(reason: "Use issueCreate with kind: PROJECT instead.")
@@ -1936,8 +1937,16 @@ const typeDefs = /* GraphQL */ `
     waitingOn: [Issue!]!
     "Everything that blocked this work is finished, so its decision is ready now."
     unblocked: Boolean!
+    "Only a review at this exact revision can be accepted with undo."
+    reversibleReviewRevision: Int
     "While the item's team or project observes a higher level: what that level would have done, else null (INV-1489)."
     wouldBeAutomatic: String
+  }
+
+  type AttentionQuestion {
+    work: Issue!
+    body: String!
+    replies: [Comment!]!
   }
 
   type AttentionConnection {
@@ -4537,6 +4546,8 @@ type FeishuSetup {
   }
 
   input WorkReviewInput {
+    "Refuse if more comments have arrived than this view can account for."
+    maxComments: Int
     expectedRevision: Int!
     decision: WorkReviewDecisionKind!
     reason: String
@@ -5567,6 +5578,27 @@ const resolvers = {
       const timeline = await workTimelineFor(context, args.issueId, { starredOnly: args.starredOnly === true });
       return { ...timeline, entries: timeline.entries.map(timelineEntryRecord) };
     },
+    attentionQuestion: async (_parent: unknown, { id }: { id: string }, context: GraphQLContext) => {
+      if (!UUID_PATTERN.test(id)) return null;
+      const request = await context.prisma.agentRequest.findFirst({
+        where: { id, work: { is: buildReadableIssueWhere(context) ?? {} } },
+        select: {
+          work: { include: buildIssueListInclude() },
+          body: true, rootCommentId: true, answeredCommentId: true,
+        },
+      });
+      if (!request) return null;
+      // A reply to a follow-up resets answeredCommentId. Show its thread in
+      // that case, never an unrelated reply from the same work.
+      const replies = await context.prisma.comment.findMany({
+        where: {
+          issueId: request.work.id,
+          ...(request.answeredCommentId ? { id: request.answeredCommentId } : { parentCommentId: request.rootCommentId }),
+        },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      });
+      return { work: request.work, body: request.body, replies };
+    },
     attention: async (
       _parent: unknown,
       args: { first?: number | null; after?: string | null; kinds?: AttentionKind[] | null; teamKey?: string | null },
@@ -5574,11 +5606,13 @@ const resolvers = {
     ) => {
       const first = args.first ?? 50;
       if (!Number.isInteger(first) || first < 1 || first > 200) throw createValidationError('Choose first between 1 and 200.');
-      const items = await loadAttention(context.prisma, context.viewer, buildReadableIssueWhere(context), { kinds: args.kinds, teamKey: args.teamKey }, new Date(), context.locale ?? 'en');
-      return pageAttention(items, first, args.after ?? null);
+      const items = await loadAttention(context.prisma, context.viewer, buildReadableIssueWhere(context), { deferDetails: true, kinds: args.kinds, teamKey: args.teamKey }, new Date(), context.locale ?? 'en');
+      const page = pageAttention(items, first, args.after ?? null);
+      await loadAttentionDetails(context.prisma, page.nodes);
+      return page;
     },
     attentionSummary: async (_parent: unknown, args: { teamKey?: string | null }, context: GraphQLContext) =>
-      summarizeAttention(await loadAttention(context.prisma, context.viewer, buildReadableIssueWhere(context), { teamKey: args.teamKey }, new Date(), context.locale ?? 'en')),
+      summarizeAttention(await loadAttention(context.prisma, context.viewer, buildReadableIssueWhere(context), { deferDetails: true, teamKey: args.teamKey }, new Date(), context.locale ?? 'en')),
     workHygiene: async (
       _parent: unknown,
       args: { teamKey: string },
@@ -6313,7 +6347,8 @@ const resolvers = {
         );
 
         return {
-          issue: await getIssueById(context.prisma, issue.id),
+          // Undo must refer to this decision, even if another person immediately changes it.
+          issue,
           success: true as const,
         };
       }, {
@@ -6450,6 +6485,7 @@ const resolvers = {
       args: {
         id: string;
         input: {
+          maxComments?: number | null;
           decision: 'ACCEPTED' | 'REJECTED';
           expectedRevision: number;
           idempotencyKey?: string | null;
@@ -7168,7 +7204,7 @@ const resolvers = {
       }, { issue: null, success: false as const }),
     workRestore: async (
       _parent: unknown,
-      args: { id: string; reason: string },
+      args: { id: string; reason: string; expectedRevision: number },
       context: GraphQLContext,
     ): Promise<{ issue: IssueParent | null; message?: string | null; success: boolean }> =>
       runMutationWithReason(async () => {
@@ -7176,8 +7212,8 @@ const resolvers = {
         const work = await findWorkByIdOrIdentifier(context.prisma, args.id);
         if (!work) throw createNotFoundError(ISSUE_NOT_FOUND_MESSAGE);
         await assertCanWriteIssue(context.prisma, context, work.id);
-        const restored = await restoreWork(context.prisma, { id: work.id, reason: args.reason }, writeActorFromViewer(context.viewer));
-        return { issue: await getIssueById(context.prisma, restored.id), success: true as const };
+        const restored = await restoreWork(context.prisma, { id: work.id, reason: args.reason, expectedRevision: args.expectedRevision }, writeActorFromViewer(context.viewer));
+        return { issue: restored, success: true as const };
       }, { issue: null, success: false as const }),
     opsSyncDeadLetterClear: async (
       _parent: unknown,
@@ -8509,8 +8545,8 @@ const resolvers = {
     rejectionReason: async (parent: IssueParent, _args: Record<string, never>, context: GraphQLContext) => {
       if (parent.commitmentStatus !== 'REJECTED') return null;
       const audit = await context.prisma.workAudit.findFirst({
-        where: { workId: parent.id, after: { path: ['commitmentStatus'], equals: 'REJECTED' } },
-        orderBy: { createdAt: 'desc' },
+        where: { workId: parent.id, revision: { lte: parent.revision }, after: { path: ['commitmentStatus'], equals: 'REJECTED' } },
+        orderBy: [{ revision: 'desc' }, { createdAt: 'desc' }],
         select: { reason: true },
       });
       return audit?.reason ?? null;

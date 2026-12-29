@@ -39,7 +39,7 @@ describe('undo takes back the last decision', () => {
     expect(screen.getByRole('status')).toHaveTextContent('APP-33 declined');
 
     await undo();
-    expect(mutationFor(WORK_RESTORE_MUTATION)).toHaveBeenCalledWith({ variables: { id: 'i-33', reason: 'Decline undone' } });
+    expect(mutationFor(WORK_RESTORE_MUTATION)).toHaveBeenCalledWith({ variables: { id: 'i-33', expectedRevision: 4, reason: 'Decline undone' } });
     expect(undoCommit).not.toHaveBeenCalled();
     expect(screen.getByRole('status')).toHaveTextContent('APP-33 returned to candidates');
 
@@ -66,7 +66,7 @@ describe('undo takes back the last decision', () => {
   ] as const)('puts work back in review after %s', async (decision, message) => {
     mutationFor(ISSUE_UPDATE_MUTATION).mockResolvedValue({ data: { issueUpdate: { success: true, issue: { id: 'i-16', identifier: 'APP-16', revision: 9 } } } });
     mutationFor(WORK_REVIEW_MUTATION).mockResolvedValue({ data: { workReview: { success: true, issue: { id: 'i-16', identifier: 'APP-16', revision: 10 }, decision: null } } });
-    act(() => recordReviewGesture([{ review: { success: true, issue: { id: 'i-16', identifier: 'APP-16', revision: 8 }, decision: null, undoStateId: 'state-review' }, decision, reason: 'Because' }]));
+    act(() => recordReviewGesture([{ review: { success: true, issue: { id: 'i-16', identifier: 'APP-16', revision: 8 }, decision: null, undoStateId: 'state-review' }, decision, maxComments: 100, reason: 'Because' }]));
     expect(screen.getByRole('status')).toHaveTextContent(message);
 
     await undo();
@@ -75,7 +75,7 @@ describe('undo takes back the last decision', () => {
 
     // Redo is the same decision again, with its reason, not a bare status change.
     await redo();
-    expect(mutationFor(WORK_REVIEW_MUTATION)).toHaveBeenCalledWith({ variables: { id: 'i-16', input: { decision, expectedRevision: 9, reason: 'Because' } } });
+    expect(mutationFor(WORK_REVIEW_MUTATION)).toHaveBeenCalledWith({ variables: { id: 'i-16', input: { decision, expectedRevision: 9, maxComments: 100, reason: 'Because' } } });
   });
 
   it('says which item could not be taken back when it changed since', async () => {

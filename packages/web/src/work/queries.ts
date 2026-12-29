@@ -997,6 +997,7 @@ export const REJECTED_WORK_QUERY = gql`
         kind
         repository
         updatedAt
+        revision
         rejectionReason
       }
     }
@@ -1004,8 +1005,8 @@ export const REJECTED_WORK_QUERY = gql`
 `;
 
 export const WORK_RESTORE_MUTATION = gql`
-  mutation WorkRestore($id: String!, $reason: String!) {
-    workRestore(id: $id, reason: $reason) {
+  mutation WorkRestore($id: String!, $reason: String!, $expectedRevision: Int!) {
+    workRestore(id: $id, reason: $reason, expectedRevision: $expectedRevision) {
       success
       message
       issue { id revision }
@@ -1115,6 +1116,7 @@ export const ATTENTION_PAGE_QUERY = gql`
         }
         overdue
         unblocked
+        reversibleReviewRevision
         wouldBeAutomatic
         waitingOn {
           id
@@ -1189,21 +1191,27 @@ export const WAITING_DECISIONS_QUERY = gql`
 
 /** What an address in Needs you is about when nothing waits there any more. */
 export const DECIDED_WORK_QUERY = gql`
-  query DecidedWork($id: String!) {
-    issue(id: $id) {
+  query DecidedWork($id: String!, $question: Boolean!) {
+    issue(id: $id) @skip(if: $question) { ...DecidedIssue }
+    attentionQuestion(id: $id) @include(if: $question) {
+      body
+      work { ...DecidedIssue }
+      replies { id body }
+    }
+  }
+  fragment DecidedIssue on Issue {
+    id
+    identifier
+    title
+    state {
       id
-      identifier
-      title
-      state {
-        id
-        name
-        type
-      }
-      assignee {
-        id
-        name
-        email
-      }
+      name
+      type
+    }
+    assignee {
+      id
+      name
+      email
     }
   }
 `;

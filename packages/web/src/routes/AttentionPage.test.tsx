@@ -35,6 +35,7 @@ function work(id: string, identifier: string, extra: Partial<CandidateWork> = {}
 
 function node(kind: AttentionItemNode['kind'], subjectId: string, w: CandidateWork | null, since: string, extra: Partial<AttentionItemNode> = {}): AttentionItemNode {
   return {
+    reversibleReviewRevision: kind === 'WORK_REVIEW' ? w?.revision ?? null : null,
     actions: kind === 'WORK_REVIEW' ? ['ACCEPT', 'RETURN'] : kind === 'CANDIDATE_COMMIT' ? ['COMMIT', 'REJECT'] : kind === 'CONTRACT_AMENDMENT' ? ['ACCEPT', 'REJECT'] : ['REPLY'],
     group: { id: 'milestone-1', identifier: 'INV-1', kind: 'MILESTONE', title: 'Milestone' },
     groupKey: 'milestone-1',
@@ -70,7 +71,7 @@ function operationName(doc: { definitions: Array<{ name?: { value: string } }> }
 }
 
 vi.mock('@apollo/client/react', () => ({
-  useQuery: vi.fn((doc: { definitions: Array<{ name?: { value: string } }> }, options?: { variables?: { id?: string } }) => {
+  useQuery: vi.fn((doc: { definitions: Array<{ name?: { value: string } }> }, options?: { variables?: { id?: string; question?: boolean } }) => {
     const name = operationName(doc);
     if (name === 'AttentionPage' && firstPage) return { data: firstPage, error: undefined, loading: false, refetch: mockRefetch, fetchMore, ...request };
     if (name === 'AttentionPage') {
@@ -94,6 +95,10 @@ vi.mock('@apollo/client/react', () => ({
       };
     }
     if (name === 'DecidedWork') {
+      if (options?.variables?.question && options.variables.id === 'q-old') return {
+        data: { attentionQuestion: { work: { id: 'w-amend', identifier: 'INV-30', title: 'Dispatch', state: { name: 'Ready' }, assignee: null },
+          body: 'Which route?', replies: [{ id: 'c-old', body: 'Use the ferry.' }] } }, loading: false,
+      };
       if (lookupFails) return { data: undefined, error: new Error('offline'), loading: false, refetch: lookAgain };
       return { data: { issue: ['INV-99', 'w-99'].includes(options?.variables?.id ?? '') ? { id: 'w-99', identifier: 'INV-99', title: 'Shipped', state: { id: 's', name: 'Done', type: 'COMPLETED' }, assignee: null } : null }, loading: false };
     }
@@ -363,7 +368,7 @@ describe('Needs you (INV-1092)', () => {
       return { data: { workReview: { decision: null, issue: { id: 'w-review', identifier: 'INV-20', revision: 4 }, success: true, undoStateId: 'state-review' } } };
     });
     press('a');
-    await waitFor(() => expect(mutations.WorkReview).toHaveBeenCalledWith({ variables: { id: 'w-review', input: { decision: 'ACCEPTED', expectedRevision: 3 } } }));
+    await waitFor(() => expect(mutations.WorkReview).toHaveBeenCalledWith({ variables: { id: 'w-review', input: { decision: 'ACCEPTED', expectedRevision: 3, maxComments: 0 } } }));
     expect(await within(decision).findByText('Accepted. INV-20 is Done.')).toBeInTheDocument();
     expect(mockRefetch).toHaveBeenCalled();
 
@@ -390,7 +395,7 @@ describe('Needs you (INV-1092)', () => {
     press('j');
     press('a');
     expect(await screen.findByText('Accepted. INV-20 is Done.')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Accept, commit or approve 1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Commit 1' }));
     await waitFor(() => expect(mutations.WorkCommit).toHaveBeenCalledTimes(1));
     expect(mutations.WorkReview).toHaveBeenCalledTimes(1);
   });
@@ -409,7 +414,7 @@ describe('Needs you (INV-1092)', () => {
 
     fireEvent.change(reason, { target: { value: 'The empty state is missing.' } });
     fireEvent.click(within(review).getByRole('button', { name: 'Return to Ready' }));
-    await waitFor(() => expect(mutations.WorkReview).toHaveBeenCalledWith({ variables: { id: 'w-review', input: { decision: 'REJECTED', expectedRevision: 3, reason: 'The empty state is missing.' } } }));
+    await waitFor(() => expect(mutations.WorkReview).toHaveBeenCalledWith({ variables: { id: 'w-review', input: { decision: 'REJECTED', expectedRevision: 3, maxComments: 0, reason: 'The empty state is missing.' } } }));
     expect(await within(review).findByText(/Your reason: The empty state is missing\.$/)).toBeInTheDocument();
   });
 
@@ -500,19 +505,43 @@ describe('Needs you (INV-1092)', () => {
     expect(screen.getByText('Accepted. INV-20 is Done.')).toBeInTheDocument();
   });
 
+  it('keeps delivery packages, unknown reviews and contract changes out of one-press batches', () => {
+    nodes = [
+      node('WORK_REVIEW', 'pkg', work('pkg', 'INV-71'), ago(HOUR), { reversibleReviewRevision: null }),
+      node('WORK_REVIEW', 'unknown', work('unknown', 'INV-72'), ago(HOUR), { reversibleReviewRevision: null }),
+      node('WORK_REVIEW', 'changed', work('changed', 'INV-74'), ago(HOUR), { reversibleReviewRevision: 2 }),
+      node('CONTRACT_AMENDMENT', 'amend', work('change', 'INV-73'), ago(HOUR)),
+    ];
+    renderPage();
+    for (const id of ['INV-71', 'INV-72', 'INV-73', 'INV-74']) fireEvent.click(screen.getByLabelText(`Select ${id}`));
+    expect(screen.getByText('Decide 4 of these one at a time.')).toBeInTheDocument();
+    expect(mutations.WorkReview).not.toHaveBeenCalled();
+    expect(mutations.ContractAmendmentAccept).not.toHaveBeenCalled();
+  });
+
+  it('does not combine a commitment and a review in one action', () => {
+    renderPage();
+    for (const id of ['INV-20', 'INV-41']) fireEvent.click(screen.getByLabelText(`Select ${id}`));
+    expect(screen.getByText('Select one kind of decision at a time.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^(Accept|Commit).* 2$/ })).toBeNull();
+  });
+
   it('undoes a batch accepted in one press with one undo', async () => {
     resetStatusUndo();
     nodes = [
       node('WORK_REVIEW', 'w-1', work('w-1', 'INV-20'), ago(2 * HOUR)),
       node('WORK_REVIEW', 'w-2', work('w-2', 'INV-21'), ago(HOUR)),
+      node('WORK_REVIEW', 'pkg', work('pkg', 'INV-71'), ago(HOUR), { reversibleReviewRevision: null }),
     ];
     mutation('WorkReview').mockImplementation(async ({ variables }: { variables: { id: string } }) => ({
       data: { workReview: { success: true, issue: { id: variables.id, identifier: variables.id === 'w-1' ? 'INV-20' : 'INV-21', revision: 3 }, decision: null, undoStateId: 'state-review' } },
     }));
     renderPage();
-    for (const id of ['INV-20', 'INV-21']) fireEvent.click(screen.getByLabelText(`Select ${id}`));
+    for (const id of ['INV-20', 'INV-21', 'INV-71']) fireEvent.click(screen.getByLabelText(`Select ${id}`));
     fireEvent.click(screen.getByRole('button', { name: /^Accept.* 2$/ }));
     await waitFor(() => expect(getStatusUndoSnapshot().undo).toHaveLength(1));
+    expect(mutations.WorkReview).toHaveBeenCalledTimes(2);
+    expect(screen.getByLabelText('Select INV-71')).toBeChecked();
     expect(getStatusUndoSnapshot().undo[0]).toMatchObject({ decisions: [{ identifier: 'INV-20' }, { identifier: 'INV-21' }] });
     resetStatusUndo();
   });
@@ -524,7 +553,7 @@ describe('Needs you (INV-1092)', () => {
       .mockResolvedValueOnce({ data: { workCommit: { issue: { id: 'c-3', identifier: 'INV-43', revision: 2 }, success: true } } });
     renderPage();
     for (const id of ['INV-41', 'INV-42', 'INV-43']) fireEvent.click(screen.getByLabelText(`Select ${id}`));
-    fireEvent.click(screen.getByRole('button', { name: 'Accept, commit or approve 3' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Commit 3' }));
 
     await waitFor(() => expect(mutations.WorkCommit).toHaveBeenCalledTimes(3));
     const results = await screen.findByRole('status', { name: 'Batch results' });
@@ -542,12 +571,12 @@ describe('Needs you (INV-1092)', () => {
     renderPage();
     fireEvent.click(screen.getByLabelText('Select INV-50'));
     expect(screen.getByText('Decide 1 of these one at a time.')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Accept or commit/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^(Accept|Commit|Approve).* 1$/ })).toBeNull();
 
     fireEvent.click(screen.getByLabelText('Select INV-51'));
-    fireEvent.click(screen.getByRole('button', { name: 'Accept, commit or approve 1' }));
-    const results = await screen.findByRole('status', { name: 'Batch results' });
-    expect(within(results).getByText(/out of date/)).toBeInTheDocument();
+    expect(screen.getByText('Decide 2 of these one at a time.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^(Accept|Commit|Approve).* 1$/ })).toBeNull();
+    expect(mutations.ContractAmendmentAccept).not.toHaveBeenCalled();
   });
 
   it('after a decision the next item takes the focus, not the top of the list', () => {
@@ -613,6 +642,17 @@ describe('Every decision has its own address (INV-1092)', () => {
     await waitFor(() => expect(address()).toBe('/todo/INV-43'));
   });
 
+  it('keeps an answered question on its own discussion even with another decision on that work', () => {
+    openAt('/todo/AGENT_REQUEST%3Aq-old');
+    expect(document.querySelector('.attention-gone')).toHaveTextContent('Which route?');
+    expect(screen.getByText('Use the ferry.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open the issue' })).toHaveAttribute('href', '/issue/w-amend');
+    expect(current()).toBeUndefined();
+    press('a');
+    expect(mutations.WorkReview).not.toHaveBeenCalled();
+    expect(mutations.WorkCommit).not.toHaveBeenCalled();
+  });
+
   it('says where the work stands when nothing waits there, and decides nothing else instead', () => {
     openAt('/todo/INV-99');
     expect(document.querySelector('.attention-gone')).toHaveTextContent('INV-99 is not waiting on your decision');
@@ -655,6 +695,23 @@ describe('Every decision has its own address (INV-1092)', () => {
       <Routes><Route path="/todo/:ref?" element={<AttentionPage />} /></Routes>
     </MemoryRouter>,
   );
+
+  it.each([true, false])('keeps the question address after a cached request disappears (others waiting: %s)', (others) => {
+    const at = '/todo/AGENT_REQUEST%3Aq-old';
+    firstPage = queuePage([node('AGENT_REQUEST', 'q-old', work('w-amend', 'INV-30'), ago(HOUR)), ...nodes], null);
+    request = { networkStatus: 1 };
+    const shown = openAt(at);
+    firstPage = queuePage(others ? nodes : [], null);
+    request = { networkStatus: 7 };
+    again(shown, at);
+    expect(address()).toBe(decodeURIComponent(at));
+    expect(screen.getByText('Use the ferry.')).toBeInTheDocument();
+    expect(current()).toBeUndefined();
+    if (others) {
+      press('j');
+      expect(address()).toBe('/todo/INV-30');
+    }
+  });
 
   it('opens the decision to make first on a work item, also when it is further down than another one', async () => {
     const both = work('w-both', 'INV-60');
@@ -817,25 +874,36 @@ describe('Needs you by work tree (INV-1094)', () => {
     expect(screen.getByText('Overdue')).toBeInTheDocument();
   });
 
+  it('does not offer group approval for contract or delivery changes', () => {
+    nodes = [
+      node('CONTRACT_AMENDMENT', 'a', work('a', 'INV-72'), ago(HOUR)),
+      node('DELIVERY_CHANGE', 'b', work('b', 'INV-73'), ago(HOUR), { actions: ['APPROVE'] }),
+    ];
+    renderPage();
+    fireEvent.click(screen.getByRole('tab', { name: 'By work tree' }));
+    expect(screen.queryByRole('button', { name: /Apply the suggested decisions/ })).toBeNull();
+  });
+
   it('offers the pack\'s suggested decisions only after showing the list, and stops at the first refusal', async () => {
     mutation('ContractAmendmentAccept').mockResolvedValue({ data: { contractAmendmentAccept: { success: true } } });
     mutation('WorkCommit')
       .mockResolvedValueOnce({ data: { workCommit: { issue: null, message: 'Choose a parent first.', success: false } } })
       .mockResolvedValue({ data: { workCommit: { issue: { id: 'x', identifier: 'x', revision: 2 }, success: true } } });
     // Review and anything waiting on unfinished work are never in the pack's button.
-    expect(suggestedDecisions(nodes).map((entry) => entry.kind)).toEqual(['CONTRACT_AMENDMENT', 'CANDIDATE_COMMIT', 'CANDIDATE_COMMIT', 'CANDIDATE_COMMIT']);
+    expect(suggestedDecisions(nodes).map((entry) => entry.kind)).toEqual(['CANDIDATE_COMMIT', 'CANDIDATE_COMMIT', 'CANDIDATE_COMMIT']);
     renderPage();
     fireEvent.click(screen.getByRole('tab', { name: 'By work tree' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Apply the suggested decisions (4)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Apply the suggested decisions (3)' }));
     const confirm = screen.getByRole('dialog', { name: 'Confirm decisions for INV-1 Milestone' });
-    expect(within(confirm).getAllByRole('listitem')).toHaveLength(4);
+    expect(within(confirm).getAllByRole('listitem')).toHaveLength(3);
     expect(mutations.ContractAmendmentAccept).not.toHaveBeenCalled();
 
-    fireEvent.click(within(confirm).getByRole('button', { name: 'Confirm 4 decisions' }));
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Confirm 3 decisions' }));
     const results = await screen.findByRole('status', { name: 'Batch results' });
     expect(within(results).getByText('Choose a parent first.')).toBeInTheDocument();
-    // The pack runs in its own order (longest wait first): the first commit is refused, the other three are left.
-    expect(within(results).getAllByText('Not done: the batch stopped at the refused item above.')).toHaveLength(3);
+    // The pack runs in its own order (longest wait first): the first commit is refused, the other two are left.
+    expect(within(results).getAllByText('Not done: the batch stopped at the refused item above.')).toHaveLength(2);
+    expect(mutations.ContractAmendmentAccept).not.toHaveBeenCalled();
     expect(mutations.WorkCommit).toHaveBeenCalledTimes(1);
   });
 

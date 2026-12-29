@@ -355,10 +355,14 @@ function envKeyForProvider(providerId: string, env: NodeJS.ProcessEnv): string |
 export async function resolveEffectiveLlmConfig(
   prisma: PrismaClient,
   env: NodeJS.ProcessEnv = process.env,
+  options: { retryReadFailures?: boolean } = {},
 ): Promise<EffectiveLlmConfig> {
   const row = await prisma.llmProviderSettings
     .findUnique({ where: { id: LLM_SETTINGS_ID } })
-    .catch(() => null);
+    .catch((error) => {
+      if (options.retryReadFailures) throw error;
+      return null;
+    });
 
   if (!row) {
     return resolveEnvLlmConfig(env);

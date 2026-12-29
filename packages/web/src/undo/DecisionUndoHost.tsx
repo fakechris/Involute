@@ -13,7 +13,7 @@ import { registerDecisionUndoApply, type DecisionUndoApply, type DecisionUndoIte
 /** Takes back, or makes again, the last decline, accept or return, from any page. */
 export function DecisionUndoHost() {
   const t = useT();
-  const [runRestore] = useMutation<{ workRestore: { success: boolean; issue?: { id: string; revision: number } | null } }, { id: string; reason: string }>(WORK_RESTORE_MUTATION);
+  const [runRestore] = useMutation<{ workRestore: { success: boolean; issue?: { id: string; revision: number } | null } }, { id: string; reason: string; expectedRevision: number }>(WORK_RESTORE_MUTATION);
   const [runReject] = useMutation<WorkRejectMutationData, WorkRejectMutationVariables>(WORK_REJECT_MUTATION);
   const [runReview] = useMutation<WorkReviewMutationData, WorkReviewMutationVariables>(WORK_REVIEW_MUTATION);
   const [runIssueUpdate] = useMutation<IssueUpdateMutationData, IssueUpdateMutationVariables>(ISSUE_UPDATE_MUTATION);
@@ -24,7 +24,7 @@ export function DecisionUndoHost() {
     async function reverse(item: DecisionUndoItem): Promise<number | null> {
       if (item.decision === 'DECLINED') {
         if (item.phase === 'decided') {
-          const restored = (await runRestore({ variables: { id: item.issueId, reason: t('issue.undo.declineTakenBack') } })).data?.workRestore;
+          const restored = (await runRestore({ variables: { id: item.issueId, expectedRevision: item.revision, reason: t('issue.undo.declineTakenBack') } })).data?.workRestore;
           return restored?.success ? restored.issue?.revision ?? null : null;
         }
         const declined = (await runReject({
@@ -39,7 +39,7 @@ export function DecisionUndoHost() {
         return moved.issue.revision;
       }
       const reviewed = (await runReview({
-        variables: { id: item.issueId, input: { decision: item.decision === 'ACCEPTED' ? 'ACCEPTED' : 'REJECTED', expectedRevision: item.revision, ...(item.reason ? { reason: item.reason } : {}) } },
+        variables: { id: item.issueId, input: { decision: item.decision === 'ACCEPTED' ? 'ACCEPTED' : 'REJECTED', expectedRevision: item.revision, ...(item.maxComments != null ? { maxComments: item.maxComments } : {}), ...(item.reason ? { reason: item.reason } : {}) } },
       })).data?.workReview;
       return reviewed?.success ? reviewed.issue?.revision ?? null : null;
     }

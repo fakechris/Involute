@@ -1,8 +1,9 @@
 import { createHmac } from 'node:crypto';
 import { PrismaClient, type Team, type User } from '@prisma/client';
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { loadProjectEnvironment } from '../../prisma/env.ts';
+import { testParentId } from '../test-placement.js';
 import { DEFAULT_TEAM_KEY, resetAndSeed } from '../../prisma/seed-helpers.ts';
 import type { GraphQLContext } from '../auth.ts';
 import { createIssue } from '../issue-service.ts';
@@ -17,6 +18,7 @@ import {
   completeSlackInstall,
   confirmSlackUserLink,
   createWorkFromSlack,
+  updateIssuePriorityFromSlack,
   deliverSlackChannelNotifications,
   disconnectSlackInstallation,
   handleSlackEventPayload,
@@ -263,6 +265,10 @@ describe('Multi-workspace Slack integration (INV-3838)', () => {
     );
     expect(helpRes.response_type).toBe('ephemeral');
     expect(helpRes.text).toContain('@Involute');
+    expect(helpRes.text).toContain('without a preview');
+    expect(helpRes.text).toContain('new thread');
+    expect(helpRes.text).toContain('Decline');
+    expect(helpRes.text).toContain('Cancel');
     expect(helpRes.text).toContain('/involute help');
     expect(modalOpened).toBe(false);
 
@@ -304,6 +310,26 @@ describe('Multi-workspace Slack integration (INV-3838)', () => {
       threadTs: '1700000000.000100',
     });
     expect(issue.teamId).toBe(publicTeam.id);
+
+    const parentId = await testParentId(prisma, publicTeam.id);
+    const download = vi.fn(async () => new Response('test log', { headers: { 'content-type': 'text/plain' } }));
+    const declaration = {
+      files: [{ id: 'test-log', name: 'log.txt', mimetype: 'text/plain', url_private: 'https://files.slack.com/files-pri/test/log.txt' }],
+      fetcher: download,
+      messageTs: '1700000000.000102', channelId: 'C_ENG',
+      slackTeamId: 'T_ALPHA', slackUserId: 'U_MEMBER', teamId: publicTeam.id, parentId,
+      title: 'Service outage', description: 'All orders fail.', isIncident: true, severity: 'SEV1',
+    };
+    const { issue: incident } = await createWorkFromSlack(prisma, declaration);
+    expect((await createWorkFromSlack(prisma, declaration)).issue.id).toBe(incident.id);
+    expect(download).toHaveBeenCalledTimes(1);
+    expect(await prisma.attachment.count({ where: { issueId: incident.id } })).toBe(1);
+    expect((await updateIssuePriorityFromSlack(prisma, { ...declaration, issueId: incident.id, priority: 1 })).isIncident).toBe(true);
+    expect(incident).toMatchObject({ commitmentStatus: 'COMMITTED', assigneeId: member.id, severity: 'SEV1', parentId });
+    const details = await prisma.issue.findUniqueOrThrow({ where: { id: incident.id }, include: { state: true, labels: true } });
+    expect(details.state.type).toBe('STARTED');
+    expect(details.labels.map((label) => label.name.toLowerCase())).toContain('incident');
+    expect(await prisma.eventOutbox.count({ where: { type: 'incident.declared' } })).toBe(1);
 
     // Member CANNOT write to privateTeam (no membership)
     await expect(
@@ -351,6 +377,12 @@ describe('Multi-workspace Slack integration (INV-3838)', () => {
         text: 'Follow-up details from Slack',
       },
     };
+    const receipt = vi.spyOn(prisma.slackInboundEvent, 'create').mockRejectedValueOnce(new Error('receipt unavailable'));
+    try {
+      await expect(handleSlackEventPayload(prisma, replyPayload, TEST_CONFIG)).rejects.toThrow('receipt unavailable');
+    } finally {
+      receipt.mockRestore();
+    }
     const first = await handleSlackEventPayload(prisma, replyPayload, TEST_CONFIG);
     const second = await handleSlackEventPayload(prisma, replyPayload, TEST_CONFIG);
     expect(first.body).toMatchObject({ ok: true, synced: true });

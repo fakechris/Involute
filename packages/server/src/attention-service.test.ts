@@ -16,7 +16,7 @@ import { decideDeliveryChange, proposeDeliveryChange } from './delivery-change-s
 import { WEBHOOK_AUTO_DISABLE_THRESHOLD } from './event-outbox.ts';
 import { createComment, createIssue, updateIssue } from './issue-service.ts';
 import { startServer } from './index.ts';
-import { reviewWork } from './run-service-review.ts';
+import { reviewWork, reviewWorkInTransaction } from './run-service-review.ts';
 import { testParentId } from './test-placement.ts';
 
 loadProjectEnvironment();
@@ -49,6 +49,28 @@ describe('attention: what a person is waiting to decide (INV-1091)', () => {
     expect(await kindsFor(f.admin)).toEqual([]);
   });
 
+  it('counts and pages every visible candidate across a batch boundary even with identical dates', async () => {
+    const f = await fixture();
+    const createdAt = new Date();
+    const ids = Array.from({ length: 501 }, () => randomUUID());
+    await prisma.issue.createMany({ data: ids.map((id, i) => ({
+      id, identifier: `INV-${90000 + i}`, title: 'Queue entry', createdAt,
+      commitmentStatus: 'CANDIDATE' as const, parentId: f.parentId, teamId: f.team.id, stateId: f.ready.id,
+    })) });
+    const items = await loadAttention(prisma, f.admin, undefined);
+    const summary = summarizeAttention(items);
+    expect(summary.total).toBe(501);
+    expect(summary.byKind.find((entry) => entry.kind === 'CANDIDATE_COMMIT')?.count).toBe(501);
+    const first = pageAttention(items, 200, null);
+    const second = pageAttention(items, 200, first.pageInfo.endCursor);
+    const last = pageAttention(items, 200, second.pageInfo.endCursor);
+    const pages = [first, second, last];
+    expect(pages.map((page) => page.nodes.length)).toEqual([200, 200, 101]);
+    expect(pages.map((page) => page.pageInfo.hasNextPage)).toEqual([true, true, false]);
+    expect(pages.flatMap((page) => page.nodes.map((entry) => entry.subjectId))).toEqual(ids.sort());
+    expect(await loadAttention(prisma, f.member, undefined)).toHaveLength(0);
+  });
+
   it('a snoozed candidate is not listed or counted until the snooze ends', async () => {
     const f = await fixture();
     const now = new Date();
@@ -68,6 +90,44 @@ describe('attention: what a person is waiting to decide (INV-1091)', () => {
     expect(await kindsFor(f.member)).toEqual([['CANDIDATE_COMMIT', bug.id]]);
     expect(await kindsFor(f.admin)).toEqual([]);
     expect((await loadAttention(prisma, f.member, undefined))[0]!.reason).toBe('Bug waiting for triage');
+  });
+
+  it('marks only ordinary reviews as reversible for batch acceptance', async () => {
+    const f = await fixture();
+    const review = await committed(f, { assigneeId: f.admin.id, stateId: f.review.id, title: 'Ordinary' });
+    const root = await committed(f, { assigneeId: f.admin.id, stateId: f.review.id, title: 'Package' });
+    await prisma.deliveryPackage.create({
+      data: { workId: root.id, approvedById: f.admin.id, policy: {}, contractDigest: 'test' },
+    });
+    const items = await loadAttention(prisma, f.admin, undefined);
+    expect(items).toEqual(expect.arrayContaining([
+      expect.objectContaining({ workId: review.id, reversibleReviewRevision: review.revision }),
+      expect.objectContaining({ workId: root.id, reversibleReviewRevision: null }),
+    ]));
+  });
+
+  it('requires individual review once comments span more than one page', async () => {
+    const f = await fixture();
+    const work = await committed(f, { assigneeId: f.admin.id, stateId: f.review.id, title: 'Long discussion' });
+    const comment = { body: 'Update', issueId: work.id, userId: f.member.id };
+    await prisma.comment.createMany({ data: Array.from({ length: 100 }, () => comment) });
+    const review = async () => (await loadAttention(prisma, f.admin, undefined)).find((item) => item.workId === work.id);
+    expect((await review())?.reversibleReviewRevision).toBe(work.revision);
+    await prisma.comment.create({ data: comment });
+    expect((await review())?.reversibleReviewRevision).toBeNull();
+    await expect(reviewWork(prisma, work.id, {
+      decision: 'ACCEPTED', expectedRevision: work.revision, maxComments: 100,
+    }, asPerson(f.admin))).rejects.toThrow(/revision/);
+    const accepted = await prisma.$transaction(async (tx) => {
+      const result = await reviewWorkInTransaction(tx, work.id, {
+        decision: 'ACCEPTED', expectedRevision: work.revision, maxComments: 101,
+      }, asPerson(f.admin));
+      // A comment insert needs this foreign-key lock until the review commits.
+      await expect(prisma.$queryRaw`SELECT id FROM "Issue" WHERE id = ${work.id}::uuid FOR KEY SHARE NOWAIT`)
+        .rejects.toThrow(/55P03|could not obtain lock/);
+      return result;
+    });
+    expect(accepted.decision.decision).toBe('ACCEPTED');
   });
 
   it('finished work waits for its human assignee and leaves the list once reviewed', async () => {
@@ -166,6 +226,19 @@ describe('attention: what a person is waiting to decide (INV-1091)', () => {
 
     await createComment(prisma, { body: 'v2.', issueId: work.id }, f.admin.id);
     expect(await kindsFor(f.admin)).toEqual([]);
+  });
+
+  it('retains an older pending decision behind 500 notifications about a different work', async () => {
+    const f = await fixture();
+    const pending = await committed(f, { assigneeId: f.admin.id, stateId: f.progress.id, title: 'Pending' });
+    const other = await committed(f, { assigneeId: f.admin.id, stateId: f.progress.id, title: 'Other' });
+    const run = await prisma.workRun.create({ data: { actorId: f.agent.id, publicId: `RUN-${randomUUID()}`, status: 'RUNNING', workId: pending.id } });
+    const common = { teamId: f.team.id, type: 'decision.requested', userId: f.admin.id };
+    await prisma.notification.create({ data: { ...common, createdAt: new Date(0), workId: pending.id, payload: { publicId: run.publicId } } });
+    await prisma.notification.createMany({ data: Array.from({ length: 500 }, () => ({
+      ...common, workId: other.id, payload: { publicId: 'inactive' },
+    })) });
+    expect(await kindsFor(f.admin)).toEqual([['DECISION_REQUESTED', run.id]]);
   });
 
   it('a webhook switched off by failures waits for administrators only, until re-enabled', async () => {

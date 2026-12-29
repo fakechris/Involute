@@ -12,12 +12,12 @@ type Review = NonNullable<WorkReviewMutationData['workReview']>;
  * null when there is nothing to undo.
  */
 export function recordReviewGesture(
-  reviews: Array<{ review: Review; decision: 'ACCEPTED' | 'REJECTED'; reason?: string }>,
+  reviews: Array<{ review: Review; decision: 'ACCEPTED' | 'REJECTED'; reason?: string; maxComments?: number }>,
   options: { quiet?: boolean } = {},
 ): string | null {
   const items: DecisionUndoItem[] = [];
   const standing: string[] = [];
-  for (const { review, decision, reason } of reviews) {
+  for (const { review, decision, reason, maxComments } of reviews) {
     if (!review.issue) continue;
     if (!review.undoStateId) {
       standing.push(review.issue.identifier);
@@ -30,6 +30,7 @@ export function recordReviewGesture(
       phase: 'decided',
       revision: review.issue.revision,
       reviewStateId: review.undoStateId,
+      ...(maxComments != null ? { maxComments } : {}),
       ...(reason ? { reason } : {}),
     });
   }

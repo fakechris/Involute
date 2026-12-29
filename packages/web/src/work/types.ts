@@ -532,6 +532,7 @@ export interface WorkReviewMutationData {
 export interface WorkReviewMutationVariables {
   id: string;
   input: {
+    maxComments?: number;
     expectedRevision: number;
     decision: 'ACCEPTED' | 'REJECTED';
     reason?: string;
@@ -693,6 +694,7 @@ export interface AttentionItemNode {
   unblocked?: boolean;
   /** Unfinished work that BLOCKS it. */
   waitingOn?: Array<{ id: string; identifier: string; title: string }>;
+  reversibleReviewRevision?: number | null;
   /** While its scope observes a higher level: what that level would have done (INV-1489). */
   wouldBeAutomatic?: string | null;
 }
@@ -722,7 +724,12 @@ export interface WaitingDecisionsQueryData {
 }
 
 export interface DecidedWorkQueryData {
-  issue: {
+  attentionQuestion?: {
+    body: string;
+    work: NonNullable<DecidedWorkQueryData['issue']>;
+    replies: Array<{ id: string; body: string }>;
+  } | null;
+  issue?: {
     id: string;
     identifier: string;
     title: string;

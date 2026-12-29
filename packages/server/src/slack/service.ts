@@ -1,3 +1,6 @@
+import { isIncidentWork } from '../labels.js';
+import { declareImIncident } from '../im-agent/declare-incident.js';
+import { recordInboundEvent } from '../im-agent/inbound-receipt.js';
 import type { Attachment, Issue, PrismaClient, SlackChannelRoute, SlackInstallation, SlackUserLink, Team, User } from '@prisma/client';
 
 import {
@@ -706,12 +709,16 @@ export async function collectSlackThreadContext(
 export async function createWorkFromSlack(
   prisma: PrismaClient,
   input: {
+    onCreated?: (identifier: string) => void;
     slackTeamId: string;
     slackUserId: string;
     teamId: string;
     title: string;
     description?: string | null;
     acceptance?: string | null;
+    messageTs?: string;
+    isIncident?: boolean;
+    severity?: string | null;
     isBug?: boolean;
     priority?: number | null;
     stepsToReproduce?: string | null;
@@ -729,6 +736,7 @@ export async function createWorkFromSlack(
     fetcher?: SlackFetcher | undefined;
   },
 ): Promise<{
+  replayed: boolean;
   issue: Issue;
   installation: SlackInstallation;
   statusName: string;
@@ -786,43 +794,53 @@ export async function createWorkFromSlack(
   const composedDescription = descriptionParts.filter(Boolean).join('\n\n') || null;
   const resolvedAssigneeId = input.assigneeId === undefined ? principal.user.id : input.assigneeId;
 
-  let issue = input.isBug
-    ? await reportBug(
-        prisma,
-        {
-          teamId: input.teamId,
-          title: trimmedTitle,
-          description: composedDescription,
-          priority: input.priority ?? null,
-          stepsToReproduce: input.stepsToReproduce ?? null,
-          parentId: input.parentId ?? null,
-          repository: parentRepository,
-          repositoryProvider: parentRepositoryProvider,
-          repositoryHost: parentRepositoryHost,
-          labelIds: input.labelIds ?? null,
-        },
-        actor,
-      )
-    : await createIssue(
-        prisma,
-        {
-          teamId: input.teamId,
-          title: trimmedTitle,
-          description: composedDescription,
-          acceptance: input.acceptance?.trim() || null,
-          priority: input.priority ?? 0,
-          commitmentStatus: input.commitmentStatus ?? 'CANDIDATE',
-          source: 'slack',
-          parentId: input.parentId ?? null,
-          repository: parentRepository,
-          repositoryProvider: parentRepositoryProvider,
-          repositoryHost: parentRepositoryHost,
-          assigneeId: resolvedAssigneeId,
-          labelIds: input.labelIds ?? null,
-        },
-        actor,
-      );
-
+  let issue: Issue;
+  let replayed = false;
+  if (input.isIncident) {
+    // A permalink or a copied transcript alone is not an impact statement.
+    const message = input.channelId && input.messageTs ? [input.slackTeamId, input.channelId, input.messageTs] : null;
+    ({ issue, replayed } = await declareImIncident(prisma, principal, 'slack', message, {
+      ...input, description: input.description?.trim() ? composedDescription : null,
+    }));
+  } else if (input.isBug) {
+    issue = await reportBug(
+      prisma,
+      {
+        teamId: input.teamId,
+        title: trimmedTitle,
+        description: composedDescription,
+        priority: input.priority ?? null,
+        stepsToReproduce: input.stepsToReproduce ?? null,
+        parentId: input.parentId ?? null,
+        repository: parentRepository,
+        repositoryProvider: parentRepositoryProvider,
+        repositoryHost: parentRepositoryHost,
+        labelIds: input.labelIds ?? null,
+      },
+      actor,
+    );
+  } else {
+    issue = await createIssue(
+      prisma,
+      {
+        teamId: input.teamId,
+        title: trimmedTitle,
+        description: composedDescription,
+        acceptance: input.acceptance?.trim() || null,
+        priority: input.priority ?? 0,
+        commitmentStatus: input.commitmentStatus ?? 'CANDIDATE',
+        source: 'slack',
+        parentId: input.parentId ?? null,
+        repository: parentRepository,
+        repositoryProvider: parentRepositoryProvider,
+        repositoryHost: parentRepositoryHost,
+        assigneeId: resolvedAssigneeId,
+        labelIds: input.labelIds ?? null,
+      },
+      actor,
+    );
+  }
+  if (!replayed) input.onCreated?.(issue.identifier);
   if (input.isBug) {
     const bugPatch: Record<string, unknown> = {};
     if (input.assigneeId && issue.assigneeId !== input.assigneeId) {
@@ -839,7 +857,7 @@ export async function createWorkFromSlack(
   let uploadedAttachments: Attachment[] = [];
   let skippedAttachments: Array<{ name: string; reason: string }> = [];
 
-  if (input.syncAttachments !== false && principal.installation.botTokenEncrypted) {
+  if (!replayed && input.syncAttachments !== false && principal.installation.botTokenEncrypted) {
     const botToken = openSecret(principal.installation.botTokenEncrypted);
     let filesToSync = sanitizeSlackFiles(input.files ?? []);
     if (filesToSync.length === 0 && input.channelId && input.threadTs) {
@@ -875,7 +893,7 @@ export async function createWorkFromSlack(
     }
   }
 
-  if (input.channelId && input.threadTs) {
+  if (!replayed && input.channelId && input.threadTs) {
     await prisma.slackThreadLink.upsert({
       where: {
         installationId_channelId_threadTs: {
@@ -907,6 +925,7 @@ export async function createWorkFromSlack(
 
   return {
     issue,
+    replayed,
     installation: principal.installation,
     statusName: stateRow?.name ?? 'Ready',
     parentIdentifier,
@@ -929,6 +948,7 @@ export async function updateIssuePriorityFromSlack(
   installation: SlackInstallation;
   statusName: string;
   isBug: boolean;
+  isIncident: boolean;
   parentIdentifier: string | null;
   assigneeName: string | null;
   attachmentsCount: number;
@@ -958,6 +978,7 @@ export async function updateIssuePriorityFromSlack(
     issue: updated,
     installation: principal.installation,
     statusName: details?.state.name ?? 'Ready',
+    isIncident: Boolean(details?.labels.some((l) => l.name.toLowerCase() === 'incident')),
     isBug: Boolean(details?.labels.some((l) => l.name.toLowerCase() === 'bug')),
     parentIdentifier: details?.parent?.identifier ?? null,
     assigneeName: details?.assignee?.name ?? null,
@@ -970,6 +991,10 @@ export async function cancelWorkFromSlack(
   input: {
     slackTeamId: string;
     slackUserId: string;
+    channelId: string;
+    threadTs: string;
+    expectedRevision: number;
+    action: 'decline' | 'cancel';
     issueId: string;
   },
 ): Promise<{
@@ -981,53 +1006,37 @@ export async function cancelWorkFromSlack(
     throw createValidationError('Connect your Involute account before cancelling work from Slack.');
   }
   await assertCanWriteIssue(prisma, principal.context, input.issueId);
-  const existing = await prisma.issue.findUnique({ where: { id: input.issueId } });
-  if (!existing) {
-    throw createNotFoundError('Work item not found.');
-  }
   const actor = writeActorFromViewer(principal.user, 'slack');
-  let updated: Issue = existing;
-  if (existing.commitmentStatus === 'CANDIDATE') {
-    updated = await rejectWork(
-      prisma,
-      existing.id,
-      {
-        expectedRevision: existing.revision,
-        resolution: 'WONT_DO',
-        reason: 'Cancelled from Slack',
-      },
-      actor,
-    );
-  } else {
-    const canceledState = await prisma.workflowState.findFirst({
-      where: { teamId: existing.teamId, type: 'CANCELED' },
-      orderBy: { position: 'asc' },
+  // Changing the decision and stopping sync are one operation. A refused
+  // transition or failed unlink must leave the original thread intact.
+  return prisma.$transaction(async (tx) => {
+    const existing = await tx.issue.findUnique({ where: { id: input.issueId }, include: { state: true } });
+    if (!existing) throw createNotFoundError('Work item not found.');
+    const expectedStatus = input.action === 'decline' ? 'CANDIDATE' : 'COMMITTED';
+    const link = await tx.slackThreadLink.deleteMany({
+      where: { installationId: principal.installation.id, issueId: existing.id, channelId: input.channelId, threadTs: input.threadTs },
     });
-    if (canceledState && existing.stateId !== canceledState.id) {
-      updated = await updateIssue(
-        prisma,
-        existing.id,
-        {
-          stateId: canceledState.id,
-          resolution: 'WONT_DO',
-          reason: 'Cancelled from Slack',
-        },
-        actor,
-      );
+    if (link.count !== 1 || existing.commitmentStatus !== expectedStatus || existing.revision !== input.expectedRevision) {
+      throw createValidationError('This card is out of date. Open the current work in Involute.');
     }
-  }
-
-  await prisma.slackThreadLink.deleteMany({
-    where: {
-      installationId: principal.installation.id,
-      issueId: existing.id,
-    },
+    let issue: Issue = existing;
+    const decision = { expectedRevision: input.expectedRevision, resolution: 'WONT_DO', reason: input.action === 'decline' ? 'Declined from Slack' : 'Canceled from Slack' } as const;
+    if (existing.commitmentStatus === 'CANDIDATE') {
+      issue = await rejectWork(tx, existing.id, decision, actor);
+    } else if (existing.state.type !== 'CANCELED') {
+      if (existing.state.type === 'COMPLETED') throw createValidationError('Completed work cannot be canceled from Slack.');
+      const canceled = await tx.workflowState.findFirst({
+        where: { teamId: existing.teamId, type: 'CANCELED' },
+        orderBy: { position: 'asc' },
+      });
+      if (!canceled) throw createValidationError('This team has no Canceled state.');
+      issue = await updateIssue(tx, existing.id, { ...decision, stateId: canceled.id }, actor);
+    }
+    await tx.slackThreadLink.deleteMany({
+      where: { installationId: principal.installation.id, issueId: existing.id },
+    });
+    return { issue, installation: principal.installation };
   });
-
-  return {
-    issue: updated,
-    installation: principal.installation,
-  };
 }
 
 export async function handleSlackSlashCommand(
@@ -1073,7 +1082,9 @@ export async function handleSlackSlashCommand(
       response_type: 'ephemeral',
       text: [
         '*Involute Slack commands & usage*',
-        '• `@Involute <message>` — Describe a task or bug naturally in any channel or thread. AI creates it in Involute and automatically syncs all follow-up replies and files in the thread.',
+        '• `@Involute <message>` can create work immediately without a preview. Without AI or when rate limited, even a question in an unlinked thread can create work.',
+        '• The assistant can ask for missing details. Review decisions open in Involute. For a separate request, start a new thread.',
+        '• Once linked, replies and files from people with write access sync to the work. Decline rejects a candidate. Cancel moves committed work to Canceled. Either stops sync for that work across this Slack workspace.',
         '• `/involute [title]` — Open the dialog to create a work item manually.',
         '• `/involute bug [title]` — Open the dialog to report a bug with priority and steps.',
         '• *Message menu (`⋮`)* — Turn any Slack message and its thread/attachments into an Involute work item.',
@@ -1137,16 +1148,28 @@ export async function handleSlackEventPayload(
   const eventType = typeof event.type === 'string' ? event.type : '';
 
   if (eventId) {
-    try {
-      await prisma.slackInboundEvent.create({
-        data: { eventId, slackTeamId, eventType },
-      });
-    } catch {
-      // Duplicate Slack delivery retry — acknowledge cleanly.
+    const receipt = await recordInboundEvent(prisma.slackInboundEvent.create({
+      data: { eventId, slackTeamId, eventType },
+    }));
+    if (receipt === 'duplicate') {
       return { status: 200, body: { ok: true, duplicate: true } };
     }
   }
 
+  return processReceivedSlackEvent(prisma, slackTeamId, eventType, event, config, fetcher, llmConfig);
+}
+
+/** Internal dispatcher for events already recorded by the HTTP handler or the mention worker. */
+export async function processReceivedSlackEvent(
+  prisma: PrismaClient,
+  slackTeamId: string,
+  eventType: string,
+  event: Record<string, unknown>,
+  config: SlackEnvConfig,
+  fetcher: SlackFetcher = fetch,
+  llmConfig?: SlackLlmConfig,
+  beforeEffects?: () => Promise<void>,
+): Promise<{ status: number; body: Record<string, unknown> }> {
   if (eventType === 'app_uninstalled' || eventType === 'tokens_revoked') {
     if (slackTeamId) {
       await handleSlackUninstallEvent(prisma, slackTeamId);
@@ -1178,6 +1201,7 @@ export async function handleSlackEventPayload(
     const principal = await resolveBoundSlackContext(prisma, slackTeamId, slackUserId);
     if (!principal) {
       if (config.signingSecret) {
+        await beforeEffects?.();
         const linkUrl = mintSlackLinkUrl({
           appOrigin: config.appOrigin,
           signingSecret: config.signingSecret,
@@ -1192,7 +1216,7 @@ export async function handleSlackEventPayload(
             text: `Connect your Involute account first so @Involute runs with your permissions: ${linkUrl}`,
           },
           fetcher,
-        ).catch(() => undefined);
+        ).catch((error) => { if (beforeEffects) throw error; });
       }
       return { status: 200, body: { ok: true, ignored: 'unbound' } };
     }
@@ -1209,6 +1233,7 @@ export async function handleSlackEventPayload(
 
     const teams = await listWritableTeamsForUser(prisma, principal.user);
     if (teams.length === 0) {
+      await beforeEffects?.();
       await postSlackMessage(
         botToken,
         {
@@ -1217,13 +1242,13 @@ export async function handleSlackEventPayload(
           text: 'You do not have write access to any active Involute team.',
         },
         fetcher,
-      ).catch(() => undefined);
+      ).catch((error) => { if (beforeEffects) throw error; });
       return { status: 200, body: { ok: true, ignored: 'no-writable-team' } };
     }
 
     const resolvedLlm = llmConfig
       ? { enabled: true, ...llmConfig }
-      : await resolveEffectiveLlmConfig(prisma);
+      : await resolveEffectiveLlmConfig(prisma, process.env, { retryReadFailures: Boolean(beforeEffects) });
 
     // Only authenticated workspace Members/Admins with writable teams may invoke
     // the external LLM, and calls are bounded by per-user + per-workspace buckets
@@ -1231,8 +1256,7 @@ export async function handleSlackEventPayload(
     const canUseExternalLlm =
       resolvedLlm.enabled &&
       Boolean(resolvedLlm.baseUrl && resolvedLlm.apiKey) &&
-      principal.user.globalRole !== 'GUEST' &&
-      checkLlmExtractRateLimit(principal.user.id, slackTeamId).allowed;
+      principal.user.globalRole !== 'GUEST';
 
     // Without an active LLM, avoid creating duplicate work in an already-linked thread;
     // the `message` event handler syncs plain replies automatically.
@@ -1281,7 +1305,13 @@ export async function handleSlackEventPayload(
         : Promise.resolve(null),
     ]);
 
-    if (canUseExternalLlm) {
+    // Acquiring quota changes state too. An expired reader must never consume a token.
+    await beforeEffects?.();
+    const admitted = canUseExternalLlm && checkLlmExtractRateLimit(principal.user.id, slackTeamId).allowed;
+    if (existingThreadLink && !admitted) {
+      return { status: 200, body: { ok: true, alreadyLinked: true, issueId: existingThreadLink.issueId } };
+    }
+    if (admitted) {
       const effectiveLlmConfig: SlackLlmConfig = {
         provider: resolvedLlm.provider,
         baseUrl: resolvedLlm.baseUrl,
@@ -1307,6 +1337,7 @@ export async function handleSlackEventPayload(
         fetcher,
         createWork: async (args) => {
           const result = await createWorkFromSlack(prisma, {
+            onCreated: args.onCreated,
             slackTeamId,
             slackUserId,
             teamId: args.teamId,
@@ -1314,6 +1345,9 @@ export async function handleSlackEventPayload(
             description: args.description,
             acceptance: args.acceptance ?? null,
             isBug: args.isBug,
+            messageTs,
+            isIncident: Boolean(args.isIncident),
+            severity: args.severity ?? null,
             priority: args.priority,
             stepsToReproduce: args.stepsToReproduce,
             parentId: args.parentId,
@@ -1330,79 +1364,65 @@ export async function handleSlackEventPayload(
         },
       });
 
-      if (agentRes.ok) {
-        if (agentRes.createdItems.length > 0) {
-          for (let i = 0; i < agentRes.createdItems.length; i += 1) {
-            const item = agentRes.createdItems[i]!;
-            const issueUrl = `${config.appOrigin}/issues/${item.issue.identifier}`;
-            const cardBlocks = buildWorkCreatedBlocks({
-              issueId: item.issue.id,
-              identifier: item.issue.identifier,
-              title: item.issue.title,
-              issueUrl,
-              isBug: item.isBug,
-              statusName: item.issue.commitmentStatus === 'CANDIDATE' ? 'Candidate' : item.statusName,
-              priority: item.issue.priority,
-              parentIdentifier: item.parentIdentifier,
-              assigneeName: item.assigneeName,
-              attachmentsCount: item.uploadedAttachments.length,
-              skippedAttachmentsCount: item.skippedAttachments.length,
-              extractionSource: 'llm',
-              threadSyncEnabled: true,
-              allowCancel: true,
-            });
-            const blocks =
-              i === 0 && agentRes.replyText.trim()
-                ? [
-                    {
-                      type: 'section',
-                      text: { type: 'mrkdwn', text: agentRes.replyText.trim().slice(0, 1500) },
-                    },
-                    ...cardBlocks,
-                  ]
-                : cardBlocks;
-            await postSlackMessage(
-              botToken,
-              {
-                channel: channelId,
-                threadTs,
-                text: `Created ${item.issue.identifier}: ${item.issue.title}`,
-                blocks,
-              },
-              fetcher,
-            );
-          }
-          const first = agentRes.createdItems[0]!;
-          return {
-            status: 200,
-            body: {
-              ok: true,
-              created: true,
-              issueId: first.issue.id,
-              identifier: first.issue.identifier,
-              source: 'llm',
-              steps: agentRes.steps,
-              toolCalls: agentRes.toolCallsExecuted,
-            },
-          };
-        }
-
-        if (agentRes.replyText.trim()) {
+      if (!agentRes.ok) {
+        await postSlackMessage(botToken, { channel: channelId, threadTs, text: agentRes.replyText.slice(0, 3000) }, fetcher);
+        return { status: 200, body: { ok: true, replied: true, outcome: agentRes.error, createdIdentifiers: agentRes.createdIdentifiers } };
+      }
+      if (agentRes.createdItems.length > 0) {
+        const binding = await prisma.slackThreadLink.findUnique({
+          where: { installationId_channelId_threadTs: { installationId: installation.id, channelId, threadTs } },
+          select: { issueId: true, syncComments: true },
+        });
+        for (let i = 0; i < agentRes.createdItems.length; i += 1) {
+          const item = agentRes.createdItems[i]!;
+          const linked = binding?.issueId === item.issue.id;
+          const issueUrl = `${config.appOrigin}/issues/${item.issue.identifier}`;
+          const cardBlocks = buildWorkCreatedBlocks({
+            issueId: item.issue.id,
+            identifier: item.issue.identifier,
+            title: item.issue.title,
+            issueUrl,
+            isBug: item.isBug,
+            isIncident: Boolean(item.isIncident),
+            statusName: item.issue.commitmentStatus === 'CANDIDATE' ? 'Candidate' : item.statusName,
+            priority: item.issue.priority,
+            parentIdentifier: item.parentIdentifier,
+            assigneeName: item.assigneeName,
+            attachmentsCount: item.uploadedAttachments.length,
+            skippedAttachmentsCount: item.skippedAttachments.length,
+            extractionSource: 'llm',
+            threadSyncEnabled: linked && binding.syncComments,
+            cancellation: linked ? { revision: item.issue.revision, candidate: item.issue.commitmentStatus === 'CANDIDATE' } : undefined,
+          });
+          const blocks =
+            i === 0 && agentRes.replyText.trim()
+              ? [
+                  {
+                    type: 'section',
+                    text: { type: 'mrkdwn', text: agentRes.replyText.trim().slice(0, 1500) },
+                  },
+                  ...cardBlocks,
+                ]
+              : cardBlocks;
           await postSlackMessage(
             botToken,
             {
               channel: channelId,
               threadTs,
-              text: agentRes.replyText.trim().slice(0, 3000),
+              text: `Created ${item.issue.identifier}: ${item.issue.title}`,
+              blocks,
             },
             fetcher,
           );
         }
+        const first = agentRes.createdItems[0]!;
         return {
           status: 200,
           body: {
             ok: true,
-            replied: true,
+            created: true,
+            issueId: first.issue.id,
+            identifier: first.issue.identifier,
             source: 'llm',
             steps: agentRes.steps,
             toolCalls: agentRes.toolCallsExecuted,
@@ -1410,10 +1430,28 @@ export async function handleSlackEventPayload(
         };
       }
 
-      // LLM transport error: if thread is already linked, do not create a duplicate via heuristic fallback.
-      if (existingThreadLink) {
-        return { status: 200, body: { ok: true, alreadyLinked: true, issueId: existingThreadLink.issueId } };
+      if (agentRes.replyText.trim()) {
+        await postSlackMessage(
+          botToken,
+          {
+            channel: channelId,
+            threadTs,
+            text: agentRes.replyText.trim().slice(0, 3000),
+          },
+          fetcher,
+        );
       }
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          replied: true,
+          source: 'llm',
+          steps: agentRes.steps,
+          toolCalls: agentRes.toolCallsExecuted,
+        },
+      };
+
     }
 
     const draft = extractWorkDraftHeuristically({
@@ -1457,7 +1495,7 @@ export async function handleSlackEventPayload(
           text: `Could not create Involute work item: ${error instanceof Error ? error.message : 'Unknown error'}`,
         },
         fetcher,
-      ).catch(() => undefined);
+      ).catch((error) => { if (beforeEffects) throw error; });
       return { status: 200, body: { ok: true, error: error instanceof Error ? error.message : 'Unknown error' } };
     }
 
@@ -1474,6 +1512,7 @@ export async function handleSlackEventPayload(
           title: created.issue.title,
           issueUrl,
           isBug: draft.isBug,
+          isIncident: await isIncidentWork(prisma, created.issue.id),
           statusName: created.issue.commitmentStatus === 'CANDIDATE' ? 'Candidate' : created.statusName,
           priority: created.issue.priority,
           parentIdentifier: created.parentIdentifier,
@@ -1482,7 +1521,7 @@ export async function handleSlackEventPayload(
           skippedAttachmentsCount: created.skippedAttachments.length,
           extractionSource: 'heuristic',
           threadSyncEnabled: true,
-          allowCancel: true,
+          cancellation: { revision: created.issue.revision, candidate: created.issue.commitmentStatus === 'CANDIDATE' },
         }),
       },
       fetcher,

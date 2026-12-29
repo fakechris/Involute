@@ -2029,6 +2029,12 @@ model SlackInboundEvent {
   eventType   String
   receivedAt  DateTime @default(now())
 
+  payloadEncrypted String?
+  phase            String?
+  attempt          Int       @default(0)
+  availableAt      DateTime?
+
+  @@index([availableAt])
   @@index([slackTeamId])
 }
 /// Connected Feishu / Lark self-built bot application (INV-3881). Secrets are
@@ -2123,6 +2129,12 @@ model FeishuInboundEvent {
   eventType  String
   receivedAt DateTime @default(now())
 
+  payloadEncrypted String?
+  phase            String?
+  attempt          Int       @default(0)
+  availableAt      DateTime?
+
+  @@index([availableAt])
   @@index([feishuAppId])
 }
 
@@ -2208,6 +2220,7 @@ model DingTalkThreadLink {
   rootMessageId  String
   cardBizId      String?
   cardSurfaceId  String?
+  cardRevision   Int?
   issueId        String               @db.Uuid
   issue          Issue                @relation(fields: [issueId], references: [id], onDelete: Cascade)
   syncComments   Boolean              @default(true)

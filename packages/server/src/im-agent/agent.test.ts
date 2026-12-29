@@ -1,4 +1,4 @@
-import type { Issue, PrismaClient } from '@prisma/client';
+import type { Issue, PrismaClient, WorkflowState } from '@prisma/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../access-control.js', async (importOriginal) => ({
@@ -163,7 +163,8 @@ import { answerAgentRequestAsHuman } from '../agent-request-service.js';
 import { commitWork } from '../claim-service.js';
 import { searchWork } from '../context-service.js';
 import { acceptContractAmendment } from '../contract-amendment.js';
-import { updateIssue } from '../issue-service.js';
+import { assertCanWriteIssue } from '../access-control.js';
+import { createComment, updateIssue } from '../issue-service.js';
 import { createWorkLink, deleteWorkLink } from '../link-service.js';
 import { reviewWork } from '../run-service-review.js';
 import { IM_AGENT_TOOLS, runImAgent } from './agent.js';
@@ -194,6 +195,7 @@ const mockPrisma = {
   issue: {
     findFirst: vi.fn(async ({ where }: { where?: { identifier?: { equals?: string } } }) => {
       const id = where?.identifier?.equals?.toUpperCase();
+      if (id === 'INV-3999') return { ...mockIssue, commitmentStatus: 'REJECTED' };
       if (id === 'INV-3890') return mockIssue;
       if (id === 'INV-3891') return { ...mockIssue, id: 'issue-2', identifier: 'INV-3891' };
       return null;
@@ -218,9 +220,11 @@ const mockPrisma = {
     findMany: vi.fn(async () => [{ id: 'issue-1', identifier: 'INV-3890', title: 'DingTalk DWS Bridge' }]),
   },
   workflowState: {
+    findUnique: vi.fn(async () => ({ type: 'UNSTARTED' })),
     findMany: vi.fn(async () => [
       { id: 'state-ready', name: 'Ready', type: 'UNSTARTED' },
       { id: 'state-review', name: 'In Review', type: 'REVIEW' },
+      { id: 'state-canceled', name: 'Canceled', type: 'CANCELED' },
       { id: 'state-done', name: 'Done', type: 'COMPLETED' },
     ]),
   },
@@ -270,7 +274,7 @@ const llmConfig = {
 };
 
 function makeSequencedFetcher(
-  turns: Array<{ text?: string; toolCalls?: Array<{ id: string; name: string; args: Record<string, unknown> }> }>,
+  turns: Array<{ status?: number; text?: string; toolCalls?: Array<{ id: string; name: string; args: Record<string, unknown> }> }>,
   onRequest?: (step: number, body: Record<string, unknown>) => void,
 ): typeof fetch {
   let idx = 0;
@@ -279,6 +283,7 @@ function makeSequencedFetcher(
     onRequest?.(idx, body);
     const current = turns[idx] ?? { text: '完成。' };
     idx += 1;
+    if (current.status) return new Response('unavailable', { status: current.status });
     return new Response(
       JSON.stringify({
         choices: [
@@ -307,6 +312,158 @@ function makeSequencedFetcher(
 describe('shared 13-tool IM Agent (INV-3893)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  const request = {
+    channel: 'feishu' as const, prisma: mockPrisma, principal, appOrigin: 'https://involute.test',
+    messageText: '处理工作', teams: [{ id: 'team-1', key: 'INV', name: 'Involute' }],
+    parents: [], labels: [], llmConfig,
+  };
+
+  const incident = { title: 'Service outage', isIncident: true, severity: 'SEV1', parentIdentifier: 'INV-3890', description: 'All orders fail.' };
+  it.each([{ title: '', description: '' }, { parentIdentifier: 'INV-3999' }, { parentIdentifier: '' }, { severity: 'unknown' }, { description: ' ' }, { isBug: true }])(
+    'asks for a complete incident before any write when given %j', async (missing) => {
+      const createWork = vi.fn();
+      const fetcher = makeSequencedFetcher([{ toolCalls: [
+        { id: 'incident', name: 'create_work', args: { ...incident, ...missing } },
+        { id: 'fallback', name: 'create_work', args: { title: 'Ordinary candidate' } },
+      ] }]);
+      const result = await runImAgent({ ...request, fetcher, createWork });
+      expect(createWork).not.toHaveBeenCalled();
+      expect(result).toMatchObject({ ok: true, replyText: expect.stringContaining('事故') });
+    },
+  );
+
+  it.each(['slack', 'feishu', 'dingtalk'] as const)('preserves the incident lead on %s', async (channel) => {
+    const createWork = vi.fn().mockResolvedValue({ issue: { ...mockIssue, severity: 'SEV1', assigneeId: 'u-1' }, uploadedAttachments: [] });
+    const fetcher = makeSequencedFetcher([
+      { toolCalls: [
+        { id: 'declare', name: 'create_work', args: { ...incident, assignee: 'another member' } },
+        { id: 'again', name: 'create_work', args: incident },
+      ] },
+      { text: 'Declared' },
+    ]);
+    await runImAgent({ ...request, channel, fetcher, createWork });
+    expect(createWork).toHaveBeenCalledTimes(1);
+    expect(createWork).toHaveBeenCalledWith(expect.objectContaining({ isIncident: true, parentId: 'issue-1', severity: 'SEV1' }));
+    expect(updateIssue).not.toHaveBeenCalled();
+  });
+
+  it.each([{ severity: 'SEV2' }, { description: 'New impact' }])('does not confirm changed incident details %j', async (changes) => {
+    const createWork = vi.fn().mockResolvedValue({ issue: { ...mockIssue, severity: 'SEV1' }, uploadedAttachments: [] });
+    const fetcher = makeSequencedFetcher([{ toolCalls: [
+      { id: 'declare', name: 'create_work', args: incident },
+      { id: 'changed', name: 'create_work', args: { ...incident, ...changes } },
+    ] }]);
+    const result = await runImAgent({ ...request, fetcher, createWork });
+    expect(createWork).toHaveBeenCalledTimes(1);
+    expect(result.replyText).toContain('INV-3890');
+    expect(result.replyText).toContain('未修改已有事故');
+    expect(updateIssue).not.toHaveBeenCalled();
+  });
+
+  it('leaves removed fields and dependencies alone when an incident is replayed', async () => {
+    const createWork = vi.fn().mockResolvedValue({ issue: { ...mockIssue, outcome: null }, replayed: true });
+    const fetcher = makeSequencedFetcher([{ toolCalls: [{
+      id: 'replay', name: 'create_work', args: { ...incident, outcome: 'Original', blockedBy: ['INV-3891'] },
+    }] }]);
+    const result = await runImAgent({ ...request, fetcher, createWork });
+    expect(result.replyText).toContain('该事故已申报');
+    expect(result.replyText).toContain('INV-3890');
+    expect(updateIssue).not.toHaveBeenCalled();
+    expect(createWorkLink).not.toHaveBeenCalled();
+  });
+
+  it('recognizes a repeat with reordered labels even at the creation limit', async () => {
+    const createWork = vi.fn().mockResolvedValue({ issue: { ...mockIssue, severity: 'SEV1' }, uploadedAttachments: [] });
+    const labels = [{ id: 'a', name: 'Billing' }, { id: 'b', name: 'Checkout' }];
+    const fetcher = makeSequencedFetcher([
+      { toolCalls: [
+        { id: 'one', name: 'create_work', args: { ...incident, labelNames: ['Billing', 'Checkout'] } },
+        { id: 'two', name: 'create_work', args: { title: 'Other' } },
+        { id: 'three', name: 'create_work', args: { title: 'Third' } },
+        { id: 'repeat', name: 'create_work', args: { ...incident, labelNames: ['Checkout', 'Billing'] } },
+      ] },
+      { text: 'Saved' },
+    ]);
+    const result = await runImAgent({ ...request, fetcher, createWork, labels });
+    expect(createWork).toHaveBeenCalledTimes(3);
+    expect(result).toMatchObject({ ok: true, replyText: 'Saved' });
+  });
+
+  it.each([{ status: 503 }, { text: 'Done.' }])('never reports a rejected write as complete after %j', async (last) => {
+    const createWork = vi.fn();
+    const fetcher = makeSequencedFetcher([
+      { text: 'Done.', toolCalls: [{ id: 'invalid', name: 'create_work', args: {} }] }, last,
+    ]);
+    const result = await runImAgent({ ...request, fetcher, createWork });
+    expect(result).toMatchObject({ ok: false, replyText: expect.stringContaining('未执行') });
+    expect(createWork).not.toHaveBeenCalled();
+  });
+
+  it('preserves a created identifier when supplemental fields fail and stops before another create', async () => {
+    const createWork = vi.fn().mockResolvedValue({ issue: { ...mockIssue, outcome: null }, uploadedAttachments: [] });
+    vi.mocked(updateIssue).mockRejectedValueOnce(new Error('private database error'));
+    const call = { name: 'create_work', args: { title: 'One', outcome: 'Expected' } };
+    const fetcher = makeSequencedFetcher([{ toolCalls: [{ ...call, id: 'first' }, { ...call, id: 'repeat' }] }]);
+    const result = await runImAgent({ ...request, fetcher, createWork });
+    expect(result).toMatchObject({ ok: false, replyText: expect.stringContaining('INV-3890') });
+    expect(result.replyText).toContain('补充字段');
+    expect(result.replyText).not.toContain('private database error');
+    expect(createWork).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops on an unknown create outcome instead of retrying it', async () => {
+    const createWork = vi.fn().mockRejectedValue(new Error('connection reset'));
+    const call = { name: 'create_work', args: { title: 'One' } };
+    const fetcher = makeSequencedFetcher([{ toolCalls: [{ ...call, id: 'first' }, { ...call, id: 'repeat' }] }]);
+    const result = await runImAgent({ ...request, fetcher, createWork });
+    expect(result).toMatchObject({ ok: false, replyText: expect.stringContaining('结果未确认') });
+    expect(createWork).toHaveBeenCalledTimes(1);
+  });
+
+  it('retains the confirmed identifier if the channel cannot link the thread', async () => {
+    const createWork = vi.fn(async ({ onCreated }) => {
+      onCreated('INV-3890');
+      throw new Error('thread error');
+    });
+    const fetcher = makeSequencedFetcher([{ toolCalls: [{ id: 'new', name: 'create_work', args: { title: 'One' } }] }]);
+    const result = await runImAgent({ ...request, fetcher, createWork });
+    expect(result).toMatchObject({ ok: false, createdIdentifiers: ['INV-3890'], replyText: expect.stringContaining('INV-3890 建单后的同步') });
+  });
+
+  it.each([
+    [{ assignee: 'Alice', identifier: 'INV-3890' }, true],
+    [{ assignee: 'Alice', identifier: 'INV-3891' }, false],
+    [{ title: 'Changed', identifier: 'INV-3890' }, false],
+  ])('distinguishes a corrected assignment from an unrelated success %j', async (args, expected) => {
+    mockPrisma.user.findMany.mockResolvedValueOnce([]);
+    const fetcher = makeSequencedFetcher([
+      { toolCalls: [{ id: 'bad', name: 'update_work', args: { identifier: 'INV-3890', assignee: 'missing' } }] },
+      { toolCalls: [{ id: 'fix', name: 'update_work', args }] },
+      { text: 'Saved' },
+    ]);
+    const result = await runImAgent({ ...request, fetcher, createWork: vi.fn() });
+    expect(updateIssue).toHaveBeenCalledOnce();
+    expect(result.ok).toBe(expected);
+  });
+
+  it.each([
+    [{ assignee: 'Alice', title: 'One', parentIdentifier: 'INV-3890' }, true],
+    [{ title: 'One', parentIdentifier: 'INV-3890' }, false],
+    [{ title: 'One', parentIdentifier: 'INV-3891', assignee: 'Alice' }, false],
+  ])('only a matching create with the rejected field supplied resolves an assignment failure %j', async (args, expected) => {
+    mockPrisma.user.findMany.mockResolvedValueOnce([]);
+    const createWork = vi.fn().mockResolvedValue({ issue: { ...mockIssue, assigneeId: 'u-2' }, uploadedAttachments: [] });
+    const fetcher = makeSequencedFetcher([
+      { toolCalls: [{ id: 'bad', name: 'create_work', args: { title: 'One', assignee: 'missing', parentIdentifier: 'INV-3890' } }] },
+      { toolCalls: [{ id: 'fix', name: 'create_work', args }] },
+      { text: 'Saved' },
+    ]);
+    const result = await runImAgent({ ...request, fetcher, createWork });
+    expect(createWork).toHaveBeenCalledOnce();
+    expect(result.ok).toBe(expected);
+    if (!expected) expect(result.replyText).toContain('指派未执行');
   });
 
   it('scopes both assignee matches and the agent catalog to people visible to the sender', async () => {
@@ -362,59 +519,59 @@ describe('shared 13-tool IM Agent (INV-3893)', () => {
     expect(prompt).toContain('Human-decision safety guardrail');
   });
 
-  it('supports multi-step Needs-you -> commit self-correction with commitBlockers', async () => {
-    const seenToolOutputs: string[] = [];
-    const fetcher = makeSequencedFetcher(
-      [
-        { toolCalls: [{ id: 'tc-1', name: 'list_attention', args: { teamKey: 'INV' } }] },
-        { toolCalls: [{ id: 'tc-2', name: 'decide_candidate', args: { action: 'commit', identifier: 'INV-3890' } }] },
-        {
-          toolCalls: [
-            {
-              id: 'tc-3',
-              name: 'decide_candidate',
-              args: {
-                action: 'commit',
-                identifier: 'INV-3890',
-                acceptance: 'All tests and live DingTalk A2UI card pass.',
-              },
-            },
-          ],
-        },
-        { text: '已补齐验收标准并将 INV-3890 提交。' },
-      ],
-      (_step, body) => {
-        const msgs = (body.messages as Array<{ role: string; content?: string }>) ?? [];
-        for (const m of msgs) {
-          if (m.role === 'tool' && m.content) seenToolOutputs.push(m.content);
-        }
-      },
-    );
-
-    const res = await runImAgent({
-      channel: 'dingtalk',
-      prisma: mockPrisma,
-      principal,
-      appOrigin: 'https://involute.test',
-      messageText: '帮我看看待办，然后把 INV-3890 审批提交',
-      teams: [{ id: 'team-1', key: 'INV', name: 'Involute' }],
-      parents: [],
-      labels: [],
-      llmConfig,
-      fetcher,
-      createWork: vi.fn(),
-    });
-
-    expect(res.ok).toBe(true);
-    if (res.ok) {
-      expect(res.toolCallsExecuted).toBe(3);
-      expect(res.replyText).toContain('INV-3890');
+  it.each(['denied', 'review'] as const)('does not let the model decide a %s item', async (scenario) => {
+    if (scenario === 'denied') vi.mocked(assertCanWriteIssue).mockRejectedValueOnce(new Error('Denied'));
+    else {
+      vi.mocked(mockPrisma.issue.findFirst).mockResolvedValueOnce({ ...mockIssue, stateId: 'state-review' });
+      vi.mocked(mockPrisma.workflowState.findUnique).mockResolvedValueOnce({ type: 'REVIEW' } as WorkflowState);
     }
-    expect(commitWork).toHaveBeenCalledTimes(2);
-    expect(seenToolOutputs.some((s) => s.includes('commitBlockers'))).toBe(true);
+    const call = scenario === 'denied'
+      ? { name: 'review_work', args: { identifier: 'INV-3890' } }
+      : { name: 'update_work', args: { identifier: 'INV-3890', state: 'Ready' } };
+    const result = await runImAgent({
+      channel: 'feishu', prisma: mockPrisma, principal, appOrigin: 'https://involute.test/',
+      messageText: '查看状态', teams: [{ id: 'team-1', key: 'INV', name: 'Involute' }],
+      parents: [], labels: [], llmConfig, createWork: vi.fn(),
+      fetcher: makeSequencedFetcher([{ toolCalls: [{ id: 'decision', ...call }] }]),
+    });
+    expect(result).toMatchObject({ requiresDecision: true, replyText: expect.stringContaining('https://involute.test/todo') });
+    if (result.ok) expect(result.replyText.endsWith('/todo')).toBe(scenario === 'denied');
+    expect(reviewWork).not.toHaveBeenCalled();
+    expect(updateIssue).not.toHaveBeenCalled();
   });
 
-  it('executes upgraded search_work, update_work, manage_links, review_work, decide_amendment, answer_agent_request, list_catalog, and get_metrics', async () => {
+  it.each([
+    ['decide_candidate', { identifier: 'INV-3890', action: 'commit', acceptance: 'Ready' }, '/todo/CANDIDATE_COMMIT%3Aissue-1'],
+    ['decide_candidate', { identifier: 'INV-3890', action: 'restore' }, '/candidates?view=rejected'],
+    ['decide_candidate', { identifier: 'INV-3890', action: 'uncommit' }, '/todo'],
+    ['add_comment', { identifier: 'INV-3890', body: 'Approved' }, '/issue/issue-1'],
+    ['review_work', { identifier: 'INV-3890', decision: 'accept' }, '/todo/WORK_REVIEW%3Aissue-1'],
+    ['decide_amendment', { amendmentId: 'amd-1', decision: 'accept' }, '/todo/CONTRACT_AMENDMENT%3Aamd-1'],
+    ['answer_agent_request', { requestId: 'req-1', body: 'Yes' }, '/todo/AGENT_REQUEST%3Areq-1'],
+    ['update_work', { identifier: 'INV-3890', state: 'Done', title: 'Changed' }, '/issue/issue-1'],
+    ['update_work', { identifier: 'INV-3890', state: 'Canceled' }, '/issue/issue-1'],
+    ['manage_links', { action: 'link', type: 'DUPLICATE_OF', fromIdentifier: 'INV-3890', toIdentifier: 'INV-3891' }, '/issue/issue-1'],
+  ] as const)('hands %s to the person even if the model claims success', async (name, args, path) => {
+    const fetcher = makeSequencedFetcher([
+      { text: 'Done!', toolCalls: [
+        { id: 'decision', name, args },
+        { id: 'later', name: 'update_work', args: { identifier: 'INV-3890', title: 'Changed' } },
+      ] },
+      { text: 'Done!' },
+    ]);
+    const result = await runImAgent({
+      channel: 'dingtalk', prisma: mockPrisma, principal, appOrigin: 'https://involute.test',
+      messageText: '帮我看看待办', teams: [{ id: 'team-1', key: 'INV', name: 'Involute' }],
+      parents: [], labels: [], llmConfig, fetcher, createWork: vi.fn(),
+    });
+    expect(result).toMatchObject({ ok: true, toolCallsExecuted: 1, replyText: expect.stringContaining('https://involute.test' + path) });
+    if (result.ok) expect(result.replyText).not.toContain('Done!');
+    for (const write of [createComment, commitWork, reviewWork, acceptContractAmendment, answerAgentRequestAsHuman, updateIssue, createWorkLink]) {
+      expect(write).not.toHaveBeenCalled();
+    }
+  });
+
+  it('executes upgraded search_work, update_work, manage_links, list_catalog, and get_metrics', async () => {
     const fetcher = makeSequencedFetcher([
       {
         toolCalls: [
@@ -447,9 +604,6 @@ describe('shared 13-tool IM Agent (INV-3893)', () => {
       },
       {
         toolCalls: [
-          { id: 't5', name: 'review_work', args: { identifier: 'INV-3890', decision: 'accept', reason: 'LGTM' } },
-          { id: 't6', name: 'decide_amendment', args: { amendmentId: 'amd-1', decision: 'accept' } },
-          { id: 't7', name: 'answer_agent_request', args: { requestId: 'req-1', body: 'Use PostgreSQL.' } },
           { id: 't8', name: 'list_catalog', args: { teamKey: 'INV', kind: 'all' } },
           { id: 't9', name: 'get_metrics', args: { kind: 'bugs', teamKey: 'INV' } },
         ],
@@ -492,8 +646,5 @@ describe('shared 13-tool IM Agent (INV-3893)', () => {
     );
     expect(createWorkLink).toHaveBeenCalledTimes(1);
     expect(deleteWorkLink).toHaveBeenCalledTimes(1);
-    expect(reviewWork).toHaveBeenCalledTimes(1);
-    expect(acceptContractAmendment).toHaveBeenCalledTimes(1);
-    expect(answerAgentRequestAsHuman).toHaveBeenCalledTimes(1);
   });
 });

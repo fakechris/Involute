@@ -149,7 +149,7 @@ export const IM_AGENT_TOOLS: LlmToolDefinition[] = [
           description: 'Work item kind (default "ISSUE").',
         },
         isBug: { type: 'boolean', description: 'True if reporting a defect, crash, error, or regression.' },
-        isIncident: { type: 'boolean', description: 'True if declaring a production outage / incident.' },
+        isIncident: { type: 'boolean', description: 'Only for an explicit incident declaration. Require parentIdentifier, impact in description and severity. The reporter leads the investigation.' },
         severity: {
           type: 'string',
           enum: ['SEV1', 'SEV2', 'SEV3'],
@@ -190,7 +190,7 @@ export const IM_AGENT_TOOLS: LlmToolDefinition[] = [
   {
     name: 'update_work',
     description:
-      'Update fields on an existing Involute work item: title, description, all 5 contract fields, state, priority, assignee, labels, severity, kind, cycle, parent, or custom attributes. Moving to a Canceled state requires explicit user instruction plus resolution and reason.',
+      'Update fields on an existing Involute work item: title, description, all 5 contract fields, state, priority, assignee, labels, severity, kind, cycle, parent, or custom attributes. Closing work or deciding a review requires the person to act in Involute.',
     parameters: {
       type: 'object',
       properties: {
@@ -251,14 +251,13 @@ export const IM_AGENT_TOOLS: LlmToolDefinition[] = [
   },
   {
     name: 'add_comment',
-    description: 'Post a comment on an existing Involute work item.',
+    description: 'Open the issue for the person to write their own comment. This tool never posts on their behalf.',
     parameters: {
       type: 'object',
       properties: {
         identifier: { type: 'string', description: 'Work identifier (e.g. "INV-3890") or UUID.' },
-        body: { type: 'string', description: 'Markdown comment body.' },
       },
-      required: ['identifier', 'body'],
+      required: ['identifier'],
     },
   },
   {
@@ -282,84 +281,30 @@ export const IM_AGENT_TOOLS: LlmToolDefinition[] = [
   },
   {
     name: 'decide_candidate',
-    description:
-      'Lifecycle decision on a Candidate or Committed item (executed under the linked user permissions): commit a Candidate, reject/decline a Candidate, restore a Rejected item back to Candidate, or uncommit a Committed item. ONLY call when the user explicitly requests this decision.',
+    description: 'Open the candidate for the person to decide in Involute. Does not apply a decision.',
     parameters: {
       type: 'object',
       properties: {
-        action: {
-          type: 'string',
-          enum: ['commit', 'reject', 'restore', 'uncommit'],
-          description: 'Lifecycle action to perform.',
-        },
-        identifier: { type: 'string', description: 'Work identifier (e.g. "INV-3890") or UUID.' },
-        parentIdentifier: { type: 'string', description: 'Optional parent to assign when committing.' },
-        priority: { type: 'integer', description: 'Optional priority (1-4) when committing.' },
-        assignee: { type: 'string', description: 'Optional assignee name/email/"me" when committing.' },
-        acceptance: { type: 'string', description: 'Optional acceptance criteria to fill when committing.' },
-        state: { type: 'string', description: 'Optional target workflow state name when committing.' },
-        resolution: {
-          type: 'string',
-          description: 'For reject: resolution code (e.g. "OBSOLETE", "WONT_FIX", "DUPLICATE").',
-        },
-        reason: { type: 'string', description: 'Reason for reject or restore.' },
+        identifier: { type: 'string' },
+        action: { type: 'string', enum: ['commit', 'reject', 'restore', 'uncommit'] },
       },
-      required: ['action', 'identifier'],
+      required: ['identifier', 'action'],
     },
   },
   {
     name: 'review_work',
-    description:
-      'Acceptance review on finished In Review work (executed under the linked user permissions): Accept (moves to Done) or Return (sends back for rework with feedback). ONLY call when the user explicitly instructs to accept or return the work.',
-    parameters: {
-      type: 'object',
-      properties: {
-        identifier: { type: 'string', description: 'Work identifier (e.g. "INV-3890") or UUID.' },
-        decision: {
-          type: 'string',
-          enum: ['accept', 'return'],
-          description: '"accept" to move to Done, or "return" to send back with feedback.',
-        },
-        reason: { type: 'string', description: 'Review note or rework feedback (recommended for return).' },
-      },
-      required: ['identifier', 'decision'],
-    },
+    description: 'Open the finished work for the person to accept or return in Involute.',
+    parameters: { type: 'object', properties: { identifier: { type: 'string' } }, required: ['identifier'] },
   },
   {
     name: 'decide_amendment',
-    description:
-      'Decision on a pending contract amendment proposed by a coding agent (executed under the linked user permissions): approve (accept) or decline (reject with required note). ONLY call when the user explicitly instructs to approve or decline the amendment.',
-    parameters: {
-      type: 'object',
-      properties: {
-        amendmentId: { type: 'string', description: 'ContractAmendment UUID (from list_attention or get_work).' },
-        decision: { type: 'string', enum: ['accept', 'reject'], description: 'Approve or decline.' },
-        note: { type: 'string', description: 'Optional note for accept; required note for reject.' },
-      },
-      required: ['amendmentId', 'decision'],
-    },
+    description: 'Open the specific proposed contract change for the person to decide in Involute.',
+    parameters: { type: 'object', properties: { amendmentId: { type: 'string' } }, required: ['amendmentId'] },
   },
   {
     name: 'answer_agent_request',
-    description:
-      'Reply to an open AgentRequest / needinfo question from a coding agent as the current signed-in human user.',
-    parameters: {
-      type: 'object',
-      properties: {
-        requestId: { type: 'string', description: 'AgentRequest UUID (from list_attention or get_work).' },
-        body: { type: 'string', description: 'Answer or guidance to send back to the agent.' },
-        state: {
-          type: 'string',
-          enum: ['completed', 'input-required', 'failed'],
-          description: 'Resulting request state (default "completed").',
-        },
-        overrideReason: {
-          type: 'string',
-          description: 'Required only if an Admin answers a request addressed to someone else.',
-        },
-      },
-      required: ['requestId', 'body'],
-    },
+    description: 'Open the specific agent question for the person to answer in Involute.',
+    parameters: { type: 'object', properties: { requestId: { type: 'string' } }, required: ['requestId'] },
   },
 ];
 
@@ -373,8 +318,9 @@ export function buildImAgentSystemPrompt(channel: ImAgentChannel): string {
     '- Ground answers in real data: when the user asks about status, progress, duplicates, pending approvals, metrics, or details, call `search_work`, `get_work`, `list_attention`, `list_catalog`, or `get_metrics` first. Do NOT create a work item when the user only asked a question.',
     '- Creating work: when the user wants to track a new feature, improvement, task, bug, milestone, or incident, call `create_work`. Always supply a clear, testable `acceptance` field (and `stepsToReproduce` for bugs; `severity` for incidents). You may call `search_work` first to avoid duplicates and pick the right `parentIdentifier`.',
     '- Linked thread context: if this conversation is already linked to an existing issue (`linkedIssue` in context), prefer `update_work`, `add_comment`, or lifecycle tools on that issue unless the user explicitly asks to create a separate new work item.',
-    '- Human-decision safety guardrail: NEVER call `decide_candidate`, `review_work`, `decide_amendment`, or `update_work(state: "Canceled")` unless the user explicitly instructed that decision (e.g. "commit / 通过 / 审批提交", "accept / 验收通过", "return / 退回", "decline / 拒绝", "cancel / 取消"). When the user is only asking for status or discussing options, report findings and ask instead of deciding.',
+    '- Human-decision safety guardrail: Decision tools return a link for the person. Never claim a decision has been applied or use another tool to make it. NEVER call `decide_candidate`, `review_work`, `decide_amendment`, or `update_work(state: "Canceled")` unless the user explicitly instructed that decision (e.g. "commit / 通过 / 审批提交", "accept / 验收通过", "return / 退回", "decline / 拒绝", "cancel / 取消"). When the user is only asking for status or discussing options, report findings and ask instead of deciding.',
     '- Self-correction: whenever any tool returns `{"ok": false, "error": "..."}` (or `commitBlockers`), read the error carefully, inspect missing fields or valid states/assignees via `list_catalog` / `get_work`, adjust arguments, and retry automatically. Only ask the user when real business intent or missing information cannot be inferred.',
+    '- For an incident, ask for missing parent, impact or severity. Never invent them or substitute a bug or ordinary item. Do not set assignee.',
     '- Domain rules: Type labels (`Bug`, `Feature`, `Improvement`, `Research`, `Incident`) are mutually exclusive — pick AT MOST ONE (omit Type labels when `isBug: true` or `isIncident: true`).',
     '- After `create_work` succeeds, keep your final reply brief (1-2 sentences) because Involute will also display a structured work card.',
   ].join('\n');

@@ -3,10 +3,9 @@ import { useEffect, useMemo, useRef, useState, type FocusEvent } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 
 import { CandidateDecision } from '../components/CandidateDecision';
-import { useContractAmendmentDecisions } from '../components/ContractAmendmentPanel';
 import { ContractChangeDecision } from '../components/ContractChangeDecision';
 import { sendDecisionKey, type DecisionOutcome } from '../components/DecisionFrame';
-import { DELIVERY_DECIDE_MUTATION, DeliveryChangeQueue } from '../components/DeliveryPanel';
+import { DeliveryChangeQueue } from '../components/DeliveryPanel';
 import { FinishedWorkReview } from '../components/FinishedWorkReview';
 import { IcoChevL } from '../components/Icons';
 import { PageBody, PageHeader } from '../components/layout';
@@ -23,7 +22,7 @@ import { failureText } from '../lib/failure';
 import { changeErrorMessage } from '../lib/load-errors';
 import { ASK_AGAIN } from '../lib/newest-answer';
 import { recordReviewGesture } from '../undo/review-gesture';
-import { announceGesture, recordCommitGesture, recordFinalDecision, undoStatusGesture, type CommitUndoItem } from '../undo/status-undo';
+import { announceGesture, recordCommitGesture, undoStatusGesture, type CommitUndoItem } from '../undo/status-undo';
 import { useUndoApplied } from '../undo/useUndoRefresh';
 import { NEEDS_YOU_PATH, decisionPath, decisionRef, findDecision, isFirstOnWork } from '../work/decision-address';
 import { ATTENTION_PAGE_QUERY, CONTRACT_AMENDMENT_REOPEN_MUTATION, DECIDED_WORK_QUERY, WORK_COMMIT_MUTATION, WORK_REVIEW_MUTATION, WORK_UNCOMMIT_MUTATION } from '../work/queries';
@@ -50,14 +49,12 @@ import { isRefreshing, useRestOfQueue } from '../work/use-rest-of-queue';
 // The page's tests read these two as the page's own.
 export { formatWait, packSummary };
 
-/** The kinds the batch bar decides without a reason (INV-1094). */
-const BATCHABLE = new Set<AttentionKind>(['CANDIDATE_COMMIT', 'CONTRACT_AMENDMENT', 'WORK_REVIEW']);
-/** What a pack's suggested decision is, as its confirm list says it. */
-const SUGGESTED_VERB: Partial<Record<AttentionKind, PlainMessageKey>> = {
-  CANDIDATE_COMMIT: 'attention.pack.verb.commit',
-  CONTRACT_AMENDMENT: 'attention.pack.verb.approveContract',
-  DELIVERY_CHANGE: 'attention.pack.verb.approveDelivery',
-};
+/** Unknown review eligibility and final decisions stay on the individual confirmation path. */
+function canDecideTogether(item: AttentionItemNode): boolean {
+  if (!item.work || item.work.viewerCanWrite === false || item.waitingOn?.length) return false;
+  if (item.kind === 'CANDIDATE_COMMIT') return item.actions.includes('COMMIT');
+  return item.kind === 'WORK_REVIEW' && item.reversibleReviewRevision != null && item.reversibleReviewRevision === item.work.revision && item.actions.includes('ACCEPT');
+}
 
 // One empty list, so a render without data does not look like a new list.
 const NO_ITEMS: AttentionItemNode[] = [];
@@ -150,15 +147,9 @@ function buildPacks(items: AttentionItemNode[], t: Translate, heldId: string | n
     .map(({ place: _place, ...section }) => section);
 }
 
-/** What a pack's one button may decide: no reason needed, nothing it waits on, nothing stale. Review stays a person's look. */
+// A tree group offers only commitments. Approvals and reviews need individual attention here.
 export function suggestedDecisions(items: AttentionItemNode[]): AttentionItemNode[] {
-  return items.filter((item) => {
-    if ((item.waitingOn ?? []).length > 0) return false;
-    if (item.kind === 'CANDIDATE_COMMIT') return item.actions.includes('COMMIT');
-    if (item.kind === 'CONTRACT_AMENDMENT') return item.actions.includes('ACCEPT');
-    if (item.kind === 'DELIVERY_CHANGE') return item.actions.includes('APPROVE');
-    return false;
-  });
+  return items.filter((item) => item.kind === 'CANDIDATE_COMMIT' && canDecideTogether(item));
 }
 
 /** Sections in fixed order; inside one, items under the same EPIC/MILESTONE sit together, longest wait first. */
@@ -299,7 +290,7 @@ export function AttentionPage() {
   );
 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  // A batch decides on what was there when each item was ticked; the server refuses it when that has changed since.
+  // A batch decides on what was there when each item was ticked, and leaves out what has changed since.
   const tickedAt = useRef(new Map<string, number>());
   const rememberVersions = (ticked: AttentionItemNode[]) => { for (const { id, work } of ticked) if (work) tickedAt.current.set(id, work.revision); };
   const [notice, setNotice] = useState<string | null>(null);
@@ -308,10 +299,8 @@ export function AttentionPage() {
   const [batchResults, setBatchResults] = useState<Array<{ id: string; label: string; message: string | null }>>([]);
   const [batchPending, setBatchPending] = useState(false);
 
-  const amendmentDecisions = useContractAmendmentDecisions(refresh);
   const [runReview] = useMutation<WorkReviewMutationData, WorkReviewMutationVariables>(WORK_REVIEW_MUTATION);
   const [runCommit] = useMutation<WorkCommitMutationData, WorkCommitMutationVariables>(WORK_COMMIT_MUTATION);
-  const [runDeliveryDecide] = useMutation<{ deliveryChangeDecide: { success: boolean; message?: string | null } }>(DELIVERY_DECIDE_MUTATION);
   const [packConfirm, setPackConfirm] = useState<{ key: string; title: string; items: AttentionItemNode[] } | null>(null);
 
   useEffect(() => {
@@ -321,22 +310,14 @@ export function AttentionPage() {
     });
   }, [allItems]);
 
-  // One decision, by key or by the batch bar. Returns why it was refused, or null.
-  // With `batch`, what was decided is collected for one undo entry instead of recorded on its own.
-  async function accept(item: AttentionItemNode, batch?: DecidedTogether): Promise<string | null> {
-    // By its work first: a contract change reloads the list before it answers here.
-    decidedHere.add(item.work?.id);
-    if (item.kind === 'CONTRACT_AMENDMENT') {
-      if (!item.actions.includes('ACCEPT')) return t('attention.accept.outOfDate');
-      return amendmentDecisions.accept(item.subjectId);
-    }
+  async function accept(item: AttentionItemNode, batch: DecidedTogether): Promise<string | null> {
+    if (!canDecideTogether(item)) return t('attention.decision.decideOnRight');
     if (item.kind === 'WORK_REVIEW' && item.work) {
       try {
-        const result = await runReview({ variables: { id: item.work.id, input: { decision: 'ACCEPTED', expectedRevision: item.work.revision } } });
+        const result = await runReview({ variables: { id: item.work.id, input: { decision: 'ACCEPTED', expectedRevision: item.work.revision, maxComments: 100 } } });
         if (!result.data?.workReview.success) return result.data?.workReview.message ?? t('attention.accept.workFailed');
-        const review = { review: result.data.workReview, decision: 'ACCEPTED' as const };
-        if (batch) batch.reviews.push(review);
-        else recordReviewGesture([review]);
+        const review = { review: result.data.workReview, decision: 'ACCEPTED' as const, maxComments: 100 };
+        batch.reviews.push(review);
         return null;
       } catch (failure) {
         return changeErrorMessage(failure, t('attention.accept.sendFailed'));
@@ -358,23 +339,11 @@ export function AttentionPage() {
         if (!result.data?.workCommit.success || !committed) return result.data?.workCommit.message ?? t('attention.accept.commitFailed');
         if (committed.revision) {
           const commit = commitUndoItem(work, committed.revision, { acceptance: work.acceptance ?? '', assigneeId, priority: work.priority ?? null });
-          if (batch) batch.commits.push(commit);
-          else recordCommitGesture([commit]);
+          batch.commits.push(commit);
         }
         return null;
       } catch (failure) {
         return changeErrorMessage(failure, t('attention.accept.sendCommitFailed'));
-      }
-    }
-    if (item.kind === 'DELIVERY_CHANGE') {
-      try {
-        // No owner chosen: the server keeps the current owner, as the card's default does.
-        const result = await runDeliveryDecide({ variables: { approve: true, id: item.subjectId, note: null, ownerId: null } });
-        if (!result.data?.deliveryChangeDecide.success) return result.data?.deliveryChangeDecide.message ?? t('attention.accept.deliveryFailed');
-        recordFinalDecision(t('delivery.change.approvedOn', { identifier: item.work?.identifier ?? '' }));
-        return null;
-      } catch (failure) {
-        return changeErrorMessage(failure, t('attention.accept.sendApprovalFailed'));
       }
     }
     return t('attention.decision.decideOnRight');
@@ -490,7 +459,10 @@ export function AttentionPage() {
   // A page further down can hold the decision to make first on the same work.
   const addressed = named && address && (named.id === focusedId || !queue.long || queue.complete || isFirstOnWork(named, address)) ? named : null;
   /** The address the focus has already gone to. */
-  const [followed, setFollowed] = useState<string | null>(null);
+  const [lastFollowed, setFollowed] = useState<string | null>(null);
+  // A cached question may disappear on refresh. Resolve its history before
+  // the list's automatic focus advance can replace the original address.
+  const followed = address?.startsWith('AGENT_REQUEST:') && !named ? null : lastFollowed;
   /** An address nothing waits at: decided, someone else's, or never there. */
   const [goneAddress, setGoneAddress] = useState<string | null>(null);
   const arriving = Boolean(address && address !== followed && addressed?.id !== focusedId);
@@ -540,6 +512,7 @@ export function AttentionPage() {
     } else if (morePages) {
       setWholeQueue(true);
     } else if (settled && goneAddress !== address) {
+      setFollowed(null);
       setGoneAddress(address);
       setFocusedId(null);
     }
@@ -622,22 +595,28 @@ export function AttentionPage() {
   }
 
   const selected = ordered.filter((item) => selectedIds.includes(item.id) && item.id !== heldId);
-  const batchable = selected.filter((item) => BATCHABLE.has(item.kind));
+  const eligible = selected.filter(canDecideTogether);
+  const mixed = eligible.some((item) => item.kind !== eligible[0]?.kind);
+  const batchable = mixed ? [] : eligible;
   const oneByOne = selected.length - batchable.length;
 
   async function runBatch() {
+    if (!batchable.length || batchPending) return;
     setBatchPending(true);
     const results: Array<{ id: string; label: string; message: string | null }> = [];
     const together: DecidedTogether = { reviews: [], commits: [] };
     for (const item of batchable) {
-      const revision = tickedAt.current.get(item.id);
-      const message = await accept(item.work && revision !== undefined ? { ...item, work: { ...item.work, revision } } : item, together);
+      const changed = tickedAt.current.has(item.id) && tickedAt.current.get(item.id) !== item.work?.revision;
+      const message = changed ? t('common.save.changedMeanwhile') : await accept(item, together);
+      // Told once: the next press is for the version on screen now.
+      if (changed) rememberVersions([item]);
       results.push({ id: item.id, label: item.work?.identifier ?? item.reason, message });
       if (!message) decidedHere.add(item.id);
     }
     recordTogether(together);
     setBatchResults(results);
-    setSelectedIds([]);
+    const decided = new Set(results.filter((result) => !result.message).map((result) => result.id));
+    setSelectedIds((ids) => ids.filter((id) => !decided.has(id)));
     setBatchPending(false);
     await refresh();
   }
@@ -746,7 +725,7 @@ export function AttentionPage() {
                           <ul>
                             {packConfirm.items.map((entry) => (
                               <li key={entry.id}>
-                                <span className="mono">{entry.work?.identifier}</span> {t(SUGGESTED_VERB[entry.kind] ?? 'attention.pack.verb.approveDelivery')}
+                                <span className="mono">{entry.work?.identifier}</span> {t('attention.pack.verb.commit')}
                               </li>
                             ))}
                           </ul>
@@ -889,11 +868,11 @@ export function AttentionPage() {
         aria-label={t('attention.batch.label')}
         count={selected.length}
         onClear={() => setSelectedIds([])}
-        status={oneByOne > 0 ? t('attention.batch.oneByOne', { count: oneByOne }) : undefined}
+        status={mixed ? t('attention.batch.sameKind') : oneByOne > 0 ? t('attention.batch.oneByOne', { count: oneByOne }) : undefined}
       >
         {batchable.length > 0 ? (
           <Btn variant="accent" disabled={batchPending} onClick={() => void runBatch()}>
-            {batchPending ? t('attention.pack.deciding') : t('attention.batch.accept', { count: batchable.length })}
+            {batchPending ? t('attention.pack.deciding') : t(batchable[0]?.kind === 'CANDIDATE_COMMIT' ? 'attention.batch.commit' : 'attention.batch.accept', { count: batchable.length })}
           </Btn>
         ) : null}
       </BulkActionBar>
@@ -907,8 +886,12 @@ function DecisionGone({ address, othersWait }: { address: string; othersWait: bo
   const t = useT();
   // A decision's own id is `<kind>:<id>`. For a review or a candidate that id is the work's.
   const id = address.slice(address.indexOf(':') + 1);
-  const { data, error, loading, refetch } = useQuery<DecidedWorkQueryData, { id: string }>(DECIDED_WORK_QUERY, { variables: { id } });
-  const work = data?.issue ?? null;
+  const question = address.startsWith('AGENT_REQUEST:');
+  const { data, error, loading, refetch } = useQuery<DecidedWorkQueryData, { id: string; question: boolean }>(
+    DECIDED_WORK_QUERY, { variables: { id, question }, fetchPolicy: 'no-cache' },
+  );
+  const discussion = question ? data?.attentionQuestion : null;
+  const work = question ? discussion?.work : data?.issue;
   if (loading && !work) return <LoadingState>{t('common.loading')}</LoadingState>;
   if (error && !work) return <QueryErrorState title={t('attention.gone.loadFailed')} onRetry={() => refetch()} />;
   const state = work ? stateLabel(work.state) : '';
@@ -931,6 +914,13 @@ function DecisionGone({ address, othersWait }: { address: string; othersWait: bo
           </span>
         )}
       />
+      {discussion ? (
+        <section aria-label={t('attention.gone.discussion')}>
+          <h3>{t('attention.gone.discussion')}</h3>
+          <p><WorkReferenceText text={discussion.body} /></p>
+          {discussion.replies.map((reply) => <blockquote key={reply.id}><WorkReferenceText text={reply.body} /></blockquote>)}
+        </section>
+      ) : null}
     </div>
   );
 }

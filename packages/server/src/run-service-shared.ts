@@ -64,6 +64,7 @@ export interface AttachEvidenceInput {
 }
 
 export interface ReviewWorkInput {
+  maxComments?: number | null;
   decision: WorkReviewDecisionKind;
   expectedRevision: number;
   idempotencyKey?: string | null;

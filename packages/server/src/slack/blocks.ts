@@ -337,6 +337,7 @@ export function buildWorkCreatedBlocks(input: {
   identifier: string;
   title: string;
   issueUrl: string;
+  isIncident?: boolean;
   isBug: boolean;
   statusName: string;
   priority: number | null;
@@ -346,10 +347,10 @@ export function buildWorkCreatedBlocks(input: {
   skippedAttachmentsCount?: number;
   extractionSource?: 'llm' | 'heuristic' | null;
   threadSyncEnabled?: boolean;
-  allowCancel?: boolean;
+  cancellation?: { revision: number; candidate: boolean } | undefined;
 }): unknown[] {
   const fields: Array<{ type: 'mrkdwn'; text: string }> = [
-    { type: 'mrkdwn', text: `*Type:*\n${input.isBug ? 'Bug' : 'Issue'}` },
+    { type: 'mrkdwn', text: `*Type:*\n${input.isIncident ? 'Incident' : input.isBug ? 'Bug' : 'Issue'}` },
     { type: 'mrkdwn', text: `*Status:*\n${input.statusName}` },
     { type: 'mrkdwn', text: `*Priority:*\n${priorityLabel(input.priority)}` },
   ];
@@ -389,13 +390,13 @@ export function buildWorkCreatedBlocks(input: {
       action_id: 'involute_open_issue',
     },
   ];
-  if (input.allowCancel) {
+  if (input.cancellation) {
     actionElements.push({
       type: 'button',
-      text: { type: 'plain_text', text: 'Cancel' },
+      text: { type: 'plain_text', text: input.cancellation.candidate ? 'Decline' : 'Cancel' },
       style: 'danger',
       action_id: 'involute_cancel_linked_work',
-      value: input.issueId,
+      value: [input.issueId, input.cancellation.revision, input.cancellation.candidate ? 'decline' : 'cancel'].join(':'),
     });
   }
 

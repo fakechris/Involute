@@ -4,6 +4,7 @@ import {
   looksLikeBotTrigger,
   parseFlattenedDwsImEvent,
   processIncomingDwsMessage,
+  postBridgeEvent,
   signBridgePayload,
   type BridgeConfig,
 } from './bridge.js';
@@ -61,7 +62,7 @@ describe('dingtalk bridge event parsing & processing', () => {
     expect(parsed?.forwardMessages).toHaveLength(1);
   });
 
-  it('fetches recent group messages, posts signed request, delivers A2UI card, and reports card_bound', async () => {
+  it.each([undefined, 'event-quote'])('routes a signed message using history only when the quote ID is absent (%s)', async (quoteId) => {
     const calls: Array<{ url: string; body: Record<string, unknown>; headers: Record<string, string> }> = [];
     const fetcher = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
       const rawBody = String(init?.body ?? '');
@@ -81,7 +82,7 @@ describe('dingtalk bridge event parsing & processing', () => {
                 a2uiMessages: [{ version: 'v1.0', createSurface: { surfaceId: 'inv-3890' } }],
                 finishDelta: [{ version: 'v1.0', updateDataModel: { surfaceId: 'inv-3890' } }],
                 fallbackMarkdown: 'INV-3890',
-                issueId: 'issue-1',
+                issueId: 'issue-1', expectedRevision: 3,
                 rootMessageId: 'msg-2',
               },
             ],
@@ -97,6 +98,7 @@ describe('dingtalk bridge event parsing & processing', () => {
       fetchGroupMessages: vi.fn(async () => [
         {
           conversationId: 'cid-test',
+          quotedMessage: { conversationId: 'cid-test', messageId: 'history-quote', resourceRefs: [] },
           messageId: 'msg-2',
           sender: '宋传胜',
           senderId: 'open-chris',
@@ -132,6 +134,7 @@ describe('dingtalk bridge event parsing & processing', () => {
 
     const reply = await processIncomingDwsMessage(config, dws, {
       eventId: 'evt-2',
+      quotedMessage: { messageId: quoteId },
       chatId: 'cid-test',
       chatType: 'group',
       messageId: 'msg-2',
@@ -144,6 +147,7 @@ describe('dingtalk bridge event parsing & processing', () => {
     expect(dws.sendA2uiCard).toHaveBeenCalledTimes(1);
     expect(calls).toHaveLength(2);
     expect(calls[0]!.body.kind).toBe('message');
+    expect(calls[0]!.body.quotedMessage).toEqual({ messageId: quoteId ?? 'history-quote' });
     expect(Array.isArray(calls[0]!.body.recentMessages)).toBe(true);
     expect((calls[0]!.body.recentMessages as unknown[]).length).toBe(2);
 
@@ -155,10 +159,39 @@ describe('dingtalk bridge event parsing & processing', () => {
     // Verify card_bound callback was sent with bizId
     expect(calls[1]!.body).toMatchObject({
       kind: 'card_bound',
+      issueId: 'issue-1', expectedRevision: 3,
       chatId: 'cid-test',
       rootMessageId: 'msg-2',
       cardBizId: 'biz-card-99',
       cardSurfaceId: 'inv-3890',
     });
   });
+  it('retries only explicitly safe messages and stops after three signed attempts', async () => {
+    const retry = () => new Response(JSON.stringify({ status: 'retry-before-write' }), { status: 503 });
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => retry());
+    const config = {
+      apiOrigin: 'https://bridge.example.test', corpId: 'corp', bridgeSecret: 'test', botName: 'test',
+      historyLimit: 5, allowedChatIds: [], heartbeatIntervalMs: 60_000, selfTestPoll: false, selfTestPollIntervalMs: 4000, fetcher,
+    };
+    const payload = { kind: 'message', eventId: 'evt-1' };
+    await expect(postBridgeEvent(config, payload)).rejects.toThrow('503');
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    for (const [, init] of fetcher.mock.calls) {
+      expect(init?.body).toBe(JSON.stringify(payload));
+      const headers = init!.headers as Record<string, string>;
+      expect(headers['x-involute-dingtalk-signature']).toBe(
+        signBridgePayload(config.bridgeSecret, headers['x-involute-dingtalk-timestamp']!, String(init?.body)),
+      );
+    }
+    fetcher.mockClear();
+    await expect(postBridgeEvent(config, { kind: 'card_action' })).rejects.toThrow('503');
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    fetcher.mockClear().mockRejectedValueOnce(new Error('unknown outcome'));
+    await expect(postBridgeEvent(config, payload)).rejects.toThrow('unknown outcome');
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    fetcher.mockClear().mockResolvedValueOnce(retry()).mockResolvedValueOnce(new Response('{"status":"done"}'));
+    expect(await postBridgeEvent(config, payload)).toEqual({ status: 'done' });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
 });
