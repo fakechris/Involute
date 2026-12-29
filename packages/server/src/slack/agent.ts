@@ -37,6 +37,7 @@ export interface SlackAgentCreateWorkArgs {
   teamId: string;
   title: string;
   description: string | null;
+  acceptance?: string | null;
   isBug: boolean;
   priority: number | null;
   stepsToReproduce: string | null;
@@ -113,6 +114,7 @@ const SLACK_AGENT_TOOLS: LlmToolDefinition[] = [
       properties: {
         title: { type: 'string', description: 'Concise, actionable title in the same language as the user (max 120 chars).' },
         description: { type: 'string', description: 'Clean Markdown summary preserving technical details, URLs, and context.' },
+        acceptance: { type: 'string', description: 'Required Acceptance Criteria contract field (what must be true when this work is done). Stored in the dedicated Acceptance box so humans can commit the item without blockers.' },
         teamKey: { type: 'string', description: 'Target team key from allowedTeams.' },
         isBug: { type: 'boolean', description: 'True if reporting a defect, crash, error, or regression.' },
         priority: { type: 'integer', description: '1=Urgent, 2=High, 3=Medium, 4=Low.' },
@@ -131,13 +133,14 @@ const SLACK_AGENT_TOOLS: LlmToolDefinition[] = [
   {
     name: 'update_work',
     description:
-      'Update fields on an existing Involute work item (title, description, priority, or parentIdentifier).',
+      'Update fields on an existing Involute work item (title, description, acceptance, priority, or parentIdentifier). Use `acceptance` (NOT description) whenever filling or updating Acceptance Criteria.',
     parameters: {
       type: 'object',
       properties: {
         identifier: { type: 'string', description: 'Work identifier (e.g. "INV-3837") or UUID.' },
         title: { type: 'string', description: 'Updated title.' },
         description: { type: 'string', description: 'Updated Markdown description.' },
+        acceptance: { type: 'string', description: 'Updated Acceptance Criteria contract field (the dedicated Acceptance box required to commit Candidates).' },
         priority: { type: 'integer', description: '1=Urgent, 2=High, 3=Medium, 4=Low.' },
         parentIdentifier: { type: 'string', description: 'New parent Project/Milestone/Epic identifier.' },
       },
@@ -224,6 +227,7 @@ export async function runSlackAgent(input: RunSlackAgentInput): Promise<RunSlack
     '- If this thread is already linked to an existing issue (`linkedIssue` in context), prefer `update_work` or `add_comment` on that issue unless the user explicitly asks to create a separate new work item.',
     '- Self-correction: whenever any tool returns `{"ok": false, "error": "..."}`, read the error carefully, adjust your arguments (e.g., fix parent, drop conflicting Type label, provide required fields, or search for a valid parent), and retry automatically. Never give up on the first validation error.',
     '- Domain rules: Type labels (`Bug`, `Feature`, `Improvement`, `Research`, `Incident`) are mutually exclusive — pick AT MOST ONE (omit Type labels when `isBug: true` because Bug is attached automatically).',
+    '- Contract rule (CRITICAL): Every Candidate in Involute requires the dedicated `acceptance` field (separate from `description`) before a human can commit it. Always pass a concise, verifiable `acceptance` on `create_work`. When asked to fill or fix acceptance criteria on an existing work item, ALWAYS pass `acceptance` to `update_work` — never put it only in `description`.',
     '- After `create_work` succeeds, keep your final reply brief (1-2 sentences) because Involute will also display a structured issue card in the thread.',
   ].join('\n');
 
@@ -322,6 +326,7 @@ export async function runSlackAgent(input: RunSlackAgentInput): Promise<RunSlack
               parent: details?.parent ?? null,
               assignee: details?.assignee?.name ?? null,
               labels: details?.labels.map((l) => l.name) ?? [],
+              acceptance: issue.acceptance ?? null,
               description: (issue.description ?? '').slice(0, 1200),
               recentComments: (details?.comments ?? []).map((c) => ({
                 author: c.user?.name ?? 'User',
@@ -350,6 +355,7 @@ export async function runSlackAgent(input: RunSlackAgentInput): Promise<RunSlack
         }
         const isBug = args.isBug === true;
         const description = typeof args.description === 'string' ? args.description.trim() : '';
+        const acceptance = typeof args.acceptance === 'string' ? args.acceptance.trim() : '';
         const priority = clampPriority(args.priority) ?? (isBug ? 3 : 0);
         const stepsToReproduce = isBug
           ? typeof args.stepsToReproduce === 'string' && args.stepsToReproduce.trim()
@@ -386,6 +392,7 @@ export async function runSlackAgent(input: RunSlackAgentInput): Promise<RunSlack
           teamId: team.id,
           title,
           description: description || null,
+          acceptance: acceptance || null,
           isBug,
           priority,
           stepsToReproduce,
@@ -424,6 +431,7 @@ export async function runSlackAgent(input: RunSlackAgentInput): Promise<RunSlack
         const patch: Record<string, unknown> = {};
         if (typeof args.title === 'string' && args.title.trim()) patch.title = args.title.trim();
         if (typeof args.description === 'string') patch.description = args.description.trim();
+        if (typeof args.acceptance === 'string') patch.acceptance = args.acceptance.trim() || null;
         const prio = clampPriority(args.priority);
         if (prio !== null) patch.priority = prio;
         if (typeof args.parentIdentifier === 'string' && args.parentIdentifier.trim()) {
@@ -450,6 +458,7 @@ export async function runSlackAgent(input: RunSlackAgentInput): Promise<RunSlack
             ok: true,
             identifier: updated.identifier,
             title: updated.title,
+            acceptance: updated.acceptance ?? null,
             priority: updated.priority,
             url: `${input.appOrigin}/issues/${updated.identifier}`,
           }),

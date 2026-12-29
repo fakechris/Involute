@@ -618,6 +618,7 @@ export async function createWorkFromFeishu(
     teamId: string;
     title: string;
     description?: string | null;
+    acceptance?: string | null;
     isBug?: boolean;
     priority?: number | null;
     stepsToReproduce?: string | null;
@@ -677,6 +678,9 @@ export async function createWorkFromFeishu(
       },
       actor,
     );
+    if (input.acceptance?.trim()) {
+      issue = await updateIssue(prisma, issue.id, { acceptance: input.acceptance.trim() }, actor);
+    }
   } else {
     issue = await createIssue(
       prisma,
@@ -684,6 +688,7 @@ export async function createWorkFromFeishu(
         teamId: input.teamId,
         title: input.title,
         description: input.description ?? null,
+        acceptance: input.acceptance?.trim() || null,
         priority: input.priority ?? 0,
         parentId: input.parentId ?? null,
         labelIds: input.labelIds ?? [],
@@ -1029,6 +1034,7 @@ export async function handleFeishuMessageEvent(
           teamId: args.teamId,
           title: args.title,
           description: args.description,
+          acceptance: args.acceptance ?? null,
           isBug: args.isBug,
           priority: args.priority,
           stepsToReproduce: args.stepsToReproduce,
