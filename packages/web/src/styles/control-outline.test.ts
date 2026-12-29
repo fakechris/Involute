@@ -8,6 +8,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
+import { PHONE_SCREEN } from '../lib/phone-screen';
+
 const read = (name: string) => readFileSync(join(__dirname, name), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 const app = read('app.css');
 const phone = read('phone.css');
@@ -69,7 +71,9 @@ describe('control outlines', () => {
 
 describe('phone sizes', () => {
   it('apply to a narrow screen and to a phone on its side, not to a computer or a tablet', () => {
-    expect(phone.trim()).toMatch(/^@media \(max-width: 720px\), \(pointer: coarse\) and \(max-height: 500px\) \{/);
+expect(PHONE_SCREEN).toBe('(max-width: 720px), (pointer: coarse) and (max-height: 500px)');
+    // The tabs are drawn by the same condition as they are styled.
+    expect(phone.trim().startsWith(`@media ${PHONE_SCREEN} {`)).toBe(true);
     expect(phone).toMatch(/--tap: 44px;/);
   });
 

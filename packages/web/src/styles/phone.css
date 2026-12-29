@@ -2,9 +2,10 @@
    Phone sizes (INV-1385, docs/design-system.md §3 rule 13): what you press is at
    least 44px high, what you type in uses 16px text (below that iOS zooms the
    page when a field takes focus), and no text is smaller than 13px.
-   Only sizes, and the wrapping and sideways scrolling that larger controls
-   need: how a page is laid out stays in its own stylesheet, and nothing here
-   reaches a computer or a tablet. Imported last.
+   Sizes, the wrapping and sideways scrolling that larger controls need, and
+   the shell a phone has in place of the sidebar: the bottom tabs, the More page
+   and the header's back and search buttons. How a page is laid out stays in its
+   own stylesheet, and nothing here reaches a computer or a tablet. Imported last.
    The second condition is a phone on its side.
    ============================================================ */
 @media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
@@ -233,6 +234,19 @@
     flex-shrink: 0;
   }
 
+  .page-header__actions {
+    gap: 2px;
+  }
+
+  .page-header__actions .ui-action--ghost {
+    padding-inline: 8px;
+  }
+
+  /* The title's line is as high as the buttons on it, also when they went under it. */
+  .page-header > .page-header__title {
+    line-height: var(--tap);
+  }
+
   /* A phone has no keyboard to press them on. */
   .ui-action__kbd,
   .ui-action kbd,
@@ -349,5 +363,213 @@
 
   .list-row:has(> .list-row__trailing :is(select, .ui-action ~ .ui-action)) > .list-row__trailing {
     margin-left: auto;
+  }
+
+  /* ---------- Shell ---------- */
+
+  :root:has(.phone-tabs) {
+    --tabs-h: calc(60px + env(safe-area-inset-bottom, 0px));
+  }
+
+  /* 100vh includes the part a phone browser's own bar covers, where the tabs would be. */
+  .app-shell,
+  .app-shell__viewport {
+    height: 100dvh;
+  }
+
+  .phone-tabs {
+    flex: none;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    height: var(--tabs-h);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    border-top: 1px solid var(--border-strong);
+    background: var(--bg-raised);
+  }
+
+  .phone-tabs__tab {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    min-width: 0;
+    color: var(--fg-dim);
+    font-size: 13px;
+    line-height: 1.1;
+    white-space: nowrap;
+    text-decoration: none;
+    touch-action: manipulation;
+  }
+
+  .phone-tabs__tab:active {
+    background: var(--bg-active);
+  }
+
+  .phone-tabs__tab:focus-visible {
+    outline-offset: -3px;
+  }
+
+  .phone-tabs__tab[aria-current="page"] {
+    color: var(--accent);
+    font-weight: 600;
+  }
+
+  .phone-tabs__icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 28px;
+  }
+
+  .phone-tabs__icon--create {
+    width: 46px;
+    border-radius: var(--r-3);
+    background: var(--accent-solid);
+    color: var(--accent-fg);
+  }
+
+  .phone-tabs__count,
+  .phone-tabs__dot {
+    position: absolute;
+    top: 4px;
+    left: calc(50% + 6px);
+    box-sizing: content-box;
+    border: 2px solid var(--bg-raised);
+    border-radius: 999px;
+    background: var(--accent-solid);
+  }
+
+  .phone-tabs__count {
+    min-width: 10px;
+    height: 18px;
+    padding: 0 4px;
+    color: var(--accent-fg);
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 18px;
+    text-align: center;
+  }
+
+  .phone-tabs__dot {
+    top: 7px;
+    width: 8px;
+    height: 8px;
+  }
+
+  /* Back at the left end of the first line and search at its right end, on every page:
+     the page's own buttons go between them, or under the title when they do not fit. */
+  .page-header:has(> .page-header__phone-search) {
+    padding-right: 52px;
+  }
+
+  .page-header > .page-header__phone-search {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+  }
+
+  .page-header__phone-back {
+    margin-left: calc(4px - var(--pad-x));
+    margin-right: -6px;
+  }
+
+  /* The team's key says which team it is. */
+  .page-header__crumb,
+  .page-header__crumb + .page-header__crumb-sep {
+    display: none;
+  }
+
+  .more-page__viewer {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-bottom: 20px;
+  }
+
+  .more-page__viewer strong,
+  .more-page__viewer span {
+    display: block;
+  }
+
+  .more-page__viewer strong {
+    font-size: 17px;
+    font-weight: 600;
+  }
+
+  .more-page__section {
+    margin-bottom: 22px;
+  }
+
+  .more-page__section > h2 {
+    margin: 0 0 8px;
+    color: var(--fg-muted);
+    font-size: 15px;
+    font-weight: 600;
+  }
+
+  .more-page__list {
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--r-4);
+    background: var(--bg-raised);
+    list-style: none;
+    overflow: hidden;
+  }
+
+  .more-page__list > li + li {
+    border-top: 1px solid var(--border);
+  }
+
+  .more-page__row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-height: 52px;
+    padding: 6px 14px 6px 16px;
+    color: var(--fg);
+    font-size: 16px;
+    text-decoration: none;
+  }
+
+  .more-page__row:active {
+    background: var(--bg-active);
+  }
+
+  .more-page__row:focus-visible {
+    outline-offset: -3px;
+  }
+
+  .more-page__row > svg,
+  .more-page__icon {
+    display: inline-flex;
+    flex: none;
+    color: var(--fg-dim);
+  }
+
+  .more-page__name {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+/* On its side a phone has little height: the tabs are one line. */
+@media (pointer: coarse) and (max-height: 500px) {
+  :root:has(.phone-tabs) {
+    --tabs-h: calc(45px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .phone-tabs__tab {
+    flex-direction: row;
+    gap: 8px;
+  }
+
+  .phone-tabs__count,
+  .phone-tabs__dot {
+    position: static;
+    border: 0;
   }
 }

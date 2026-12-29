@@ -87,6 +87,11 @@ export function IcoCheck({ size = 14, ...rest }: IconProps) {
   return (<svg width={size} height={size} viewBox="0 0 14 14" fill="none" {...rest}><path d="m3 7 3 3 5-6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/></svg>);
 }
 
+/** A decision: the check in a circle (Needs you, in the phone's tabs). */
+export function IcoDecide({ size = 14, ...rest }: IconProps) {
+  return (<svg width={size} height={size} viewBox="0 0 14 14" fill="none" {...rest}><circle cx="7" cy="7" r="5" stroke="currentColor" strokeWidth="1.2"/><path d="m4.8 7.2 1.6 1.6 2.9-3.2" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round"/></svg>);
+}
+
 export function IcoArrowUp({ size = 14, ...rest }: IconProps) {
   return (<svg width={size} height={size} viewBox="0 0 14 14" fill="none" {...rest}><path d="M7 11V3m0 0-3 3m3-3 3 3" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round"/></svg>);
 }

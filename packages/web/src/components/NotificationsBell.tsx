@@ -8,12 +8,7 @@ import { notificationPath } from '../work/decision-address';
 import { formatNotificationType } from '../work/notification-labels';
 import { notificationSummary } from '../work/notification-text';
 import { IcoBell } from './Icons';
-
-const UNREAD_COUNT_QUERY = gql`
-  query UnreadNotificationCount {
-    unreadNotificationCount
-  }
-`;
+import { UNREAD_COUNT_QUERY, useUnreadCount } from './useShellCounts';
 
 const NOTIFICATIONS_QUERY = gql`
   query NotificationPanel($first: Int) {
@@ -94,13 +89,7 @@ export function NotificationsBell({ authenticated }: { authenticated: boolean })
     };
   }, [isOpen]);
 
-  const countQuery = useQuery<{ unreadNotificationCount: number }>(UNREAD_COUNT_QUERY, {
-    // The one deliberate poll in the shell: notifications are push-shaped but
-    // the kernel has no websocket surface yet; 60s keeps the badge honest
-    // without load.
-    pollInterval: 60_000,
-    skip: !authenticated,
-  });
+  const unreadCount = useUnreadCount(authenticated);
   const listQuery = useQuery<{ notifications: { nodes: NotificationItem[] } }>(NOTIFICATIONS_QUERY, {
     fetchPolicy: 'network-only',
     skip: !authenticated || !isOpen,
@@ -110,7 +99,6 @@ export function NotificationsBell({ authenticated }: { authenticated: boolean })
   const [markRead] = useMutation(MARK_READ_MUTATION);
   const [markAllRead] = useMutation(MARK_ALL_READ_MUTATION);
 
-  const unreadCount = countQuery.data?.unreadNotificationCount ?? 0;
   const items = useMemo(() => listQuery.data?.notifications?.nodes ?? [], [listQuery.data]);
 
   if (!authenticated) {

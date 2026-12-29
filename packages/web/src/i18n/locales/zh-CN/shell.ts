@@ -65,6 +65,13 @@ export const shell: Record<keyof typeof english, MessageTemplate> = {
   'shell.session.signIn': '登录',
   'shell.mobile.menu': '菜单',
 
+  'shell.phone.tabs': '主要页面',
+  'shell.phone.create': '新建',
+  'shell.phone.more': '更多',
+  'shell.phone.back': '返回',
+  'shell.phone.teamSettings': '团队设置',
+  'shell.phone.largeScreen': '更适合在电脑上用',
+
   'shell.loading.restore': '正在恢复你的页面…',
   'shell.loading.view': '正在加载视图…',
   'shell.goto.chord': '前往…（B、L、C、N、U、R、I、M、P、V、W、E、S）',

@@ -133,6 +133,7 @@ import type { ContractValues } from '../components/ContractSection';
 import { isAuthenticationError } from '../lib/apollo';
 import { changeErrorMessage, getBoardBootstrapErrorMessage, readOnlyTeamMessage } from '../lib/load-errors';
 import { IssueUpdateRefused, isRevisionConflict } from '../lib/refusal';
+import { usePhoneScreen } from '../lib/phone-screen';
 import { useDebouncedValue } from '../lib/use-debounced-value';
 import { writeStoredShellIssues, writeStoredShellTeams } from '../lib/app-shell-state';
 import { SAVED_VIEWS_ACCOUNT_EVENT } from '../lib/saved-views-account';
@@ -273,6 +274,7 @@ export function BoardPage() {
   const t = useT();
   // Labels read the language when they are computed, so the memoized ones follow a switch.
   const locale = useLocale();
+  const isPhone = usePhoneScreen();
   const navigate = useNavigate();
   const sessionEndedSignInUrl = useContext(SessionEndedContext);
   const [searchParams, setSearchParams] = useSearchParams();
@@ -3249,13 +3251,16 @@ export function BoardPage() {
       {canWriteTeam ? (
         <>
           <span className="page-header__divider" aria-hidden="true" />
-          <Btn
-            variant="subtle"
-            icon={<IcoPlus size={12} />}
-            kbd="C"
-            size="sm"
-            onClick={() => openCreateDialog()}
-          >{t('board.create.title')}</Btn>
+          {/* On a phone the Create tab does this. */}
+          {isPhone ? null : (
+            <Btn
+              variant="subtle"
+              icon={<IcoPlus size={12} />}
+              kbd="C"
+              size="sm"
+              onClick={() => openCreateDialog()}
+            >{t('board.create.title')}</Btn>
+          )}
           <Btn
             variant="ghost"
             icon={<IcoBug size={12} />}
@@ -3720,7 +3725,7 @@ export function BoardPage() {
         />
       ) : null}
       <PageHeader
-        back={(
+        crumbs={(
           <>
             {selectedTeam ? (
               <Link to={`/?team=${encodeURIComponent(selectedTeam.key)}`} className="mono page-header__crumb-key">
