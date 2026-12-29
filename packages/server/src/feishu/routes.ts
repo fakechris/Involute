@@ -95,11 +95,11 @@ async function decodeFeishuBody(
     const inst = await prisma.feishuInstallation.findUnique({ where: { appId } });
     if (inst?.verificationTokenEncrypted) {
       const { verificationToken } = openFeishuInstallationSecrets(inst);
-      if (verificationToken && !verifyFeishuVerificationToken(token, verificationToken)) {
+      if (!verifyFeishuVerificationToken(token, verificationToken)) {
         throw new Error('Invalid Feishu verification token.');
       }
+      if (inst.status === 'ACTIVE') return { parsed: body, installationId: inst.id };
     }
-    if (inst?.status === 'ACTIVE') return { parsed: body, installationId: inst.id };
   } else if (body.type === 'url_verification' && token) {
     const installations = await prisma.feishuInstallation.findMany({
       where: { status: 'ACTIVE', verificationTokenEncrypted: { not: null } },
@@ -173,7 +173,16 @@ export async function handleFeishuApiRoute(
   if (pathname === '/api/integrations/feishu/events') {
     const eventPayload = decoded as FeishuMessageReceiveEvent;
     const eventType = eventPayload.header?.event_type;
-    if (eventType === 'im.message.receive_v1' && installationId) {
+    if (eventType === 'im.message.receive_v1') {
+      if (!installationId) {
+        sendJson(res, 401, { error: 'Message requires a verified installation.' });
+        return true;
+      }
+      const { event_id, app_id } = eventPayload.header ?? {};
+      if (typeof event_id !== 'string' || !event_id.trim() || typeof app_id !== 'string' || !app_id.trim()) {
+        sendJson(res, 400, { error: 'Missing event or app ID.' });
+        return true;
+      }
       await receiveFeishuMessage(deps.prisma, eventPayload, installationId, deps.env);
     }
     sendJson(res, 200, { ok: true });

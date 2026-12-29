@@ -23,6 +23,7 @@ import { reportBug } from '../bug-report.js';
 import { rejectWork } from '../claim-service.js';
 import {
   createNotFoundError,
+  getExposedError,
   createValidationError,
   TEAM_MANAGE_FORBIDDEN_MESSAGE,
 } from '../errors.js';
@@ -922,9 +923,21 @@ async function processFeishuMessage(
     if (!parsed.text && parsed.resources.length === 0) {
       return { status: 'ignored-empty-thread-reply' };
     }
-    await beforeEffects();
     try {
       await assertCanWriteIssue(prisma, principal.context, existingLink.issue.id);
+    } catch (error) {
+      if (!getExposedError(error)) throw error;
+      await beforeEffects();
+      await client.replyMessage({
+        messageId,
+        msgType: 'text',
+        content: { text: '当前账号无法向关联工单添加评论。' },
+        replyInThread: !isP2p,
+      });
+      return { status: 'thread-sync-forbidden' };
+    }
+    await beforeEffects();
+    try {
       const comment = await createComment(
         prisma,
         {
@@ -957,13 +970,11 @@ async function processFeishuMessage(
         }
       }
       return { status: 'synced-thread-reply' };
-    } catch (error) {
+    } catch {
       await client.replyMessage({
         messageId,
         msgType: 'text',
-        content: {
-          text: `同步到 ${existingLink.issue.identifier} 失败：${error instanceof Error ? error.message : '权限不足'}`,
-        },
+        content: { text: '同步结果尚未确认，请先查看关联工单。' },
         replyInThread: !isP2p,
       });
       return { status: 'thread-sync-error' };
