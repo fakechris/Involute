@@ -1,4 +1,9 @@
-import type { ReactNode } from 'react';
+import { useContext, type ReactNode } from 'react';
+
+import { useT } from '../../i18n';
+import { IcoChevL, IcoSearch } from '../Icons';
+import { Btn } from '../Primitives';
+import { PhoneBarContext } from './phone-bar';
 
 /**
  * The one page skeleton (docs/design-system.md §3 rule 1, INV-1314):
@@ -14,17 +19,24 @@ export interface PageHeaderProps {
   count?: ReactNode | undefined;
   /** One line of dim text after the title / count; ellipsised when short of room. */
   hint?: ReactNode | undefined;
-  /** Leading navigation (back link, breadcrumb) placed before the icon. */
+  /** The page's own way back (link or button), placed before the icon. */
   back?: ReactNode | undefined;
+  /** Where the page is (team, breadcrumb), in the same place. It is not a way back, so a phone adds one. */
+  crumbs?: ReactNode | undefined;
   /** Right-aligned controls (buttons, selects). */
   actions?: ReactNode | undefined;
 }
 
-/** 44px bar: [back] [icon] title [count] [hint] … [actions]. */
-export function PageHeader({ icon, title, count, hint, back, actions }: PageHeaderProps) {
+/** 44px bar: [back | crumbs] [icon] title [count] [hint] … [actions]. A phone adds back and search. */
+export function PageHeader({ icon, title, count, hint, back, crumbs, actions }: PageHeaderProps) {
+  const t = useT();
+  const phone = useContext(PhoneBarContext);
   return (
     <header className="page-header">
-      {back ? <div className="page-header__back">{back}</div> : null}
+      {phone?.goBack && !back ? (
+        <Btn className="page-header__phone-back" icon={<IcoChevL size={20} />} aria-label={t('shell.phone.back')} onClick={phone.goBack} />
+      ) : null}
+      {back || crumbs ? <div className="page-header__back">{back}{crumbs}</div> : null}
       {icon ? <span className="page-header__icon" aria-hidden="true">{icon}</span> : null}
       <h1 className="page-header__title">{title}</h1>
       {count !== undefined && count !== null && count !== false ? (
@@ -32,6 +44,9 @@ export function PageHeader({ icon, title, count, hint, back, actions }: PageHead
       ) : null}
       {hint ? <span className="page-header__hint">{hint}</span> : null}
       {actions ? <div className="page-header__actions">{actions}</div> : null}
+      {phone ? (
+        <Btn className="page-header__phone-search" icon={<IcoSearch size={20} />} aria-label={t('shell.search.label')} onClick={phone.openSearch} />
+      ) : null}
     </header>
   );
 }

@@ -31,6 +31,10 @@
      phone.css lifts them all at once; on a computer they keep their own size. */
   --text-min: 0px;
 
+  /* The height of a phone's bottom tabs (phone.css), for what floats above the page's
+     lower edge. */
+  --tabs-h: 0px;
+
   /* motion — restrained; 120–180ms, color/opacity/width only */
   --ease: cubic-bezier(0.4, 0, 0.2, 1);
   --dur-1: 120ms;
@@ -3688,7 +3692,7 @@ kbd {
 .tweaks-panel {
   position: fixed;
   right: 12px;
-  bottom: 12px;
+  bottom: calc(12px + var(--tabs-h));
   z-index: 40;
   display: flex;
   width: min(260px, calc(100vw - 24px));
@@ -4682,7 +4686,7 @@ kbd {
 
 .goto-chord-indicator {
   position: fixed;
-  bottom: 24px;
+  bottom: calc(24px + var(--tabs-h));
   left: 50%;
   transform: translateX(-50%);
   z-index: 60;
@@ -4718,7 +4722,7 @@ kbd {
   position: fixed;
   z-index: 70;
   left: 24px;
-  bottom: 24px;
+  bottom: calc(24px + var(--tabs-h));
   display: flex;
   align-items: center;
   gap: 12px;
@@ -6460,7 +6464,7 @@ kbd {
 .issue-peek {
   position: fixed;
   right: 24px;
-  bottom: 24px;
+  bottom: calc(24px + var(--tabs-h));
   z-index: 55;
   width: min(440px, 92vw);
   max-height: 60vh;

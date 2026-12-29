@@ -117,7 +117,8 @@ describe('the language of the interface', () => {
     await screen.findByRole('heading', { name: 'All issues' });
     fireEvent.click(screen.getAllByRole('link', { name: /^Candidates/ })[0]!);
     expect(await screen.findByRole('heading', { name: 'Candidates' })).toBeInTheDocument();
-    expect(within(await screen.findByRole('navigation', { name: 'Recent views' })).getByText('Candidates')).toBeInTheDocument();
+    // The visit joins the list after the page is drawn.
+    expect(await within(await screen.findByRole('navigation', { name: 'Recent views' })).findByText('Candidates')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Tweaks' }));
     fireEvent.click(within(screen.getByRole('region', { name: 'Interface tweaks' })).getByRole('button', { name: '简体中文' }));

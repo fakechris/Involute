@@ -1,13 +1,17 @@
 import { Suspense, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { getApolloContext } from '@apollo/client/react';
 import { installShortcutGuard } from './lib/shortcut-setting';
-import { NavLink, Route, Routes, useLocation, useNavigate, useSearchParams, type NavigateFunction, type NavigateOptions, type To } from 'react-router-dom';
+import { Navigate, NavLink, Route, Routes, useLocation, useNavigate, useSearchParams, type NavigateFunction, type NavigateOptions, type To } from 'react-router-dom';
 
 import { IcoInbox, IcoIssues, IcoViews, IcoProject, IcoTeam, IcoSettings, IcoSearch, IcoChevD, IcoCycle, IcoSun, IcoMoon, IcoCheck, IcoGraph, IcoFilter, IcoBug, IcoBell, IcoHistory, IcoKeyboard } from './components/Icons';
 import { CommandPalette, type PaletteAction } from './app/CommandPalette';
 import { TweaksPanel } from './app/TweaksPanel';
+import { PhoneTabs } from './app/PhoneTabs';
+import { PHONE_TAB_PATHS, phoneTabOf } from './app/phone-tab';
 import { KeyboardShortcutsDialog } from './app/KeyboardShortcutsDialog';
+import { openCreateIssueSurface } from './app/shellStorage';
 import { LegacyTeamRedirect } from './routes/LegacyTeamRedirect';
+import { MorePage } from './routes/MorePage';
 import { NotificationsBell } from './components/NotificationsBell';
 import { NeedsYouNavLink } from './components/NeedsYouNavLink';
 import { IssueDrawerHost } from './components/IssueDrawerHost';
@@ -29,7 +33,6 @@ import {
 
 import {
   ACTIVE_TEAM_STORAGE_KEY,
-  OPEN_CREATE_ISSUE_EVENT,
   OPEN_WORK_SEARCH_EVENT,
   readStoredTeamKey,
   writeStoredTeamKey,
@@ -87,7 +90,8 @@ import {
   undoStatusGesture,
 } from './undo/status-undo';
 import { isQuestionKey, isSlashKey } from './lib/keys';
-import { PageBody } from './components/layout';
+import { usePhoneScreen } from './lib/phone-screen';
+import { PageBody, PhoneBarContext, type PhoneBar } from './components/layout';
 import { LoadingState } from './components/status';
 import { getLocale, setLocale, useLocale, useT, type PlainMessageKey } from './i18n';
 
@@ -211,22 +215,6 @@ function persistSidebarWidth(nextSidebarWidth: number) {
   } catch {
     // Ignore localStorage failures.
   }
-}
-
-function openCreateIssueSurface(
-  navigate: ReturnType<typeof useNavigate>,
-  pathname: string,
-) {
-  if (pathname === '/' || pathname === '/backlog') {
-    window.dispatchEvent(new Event(OPEN_CREATE_ISSUE_EVENT));
-    return;
-  }
-
-  navigate('/', {
-    state: {
-      openCreateIssue: true,
-    },
-  });
 }
 
 // The workspace role in words (docs/permissions.md); USER is shown as Member.
@@ -978,9 +966,7 @@ export function App() {
         groupId: 'teams',
         hint: team.key,
         run: () => {
-          writeStoredTeamKey(team.key);
-          setActiveTeamKey(team.key);
-          setExpandedTeamKey(team.key);
+          pickTeam(team.key);
           navigate('/');
         },
       });
@@ -1021,6 +1007,48 @@ export function App() {
   };
   const viewerRole = session?.viewer?.globalRole ? WORKSPACE_ROLE_WORDS[session.viewer.globalRole] : undefined;
 
+  function pickTeam(key: string) {
+    writeStoredTeamKey(key);
+    setActiveTeamKey(key);
+    setExpandedTeamKey(key);
+  }
+
+  function signOut() {
+    logoutSession()
+      .then((didLogout) => {
+        if (didLogout) {
+          setSavedViewsAccount(null);
+          setSessionError(null);
+          setSession(null);
+          setIsSessionLoaded(true);
+          setTimeout(() => {
+            window.location.reload();
+          }, 0);
+        }
+      })
+      .catch((error: unknown) => {
+        console.error('Could not sign out.', error);
+        setSessionError('shell.session.signOutError');
+      });
+  }
+
+  // A phone has five tabs at the bottom in place of the sidebar and its menu, and the
+  // page's own header is the one bar at the top (INV-1385).
+  const isPhone = usePhoneScreen();
+  const signingIn = authenticationFailed && !sessionExpired;
+  const phoneBar = useMemo<PhoneBar | null>(() => {
+    if (!isPhone) return null;
+    const home = PHONE_TAB_PATHS[phoneTabOf(location.pathname)];
+    return {
+      goBack: location.pathname === home ? null : () => {
+        // The first page of a visit (a link, a bookmark) has nothing behind it.
+        if ((window.history.state as { idx?: number } | null)?.idx) navigate(-1);
+        else navigate(location.pathname === '/backlog' || location.pathname === '/my-issues' ? '/more' : home);
+      },
+      openSearch: () => setIsPaletteOpen(true),
+    };
+  }, [isPhone, location.pathname, navigate]);
+
   const provider = session?.authProviders[0];
   const expiredSessionSignInUrl = provider
     ? getProviderLoginUrl(provider.startUrl)
@@ -1028,7 +1056,7 @@ export function App() {
 
   const shell = (
     <div className={`app-shell${isMobileNavOpen ? ' app-shell--nav-open' : ''}`}>
-      {isMobileNavOpen ? (
+      {isMobileNavOpen && !isPhone ? (
         <button
           type="button"
           className="app-shell__nav-backdrop"
@@ -1036,7 +1064,7 @@ export function App() {
           onClick={() => setIsMobileNavOpen(false)}
         />
       ) : null}
-      <aside
+      {isPhone ? null : <aside
         id="app-shell-sidebar"
         className={`app-shell__sidebar${isMobileNavOpen ? ' app-shell__sidebar--open' : ''}`}
         aria-label={t('shell.nav.workspaceLabel')}
@@ -1407,24 +1435,7 @@ export function App() {
               <button
                 type="button"
                 className="app-shell__session-action"
-                onClick={() => {
-                  logoutSession()
-                    .then((didLogout) => {
-                      if (didLogout) {
-                        setSavedViewsAccount(null);
-                        setSessionError(null);
-                        setSession(null);
-                        setIsSessionLoaded(true);
-                        setTimeout(() => {
-                          window.location.reload();
-                        }, 0);
-                      }
-                    })
-                    .catch((error: unknown) => {
-                      console.error('Could not sign out.', error);
-                      setSessionError('shell.session.signOutError');
-                    });
-                }}
+                onClick={signOut}
               >
                 {t('shell.session.signOut')}
               </button>
@@ -1446,10 +1457,10 @@ export function App() {
             ) : null}
           </div>
         </div>
-      </aside>
+      </aside>}
 
       <div className="app-shell__viewport">
-        <header className="app-shell__mobilebar">
+        {isPhone ? null : <header className="app-shell__mobilebar">
           <div className="app-shell__mobile-brand">{t('common.appName')}</div>
           <div className="app-shell__mobile-actions">
             {!session?.authenticated && session?.authProviders && session.authProviders.length > 0 ? (
@@ -1482,10 +1493,10 @@ export function App() {
               {t('shell.mobile.menu')}
             </button>
           </div>
-        </header>
+        </header>}
 
         <div className="app-shell__content" data-route={location.pathname}>
-          {authenticationFailed && !sessionExpired ? (
+          {signingIn ? (
             // A workspace with no administrator waits for the first one (INV-3348).
             session?.onboardingRequired ? (
               <OnboardingPage authError={authError} />
@@ -1495,6 +1506,7 @@ export function App() {
           ) : restoringPage ? (
             <main><PageBody><LoadingState>{t('shell.loading.restore')}</LoadingState></PageBody></main>
           ) : (
+          <PhoneBarContext value={phoneBar}>
           <RouteErrorBoundary resetKey={location.pathname}>
           <Suspense
             fallback={
@@ -1528,6 +1540,18 @@ export function App() {
               <Route path="/my-issues" element={<MyIssuesPage />} />
               <Route path="/views" element={<ViewsPage />} />
               <Route path="/projects" element={<ProjectsPage />} />
+              <Route path="/more" element={isPhone ? (
+                <MorePage
+                  session={session}
+                  role={session?.viewer ? (viewerRole ? t(viewerRole) : session.viewer.globalRole) : null}
+                  sessionError={sessionError ? t(sessionError) : null}
+                  teams={shellTeams}
+                  activeTeamKey={activeTeamKey}
+                  onPickTeam={pickTeam}
+                  recentViews={recentViews.map((view) => ({ path: view.path, label: recentViewLabel(view) }))}
+                  onSignOut={signOut}
+                />
+              ) : <Navigate to="/" replace />} />
               <Route path="/teams/:key/members" element={<TeamMembersPage />} />
               <Route path="/teams/:key/settings" element={<TeamSettingsPage />} />
               {/* Old addresses of a team's roster and settings (INV-850). */}
@@ -1546,8 +1570,15 @@ export function App() {
             <IssueDrawerHost />
           </Suspense>
           </RouteErrorBoundary>
+          </PhoneBarContext>
           )}
         </div>
+        {isPhone && !signingIn && location.pathname !== '/onboarding' ? (
+          <PhoneTabs
+            authenticated={Boolean(session?.authenticated)}
+            onCreate={() => openCreateIssueSurface(navigate, location.pathname, null, location.search)}
+          />
+        ) : null}
       </div>
 
       <SessionEndedNotice floating />

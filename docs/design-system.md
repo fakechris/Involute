@@ -201,6 +201,12 @@
     - 小于 13 px 的字写成 `font-size: max(12px, var(--text-min))`，手机上自动不小于 13 px。
     - 手指或触控笔滑动用来滚动，按住卡片约四分之一秒才拿起它；鼠标和只发鼠标事件的数位板笔照旧直接拖。可拖动的元素不写 `touch-action: none`。
 
+14. **手机用底部标签，不用侧栏**（INV-1385，测试：`App.phone-tabs.test.tsx`）：
+    - 手机的条件只有一份：`lib/phone-screen.ts` 的 `PHONE_SCREEN` 与 `styles/phone.css` 的媒体查询相同，由测试保证。组件里用 `usePhoneScreen()`，不另写断点。平板和电脑仍用侧栏。
+    - 底部五个标签：需要你、工作、新建、动态、更多（`app/PhoneTabs.tsx`）。页面属于哪个标签由 `app/phone-tab.ts` 决定。侧栏新增一个入口时，也要加进「更多」页（`routes/MorePage.tsx`），否则手机上到不了。
+    - 顶部只有页面自己的 `PageHeader`：外壳通过 `PhoneBarContext` 给它返回和搜索。页面自带返回按钮时传 `back`；只说明所在位置（团队、面包屑）时传 `crumbs`，手机才会补上返回。
+    - 浮在页面底部的东西，`bottom` 加上 `var(--tabs-h)`，不要盖住标签；电脑上它是 0。
+
 ---
 
 ## 四、原语目录与归属
