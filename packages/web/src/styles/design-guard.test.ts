@@ -99,7 +99,7 @@ const COLOR_LITERAL_ALLOWLIST = new Set<string>([
  * it to the new count in the same change. Never raise it — put the new styles
  * in a class (styles/*.css) instead.
  */
-const INLINE_STYLE_BASELINE = 124;
+const INLINE_STYLE_BASELINE = 123;
 
 function walk(dir: string): string[] {
   const files: string[] = [];

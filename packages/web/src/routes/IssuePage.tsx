@@ -1009,14 +1009,13 @@ export function IssuePage() {
                               onChange={(e) => setAnswerBody(e.target.value)}
                               placeholder={t('issue.requests.answerPlaceholder')}
                               rows={3}
-                              style={{ width: '100%', font: 'inherit', padding: 6 }}
+                              style={{ width: '100%' }}
                             />
                             {request.targetActor.id !== sessionViewer?.id ? (
                               <input
                                 value={answerOverride}
                                 onChange={(e) => setAnswerOverride(e.target.value)}
                                 placeholder={t('issue.requests.overridePlaceholder')}
-                                style={{ font: 'inherit', padding: 6 }}
                               />
                             ) : null}
                             {answerError ? <span style={{ color: 'var(--danger)', fontSize: 'max(12px, var(--text-min))' }}>{answerError}</span> : null}

@@ -32,6 +32,13 @@
     min-height: var(--tap);
   }
 
+  /* The field inside the box is the part that takes a tap. */
+  .filter-search__input,
+  .project-combobox__search-input {
+    height: auto;
+    min-height: calc(var(--tap) - 2px);
+  }
+
   /* ---------- Buttons ---------- */
 
   .ui-action,
@@ -90,15 +97,15 @@
   }
 
   .segmented__option {
-    height: 40px;
-    min-width: 40px;
+    height: var(--tap);
+    min-width: var(--tap);
     justify-content: center;
     font-size: 15px;
   }
 
   .project-combobox__trigger,
   .board-project-pill {
-    height: 42px;
+    height: var(--tap);
     font-size: 14px;
   }
 

@@ -185,7 +185,11 @@ const DND_ACTIVATION_DISTANCE = 1;
    picks it up. The tolerance is how far a resting finger may drift. */
 const DND_TOUCH_HOLD = { delay: 250, tolerance: 8 };
 
-/** Mouse only: a finger and a pen also raise pointer events, and would pick a card up on the first pixel of a swipe. */
+/**
+ * Mouse only: a finger and a pen also raise pointer events, and would pick a card up on the first pixel of a swipe.
+ * A pen that can scroll also raises touch events, so TouchSensor waits for its hold. One that cannot (a drawing
+ * tablet) raises mouse events instead, and MouseSensor drags with it at once, as it did before.
+ */
 class MousePointerSensor extends PointerSensor {
   static override activators: typeof PointerSensor.activators = PointerSensor.activators.map((activator) => ({
     ...activator,
