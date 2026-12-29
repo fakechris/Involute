@@ -2106,6 +2106,7 @@ model FeishuChatRoute {
 
 /// Bidirectional link between a Feishu message thread and an Involute work item (INV-3881).
 model FeishuThreadLink {
+  groupThread    Boolean              @default(false)
   id             String             @id @default(uuid()) @db.Uuid
   installationId String             @db.Uuid
   installation   FeishuInstallation @relation(fields: [installationId], references: [id], onDelete: Cascade)
@@ -2261,4 +2262,17 @@ model DingTalkReceipt {
   @@unique([installationId, eventId])
   @@index([availableAt])
   @@index([phase, receivedAt])
+}
+
+model FeishuReplyReceipt {
+  id String @id @db.Uuid
+  issueId String @db.Uuid
+  actorId String @db.Uuid
+  threadId String @db.Uuid
+  fingerprint String
+  status String
+  messageId String?
+  updatedAt DateTime @updatedAt
+
+  @@index([issueId, actorId, updatedAt])
 }

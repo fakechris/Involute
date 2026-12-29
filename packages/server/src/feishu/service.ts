@@ -634,6 +634,7 @@ export async function createWorkFromFeishu(
     labelIds?: string[];
     chatId: string;
     rootMessageId: string;
+    groupThread?: boolean;
     messageId: string;
     resources?: ParsedFeishuResource[];
   },
@@ -747,8 +748,9 @@ export async function createWorkFromFeishu(
           rootMessageId: input.rootMessageId,
         },
       },
-      update: { issueId: issue.id, syncComments: true },
+      update: { issueId: issue.id, syncComments: true, groupThread: input.groupThread === true },
       create: {
+        groupThread: input.groupThread === true,
         installationId: principal.installation.id,
         chatId: input.chatId,
         rootMessageId: input.rootMessageId,
@@ -1098,6 +1100,7 @@ async function processFeishuMessage(
           labelIds: args.labelIds,
           chatId,
           rootMessageId,
+          groupThread: message.chat_type === 'group',
           messageId,
           resources: parsed.resources,
         }),
@@ -1174,6 +1177,7 @@ async function processFeishuMessage(
     labelIds: heuristic.labelIds,
     chatId,
     rootMessageId,
+    groupThread: message.chat_type === 'group',
     messageId,
     resources: parsed.resources,
   });

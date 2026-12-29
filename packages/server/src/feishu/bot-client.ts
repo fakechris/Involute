@@ -77,9 +77,10 @@ export class FeishuBotClient {
 
   private async requestJson<T>(
     path: string,
-    init: { method: string; body?: unknown },
+    init: { method: string; body?: unknown; beforeSend?: (() => Promise<void>) | undefined },
   ): Promise<FeishuApiEnvelope<T>> {
     const token = await this.getAccessToken();
+    await init.beforeSend?.();
     const res = await this.fetchImpl(`${this.apiBase}${path}`, {
       method: init.method,
       headers: {
@@ -107,10 +108,27 @@ export class FeishuBotClient {
     return { appName, openId };
   }
 
+  async uploadReplyImage(image: Blob, authorize: () => Promise<void>) {
+    const form = new FormData();
+    form.append('image_type', 'message');
+    form.append('image', image, image.type === 'image/png' ? 'image.png' : 'image.jpg');
+    const token = await this.getAccessToken();
+    await authorize();
+    const response = await this.fetchImpl(this.apiBase + '/open-apis/im/v1/images', {
+      method: 'POST', headers: { authorization: 'Bearer ' + token }, body: form,
+      signal: AbortSignal.timeout(FEISHU_BOT_TIMEOUT_MS),
+    });
+    const result = await response.json() as FeishuApiEnvelope<{ image_key: string }>;
+    if (!response.ok || result.code !== 0 || !result.data?.image_key) throw new Error('Image upload failed');
+    return result.data.image_key;
+  }
+
   /** Reply to a specific message in a chat or thread. */
   async replyMessage(input: {
     messageId: string;
-    msgType: 'text' | 'interactive';
+    msgType: 'text' | 'interactive' | 'post';
+    uuid?: string;
+    beforeSend?: () => Promise<void>;
     content: Record<string, unknown>;
     replyInThread?: boolean;
   }): Promise<{ messageId: string | null }> {
@@ -118,7 +136,9 @@ export class FeishuBotClient {
       `/open-apis/im/v1/messages/${encodeURIComponent(input.messageId)}/reply`,
       {
         method: 'POST',
+        beforeSend: input.beforeSend,
         body: {
+          ...(input.uuid ? { uuid: input.uuid } : {}),
           msg_type: input.msgType,
           content: JSON.stringify(input.content),
           ...(input.replyInThread ? { reply_in_thread: true } : {}),
