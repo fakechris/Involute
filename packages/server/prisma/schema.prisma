@@ -1062,6 +1062,7 @@ model WorkAudit {
 
   @@index([workId, createdAt])
   @@index([actorId])
+  @@index([sourceMessageId])
 }
 
 model WorkClaim {

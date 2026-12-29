@@ -128,7 +128,7 @@ export async function handleDingTalkBridgeApiRoute(
       return true;
     }
     const result = await deps.prisma.dingTalkReceipt.updateMany({
-      where: { installationId: installation.id, id: body.receiptId, phase: { in: ['awaiting', 'uncertain'] } },
+      where: { installationId: installation.id, id: body.receiptId, phase: { in: ['awaiting', 'unconfirmed-delivery'] } },
       data: { phase: 'completed', availableAt: null },
     });
     sendJson(res, 200, { updated: result.count });

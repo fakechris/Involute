@@ -239,7 +239,7 @@ describe('dingtalk bridge HTTP route', () => {
       const safe = phase === 'queued' || phase === 'reading';
       expect(write).toHaveBeenCalledTimes(safe ? 1 : 0);
       expect(await db.dingTalkReceipt.findUnique({ where })).toMatchObject({
-        phase: phase === 'expired' ? 'failed' : 'uncertain', payloadEncrypted: null,
+        phase: phase === 'expired' ? 'failed' : phase === 'applying' ? 'uncertain' : 'unconfirmed-delivery', payloadEncrypted: null,
         availableAt: null, workIds: safe ? [issueId] : [],
       });
       const context = { viewer: { actorKind: 'HUMAN', globalRole: 'USER' }, prisma: db } as unknown as Parameters<typeof listDingTalkReceipts>[0];
@@ -467,6 +467,10 @@ describe('dingtalk bridge HTTP route', () => {
     });
     await handleDingTalkBridgeApiRoute({ prisma }, ack.req, ack.res, '/api/integrations/dingtalk/bridge/events');
     expect(await db.dingTalkReceipt.findFirst({ where })).toMatchObject({ phase: 'completed', availableAt: null });
+    await db.dingTalkReceipt.updateMany({ where, data: { phase: 'uncertain' } });
+    const late = mockHttp(delivered, ack.req.headers as Record<string, string>);
+    await handleDingTalkBridgeApiRoute({ prisma }, late.req, late.res, '/api/integrations/dingtalk/bridge/events');
+    expect(await db.dingTalkReceipt.findFirst({ where })).toMatchObject({ phase: 'uncertain' });
     await db.dingTalkReceipt.deleteMany({ where });
     await db.$disconnect();
   });

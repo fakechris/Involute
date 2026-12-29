@@ -250,6 +250,7 @@ export function DingTalkSettingsTab() {
                 : row.phase === 'reading' ? t('admin.dingtalk.reading')
                 : row.phase === 'applying' ? t('admin.dingtalk.applying')
                 : row.phase === 'awaiting' ? t('admin.dingtalk.awaiting')
+                : row.phase === 'unconfirmed-delivery' ? t('admin.dingtalk.deliveryUnknown')
                 : row.phase === 'failed' ? t('admin.dingtalk.failed')
                 : t('admin.dingtalk.uncertain')}</strong>
               {' · '}{setup.installations.find(inst => inst.id === row.installationId)?.corpName}

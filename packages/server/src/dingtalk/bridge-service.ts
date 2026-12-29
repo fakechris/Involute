@@ -782,6 +782,7 @@ export async function createWorkFromDingTalk(
   prisma: PrismaClient,
   principal: DingTalkPrincipal,
   args: {
+    sourceMessageId?: string | undefined;
     recordWork?: ((id: string) => Promise<void>) | undefined;
     onCreated?: (identifier: string) => void;
     teamId: string;
@@ -807,7 +808,8 @@ export async function createWorkFromDingTalk(
   },
 ): Promise<ImAgentCreatedWork> {
   await assertCanWriteTeam(prisma, principal.context, args.teamId);
-  const actor = writeActorFromViewer(principal.user);
+  const actor = writeActorFromViewer(principal.user, 'dingtalk');
+  if (args.sourceMessageId) actor.sourceMessageId = args.sourceMessageId;
 
   let effectiveParentId = args.parentId;
   if (!effectiveParentId && !args.isIncident) {
@@ -1034,6 +1036,7 @@ export async function handleDingTalkBridgeMessage(
     appOrigin?: string | undefined;
     env?: NodeJS.ProcessEnv | undefined;
     fetcher?: typeof fetch | undefined;
+    sourceMessageId?: string;
     beforeWrite?: () => Promise<void>;
     recordWork?: ((id: string) => Promise<void>) | undefined;
   } = {},
@@ -1073,7 +1076,7 @@ export async function handleDingTalkBridgeMessage(
   try {
     // Avoid repeated reads on redelivery. The unique insert below arbitrates concurrent callers.
     if (await prisma.dingTalkInboundEvent.findUnique({ where: { eventId }, select: { id: true } })) return duplicate;
-    const reply = await prepareDingTalkReply(prisma, installation, payload, appOrigin, env, fetcher, reserve, options.recordWork);
+    const reply = await prepareDingTalkReply(prisma, installation, payload, appOrigin, env, fetcher, reserve, options.recordWork, options.sourceMessageId);
     if (reply.status === 'duplicate' || admitted) return reply;
     // Read-only replies also need a single winner before the bridge sends a card.
     return await reserve() ? reply : duplicate;
@@ -1092,6 +1095,7 @@ async function prepareDingTalkReply(
   fetcher: typeof fetch,
   reserve: () => Promise<boolean>,
   recordWork?: (id: string) => Promise<void>,
+  sourceMessageId?: string,
 ): Promise<DingTalkBridgeReply> {
   const chatId = payload.chatId.trim();
   const messageId = payload.messageId.trim();
@@ -1166,6 +1170,7 @@ async function prepareDingTalkReply(
     }
 
     if (!await reserve()) return { status: 'duplicate', action: 'noop' };
+    await recordWork?.(existingLink.issue.id);
     const comment = await createComment(
       prisma,
       {
@@ -1175,7 +1180,6 @@ async function prepareDingTalkReply(
       principal.user.id,
     );
 
-    await recordWork?.(existingLink.issue.id);
     const { uploaded, skipped } = await storeBridgeAttachments(prisma, principal, {
       issueId: existingLink.issue.id,
       teamId: existingLink.issue.teamId,
@@ -1250,6 +1254,8 @@ async function prepareDingTalkReply(
 
     const agentResult = await runImAgent({
       channel: 'dingtalk',
+      recordWork,
+      sourceMessageId,
       prisma,
       principal: { user: principal.user, context: principal.context },
       appOrigin,
@@ -1266,6 +1272,7 @@ async function prepareDingTalkReply(
         createWorkFromDingTalk(prisma, principal, {
           ...args,
           recordWork,
+          sourceMessageId,
           chatId,
           rootMessageId: messageId,
           attachments,
@@ -1333,6 +1340,7 @@ async function prepareDingTalkReply(
   });
   const created = await createWorkFromDingTalk(prisma, principal, {
     recordWork,
+    sourceMessageId,
     teamId: heuristic.teamId ?? teams[0]!.id,
     title: heuristic.title,
     description: heuristic.description,

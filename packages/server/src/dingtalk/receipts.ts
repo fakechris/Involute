@@ -24,7 +24,8 @@ export async function receiveDingTalkMessage(
   try {
     row = await prisma.dingTalkReceipt.upsert({
       where: { installationId_eventId: key },
-      create: { ...key, payloadEncrypted: sealSecret(JSON.stringify(payload), options.env) },
+      // Give the signed HTTP request first chance to deliver the reply.
+      create: { ...key, availableAt: new Date(Date.now() + 120_000), payloadEncrypted: sealSecret(JSON.stringify(payload), options.env) },
       update: {},
     });
   } catch {
@@ -53,7 +54,7 @@ async function processReceipt(
       !installation || installation.status !== 'ACTIVE') {
     await queue.updateMany({
       where: current,
-      data: { ...terminal, phase: ['applying', 'awaiting'].includes(row.phase) ? 'uncertain' : 'failed' },
+      data: { ...terminal, phase: row.phase === 'awaiting' ? 'unconfirmed-delivery' : row.phase === 'applying' ? 'uncertain' : 'failed' },
     });
     return duplicate;
   }
@@ -70,6 +71,7 @@ async function processReceipt(
     // A redelivery can never substitute a new request body for this event.
     const reply = await handleDingTalkBridgeMessage(prisma, installation, payload, {
       ...options,
+      sourceMessageId: row.id,
       beforeWrite: async () => {
         const locked = await queue.updateMany({
           where: { ...owner, phase: 'reading', availableAt: { gt: new Date() } },
@@ -84,7 +86,8 @@ async function processReceipt(
     });
     if (reply.status === retry.status) throw new Error('Request interrupted');
     const deliver = reply.action !== 'noop';
-    const phase = !deliver ? 'completed' : background ? 'uncertain' : 'awaiting';
+    const phase = reply.status === 'unconfirmed' ? 'uncertain'
+      : !deliver ? 'completed' : background ? 'unconfirmed-delivery' : 'awaiting';
     const saved = await queue.updateMany({
       where: { ...owner, phase: applying ? 'applying' : 'reading' },
       data: { phase, payloadEncrypted: null, availableAt: phase === 'awaiting' ? new Date(Date.now() + 120_000) : null },
@@ -120,6 +123,16 @@ export async function listDingTalkReceipts(context: GraphQLContext, after?: stri
     orderBy: [{ receivedAt: 'desc' }, { id: 'desc' }], take: 25,
     select: { id: true, eventId: true, phase: true, receivedAt: true, workIds: true, installationId: true },
   });
+  if (!rows.length) return [];
+  // The audit is committed with the created work, even if the process exits
+  // before the bridge can save any further receipt data.
+  const audits = await context.prisma.workAudit.findMany({
+    where: { surface: 'dingtalk', sourceMessageId: { in: rows.map(row => row.id) } },
+    select: { sourceMessageId: true, workId: true },
+  });
+  for (const row of rows) {
+    row.workIds = [...new Set([...row.workIds, ...audits.filter(a => a.sourceMessageId === row.id).map(a => a.workId)])];
+  }
   const issues = await context.prisma.issue.findMany({
     where: { ...buildReadableIssueWhere(context), id: { in: rows.flatMap(row => row.workIds) } },
     select: { id: true, identifier: true },

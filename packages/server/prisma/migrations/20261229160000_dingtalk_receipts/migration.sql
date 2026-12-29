@@ -12,3 +12,4 @@ CREATE TABLE "DingTalkReceipt" (
 CREATE UNIQUE INDEX "DingTalkReceipt_installationId_eventId_key" ON "DingTalkReceipt"("installationId", "eventId");
 CREATE INDEX "DingTalkReceipt_availableAt_idx" ON "DingTalkReceipt"("availableAt");
 CREATE INDEX "DingTalkReceipt_phase_receivedAt_idx" ON "DingTalkReceipt"("phase", "receivedAt");
+CREATE INDEX "WorkAudit_sourceMessageId_idx" ON "WorkAudit"("sourceMessageId");

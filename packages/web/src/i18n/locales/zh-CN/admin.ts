@@ -731,6 +731,7 @@ export const admin: Record<keyof typeof english, MessageTemplate> = {
   'admin.dingtalk.reading': '正在读取请求',
   'admin.dingtalk.applying': '正在处理变更',
   'admin.dingtalk.awaiting': '等待发送回执',
+  'admin.dingtalk.deliveryUnknown': '回复送达未确认',
   'admin.dingtalk.failed': '写入前已停止',
   'admin.dingtalk.uncertain': '需要核对结果',
   'admin.dingtalk.latest': '刷新最新消息',

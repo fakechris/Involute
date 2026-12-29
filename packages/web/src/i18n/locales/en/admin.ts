@@ -732,6 +732,7 @@ export const admin = {
   'admin.dingtalk.reading': 'Reading request',
   'admin.dingtalk.applying': 'Processing changes',
   'admin.dingtalk.awaiting': 'Waiting for delivery confirmation',
+  'admin.dingtalk.deliveryUnknown': 'Reply delivery unconfirmed',
   'admin.dingtalk.failed': 'Stopped before writing',
   'admin.dingtalk.uncertain': 'Check outcome',
   'admin.dingtalk.latest': 'Refresh latest',
