@@ -523,7 +523,9 @@ const typeDefs = /* GraphQL */ `
   }
 
   type DeliveryGrant { revision: Int! policyJson: String! approvedAt: DateTime! approvedById: String! revokedAt: DateTime }
-  type DeliveryExecution { issue: Issue! technicalReady: Boolean! }
+  type DeliveryEnvironmentProof { environment: String! expected: String measured: String observedAt: String mismatch: Boolean! }
+  type DeliveryProof { responsible: String repository: String pr: Int head: String merged: String stale: Boolean! environments: [DeliveryEnvironmentProof!]! }
+  type DeliveryExecution { issue: Issue! technicalReady: Boolean! proof: DeliveryProof }
   type DeliveryContext { viewerCanWrite: Boolean! work: Issue! grant: DeliveryGrant units: [DeliveryExecution!]! authorizationValid: Boolean! authorizationMessage: String! }
   type DeliveryChangeSet { viewerCanDecide: Boolean! id: ID! work: Issue! status: String! reason: String! changesJson: String! beforeJson: String! createdAt: DateTime! }
   type DeliveryPageInfo { hasNextPage: Boolean! endCursor: String }
