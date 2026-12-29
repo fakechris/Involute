@@ -95,6 +95,7 @@ const BoardPage = lazyRoute(async () => (await import('./routes/BoardPage')).Boa
 const ExtensionConnectPage = lazyRoute(async () => (await import('./routes/ExtensionConnectPage')).ExtensionConnectPage);
 const SlackLinkPage = lazyRoute(async () => (await import('./routes/SlackLinkPage')).SlackLinkPage);
 const FeishuLinkPage = lazyRoute(async () => (await import('./routes/FeishuLinkPage')).FeishuLinkPage);
+const DingTalkLinkPage = lazyRoute(async () => (await import('./routes/DingTalkLinkPage')).DingTalkLinkPage);
 const AttentionPage = lazyRoute(async () => (await import('./routes/AttentionPage')).AttentionPage);
 const InboxPage = lazyRoute(async () => (await import('./routes/InboxPage')).InboxPage);
 const IssuePage = lazyRoute(async () => (await import('./routes/IssuePage')).IssuePage);
@@ -1521,6 +1522,7 @@ export function App() {
               <Route path="/extension/connect" element={<ExtensionConnectPage />} />
               <Route path="/slack/link" element={<SlackLinkPage />} />
               <Route path="/feishu/link" element={<FeishuLinkPage />} />
+              <Route path="/dingtalk/link" element={<DingTalkLinkPage />} />
               <Route path="/onboarding" element={<OnboardingPage />} />
               <Route path="/inbox" element={<InboxPage />} />
               <Route path="/my-issues" element={<MyIssuesPage />} />
