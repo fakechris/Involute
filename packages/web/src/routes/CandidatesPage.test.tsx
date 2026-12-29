@@ -859,9 +859,9 @@ describe('CandidatesPage', () => {
       }
     });
 
-    it('lists rejected work with why, and restores it with a reason', async () => {
+    it.each([true, false])('refreshes declined work after a restore attempt (success %s)', async (success) => {
       const { useQuery, useMutation } = await import('@apollo/client/react');
-      const restore = vi.fn().mockResolvedValue({ data: { workRestore: { success: true, message: null } } });
+      const restore = vi.fn().mockResolvedValue({ data: { workRestore: { success, message: success ? null : 'Review the new decision.' } } });
       const originalQuery = vi.mocked(useQuery).getMockImplementation()!;
       const originalMutation = vi.mocked(useMutation).getMockImplementation()!;
       vi.mocked(useQuery).mockImplementation(((document: { loc?: { source?: { body?: string } } }, options: unknown) =>
@@ -878,9 +878,12 @@ describe('CandidatesPage', () => {
         const button = within(row).getByRole('button', { name: 'Restore to candidate' });
         expect(button).toBeDisabled();
         fireEvent.change(within(row).getByLabelText('Reason to restore INV-77'), { target: { value: 'Rejected by mistake' } });
+        mockRefetch.mockClear();
         fireEvent.click(button);
         await waitFor(() => expect(restore).toHaveBeenCalledWith({ variables: { id: 'rej-1', expectedRevision: 7, reason: 'Rejected by mistake' } }));
         await waitFor(() => expect(mockRefetch).toHaveBeenCalled());
+        expect(restore).toHaveBeenCalledTimes(1);
+        if (!success) expect(row).toHaveTextContent('Review the new decision.');
       } finally {
         vi.mocked(useQuery).mockImplementation(originalQuery);
         vi.mocked(useMutation).mockImplementation(originalMutation);

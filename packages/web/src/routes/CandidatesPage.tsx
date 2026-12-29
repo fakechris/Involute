@@ -179,7 +179,7 @@ function RejectedWorkList({ teamKey }: { teamKey: string | null }) {
   return (
     <div className="observation-list" role="list" aria-label={t('candidates.rejected.listLabel')}>
       {items.map((item) => (
-        <RejectedWorkRow key={item.id + ':' + item.revision} item={item} onRestored={() => void refetch()} />
+        <RejectedWorkRow key={item.id + ':' + item.revision} item={item} refreshRejected={() => void refetch()} />
       ))}
     </div>
   );
@@ -190,10 +190,10 @@ function RejectedWorkList({ teamKey }: { teamKey: string | null }) {
 
 function RejectedWorkRow({
   item,
-  onRestored,
+  refreshRejected,
 }: {
   item: { id: string; revision: number; identifier: string; title: string; repository?: string | null; rejectionReason?: string | null };
-  onRestored: () => void;
+  refreshRejected: () => void;
 }) {
   const t = useT();
   const [reason, setReason] = useDraft(`restore:${item.id}:${item.revision}`, '');
@@ -207,10 +207,12 @@ function RejectedWorkRow({
       const result = await runRestore({ variables: { id: item.id, expectedRevision: item.revision, reason: reason.trim() } });
       if (!result.data?.workRestore.success) {
         setError(refusal(result.data?.workRestore.message, 'candidates.rejected.restoreFailed'));
+        // Reload the latest decision without automatically resubmitting the person's draft.
+        refreshRejected();
         return;
       }
       setReason('');
-      onRestored();
+      refreshRejected();
     } catch (failure) {
       setError({ text: changeErrorMessage(failure, t('candidates.rejected.restoreFailed')) });
     }
