@@ -1,3 +1,4 @@
+import { declareImIncident } from '../im-agent/declare-incident.js';
 import { consumeReceipt } from '../im-agent/receipt-queue.js';
 import { recordInboundEvent } from '../im-agent/inbound-receipt.js';
 import type {
@@ -623,6 +624,8 @@ export async function createWorkFromFeishu(
     title: string;
     description?: string | null;
     acceptance?: string | null;
+    isIncident?: boolean;
+    severity?: string | null;
     isBug?: boolean;
     priority?: number | null;
     stepsToReproduce?: string | null;
@@ -668,7 +671,10 @@ export async function createWorkFromFeishu(
 
   let issue: Issue;
   const isBug = Boolean(input.isBug);
-  if (isBug) {
+  if (input.isIncident) {
+    issue = await declareImIncident(prisma, principal, 'feishu', input);
+    input.onCreated?.(issue.identifier);
+  } else if (isBug) {
     issue = await reportBug(
       prisma,
       {
@@ -759,7 +765,7 @@ export async function createWorkFromFeishu(
     statusName: state?.name ?? 'Triage',
     isBug,
     parentIdentifier,
-    assigneeName: null,
+    assigneeName: input.isIncident ? principal.user.name : null,
     uploadedAttachments,
     skippedAttachments,
   };
@@ -1077,6 +1083,8 @@ async function processFeishuMessage(
           description: args.description,
           acceptance: args.acceptance ?? null,
           isBug: args.isBug,
+          isIncident: Boolean(args.isIncident),
+          severity: args.severity ?? null,
           priority: args.priority,
           stepsToReproduce: args.stepsToReproduce,
           parentId: args.parentId,
@@ -1101,6 +1109,7 @@ async function processFeishuMessage(
             issue: created.issue,
             statusName: created.statusName,
             isBug: created.isBug,
+            isIncident: Boolean(created.isIncident),
             parentIdentifier: created.parentIdentifier,
             assigneeName: created.assigneeName,
             appOrigin,

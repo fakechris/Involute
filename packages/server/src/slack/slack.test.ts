@@ -3,6 +3,7 @@ import { PrismaClient, type Team, type User } from '@prisma/client';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { loadProjectEnvironment } from '../../prisma/env.ts';
+import { testParentId } from '../test-placement.js';
 import { DEFAULT_TEAM_KEY, resetAndSeed } from '../../prisma/seed-helpers.ts';
 import type { GraphQLContext } from '../auth.ts';
 import { createIssue } from '../issue-service.ts';
@@ -304,6 +305,17 @@ describe('Multi-workspace Slack integration (INV-3838)', () => {
       threadTs: '1700000000.000100',
     });
     expect(issue.teamId).toBe(publicTeam.id);
+
+    const parentId = await testParentId(prisma, publicTeam.id);
+    const { issue: incident } = await createWorkFromSlack(prisma, {
+      slackTeamId: 'T_ALPHA', slackUserId: 'U_MEMBER', teamId: publicTeam.id, parentId,
+      title: 'Service outage', description: 'All orders fail.', isIncident: true, severity: 'SEV1',
+    });
+    expect(incident).toMatchObject({ commitmentStatus: 'COMMITTED', assigneeId: member.id, severity: 'SEV1', parentId });
+    const details = await prisma.issue.findUniqueOrThrow({ where: { id: incident.id }, include: { state: true, labels: true } });
+    expect(details.state.type).toBe('STARTED');
+    expect(details.labels.map((label) => label.name.toLowerCase())).toContain('incident');
+    expect(await prisma.eventOutbox.count({ where: { type: 'incident.declared' } })).toBe(1);
 
     // Member CANNOT write to privateTeam (no membership)
     await expect(

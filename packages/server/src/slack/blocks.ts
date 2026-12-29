@@ -337,6 +337,7 @@ export function buildWorkCreatedBlocks(input: {
   identifier: string;
   title: string;
   issueUrl: string;
+  isIncident?: boolean;
   isBug: boolean;
   statusName: string;
   priority: number | null;
@@ -349,7 +350,7 @@ export function buildWorkCreatedBlocks(input: {
   allowCancel?: boolean;
 }): unknown[] {
   const fields: Array<{ type: 'mrkdwn'; text: string }> = [
-    { type: 'mrkdwn', text: `*Type:*\n${input.isBug ? 'Bug' : 'Issue'}` },
+    { type: 'mrkdwn', text: `*Type:*\n${input.isIncident ? 'Incident' : input.isBug ? 'Bug' : 'Issue'}` },
     { type: 'mrkdwn', text: `*Status:*\n${input.statusName}` },
     { type: 'mrkdwn', text: `*Priority:*\n${priorityLabel(input.priority)}` },
   ];

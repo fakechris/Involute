@@ -149,7 +149,7 @@ export const IM_AGENT_TOOLS: LlmToolDefinition[] = [
           description: 'Work item kind (default "ISSUE").',
         },
         isBug: { type: 'boolean', description: 'True if reporting a defect, crash, error, or regression.' },
-        isIncident: { type: 'boolean', description: 'True if declaring a production outage / incident.' },
+        isIncident: { type: 'boolean', description: 'Only for an explicit incident declaration. Require parentIdentifier, impact in description and severity. The reporter leads the investigation.' },
         severity: {
           type: 'string',
           enum: ['SEV1', 'SEV2', 'SEV3'],
@@ -320,6 +320,7 @@ export function buildImAgentSystemPrompt(channel: ImAgentChannel): string {
     '- Linked thread context: if this conversation is already linked to an existing issue (`linkedIssue` in context), prefer `update_work`, `add_comment`, or lifecycle tools on that issue unless the user explicitly asks to create a separate new work item.',
     '- Human-decision safety guardrail: Decision tools return a link for the person. Never claim a decision has been applied or use another tool to make it. NEVER call `decide_candidate`, `review_work`, `decide_amendment`, or `update_work(state: "Canceled")` unless the user explicitly instructed that decision (e.g. "commit / 通过 / 审批提交", "accept / 验收通过", "return / 退回", "decline / 拒绝", "cancel / 取消"). When the user is only asking for status or discussing options, report findings and ask instead of deciding.',
     '- Self-correction: whenever any tool returns `{"ok": false, "error": "..."}` (or `commitBlockers`), read the error carefully, inspect missing fields or valid states/assignees via `list_catalog` / `get_work`, adjust arguments, and retry automatically. Only ask the user when real business intent or missing information cannot be inferred.',
+    '- For an incident, ask for missing parent, impact or severity. Never invent them or substitute a bug or ordinary item. Do not set assignee.',
     '- Domain rules: Type labels (`Bug`, `Feature`, `Improvement`, `Research`, `Incident`) are mutually exclusive — pick AT MOST ONE (omit Type labels when `isBug: true` or `isIncident: true`).',
     '- After `create_work` succeeds, keep your final reply brief (1-2 sentences) because Involute will also display a structured work card.',
   ].join('\n');

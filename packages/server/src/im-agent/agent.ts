@@ -47,6 +47,7 @@ const MAX_THREAD_CONTEXT_CHARS = 8000;
 export interface ImAgentCreatedWork {
   issue: Issue;
   installation?: SlackInstallation;
+  isIncident?: boolean;
   statusName: string;
   isBug: boolean;
   parentIdentifier: string | null;
@@ -892,7 +893,8 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
           return { content: JSON.stringify({ ok: false, error: 'title is required.' }), isError: true };
         }
         const isBug = args.isBug === true;
-        const isIncident = args.isIncident === true;
+        const isIncident = args.isIncident === true || (Array.isArray(args.labelNames)
+          && args.labelNames.some((name) => typeof name === 'string' && name.trim().toLowerCase() === 'incident'));
         const description = typeof args.description === 'string' ? args.description.trim() : '';
         const acceptance =
           typeof args.acceptance === 'string' && args.acceptance.trim()
@@ -922,6 +924,14 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
           args.severity === 'SEV1' || args.severity === 'SEV2' || args.severity === 'SEV3'
             ? args.severity
             : null;
+        const askForIncident = () => ({
+          content: '', isError: false,
+          handoffText: zh
+            ? '请单独申报事故，提供可写的父项、影响说明和严重性（SEV1、SEV2 或 SEV3）。本次未申报该事故。'
+            : 'Declare the incident separately with a writable parent, impact and severity (SEV1, SEV2 or SEV3). This incident was not declared.',
+        });
+        if (isIncident && (isBug || kind !== 'ISSUE' || !description || !severity ||
+          typeof args.parentIdentifier !== 'string' || !args.parentIdentifier.trim())) return askForIncident();
         const initialState =
           args.initialState === 'BACKLOG' ||
           args.initialState === 'UNSTARTED' ||
@@ -942,6 +952,7 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
         if (typeof args.parentIdentifier === 'string' && args.parentIdentifier.trim()) {
           const parentIssue = await resolveWorkByIdOrIdentifier(input.prisma, args.parentIdentifier);
           if (!parentIssue) {
+            if (isIncident) return askForIncident();
             return {
               rejectedField: 'parentIdentifier',
               content: JSON.stringify({
@@ -951,12 +962,16 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
               isError: true,
             };
           }
+          if (isIncident) {
+            if (!input.teams.some((team) => team.id === parentIssue.teamId)) return askForIncident();
+            await assertCanWriteIssue(input.prisma, input.principal.context, parentIssue.id);
+          }
           parentId = parentIssue.id;
           parentTeamId = parentIssue.teamId;
         }
 
         let assigneeId: string | null | undefined;
-        if (typeof args.assignee === 'string' && args.assignee.trim()) {
+        if (!isIncident && typeof args.assignee === 'string' && args.assignee.trim()) {
           const resolved = await resolveAssignee(input.prisma, input.principal, args.assignee);
           if (!resolved.ok) {
             return { content: JSON.stringify(resolved), isError: true, rejectedField: 'assignee' };
@@ -998,6 +1013,7 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
           labelIds,
         });
 
+        created.isIncident = isIncident;
         createdItems.push(created);
         recordCreation(created.issue.identifier);
         pendingWrite = '';
@@ -1009,7 +1025,7 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
         if (constraints && !created.issue.constraints) extraPatch.constraints = constraints;
         if (verification && !created.issue.verification) extraPatch.verification = verification;
         if (kind !== 'ISSUE' && created.issue.kind !== kind) extraPatch.kind = kind;
-        if (severity && created.issue.severity !== severity) extraPatch.severity = severity;
+        if (!isIncident && severity && created.issue.severity !== severity) extraPatch.severity = severity;
         if (assigneeId !== undefined && created.issue.assigneeId !== assigneeId) {
           extraPatch.assigneeId = assigneeId;
         }

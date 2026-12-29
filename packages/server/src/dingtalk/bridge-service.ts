@@ -1,3 +1,4 @@
+import { declareImIncident } from '../im-agent/declare-incident.js';
 import { recordInboundEvent } from '../im-agent/inbound-receipt.js';
 import type {
   Attachment,
@@ -771,7 +772,7 @@ async function resolveReadableDingTalkContext(
   return { teams, parents, labels };
 }
 
-async function createWorkFromDingTalk(
+export async function createWorkFromDingTalk(
   prisma: PrismaClient,
   principal: DingTalkPrincipal,
   args: {
@@ -786,6 +787,7 @@ async function createWorkFromDingTalk(
     verification?: string | null;
     kind?: Issue['kind'] | null;
     isBug: boolean;
+    isIncident?: boolean;
     severity?: string | null;
     priority: number | null;
     stepsToReproduce: string | null;
@@ -801,7 +803,7 @@ async function createWorkFromDingTalk(
   const actor = writeActorFromViewer(principal.user);
 
   let effectiveParentId = args.parentId;
-  if (!effectiveParentId) {
+  if (!effectiveParentId && !args.isIncident) {
     const defaultProject = await prisma.issue.findFirst({
       where: { teamId: args.teamId, kind: 'PROJECT', commitmentStatus: 'COMMITTED' },
       orderBy: { createdAt: 'asc' },
@@ -837,7 +839,9 @@ async function createWorkFromDingTalk(
   }
 
   let issue: Issue;
-  if (args.isBug) {
+  if (args.isIncident) {
+    issue = await declareImIncident(prisma, principal, 'dingtalk', args);
+  } else if (args.isBug) {
     const priority = args.priority && args.priority >= 1 && args.priority <= 4 ? args.priority : 2;
     issue = await reportBug(
       prisma,
@@ -1239,6 +1243,7 @@ async function prepareDingTalkReply(
           issue: created.issue,
           statusName: created.statusName,
           isBug: created.isBug,
+          isIncident: Boolean(created.isIncident),
           parentIdentifier: created.parentIdentifier,
           assigneeName: created.assigneeName,
           appOrigin,

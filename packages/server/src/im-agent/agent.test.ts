@@ -319,6 +319,31 @@ describe('shared 13-tool IM Agent (INV-3893)', () => {
     parents: [], labels: [], llmConfig,
   };
 
+  const incident = { title: 'Service outage', isIncident: true, severity: 'SEV1', parentIdentifier: 'INV-3890', description: 'All orders fail.' };
+  it.each([{ parentIdentifier: '' }, { severity: 'unknown' }, { description: ' ' }, { isBug: true }])(
+    'asks for a complete incident before any write when given %j', async (missing) => {
+      const createWork = vi.fn();
+      const fetcher = makeSequencedFetcher([{ toolCalls: [
+        { id: 'incident', name: 'create_work', args: { ...incident, ...missing } },
+        { id: 'fallback', name: 'create_work', args: { title: 'Ordinary candidate' } },
+      ] }]);
+      const result = await runImAgent({ ...request, fetcher, createWork });
+      expect(createWork).not.toHaveBeenCalled();
+      expect(result).toMatchObject({ ok: true, replyText: expect.stringContaining('事故') });
+    },
+  );
+
+  it.each(['slack', 'feishu', 'dingtalk'] as const)('preserves the incident lead on %s', async (channel) => {
+    const createWork = vi.fn().mockResolvedValue({ issue: { ...mockIssue, severity: 'SEV1', assigneeId: 'u-1' }, uploadedAttachments: [] });
+    const fetcher = makeSequencedFetcher([
+      { toolCalls: [{ id: 'declare', name: 'create_work', args: { ...incident, assignee: 'another member' } }] },
+      { text: 'Declared' },
+    ]);
+    await runImAgent({ ...request, channel, fetcher, createWork });
+    expect(createWork).toHaveBeenCalledWith(expect.objectContaining({ isIncident: true, parentId: 'issue-1', severity: 'SEV1' }));
+    expect(updateIssue).not.toHaveBeenCalled();
+  });
+
   it.each([{ status: 503 }, { text: 'Done.' }])('never reports a rejected write as complete after %j', async (last) => {
     const createWork = vi.fn();
     const fetcher = makeSequencedFetcher([
