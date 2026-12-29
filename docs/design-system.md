@@ -228,6 +228,7 @@
 | `PullRequestList` / `PullRequestBadge` | `components/PullRequestLinks.tsx` + `styles/app.css`（`.pull-requests*`、`.pull-request-badge*`） | 在属性栏、卡片里各自拼 PR 链接和状态（INV-1703；数据用 `Issue.pullRequests`） |
 | `AttachmentChips` | `components/AttachmentChips.tsx` + `styles/app.css`（`.attachment-chip*`、`.attachment-reader__text`） | 卡片上的纯文本文件行；文本 / Markdown 附件在页内抽屉里阅读，其余新标签打开（INV-2489） |
 | `FinishedWorkReview` | `components/FinishedWorkReview.tsx` + `styles/app.css`（`.finished-review*`） | 「需要你」里评审完成的工作要在三个页面之间来回；验收、报告、证据、评论和决定放在一页，接受 / 退回始终可见，退回必须写原因，决定后留在原处并可撤销（INV-1092） |
+| `DecisionFrame`（`DecisionArticle`、`DecisionBar`、`DecisionComments`、`useDecisionKeys`） | `components/DecisionFrame.tsx` + `styles/app.css`（`.finished-review*`、`.decision-*`） | 「需要你」里每一种决定的共用外壳：问题在最上，阻碍、内容、评论在中间，按钮始终可见。`FinishedWorkReview`、`CandidateDecision`、`ContractChangeDecision`、`QuestionDecision` 都用它。规则只有一条：能撤销的决定按一次，并给出撤销；不能撤销的先说明，再按一次确认；回答发送前说明无法撤回（INV-1092） |
 | `DecisionLink`（地址用 `work/decision-address.ts`） | `components/DecisionLink.tsx` | 工单页、抽屉和工作上下文上通往「需要你」的入口；每个决定有自己的地址 `/todo/<工单号>`，邮件、动态和铃铛都指向它，不要各自拼路径（INV-1092） |
 | `ReviewDeliveryIcons`（+ `reviewDeliveryMissing`） | `components/ReviewDeliveryIcons.tsx` + `styles/app.css`（`.review-delivery*`、`.issue-card--review-missing`） | In Review 卡片上 commit / run 是否齐全只能点开看；文字放 tooltip 与 aria-label（INV-2813） |
 | `WorkLinks` | `components/WorkLinks.tsx` + `styles/app.css`（`.work-links__*`） | 在工单页 / 抽屉里各自拼 commit、PR、证据链接（INV-1673） |

@@ -85,6 +85,7 @@ export const candidates = {
   'candidates.card.markDuplicateFor': 'Mark {{identifier}} as duplicate of',
   'candidates.card.selectWork': 'Select work',
   'candidates.card.linking': 'Linking…',
+  'candidates.card.duplicateReason': 'Duplicate of {{identifier}}',
   'candidates.card.linkDuplicate': 'Link duplicate',
   'candidates.rejected.loadFailed': 'Could not load rejected work.',
   'candidates.rejected.loading': 'Loading rejected work…',

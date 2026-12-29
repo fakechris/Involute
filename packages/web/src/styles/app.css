@@ -7068,7 +7068,7 @@ kbd {
   font-weight: 400;
 }
 
-.finished-review__section > p > a,
+.finished-review :is(.finished-review__section, .finished-review__report) > p > a,
 .finished-review__facts > a,
 .finished-review__evidence-main > a {
   color: var(--accent);
@@ -7317,7 +7317,72 @@ kbd {
   font-weight: 600;
 }
 
-.finished-review__reason textarea {
+/* The settings a commit needs, side by side while there is room. */
+.decision-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+  gap: 12px;
+}
+
+.finished-review .observation-parent {
+  margin-top: 12px;
+}
+
+.decision-fields :is(select, input) {
+  width: 100%;
+}
+
+.finished-review h4 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.decision-change {
+  display: grid;
+  gap: 6px;
+}
+
+.decision-change__sides {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.decision-change__side {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-3);
+}
+
+.decision-change__side--new {
+  border-color: var(--accent);
+}
+
+.decision-change__when {
+  color: var(--fg-muted);
+  font-size: 13px;
+}
+
+.decision-change__text {
+  margin: 0;
+  font-size: 14px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.decision-question {
+  margin: 0;
+  padding: 10px 14px;
+  border-left: 3px solid var(--accent);
+  overflow-wrap: anywhere;
+}
+
+.finished-review :is(.finished-review__reason, .finished-review__asked) textarea {
   width: 100%;
 }
 
@@ -7329,6 +7394,10 @@ kbd {
 }
 
 @container decision (max-width: 520px) {
+  .decision-change__sides {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .finished-review__row {
     flex-wrap: wrap;
   }
@@ -7362,6 +7431,13 @@ kbd {
   body:has(.finished-review__bar) .status-undo-toast {
     bottom: 132px;
   }
+}
+
+.attention-stale {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
 }
 
 .attention-notice {
@@ -8298,6 +8374,14 @@ kbd {
   flex-wrap: wrap;
   align-items: baseline;
   gap: 8px;
+}
+
+.issue-children__row.github-setup__connection-head {
+  height: auto;
+  min-height: 36px;
+  padding: 8px 12px;
+  align-items: center;
+  cursor: default;
 }
 
 .github-setup__connections {

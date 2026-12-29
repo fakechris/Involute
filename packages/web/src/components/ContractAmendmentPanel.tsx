@@ -10,7 +10,7 @@ import { recordFinalDecision } from '../undo/status-undo';
 
 type AmendedField = ContractAmendmentSummary['changes'][number]['field'];
 
-const FIELD_LABEL_KEYS: Record<AmendedField, PlainMessageKey> = {
+export const FIELD_LABEL_KEYS: Record<AmendedField, PlainMessageKey> = {
   acceptance: 'issue.contract.acceptance',
   constraints: 'issue.contract.constraints',
   outcome: 'issue.contract.outcome',

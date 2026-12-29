@@ -56,6 +56,10 @@ export function useListKeys<T extends { id: string }>(
       if (list.length === 0) return;
       const index = Math.max(0, list.findIndex((item) => item.id === current));
       const focused = list.find((item) => item.id === current) ?? null;
+      // A key held down moves on through the list, and does nothing else twice:
+      // a decision that asks for a second press must get one.
+      const moves = ['j', 'k', 'ArrowDown', 'ArrowUp'].includes(event.key);
+      if (event.repeat && !moves) return;
       if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
         if (focused && on.onPrimary) { event.preventDefault(); on.onPrimary(focused); }
         return;

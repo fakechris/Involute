@@ -5,7 +5,7 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { DEFAULT_ADMIN_EMAIL, DEFAULT_TEAM_KEY, resetAndSeed } from '../prisma/seed-helpers.ts';
 import { loadProjectEnvironment } from '../prisma/env.ts';
 import { loadBugSlas } from './bug-sla.ts';
-import { proposeWork } from './claim-service.ts';
+import { commitWork, proposeWork } from './claim-service.ts';
 import { linkWork } from './duplicate-linkage.ts';
 import { createIssue, updateIssue } from './issue-service.ts';
 import { deleteWorkLink } from './link-service.ts';
@@ -149,5 +149,22 @@ describe('DUPLICATE_OF closes the duplicate and keeps its reporter informed (INV
       relatedWorkId: original.id, relatedWorkType: 'DUPLICATE_OF',
     }, asHuman());
     expect(byPerson).toMatchObject({ commitmentStatus: 'REJECTED', resolution: 'DUPLICATE' });
+  });
+
+  it('closes nothing, and links nothing, once the work has moved on from what the person read', async () => {
+    const original = await agentBug('Crash on save');
+    const proposed = await proposeWork(prisma, { teamId: team.id, title: 'Crash again', description: DESCRIPTION, acceptance: '不再崩溃。', parentId: projectId, repository: 'acme/app' }, asAgent());
+    const link = (expectedRevision: number) => linkWork(prisma, { actor: asHuman(), fromId: proposed.id, toId: original.id, type: 'DUPLICATE_OF', expectedRevision });
+    // A colleague commits it while the page is open.
+    await commitWork(prisma, proposed.id, { acceptance: 'No crash.', assigneeId: admin.id, expectedRevision: proposed.revision }, asHuman());
+    await expect(link(proposed.revision)).rejects.toThrow(/does not match expected_revision/);
+    const still = await prisma.issue.findUniqueOrThrow({ where: { id: proposed.id } });
+    expect(still).toMatchObject({ commitmentStatus: 'COMMITTED', resolution: null });
+    expect(still.stateId).not.toBe(canceled.id);
+    expect(await prisma.workLink.count({ where: { fromId: proposed.id, type: 'DUPLICATE_OF' } })).toBe(0);
+    expect(await comments(original.id)).toEqual([]);
+
+    // The same request against what it says now goes through.
+    await expect(link(still.revision)).resolves.toMatchObject({ duplicate: { closed: true } });
   });
 });
