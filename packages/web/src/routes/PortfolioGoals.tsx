@@ -1,6 +1,6 @@
 import { gql } from '@apollo/client';
 import { useMutation, useQuery } from '@apollo/client/react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Btn } from '../components/Primitives';
 import { ProjectBadge } from '../components/ProjectBadge';
@@ -68,7 +68,14 @@ function GoalForm({ choices, edit, refresh, drafts }: {
     drafts.set(key, next);
     setDraft(next);
   }
-  const { base, reviewedStale, ids, text, start, end, status } = draft;
+  const { base, reviewedStale, text, start, end, status } = draft;
+  const ids = draft.ids.filter(id => choices?.some(project => project.id === id));
+  useEffect(() => {
+    if (!choices || ids.length === draft.ids.length) return;
+    const cleaned = { ...draft, ids };
+    drafts.set(key, cleaned);
+    setDraft(cleaned);
+  }, [choices, draft, drafts, ids, key]);
   const outdated = edit && (base !== edit.goal.revision || (edit.member.stale && !reviewedStale));
   const [message, setMessage] = useState<Failure | null>(null);
   const [save, { loading }] = useMutation<{ saveGoal: { success: boolean; message: string | null } }>(SAVE_GOAL_MUTATION);

@@ -68,3 +68,23 @@ it('hides old goal data on refresh failure and restores the draft on retry', asy
   fireEvent.click((await screen.findAllByText('Report progress'))[0]!);
   expect(screen.getAllByLabelText('Progress and risks')[0]).toHaveValue('Keep this');
 });
+
+it('drops inaccessible selections but keeps the title when choosing a replacement project', async () => {
+  const replacement = [choices[0], { id: '2', title: 'Support', identifier: 'TEST-3', repository: null }];
+  const refreshed = { request: { query: GOALS }, result: { data: {
+    portfolioGoals: { goals: [], choices: replacement, editableIds: ['0', '2'] },
+  } } };
+  render(<MemoryRouter><MockedProvider mocks={[
+    read([]), refreshed, write({ title: 'Launch', projectIds: ['0', '2'] }), refreshed,
+  ]}><PortfolioGoals /></MockedProvider></MemoryRouter>);
+  fireEvent.click(await screen.findByText('New goal'));
+  fireEvent.change(screen.getByLabelText('Goal title'), { target: { value: 'Launch' } });
+  for (const box of screen.getAllByRole('checkbox')) fireEvent.click(box);
+  fireEvent.click(screen.getByText('Refresh list'));
+  const next = await screen.findByRole('checkbox', { name: /Support/ });
+  expect(screen.getByRole('button', { name: 'Create goal' })).toBeDisabled();
+  expect(screen.getByLabelText('Goal title')).toHaveValue('Launch');
+  fireEvent.click(next);
+  fireEvent.click(screen.getByText('Create goal'));
+  expect(await screen.findByDisplayValue('')).toBeTruthy();
+});
