@@ -117,15 +117,12 @@ export type RunImAgentResult =
       createdIdentifiers: string[];
     };
 
-// Match a corrected request by its operation, target and fields, independent of argument order.
-function correctionKey(name: string, args: Record<string, unknown>): string | null {
-  if (name === 'create_work' && typeof args.title === 'string' && args.title.trim()) {
-    return JSON.stringify([name, args.teamKey, args.kind, args.isBug, args.title.trim()]);
-  }
-  if (name === 'update_work' && typeof args.identifier === 'string') {
-    return JSON.stringify([name, args.identifier.trim().toUpperCase(), Object.keys(args).sort()]);
-  }
-  return null;
+// A correction must still supply the rejected field and preserve the rest of the request.
+const correctable = ['parentIdentifier', 'assignee', 'cycle', 'state'] as const;
+type CorrectionField = typeof correctable[number];
+function correctionKey(name: string, args: Record<string, unknown>, field: CorrectionField): string {
+  const rest = Object.keys(args).filter((key) => key !== field).sort().map((key) => [key, args[key]]);
+  return JSON.stringify([name, field, rest]);
 }
 
 function clampPriority(value: unknown): number | null {
@@ -372,7 +369,7 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
   const executeTool = async (
     name: string,
     args: Record<string, unknown>,
-  ): Promise<{ content: string; isError: boolean; handoffText?: string }> => {
+  ): Promise<{ content: string; isError: boolean; handoffText?: string; rejectedField?: CorrectionField }> => {
     try {
       // 1. search_work
       if (name === 'search_work') {
@@ -946,6 +943,7 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
           const parentIssue = await resolveWorkByIdOrIdentifier(input.prisma, args.parentIdentifier);
           if (!parentIssue) {
             return {
+              rejectedField: 'parentIdentifier',
               content: JSON.stringify({
                 ok: false,
                 error: `Parent "${args.parentIdentifier}" was not found. Use search_work to find a valid parent identifier or omit parentIdentifier.`,
@@ -961,7 +959,7 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
         if (typeof args.assignee === 'string' && args.assignee.trim()) {
           const resolved = await resolveAssignee(input.prisma, input.principal, args.assignee);
           if (!resolved.ok) {
-            return { content: JSON.stringify(resolved), isError: true };
+            return { content: JSON.stringify(resolved), isError: true, rejectedField: 'assignee' };
           }
           assigneeId = resolved.userId;
         }
@@ -1137,7 +1135,7 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
         if (typeof args.state === 'string' && args.state.trim()) {
           const resolved = await resolveWorkflowState(input.prisma, issue.teamId, args.state);
           if (!resolved.ok) {
-            return { content: JSON.stringify(resolved), isError: true };
+            return { content: JSON.stringify(resolved), isError: true, rejectedField: 'state' };
           }
           if (resolved.stateType === 'COMPLETED' || resolved.stateType === 'CANCELED') {
             return handoff('/issue/' + issue.id);
@@ -1155,7 +1153,7 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
         if (typeof args.assignee === 'string' && args.assignee.trim()) {
           const resolved = await resolveAssignee(input.prisma, input.principal, args.assignee);
           if (!resolved.ok) {
-            return { content: JSON.stringify(resolved), isError: true };
+            return { content: JSON.stringify(resolved), isError: true, rejectedField: 'assignee' };
           }
           patch.assigneeId = resolved.userId;
         }
@@ -1163,7 +1161,7 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
         if (typeof args.cycle === 'string') {
           const resolved = await resolveCycle(input.prisma, issue.teamId, args.cycle);
           if (!resolved.ok) {
-            return { content: JSON.stringify(resolved), isError: true };
+            return { content: JSON.stringify(resolved), isError: true, rejectedField: 'cycle' };
           }
           patch.cycleId = resolved.cycleId;
         }
@@ -1193,6 +1191,7 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
           const parentIssue = await resolveWorkByIdOrIdentifier(input.prisma, args.parentIdentifier);
           if (!parentIssue) {
             return {
+              rejectedField: 'parentIdentifier',
               content: JSON.stringify({
                 ok: false,
                 error: `Parent "${args.parentIdentifier}" was not found.`,
@@ -1412,11 +1411,16 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
       toolCallsExecuted += 1;
       const result = await executeTool(tc.name, tc.arguments);
       if (pendingWrite) return interrupted('unconfirmed');
-      const key = correctionKey(tc.name, tc.arguments) ?? 'step:' + toolCallsExecuted;
       if (result.isError) {
-        failures.set(key, zh ? '第 ' + toolCallsExecuted + ' 步未执行。' : 'Step ' + toolCallsExecuted + ' did not run.');
-      } else if (!result.handoffText) {
-        failures.delete(key);
+        const field = result.rejectedField;
+        const key = field ? correctionKey(tc.name, tc.arguments, field) : 'step:' + toolCallsExecuted;
+        const label = field === 'assignee' ? (zh ? '指派' : 'assignment') : (zh ? '操作' : 'action');
+        failures.set(key, zh ? '第 ' + toolCallsExecuted + ' 步' + label + '未执行。' : 'Step ' + toolCallsExecuted + ' ' + label + ' was not applied.');
+      } else if (!result.handoffText && (tc.name === 'create_work' || tc.name === 'update_work')) {
+        for (const field of correctable) {
+          const value = tc.arguments[field];
+          if (typeof value === 'string' && value.trim()) failures.delete(correctionKey(tc.name, tc.arguments, field));
+        }
       }
       if (result.handoffText) {
         return { ok: true, replyText: [result.handoffText, ...confirmations, ...failures.values()].join('\n'), requiresDecision: true, createdItems, steps: step, toolCallsExecuted };

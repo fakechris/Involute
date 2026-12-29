@@ -376,6 +376,24 @@ describe('shared 13-tool IM Agent (INV-3893)', () => {
     expect(result.ok).toBe(expected);
   });
 
+  it.each([
+    [{ assignee: 'Alice', title: 'One', parentIdentifier: 'INV-3890' }, true],
+    [{ title: 'One', parentIdentifier: 'INV-3890' }, false],
+    [{ title: 'One', parentIdentifier: 'INV-3891', assignee: 'Alice' }, false],
+  ])('only a matching create with the rejected field supplied resolves an assignment failure %j', async (args, expected) => {
+    mockPrisma.user.findMany.mockResolvedValueOnce([]);
+    const createWork = vi.fn().mockResolvedValue({ issue: { ...mockIssue, assigneeId: 'u-2' }, uploadedAttachments: [] });
+    const fetcher = makeSequencedFetcher([
+      { toolCalls: [{ id: 'bad', name: 'create_work', args: { title: 'One', assignee: 'missing', parentIdentifier: 'INV-3890' } }] },
+      { toolCalls: [{ id: 'fix', name: 'create_work', args }] },
+      { text: 'Saved' },
+    ]);
+    const result = await runImAgent({ ...request, fetcher, createWork });
+    expect(createWork).toHaveBeenCalledOnce();
+    expect(result.ok).toBe(expected);
+    if (!expected) expect(result.replyText).toContain('指派未执行');
+  });
+
   it('scopes both assignee matches and the agent catalog to people visible to the sender', async () => {
     const user = { ...principal.user, globalRole: 'MEMBER' as const };
     const context = { ...principal.context, viewer: user };
