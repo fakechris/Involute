@@ -1,5 +1,5 @@
 import { useQuery } from '@apollo/client/react';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 
 import { useT } from '../i18n';
@@ -15,8 +15,11 @@ import type { WaitingDecisionsQueryData } from '../work/types';
 export function DecisionLink({ workId, version }: { workId: string; version?: string | number | null }) {
   const t = useT();
   const { data, refetch } = useQuery<WaitingDecisionsQueryData>(WAITING_DECISIONS_QUERY, { fetchPolicy: 'cache-and-network' });
+  const asked = useRef(version);
   useEffect(() => {
-    if (version != null) void refetch?.()?.catch(() => undefined);
+    if (asked.current === version) return;
+    asked.current = version;
+    void refetch?.()?.catch(() => undefined);
   }, [refetch, version]);
   const waiting = findDecision(data?.attention?.nodes ?? [], workId);
   if (!waiting?.work) return null;

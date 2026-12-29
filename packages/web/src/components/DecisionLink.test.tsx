@@ -16,7 +16,7 @@ describe('the way from a work item to its decision (INV-1092)', () => {
     data = { attention: { nodes: [{ id: 'OPS:x', kind: 'OPS', work: null }, { id: 'WORK_REVIEW:w1', kind: 'WORK_REVIEW', work: { id: 'w1', identifier: 'INV-7' } }] } };
     const shown = render(view(1));
     expect(screen.getByRole('link', { name: 'Waits for your decision' })).toHaveAttribute('href', '/todo/INV-7');
-    refetch.mockClear();
+    expect(refetch).not.toHaveBeenCalled();
     data = { attention: { nodes: [] } };
     shown.rerender(view(2));
     expect(refetch).toHaveBeenCalledTimes(1);
