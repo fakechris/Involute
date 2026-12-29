@@ -194,6 +194,8 @@ model Team {
   gitlabConnections GitLabConnection[]
   /// Slack channels routed to this team (INV-3838).
   slackChannelRoutes SlackChannelRoute[]
+  /// Feishu chats routed to this team (INV-3881).
+  feishuChatRoutes   FeishuChatRoute[]
   workDeletions   WorkDeletion[]
   importBatches   ImportBatch[]
 
@@ -317,8 +319,10 @@ model User {
   scheduledWork     WorkSchedule[]   @relation("WorkScheduleAgent")
   schedulesCreated  WorkSchedule[]   @relation("WorkScheduleCreator")
   importBatches     ImportBatch[]    @relation("ImportBatchActor")
-  slackInstallations SlackInstallation[] @relation("SlackInstallationInstaller")
-  slackUserLinks     SlackUserLink[]     @relation("SlackUserLinks")
+  slackInstallations  SlackInstallation[]  @relation("SlackInstallationInstaller")
+  slackUserLinks      SlackUserLink[]      @relation("SlackUserLinks")
+  feishuInstallations FeishuInstallation[] @relation("FeishuInstallationInstaller")
+  feishuUserLinks     FeishuUserLink[]     @relation("FeishuUserLinks")
 }
 
 /// A link between a team and one node of an outside organisation.
@@ -554,6 +558,7 @@ model Issue {
   schedule          WorkSchedule?
   identifierAliases IssueIdentifierAlias[]
   slackThreadLinks  SlackThreadLink[]
+  feishuThreadLinks FeishuThreadLink[]
 }
 
 /// Semantic search vector of a work item (INV-927): one per item and model,
@@ -2021,3 +2026,98 @@ model SlackInboundEvent {
 
   @@index([slackTeamId])
 }
+/// Connected Feishu / Lark self-built bot application (INV-3881). Secrets are
+/// sealed with INVOLUTE_SECRET_KEY (secret-box.ts).
+model FeishuInstallation {
+  id                         String   @id @default(uuid()) @db.Uuid
+  appId                      String   @unique
+  appName                    String
+  /// feishu.cn (default) or larksuite.com
+  domain                     String   @default("feishu.cn")
+  botOpenId                  String?
+  appSecretEncrypted         String?
+  verificationTokenEncrypted String?
+  encryptKeyEncrypted        String?
+  /// ACTIVE | DISCONNECTED
+  status                     String   @default("ACTIVE")
+  lastError                  String?
+  installedById              String?  @db.Uuid
+  installedBy                User?    @relation("FeishuInstallationInstaller", fields: [installedById], references: [id], onDelete: SetNull)
+  createdAt                  DateTime @default(now())
+  updatedAt                  DateTime @updatedAt
+
+  userLinks                  FeishuUserLink[]
+  chatRoutes                 FeishuChatRoute[]
+  threadLinks                FeishuThreadLink[]
+}
+
+/// Explicit personal link between one Feishu user (open_id) and one Involute
+/// user (INV-3881). Never auto-matched by display name.
+model FeishuUserLink {
+  id             String             @id @default(uuid()) @db.Uuid
+  installationId String             @db.Uuid
+  installation   FeishuInstallation @relation(fields: [installationId], references: [id], onDelete: Cascade)
+  feishuAppId    String
+  feishuOpenId   String
+  feishuUnionId  String?
+  userId         String             @db.Uuid
+  user           User               @relation("FeishuUserLinks", fields: [userId], references: [id], onDelete: Cascade)
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  @@unique([feishuAppId, feishuOpenId])
+  @@unique([installationId, userId])
+  @@index([userId])
+}
+
+/// Outbound notification route from an Involute team to a Feishu chat (INV-3881).
+model FeishuChatRoute {
+  id                  String             @id @default(uuid()) @db.Uuid
+  installationId      String             @db.Uuid
+  installation        FeishuInstallation @relation(fields: [installationId], references: [id], onDelete: Cascade)
+  teamId              String             @db.Uuid
+  team                Team               @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  projectId           String?            @db.Uuid
+  chatId              String
+  chatName            String
+  eventTypes          String[]           @default([])
+  filterQuery         String?
+  allowPrivateSummary Boolean            @default(false)
+  enabled             Boolean            @default(true)
+  createdById         String?            @db.Uuid
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+
+  @@unique([installationId, chatId, teamId])
+  @@index([teamId])
+}
+
+/// Bidirectional link between a Feishu message thread and an Involute work item (INV-3881).
+model FeishuThreadLink {
+  id             String             @id @default(uuid()) @db.Uuid
+  installationId String             @db.Uuid
+  installation   FeishuInstallation @relation(fields: [installationId], references: [id], onDelete: Cascade)
+  chatId         String
+  rootMessageId  String
+  issueId        String             @db.Uuid
+  issue          Issue              @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  syncComments   Boolean            @default(true)
+  createdById    String?            @db.Uuid
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  @@unique([installationId, chatId, rootMessageId])
+  @@index([issueId])
+}
+
+/// Inbound Feishu event deduplication ledger (INV-3881).
+model FeishuInboundEvent {
+  id         String   @id @default(uuid()) @db.Uuid
+  eventId    String   @unique
+  feishuAppId String
+  eventType  String
+  receivedAt DateTime @default(now())
+
+  @@index([feishuAppId])
+}
+

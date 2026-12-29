@@ -24,7 +24,7 @@ const MAX_CREATED_ITEMS_PER_MENTION = 3;
 
 export interface SlackAgentCreatedWork {
   issue: Issue;
-  installation: SlackInstallation;
+  installation?: SlackInstallation;
   statusName: string;
   isBug: boolean;
   parentIdentifier: string | null;
@@ -49,7 +49,7 @@ export interface RunSlackAgentInput {
   principal: {
     user: User;
     context: GraphQLContext;
-    installation: SlackInstallation;
+    installation?: SlackInstallation;
   };
   appOrigin: string;
   messageText: string;
