@@ -5,7 +5,7 @@ import { readStoredTeamKey } from '../board/utils';
 import { kindLabel, useT, type PlainMessageKey } from '../i18n';
 import { dropSent, useDraft } from '../lib/drafts';
 import { refusal } from '../lib/failure';
-import { changeErrorMessage, changeFailure } from '../lib/load-errors';
+import { changeFailure, changeFailureNaming } from '../lib/load-errors';
 import { recordCommitGesture, recordDecisionGesture, recordFieldGesture, recordFinalDecision, type CommitUndoItem, type DecisionUndoItem } from '../undo/status-undo';
 import { placementProjects, type CreatePlacement } from '../work/placement';
 import { GRAPH_PROJECTS_QUERY, ISSUE_SNOOZE_MUTATION, PLACEMENT_OPTIONS_QUERY, WORK_COMMIT_MUTATION, WORK_LINK_MUTATION, WORK_REJECT_MUTATION } from '../work/queries';
@@ -303,17 +303,27 @@ export function useCandidateForm({
   const fieldDefinitions = candidate.fieldDefinitions ?? [];
   // Only what the person changed is kept and sent (null: emptied); the rest is what the proposal says now,
   // so a commit never writes back a value an agent has replaced meanwhile.
-  const [fieldEdits, setFieldEdits] = useState<Record<string, FieldValues[string] | null>>({});
+  const [fieldEdits, setFieldEdits] = useState<Record<string, { from: FieldValues[string] | null; to: FieldValues[string] | null }>>({});
   const fieldValues: FieldValues = Object.fromEntries(
-    Object.entries({ ...candidate.attributes, ...fieldEdits }).filter((entry): entry is [string, FieldValues[string]] => entry[1] !== null),
+    Object.entries({ ...candidate.attributes, ...Object.fromEntries(Object.entries(fieldEdits).map(([key, edit]) => [key, edit.to])) }).filter((entry): entry is [string, FieldValues[string]] => entry[1] !== null),
   );
   const setFieldValues = (next: FieldValues) => {
     const touched = [...new Set([...Object.keys(fieldValues), ...Object.keys(next)])].filter((key) => JSON.stringify(fieldValues[key]) !== JSON.stringify(next[key]));
-    setFieldEdits((current) => ({ ...current, ...Object.fromEntries(touched.map((key) => [key, next[key] ?? null])) }));
+    setFieldEdits((current) => {
+      const edits = { ...current };
+      for (const key of touched) {
+        const from = current[key] ? current[key].from : candidate.attributes?.[key] ?? null;
+        const to = next[key] ?? null;
+        // Put back to what it was: no change of theirs is left.
+        if (JSON.stringify(from) === JSON.stringify(to)) delete edits[key];
+        else edits[key] = { from, to };
+      }
+      return edits;
+    });
   };
   const missingFields = missingRequiredFields(fieldDefinitions, fieldValues);
   const changedFields = Object.fromEntries(
-    Object.entries(fieldEdits).filter(([key, value]) => JSON.stringify(candidate.attributes?.[key] ?? null) !== JSON.stringify(value)),
+    Object.entries(fieldEdits).filter(([key, { to }]) => JSON.stringify(candidate.attributes?.[key] ?? null) !== JSON.stringify(to)).map(([key, { to }]) => [key, to]),
   );
   const needsReason = isBug && !reason.trim();
   const rejectBlockedReason = !resolution ? t('candidates.card.rejectNeedResolution') : needsReason ? t('candidates.card.rejectNeedReason') : null;
@@ -376,7 +386,7 @@ export function useCandidateForm({
       }
       onDone({ kind: 'linked', revision: candidate.revision, undoId: null });
     } catch (failure) {
-      setError({ text: changeErrorMessage(failure, t('candidates.card.blockerFailed', { identifier })) });
+      setError(changeFailureNaming(failure, 'candidates.card.blockerFailed', identifier));
     } finally {
       setPendingAction(null);
     }

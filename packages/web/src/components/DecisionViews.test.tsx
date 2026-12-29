@@ -235,6 +235,21 @@ describe('A candidate', () => {
     await waitFor(() => expect(commit).toHaveBeenCalledWith({ variables: { id: 'w-1', input: { expectedRevision: 5, acceptance: 'Typing 1010 lists only Vienna.', assigneeId: 'me', attributes: { risk: 'High' } } } }));
   });
 
+  it('sends nothing for a field that was put back to what it was', async () => {
+    Object.assign(work, { assignee: lin, fieldDefinitions: [{ key: 'area', label: 'Area', description: null, type: 'TEXT', required: false, searchable: false, defaultValue: null, options: [] }], attributes: { area: 'Old area' } });
+    const commit = answers('WorkCommit', 'workCommit', { issue: { id: 'w-1', identifier: 'INV-7', revision: 6 } });
+    const page = open();
+    for (const value of ['Mine', 'Old area']) {
+      fireEvent.change(screen.getByLabelText('Area'), { target: { value } });
+      fireEvent.blur(screen.getByLabelText('Area'));
+    }
+    work = { ...work, revision: 5, attributes: { area: 'New area' } };
+    page.fresh();
+    expect(screen.getByLabelText('Area')).toHaveValue('New area');
+    press(/Commit/);
+    await waitFor(() => expect(commit).toHaveBeenCalledWith({ variables: { id: 'w-1', input: { expectedRevision: 5, acceptance: 'Typing 1010 lists only Vienna.', assigneeId: 'me' } } }));
+  });
+
   it('commits with the owner and priority it has now, unless the person chose others', async () => {
     Object.assign(work, { assignee: lin, labels: { nodes: [{ id: 'l', name: 'bug' }] }, priority: 2 });
     const commit = answers('WorkCommit', 'workCommit', { issue: { id: 'w-1', identifier: 'INV-7', revision: 6 } });

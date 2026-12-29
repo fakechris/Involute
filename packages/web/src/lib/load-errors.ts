@@ -2,7 +2,7 @@ import { t, type PlainMessageKey } from '../i18n';
 
 import { CombinedGraphQLErrors, ServerError, ServerParseError } from '@apollo/client/errors';
 
-import type { Failure } from './failure';
+import { failureText, type Failure } from './failure';
 import { IssueUpdateRefused, isRevisionConflict } from './refusal';
 import { getAuthTokenDetails, getServerBaseUrl, isAuthenticationError, isForbiddenError } from './apollo';
 import { isRateLimitError, saveFailureMessage } from './rate-limit';
@@ -56,13 +56,17 @@ const TEAM_WRITE_REFUSED = /edit access to this team|编辑权限/;
  */
 export function changeErrorMessage(error: unknown, fallback: string): string {
   const cause = knownCause(error);
-  if (cause) return 'key' in cause ? t(cause.key) : cause.text;
-  return saveFailureMessage(error, fallback);
+  return cause ? failureText(cause)! : saveFailureMessage(error, fallback);
+}
+
+/** The same as a failure to show later, with a fallback that names a work item. */
+export function changeFailureNaming(error: unknown, fallback: 'candidates.card.blockerFailed', identifier: string): Failure {
+  return { say: () => changeErrorMessage(error, t(fallback, { identifier })) };
 }
 
 /** The same, for a page that keeps the failure and words it when it shows it, so it follows a language switch. */
 export function changeFailure(error: unknown, fallback: PlainMessageKey): Failure {
-  return knownCause(error) ?? (isRateLimitError(error) ? { text: saveFailureMessage(error, '') } : { key: fallback });
+  return knownCause(error) ?? (isRateLimitError(error) ? { say: () => saveFailureMessage(error, '') } : { key: fallback });
 }
 
 function knownCause(error: unknown): Failure | null {
