@@ -61,6 +61,7 @@ export interface ServerBridgeReply {
     finishDelta?: Array<Record<string, unknown>>;
     fallbackMarkdown?: string;
     issueId?: string;
+    expectedRevision?: number;
     rootMessageId?: string;
   }>;
   createdIdentifiers?: string[];
@@ -275,9 +276,11 @@ export async function processIncomingDwsMessage(
         finishDelta: card.finishDelta,
         fallbackMarkdown: card.fallbackMarkdown,
       });
-      if (sent.bizId && card.rootMessageId) {
+      if (sent.bizId && card.rootMessageId && card.issueId && card.expectedRevision != null) {
         await postBridgeEvent(config, {
           kind: 'card_bound',
+          issueId: card.issueId,
+          expectedRevision: card.expectedRevision,
           chatId: event.chatId,
           rootMessageId: card.rootMessageId,
           cardBizId: sent.bizId,

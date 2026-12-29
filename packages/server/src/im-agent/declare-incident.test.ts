@@ -4,7 +4,7 @@ import { afterAll, beforeEach, expect, it } from 'vitest';
 import { loadProjectEnvironment } from '../../prisma/env.js';
 import { DEFAULT_ADMIN_EMAIL, DEFAULT_TEAM_KEY, resetAndSeed } from '../../prisma/seed-helpers.js';
 import { createDingTalkDelegatedContext } from '../dingtalk/bridge-context.js';
-import { createWorkFromDingTalk, handleDingTalkBridgeCardAction } from '../dingtalk/bridge-service.js';
+import { createWorkFromDingTalk, handleDingTalkBridgeCardAction, recordDingTalkThreadCard } from '../dingtalk/bridge-service.js';
 import { FeishuBotClient } from '../feishu/bot-client.js';
 import { createWorkFromFeishu, handleFeishuCardAction, resolveFeishuPrincipal } from '../feishu/service.js';
 import { testParentId } from '../test-placement.js';
@@ -46,10 +46,36 @@ it.each(['feishu', 'dingtalk'])('declares one investigation and links the thread
     const result = await createWorkFromDingTalk(prisma, { user, installation, link, context }, {
       ...input, isBug: false, priority: null, stepsToReproduce: null, labelIds: [], attachments: [],
     });
-    const reply = await handleDingTalkBridgeCardAction(prisma, installation, {
-      kind: 'card_action', operatorOpenDingTalkId: 'reporter', action: 'dingtalk_set_priority', issueId: result.issue.id, priority: 2,
-    });
-    expect(JSON.stringify(reply)).toContain('Incident');
+    const binding = {
+      kind: 'card_bound' as const, issueId: result.issue.id, chatId: input.chatId, rootMessageId: input.rootMessageId,
+      expectedRevision: result.issue.revision, cardBizId: 'card', cardSurfaceId: result.cardSurfaceId!,
+    };
+    const bind = (patch = {}) => recordDingTalkThreadCard(prisma, installation, { ...binding, ...patch });
+    expect((await bind({ issueId: parentId })).updated).toBe(0);
+    expect((await bind({ cardSurfaceId: 'other' })).updated).toBe(0);
+    expect((await bind({ expectedRevision: 99 })).updated).toBe(0);
+    expect((await bind()).updated).toBe(1);
+    expect((await bind({ cardBizId: 'different' })).updated).toBe(0);
+    const event = {
+      kind: 'card_action' as const, eventId: randomUUID(), chatId: input.chatId,
+      surfaceId: binding.cardSurfaceId, cardBizId: binding.cardBizId, expectedRevision: result.issue.revision,
+      operatorOpenDingTalkId: 'reporter', action: 'dingtalk_set_priority', issueId: result.issue.id, priority: 2,
+    };
+    const click = (patch = {}) => handleDingTalkBridgeCardAction(prisma, installation, { ...event, ...patch });
+    for (const patch of [{ issueId: parentId }, { chatId: 'other' }, { surfaceId: 'other' }, { cardBizId: 'other' },
+      { operatorOpenDingTalkId: 'unbound' }, { expectedRevision: result.issue.revision + 1 }]) {
+      expect((await click(patch)).status).not.toBe('priority-updated');
+    }
+    const outsider = await prisma.user.create({ data: { name: 'Outside', email: 'outside@example.test' } });
+    await prisma.dingTalkUserLink.create({ data: { installationId: installation.id, userId: outsider.id, corpId: id, openDingTalkId: 'outside' } });
+    expect((await click({ operatorOpenDingTalkId: 'outside' })).status).toBe('forbidden-card-action');
+    expect((await click({ eventId: '' })).status).toBe('invalid-card-action');
+    expect((await handleDingTalkBridgeCardAction(prisma, { ...installation, allowedChatIds: ['elsewhere'] }, event)).status).toBe('invalid-card-action');
+    const replies = await Promise.all([click(), click()]);
+    expect(replies.filter((reply) => reply.status === 'priority-updated')).toHaveLength(1);
+    expect(JSON.stringify(replies)).toContain('Incident');
+    expect((await click({ eventId: randomUUID(), priority: 4 })).status).not.toBe('priority-updated');
+    expect((await prisma.issue.findUniqueOrThrow({ where: { id: result.issue.id } })).priority).toBe(2);
     expect(await prisma.dingTalkThreadLink.count({ where: { issueId: result.issue.id } })).toBe(1);
     return result;
   })();
@@ -58,4 +84,34 @@ it.each(['feishu', 'dingtalk'])('declares one investigation and links the thread
   expect(work.state.type).toBe('STARTED');
   expect(work.labels.map((label) => label.name.toLowerCase())).toContain('incident');
   expect(await prisma.eventOutbox.count({ where: { type: 'incident.declared' } })).toBe(1);
+});
+
+it.each([true, false])('consumes only the bound DingTalk decision for a bug=%s', async (isBug) => {
+  const user = await prisma.user.findUniqueOrThrow({ where: { email: DEFAULT_ADMIN_EMAIL } });
+  const team = await prisma.team.findUniqueOrThrow({ where: { key: DEFAULT_TEAM_KEY } });
+  const parentId = await testParentId(prisma, team.id);
+  const corpId = randomUUID();
+  const installation = await prisma.dingTalkInstallation.create({ data: { corpId, corpName: 'Test' } });
+  const link = await prisma.dingTalkUserLink.create({ data: { installationId: installation.id, userId: user.id, corpId, openDingTalkId: 'reporter' } });
+  const context = await createDingTalkDelegatedContext(prisma, user);
+  const eventId = randomUUID();
+  for (const rootMessageId of ['first', 'second']) {
+    const { issue, cardSurfaceId } = await createWorkFromDingTalk(prisma, { user, installation, link, context }, {
+      teamId: team.id, title: 'Cannot submit ' + rootMessageId, description: 'Submit fails', parentId,
+      chatId: 'room', rootMessageId, isBug, priority: 2, stepsToReproduce: 'Click Submit', labelIds: [], attachments: [],
+    });
+    const ids = { issueId: issue.id, chatId: 'room', expectedRevision: issue.revision, cardBizId: randomUUID() };
+    expect((await recordDingTalkThreadCard(prisma, installation, {
+      ...ids, kind: 'card_bound', rootMessageId, cardSurfaceId: cardSurfaceId!,
+    })).updated).toBe(1);
+    const click = (id: string) => handleDingTalkBridgeCardAction(prisma, installation, {
+      ...ids, kind: 'card_action', surfaceId: cardSurfaceId!, eventId: id,
+      action: 'dingtalk_cancel_linked_work', operatorOpenDingTalkId: 'reporter',
+    });
+    if (rootMessageId === 'second') expect((await click(eventId)).status).toBe('duplicate');
+    expect((await click(rootMessageId === 'first' ? eventId : randomUUID())).status).toBe(isBug ? 'work-canceled' : 'work-declined');
+    expect((await click(randomUUID())).status).toBe('stale-card');
+    const after = await prisma.issue.findUniqueOrThrow({ where: { id: issue.id }, include: { state: true } });
+    expect(isBug ? after.state.type : after.commitmentStatus).toBe(isBug ? 'CANCELED' : 'REJECTED');
+  }
 });

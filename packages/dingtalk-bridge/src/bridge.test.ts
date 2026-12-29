@@ -82,7 +82,7 @@ describe('dingtalk bridge event parsing & processing', () => {
                 a2uiMessages: [{ version: 'v1.0', createSurface: { surfaceId: 'inv-3890' } }],
                 finishDelta: [{ version: 'v1.0', updateDataModel: { surfaceId: 'inv-3890' } }],
                 fallbackMarkdown: 'INV-3890',
-                issueId: 'issue-1',
+                issueId: 'issue-1', expectedRevision: 3,
                 rootMessageId: 'msg-2',
               },
             ],
@@ -159,6 +159,7 @@ describe('dingtalk bridge event parsing & processing', () => {
     // Verify card_bound callback was sent with bizId
     expect(calls[1]!.body).toMatchObject({
       kind: 'card_bound',
+      issueId: 'issue-1', expectedRevision: 3,
       chatId: 'cid-test',
       rootMessageId: 'msg-2',
       cardBizId: 'biz-card-99',
