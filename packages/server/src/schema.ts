@@ -1,3 +1,4 @@
+import { portfolioGoals, saveGoal, type GoalInput } from './portfolio-goals.js';
 import { agentActivity } from './agent-activity.js';
 import { personalWork, setFollow, type PersonalFilter } from './personal-work.js';
 import { threadOptions, sendThreadReply, type ThreadReply } from './feishu/thread-reply.js';
@@ -526,6 +527,23 @@ const typeDefs = /* GraphQL */ `
   type DeliveryGrant { revision: Int! policyJson: String! approvedAt: DateTime! approvedById: String! revokedAt: DateTime }
   type DeliveryEnvironmentProof { environment: String! expected: String measured: String observedAt: String mismatch: Boolean! }
   type DeliveryProof { responsible: String repository: String pr: Int head: String merged: String stale: Boolean! environments: [DeliveryEnvironmentProof!]! }
+  type GoalMember {
+    project: WorkProject! owner: String stale: Boolean! health: String! note: String author: String at: DateTime
+    startsOn: String endsOn: String
+  }
+  type GoalEndpoint { id: ID! identifier: String! title: String! }
+  type GoalDependency {
+    from: GoalEndpoint! to: GoalEndpoint! finish: String start: String owner: String conflict: Boolean overdue: Boolean
+    finishFromCycle: Boolean! startFromCycle: Boolean!
+  }
+  type PortfolioGoal {
+    id: ID! title: String! revision: Int! owner: String members: [GoalMember!]! dependencies: [GoalDependency!]!
+  }
+  type PortfolioView { editableIds: [ID!]! choices: [WorkProject!]! goals: [PortfolioGoal!]! }
+  input GoalInput {
+    title: String projectIds: [ID!] goalId: ID revision: Int projectId: ID health: String note: String startsOn: String endsOn: String reviewedStale: Boolean
+  }
+  type GoalResult { success: Boolean! message: String }
   type AgentActivityRow {
     workId: ID! identifier: String! title: String! project: WorkProject actorId: ID! actor: String! reason: String!
     detail: String at: DateTime! acknowledgedAt: DateTime requestId: ID external: Boolean!
@@ -598,6 +616,7 @@ const typeDefs = /* GraphQL */ `
     """Inspect a signed Slack personal link token before confirming (INV-3838)."""
     slackLinkPreview(token: String!): SlackLinkPreview!
     """Feishu / Lark native bot integration setup, chat routes, and personal links (INV-3881)."""
+    portfolioGoals: PortfolioView!
     agentActivity(after: String): AgentActivityPage!
     personalWork(view: String!, team: String, issueId: String, after: String, first: Int): PersonalPage!
     feishuReplyOptions(issueId: String!): FeishuReplyOptions!
@@ -754,6 +773,7 @@ const typeDefs = /* GraphQL */ `
     slackChannelRouteRemove(id: String!): SlackDeletePayload!
     slackUserLinkConfirm(token: String!): SlackUserLinkPayload!
     slackUserLinkRemove(id: String!): SlackDeletePayload!
+    saveGoal(input: GoalInput!): GoalResult!
     personalFollow(issueId: String!, action: String!): PersonalFollowResult!
     feishuThreadReply(input: FeishuThreadReplyInput!): FeishuReplyResult!
     feishuInstallationConnect(input: FeishuInstallationConnectInput!): FeishuInstallationPayload!
@@ -4755,6 +4775,7 @@ const resolvers = {
         teams: await githubTeamsFor(context),
       };
     },
+    portfolioGoals: (_: unknown, _args: unknown, ctx: GraphQLContext) => portfolioGoals(ctx),
     agentActivity: (_: unknown, args: { after?: string | null }, ctx: GraphQLContext) => agentActivity(ctx, args.after),
     personalWork: (_: unknown, args: PersonalFilter, ctx: GraphQLContext) => personalWork(ctx, args),
     feishuReplyOptions: (_: unknown, args: { issueId: string }, ctx: GraphQLContext) => threadOptions(ctx, args.issueId),
@@ -7446,6 +7467,8 @@ const resolvers = {
         await context.prisma.gitHubConnection.delete({ where: { id: connection.id } });
         return { success: true as const, removed: true };
       }, { success: false as const, removed: false }),
+    saveGoal: (_: unknown, args: { input: GoalInput }, ctx: GraphQLContext) =>
+      runMutationWithReason(async () => { await saveGoal(ctx, args.input); return { success: true as const }; }, { success: false as const }),
     personalFollow: (_: unknown, args: { issueId: string; action: string }, ctx: GraphQLContext) =>
       runMutationWithReason(async () => ({ success: true as const, ...await setFollow(ctx, args) }), { success: false as const }),
     feishuThreadReply: (_: unknown, args: { input: ThreadReply }, ctx: GraphQLContext) =>

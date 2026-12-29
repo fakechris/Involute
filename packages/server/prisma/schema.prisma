@@ -2291,3 +2291,31 @@ model PersonalFollow {
   @@index([userId, revisitAt])
   @@index([issueId])
 }
+
+/// The entire original membership is required for access, even after a project is removed.
+model PortfolioGoal {
+  id String @id @default(uuid()) @db.Uuid
+  title String
+  ownerId String @db.Uuid
+  projectIds String[] @db.Uuid
+  revision Int @default(1)
+  updates GoalUpdate[]
+  updatedAt DateTime @updatedAt
+  @@index([updatedAt])
+}
+
+model GoalUpdate {
+  id String @id @default(uuid()) @db.Uuid
+  goalId String @db.Uuid
+  goal PortfolioGoal @relation(fields: [goalId], references: [id], onDelete: Cascade)
+  projectId String @db.Uuid
+  revision Int
+  authorId String @db.Uuid
+  health String
+  note String
+  startsOn String?
+  endsOn String?
+  createdAt DateTime @default(now())
+  @@unique([goalId, revision])
+  @@index([goalId, projectId, revision])
+}
