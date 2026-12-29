@@ -54,3 +54,26 @@ describe('delivery approval boundaries', () => {
     expect(submit).not.toBeDisabled();
   });
 });
+
+it('shows partial evidence by criterion and never carries receipts across invalidation', () => {
+  const policy = { environments: ['staging', 'live'], units: ['a', 'b'].map(key => ({
+    key, title: key, criteria: [0], paths: [], checks: [], dependsOn: [], actions: ['merge', 'deploy'],
+  })) };
+  const units = policy.units.map(({ key }, i) => ({
+    issue: { id: key, deliveryUnitKey: key, title: key, state: { name: 'Ready' } }, technicalReady: false,
+    proof: { responsible: 'Reader', repository: 'test/repo', head: 'head', pr: i + 1, merged: i ? null : 'merge',
+      environments: [{ environment: 'staging', measured: 'merge' }, { environment: 'live', measured: i ? null : 'other', mismatch: !i }] },
+  }));
+  const deliveryContext = { work, grant: { revision: 1, policyJson: JSON.stringify(policy) }, authorizationValid: true, units };
+  response = { deliveryContext };
+  const view = render(<MemoryRouter><DeliveryPanel workId="root" /></MemoryRouter>);
+  expect(screen.getByText(/PR: 1$/)).toBeTruthy();
+  expect(screen.getByText(/PR: 2$/)).toBeTruthy();
+  expect(screen.getByText('No merge receipt')).toBeTruthy();
+  expect(screen.getByText('No deployed version reported')).toBeTruthy();
+  expect(screen.getByText(/Reported version differs/)).toBeTruthy();
+  response = { deliveryContext: { ...deliveryContext, authorizationValid: false } };
+  view.rerender(<MemoryRouter><DeliveryPanel workId="root" /></MemoryRouter>);
+  expect(screen.queryByText(/PR: 1$/)).toBeNull();
+  expect(screen.getByText(/no longer current/)).toBeTruthy();
+});

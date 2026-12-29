@@ -8,13 +8,19 @@ import { Select } from './controls';
 import { isAuthenticationError } from '../lib/apollo';
 import { changeErrorMessage, loadErrorMessage } from '../lib/load-errors';
 import { recordFinalDecision } from '../undo/status-undo';
-import { Message, useT } from '../i18n';
+import { WorkReferenceText } from './WorkReference';
+import { formatDateTime, Message, useT } from '../i18n';
 import type { PlainMessageKey } from '../i18n';
 
 type Work = { id: string; identifier: string; title: string; revision: number; acceptance: string | null; repository: string | null; assignee?: { id: string } | null; team?: { memberships: { nodes: Array<{ user: { id: string; name: string; actorKind: string } }> } }; supersededBy?: { id: string; identifier: string } | null };
 type Policy = { environments: string[]; units: Array<{ key: string; title: string; executorActorId?: string; maxAttempts?: number; criteria: number[]; paths: string[]; actions: string[]; dependsOn: string[]; checks: Array<{ workflowId: number; job: string }> }> };
+type Proof = {
+  repository: string | null; responsible: string | null; pr: number | null; head: string | null; merged: string | null; stale: boolean;
+  environments: Array<{ environment: string; expected: string | null; measured: string | null; observedAt: string | null; mismatch: boolean }>;
+};
+type Execution = { issue: { id: string; identifier: string; title: string; deliveryUnitKey?: string; state: { name: string } }; technicalReady: boolean; proof?: Proof | null };
 type Result = { success: boolean; message?: string | null };
-const CONTEXT = gql`query DeliveryPanel($id: String!) { deliveryContext(id: $id) { viewerCanWrite work { id identifier title revision acceptance repository supersededBy { id identifier } } grant { revision policyJson } authorizationValid authorizationMessage units { issue { id identifier title deliveryUnitKey state { name } } technicalReady } } }`;
+const CONTEXT = gql`query DeliveryPanel($id: String!) { deliveryContext(id: $id) { viewerCanWrite work { id identifier title revision acceptance repository supersededBy { id identifier } } grant { revision policyJson } authorizationValid authorizationMessage units { issue { id identifier title deliveryUnitKey state { name } } technicalReady proof { repository responsible pr head merged stale environments { environment expected measured observedAt mismatch } } } } }`;
 const AGENTS = gql`query DeliveryExecutors { agents { id name } }`;
 const PROPOSE = gql`mutation DeliveryProposal($workId: String!, $expectedRevision: Int!, $reason: String!, $changesJson: String!) { deliveryChangePropose(workId: $workId, expectedRevision: $expectedRevision, reason: $reason, changesJson: $changesJson) { success message } }`;
 const CREATE = gql`mutation DeliveryExecution($workId: String!, $unitKey: String!, $expectedGrantRevision: Int!) { deliveryExecutionCreate(workId: $workId, unitKey: $unitKey, expectedGrantRevision: $expectedGrantRevision) { success message issue { id } } }`;
@@ -46,6 +52,46 @@ function parseObject<T>(raw: string): T | null {
 function parsePolicy(raw: string): Policy | null {
   const value = parseObject<Policy>(raw);
   return value && Array.isArray(value.environments) && Array.isArray(value.units) && value.units.every((unit) => unit && Array.isArray(unit.criteria) && Array.isArray(unit.paths) && Array.isArray(unit.actions) && Array.isArray(unit.dependsOn) && Array.isArray(unit.checks)) ? value : null;
+}
+
+function CriterionEvidence({ policy, acceptance, units, valid }: {
+  policy: Policy; acceptance: string | null; units: Execution[]; valid: boolean;
+}) {
+  const t = useT();
+  const criteria = (acceptance ?? '').split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  const missing = t('delivery.executor.prNotReported');
+  return <section>
+    <h3>{t('delivery.proof.heading')}</h3>
+    <p>{t('delivery.proof.source')}</p>
+    {!valid ? <p>{t('delivery.proof.stale')}</p> : criteria.map((criterion, index) => {
+      const required = policy.units.filter(unit => unit.criteria.includes(index));
+      return <article className="observation-card" key={index}>
+        <strong><WorkReferenceText text={criterion} /></strong>
+        {!required.length && <p>{t('delivery.proof.unavailable')}</p>}
+        {required.map(unit => {
+          const row = units.find(item => item.issue.deliveryUnitKey === unit.key);
+          const proof = row?.proof;
+          if (!row || !proof) return <p key={unit.key}>{unit.title} · {t('delivery.proof.unavailable')}</p>;
+          return <div key={unit.key}>
+            <p><Link to={`/work/${row.issue.id}`}>{row.issue.title}</Link> · {proof.responsible ?? t('delivery.proof.unassigned')}</p>
+            {proof.stale ? <p>{t('delivery.proof.stale')}</p> : <>
+              <p>{proof.repository} · {proof.pr ? t('delivery.executor.pr', { number: proof.pr }) : t('delivery.proof.noPr')}</p>
+              <p>{t('delivery.executor.prCommit', { sha: proof.head ?? missing })}</p>
+              {proof.merged || unit.actions.includes('merge') ? <p>{proof.merged
+                ? t('delivery.executor.mergeCommit', { sha: proof.merged }) : t('delivery.proof.noMerge')}</p> : null}
+              {proof.environments.map(env => <div key={env.environment}>
+                <strong>{t('delivery.executor.environment', { environment: env.environment })}</strong>
+                <p>{t('delivery.proof.expected', { sha: env.expected ?? missing })}</p>
+                <p>{env.measured ? t('delivery.executor.deployedVersion', { sha: env.measured }) : t('delivery.proof.noReceipt')}
+                  {env.observedAt && <> · {formatDateTime(env.observedAt)}</>}</p>
+                {env.mismatch && <p role="alert">{t('delivery.proof.mismatch')}</p>}
+              </div>)}
+            </>}
+          </div>;
+        })}
+      </article>;
+    })}
+  </section>;
 }
 
 function Plan({ policy, acceptance }: { policy: Policy; acceptance: string | null }) {
@@ -103,7 +149,7 @@ export function DeliverySection({ workId, compact = false }: { workId: string; c
 
 export function DeliveryPanel({ workId, compact = false }: { workId: string; compact?: boolean }) {
   const t = useT();
-  const { data, error, refetch } = useQuery<{ deliveryContext: { viewerCanWrite: boolean; work: Work; grant: { revision: number; policyJson: string } | null; authorizationValid: boolean; authorizationMessage: string; units: Array<{ issue: { id: string; identifier: string; title: string; deliveryUnitKey?: string; state: { name: string } }; technicalReady: boolean }> } }>(CONTEXT, { variables: { id: workId } });
+  const { data, error, refetch } = useQuery<{ deliveryContext: { viewerCanWrite: boolean; work: Work; grant: { revision: number; policyJson: string } | null; authorizationValid: boolean; authorizationMessage: string; units: Execution[] } }>(CONTEXT, { variables: { id: workId }, fetchPolicy: 'no-cache' });
   const [propose, proposing] = useMutation<{ deliveryChangePropose: Result }>(PROPOSE);
   const [create, creating] = useMutation<{ deliveryExecutionCreate: Result }>(CREATE);
   const [reason, setReason] = useState('');
@@ -127,6 +173,7 @@ export function DeliveryPanel({ workId, compact = false }: { workId: string; com
     {policy ? <><Plan policy={policy} acceptance={context.work.acceptance} />{context.viewerCanWrite ? policy.units.map((unit) => <button key={unit.key} type="button" disabled={!context.authorizationValid || creating.loading} onClick={async () => {
       try { const result = (await create({ variables: { workId: context.work.id, unitKey: unit.key, expectedGrantRevision: context.grant!.revision } })).data?.deliveryExecutionCreate; setMessage(result?.success ? t('delivery.panel.taskAvailable') : result?.message ?? t('delivery.panel.createFailed')); await refetch(); } catch (failure) { setMessage(String(failure)); }
     }}>{t('delivery.panel.createImplementation', { title: unit.title })}</button>) : null}</> : null}
+    {policy && <CriterionEvidence policy={policy} acceptance={context.work.acceptance} units={context.units} valid={context.authorizationValid} />}
     <ExecutorPanel workId={context.work.id} />
     {context.units.map(({ issue, technicalReady }) => <div key={issue.id}><p><Link to={`/work/${issue.id}`}>{issue.identifier} {issue.title}</Link> · {issue.state.name} · {technicalReady ? t('delivery.panel.ciVerified') : t('delivery.panel.ciPending')}</p></div>)}
     {context.viewerCanWrite ? <details><summary>{t('delivery.panel.proposeSummary')}</summary><p>{t('delivery.panel.proposeHint')}</p>

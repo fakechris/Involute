@@ -6,6 +6,16 @@ import type { MessageTemplate } from '@lumenopen/involute-shared/messages';
  * review bindings, the evidence attach form and the coverage hints.
  */
 export const delivery = {
+  'delivery.proof.heading': 'Evidence by acceptance criterion',
+  'delivery.proof.source': 'Executor reports only. A person still needs to review the evidence.',
+  'delivery.proof.stale': 'Authorization or execution is no longer current. Check the latest submission.',
+  'delivery.proof.unavailable': 'No current implementation visible',
+  'delivery.proof.unassigned': 'Assignee unavailable',
+  'delivery.proof.noPr': 'No pull request reported',
+  'delivery.proof.noMerge': 'No merge receipt',
+  'delivery.proof.expected': 'Target version: {{sha}}',
+  'delivery.proof.noReceipt': 'No deployed version reported',
+  'delivery.proof.mismatch': 'Reported version differs from the deployment target or the submitted change.',
   // The delivery latency page (routes/DeliveryPage.tsx).
   'delivery.metric.leadTime': 'Lead time',
   'delivery.metric.cycleTime': 'Cycle time',

@@ -3,6 +3,16 @@ import type { MessageTemplate } from '@lumenopen/involute-shared/messages';
 import { delivery as english } from '../en/delivery';
 
 export const delivery: Record<keyof typeof english, MessageTemplate> = {
+  'delivery.proof.heading': '逐项验收证据',
+  'delivery.proof.source': '版本来自执行回执，仍需人工核对验收。',
+  'delivery.proof.stale': '授权或执行已失效，请核对最新提交。',
+  'delivery.proof.unavailable': '暂无可见的有效实现任务',
+  'delivery.proof.unassigned': '暂无可见负责人',
+  'delivery.proof.noPr': '尚未上报合并请求',
+  'delivery.proof.noMerge': '缺少合并回执',
+  'delivery.proof.expected': '目标版本：{{sha}}',
+  'delivery.proof.noReceipt': '缺少实测版本',
+  'delivery.proof.mismatch': '实测版本与部署目标或提交版本不符。',
   // 交付时延页（routes/DeliveryPage.tsx）。
   'delivery.metric.leadTime': '交付前置时长',
   'delivery.metric.cycleTime': '交付周期时长',

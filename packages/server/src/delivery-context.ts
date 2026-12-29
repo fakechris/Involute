@@ -1,3 +1,4 @@
+import { deliveryProof } from './delivery-proof.js';
 import { visibleDeliveryChange } from './delivery-visibility.js';
 import type { GraphQLContext } from './auth.js';
 import { assertCanReadIssue, assertCanWriteIssue, buildReadableIssueWhere } from './access-control.js';
@@ -9,6 +10,7 @@ import { hasTechnicalDeliveryProof } from './delivery-readiness.js';
 export async function deliveryContext(context: GraphQLContext, id: string) {
   const initial = await findWorkByIdOrIdentifier(context.prisma, id);
   if (!initial) throw createValidationError('Delivery work not found.');
+  await assertCanReadIssue(context.prisma, context, initial.id);
   const workId = initial.deliveryRootId ?? initial.id;
   await assertCanReadIssue(context.prisma, context, workId);
   const work = await context.prisma.issue.findUniqueOrThrow({ where: { id: workId } });
@@ -19,7 +21,7 @@ export async function deliveryContext(context: GraphQLContext, id: string) {
   catch (error) { authorizationMessage = error instanceof Error ? error.message : 'Authorization unavailable'; }
   const executions = await context.prisma.issue.findMany({ where: { AND: [{ deliveryRootId: workId, deliveryGrantRevision: grant?.revision ?? -1 }, buildReadableIssueWhere(context) ?? {}] }, orderBy: [{ deliveryGrantRevision: 'desc' }, { deliveryUnitKey: 'asc' }] });
   const units = [];
-  for (const issue of executions) units.push({ issue, technicalReady: await hasTechnicalDeliveryProof(context.prisma, issue) });
+  for (const issue of executions) units.push({ issue, proof: authorizationValid ? await deliveryProof(context, issue) : null, technicalReady: await hasTechnicalDeliveryProof(context.prisma, issue) });
   let viewerCanWrite = false;
   try { await assertCanWriteIssue(context.prisma, context, workId); viewerCanWrite = true; } catch { /* Read-only views omit controls. */ }
   return { work, grant, units, authorizationValid, authorizationMessage, viewerCanWrite };
