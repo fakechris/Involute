@@ -197,7 +197,7 @@ describe('CandidatesPage', () => {
       expect(card.getByRole('button', { name: 'Link duplicate' })).toBeDisabled();
       fireEvent.change(card.getByLabelText('Mark INV-40 as duplicate of'), { target: { value: 'cand-2' } });
       fireEvent.click(card.getByRole('button', { name: 'Link duplicate' }));
-      await waitFor(() => expect(mockRunLink).toHaveBeenCalledWith({ variables: { fromId: 'cand-1', toId: 'cand-2', type: 'DUPLICATE_OF', expectedRevision: 1 } }));
+      await waitFor(() => expect(mockRunLink).toHaveBeenCalledWith({ variables: { fromId: 'cand-1', toId: 'cand-2', expectedRevision: 1 } }));
     } finally {
       queryDataHolder.current = null;
       vi.mocked(useQuery).mockImplementation(originalQuery);

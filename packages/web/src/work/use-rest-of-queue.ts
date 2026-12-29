@@ -9,11 +9,8 @@ const FETCH_MORE = 3;
 /** From here on nothing is on its way: it is ready, or it failed. */
 const READY = 7;
 
-/**
- * How a page after the first one is asked for. Without this, a request still on
- * its way from before a refresh would answer for the time after it.
- */
-export const ASK_AGAIN = { queryDeduplication: false };
+/** Whether the first page is on its way, by what Apollo says of its request. */
+export const isRefreshing = (networkStatus = READY): boolean => networkStatus < READY && networkStatus !== FETCH_MORE;
 
 /**
  * The queue comes 200 at a time, oldest first, so a decision that is not on
@@ -26,7 +23,7 @@ export function useRestOfQueue<T extends { id: string }>(
   wanted: boolean,
   readAfter: (cursor: string) => Promise<Page<T> | undefined>,
 ) {
-  const refreshing = networkStatus < READY && networkStatus !== FETCH_MORE;
+  const refreshing = isRefreshing(networkStatus);
   // Each refresh starts a new round, and what an earlier round read does not finish this one.
   const [round, setRound] = useState(0);
   const [wasRefreshing, setWasRefreshing] = useState(refreshing);

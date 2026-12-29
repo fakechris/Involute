@@ -1,5 +1,5 @@
 import { useMutation } from '@apollo/client/react';
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 
 import { CONTRACT_AMENDMENT_ACCEPT_MUTATION, CONTRACT_AMENDMENT_REJECT_MUTATION } from '../board/queries';
@@ -27,7 +27,7 @@ type Result = { success: boolean; message?: string | null };
 export function ContractChangeDecision({ item, outcome, nextLabel, onDecided, onNext, refresh, onRefused }: DecisionProps) {
   const t = useT();
   const about = useDecisionWork(item, refresh);
-  const { listed, bundle, work, readOnly, loading, unread, failed, reload } = about;
+  const { listed, bundle, work, readOnly, loading, unread, outdated, failed, reload } = about;
   const waiting = bundle?.work.pendingContractAmendment?.id === item.subjectId ? bundle.work.pendingContractAmendment : null;
   // It is gone from the work once it is decided, and stays on screen with its result.
   const seen = useRef(waiting);
@@ -38,6 +38,8 @@ export function ContractChangeDecision({ item, outcome, nextLabel, onDecided, on
   const [note, setNote] = useDraft(`amendment:${item.subjectId}`, '');
   const [declining, setDeclining] = useState(() => Boolean(note.trim()));
   const [armed, setArmed] = useState<'approve' | 'decline' | null>(null);
+  // A first press was for what the page showed then.
+  useEffect(() => setArmed(null), [work.revision]);
   const [needsNote, setNeedsNote] = useState(false);
   const [error, setError] = useFailure(listed.identifier, onRefused);
   const [pending, setPending] = useState<'approve' | 'decline' | null>(null);
@@ -48,7 +50,7 @@ export function ContractChangeDecision({ item, outcome, nextLabel, onDecided, on
   const decided = outcome !== null;
   // The contract moved since the proposal: the server refuses to apply it, and declining still closes it.
   const stale = change?.stale ?? !item.actions.includes('ACCEPT');
-  const cannotDecide = readOnly || loading || unread || !change || decided || pending !== null;
+  const cannotDecide = readOnly || loading || unread || outdated || !change || decided || pending !== null;
 
   async function decide(decision: 'approve' | 'decline') {
     if (cannotDecide || (decision === 'approve' && stale)) return;
@@ -151,7 +153,7 @@ export function ContractChangeDecision({ item, outcome, nextLabel, onDecided, on
           loud={Boolean(armed) || needsNote}
           say={needsNote ? <strong>{t('review.finished.reasonFirst')}</strong>
             : armed ? <strong>{t('review.finished.pressAgain')}</strong>
-            : failed && unread ? t('review.finished.sayUnread')
+            : (failed && unread) || outdated ? t('review.finished.sayUnread')
             : stale && !loading ? t('attention.change.sayStale')
             : t('issue.amendment.stands')}
           buttons={declining ? (

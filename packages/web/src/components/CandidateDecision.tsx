@@ -131,7 +131,7 @@ export function CandidateDecision({ item, viewer, outcome, nextLabel, onDecided,
   function commit() {
     if (cannotDecide || form.unfixable.length > 0 || isSnoozed(candidate)) return;
     const first: Missing | null = acceptanceRefused ? 'acceptance'
-      : form.missingParent && !form.parentChoice ? 'parent'
+      : form.missingParent && !form.parentId ? 'parent'
       : form.missingOwner ? 'owner'
       : form.needsPriority ? 'priority'
       : missingFields.length ? 'fields'

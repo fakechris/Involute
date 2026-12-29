@@ -3,10 +3,11 @@ import { useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 
 import { useT } from '../i18n';
+import { ASK_AGAIN } from '../lib/newest-answer';
 import { decisionPath, findDecision } from '../work/decision-address';
 import { WAITING_DECISIONS_QUERY } from '../work/queries';
 import type { WaitingDecisionsQueryData } from '../work/types';
-import { ASK_AGAIN, useRestOfQueue } from '../work/use-rest-of-queue';
+import { useRestOfQueue } from '../work/use-rest-of-queue';
 
 /**
  * On a page about one work item: the way to the decision that waits on the

@@ -147,7 +147,7 @@ export function DeliveryPanel({ workId, compact = false }: { workId: string; com
 }
 
 type Change = { viewerCanDecide: boolean; id: string; reason: string; changesJson: string; beforeJson: string; work: Work };
-function ChangeCard({ change, refresh }: { change: Change; refresh: () => Promise<unknown> }) {
+function ChangeCard({ change, refresh, onDecided }: { change: Change; refresh: () => Promise<unknown>; onDecided?: (() => void) | undefined }) {
   const t = useT();
   const [decide, { loading }] = useMutation<{ deliveryChangeDecide: Result }>(DELIVERY_DECIDE_MUTATION, { refetchQueries: ['AttentionPage'] });
   const [note, setNote] = useState('');
@@ -157,7 +157,7 @@ function ChangeCard({ change, refresh }: { change: Change; refresh: () => Promis
   const before = parseObject<{ policy?: Policy | null; contracts: Record<string, Record<string, string | null>> }>(change.beforeJson);
   if (!proposal || !before || !proposal.contract || !before.contracts || !Array.isArray(proposal.mergeSourceIds) || (proposal.policy && !parsePolicy(JSON.stringify(proposal.policy))) || (before.policy && !parsePolicy(JSON.stringify(before.policy)))) return <p role="alert">{t('delivery.change.unreadable')}</p>;
   async function submit(approve: boolean) {
-    try { const result = (await decide({ variables: { id: change.id, approve, note, ownerId: ownerId || null } })).data?.deliveryChangeDecide; if (result?.success) { recordFinalDecision(t(approve ? 'delivery.change.approvedOn' : 'delivery.change.declinedOn', { identifier: change.work.identifier })); await refresh(); } else setMessage(result?.message ?? t('delivery.change.saveFailed')); } catch (failure) { setMessage(changeErrorMessage(failure, t('delivery.change.saveFailed'))); }
+    try { const result = (await decide({ variables: { id: change.id, approve, note, ownerId: ownerId || null } })).data?.deliveryChangeDecide; if (result?.success) { recordFinalDecision(t(approve ? 'delivery.change.approvedOn' : 'delivery.change.declinedOn', { identifier: change.work.identifier })); onDecided?.(); await refresh(); } else setMessage(result?.message ?? t('delivery.change.saveFailed')); } catch (failure) { setMessage(changeErrorMessage(failure, t('delivery.change.saveFailed'))); }
   }
   return <article className="observation-card"><h3><Link to={`/work/${change.work.id}`}>{change.work.identifier} {change.work.title}</Link></h3>
     <p>{change.reason}</p><p>{t('delivery.panel.repository', { repository: change.work.repository ?? t('delivery.panel.notSet') })}</p>
@@ -173,7 +173,7 @@ function ChangeCard({ change, refresh }: { change: Change; refresh: () => Promis
   </article>;
 }
 
-export function DeliveryChangeQueue({ repository, noRepository, teamKey, bugsOnly, workId, heading }: { repository?: string | undefined; noRepository?: boolean | undefined; teamKey?: string | null | undefined; bugsOnly?: boolean | undefined; workId?: string | undefined; heading?: string }) {
+export function DeliveryChangeQueue({ repository, noRepository, teamKey, bugsOnly, workId, heading, onDecided }: { repository?: string | undefined; noRepository?: boolean | undefined; teamKey?: string | null | undefined; bugsOnly?: boolean | undefined; workId?: string | undefined; heading?: string; onDecided?: () => void }) {
   const t = useT();
   const { data, error, refetch, fetchMore, loading } = useQuery<{ deliveryChanges: { nodes: Change[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } } }>(QUEUE, { variables: { repository: repository || null, noRepository: noRepository ?? false, teamKey: teamKey ?? null, bugsOnly: bugsOnly ?? false, workId: workId ?? null }, notifyOnNetworkStatusChange: true });
   if (error) return isAuthenticationError(error) && !workId ? null : <p role="alert">{loadErrorMessage(error, t('delivery.queue.loadFailed', { message: error.message }), t('delivery.queue.heading'))}</p>;
@@ -181,7 +181,7 @@ export function DeliveryChangeQueue({ repository, noRepository, teamKey, bugsOnl
   if (!queue?.nodes.length) return null;
   const title = heading ?? t('delivery.queue.heading');
   return <section className="work-context__section delivery-panel" aria-label={title}><h2>{title} · {queue.nodes.length}</h2><p>{t('delivery.queue.hint')}</p>
-    {queue.nodes.map((change) => <ChangeCard key={change.id} change={change} refresh={() => refetch()} />)}
+    {queue.nodes.map((change) => <ChangeCard key={change.id} change={change} refresh={() => refetch()} onDecided={onDecided} />)}
     {queue.pageInfo.hasNextPage ? <button type="button" disabled={loading} onClick={() => void fetchMore({ variables: { after: queue.pageInfo.endCursor }, updateQuery: (previous, { fetchMoreResult }) => ({ deliveryChanges: { ...fetchMoreResult.deliveryChanges, nodes: [...previous.deliveryChanges.nodes, ...fetchMoreResult.deliveryChanges.nodes] } }) })}>{t('delivery.queue.loadMore')}</button> : null}
   </section>;
 }
