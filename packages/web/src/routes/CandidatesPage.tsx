@@ -162,9 +162,11 @@ export function batchCommitBlockers(candidate: Pick<CandidateWork, 'commitBlocke
 function RejectedWorkList({ teamKey }: { teamKey: string | null }) {
   const t = useT();
   const { data, loading, error, refetch } = useQuery<
-    { issues: { nodes: Array<{ id: string; identifier: string; title: string; kind: WorkKind; repository?: string | null; updatedAt: string; rejectionReason?: string | null }> } },
+    { issues: { nodes: Array<{ id: string; revision: number; identifier: string; title: string; kind: WorkKind; repository?: string | null; updatedAt: string; rejectionReason?: string | null }> } },
     { filter: Record<string, unknown> }
   >(REJECTED_WORK_QUERY, {
+    // Keep the reason and version from the same read, even if a sibling query updates the issue.
+    fetchPolicy: 'no-cache',
     variables: { filter: { commitmentStatus: 'REJECTED', ...(teamKey ? { team: { key: { eq: teamKey } } } : {}) } },
   });
   useUndoRefresh(refetch);
@@ -177,7 +179,7 @@ function RejectedWorkList({ teamKey }: { teamKey: string | null }) {
   return (
     <div className="observation-list" role="list" aria-label={t('candidates.rejected.listLabel')}>
       {items.map((item) => (
-        <RejectedWorkRow key={item.id} item={item} onRestored={() => void refetch()} />
+        <RejectedWorkRow key={item.id + ':' + item.revision} item={item} refreshRejected={() => refetch()} />
       ))}
     </div>
   );
@@ -188,29 +190,36 @@ function RejectedWorkList({ teamKey }: { teamKey: string | null }) {
 
 function RejectedWorkRow({
   item,
-  onRestored,
+  refreshRejected,
 }: {
-  item: { id: string; identifier: string; title: string; repository?: string | null; rejectionReason?: string | null };
-  onRestored: () => void;
+  item: { id: string; revision: number; identifier: string; title: string; repository?: string | null; rejectionReason?: string | null };
+  refreshRejected: () => Promise<unknown>;
 }) {
   const t = useT();
-  const [reason, setReason] = useDraft(`restore:${item.id}`, '');
+  const [reason, setReason] = useDraft(`restore:${item.id}:${item.revision}`, '');
   const [error, setError] = useState<Failure | null>(null);
-  const [runRestore, state] = useMutation<{ workRestore: { success: boolean; message?: string | null } }, { id: string; reason: string }>(
+  const [pending, setPending] = useState(false);
+  const [runRestore] = useMutation<{ workRestore: { success: boolean; message?: string | null } }, { id: string; reason: string; expectedRevision: number }>(
     WORK_RESTORE_MUTATION,
   );
   async function restore() {
+    if (pending) return;
+    setPending(true);
     setError(null);
     try {
-      const result = await runRestore({ variables: { id: item.id, reason: reason.trim() } });
+      const result = await runRestore({ variables: { id: item.id, expectedRevision: item.revision, reason: reason.trim() } });
       if (!result.data?.workRestore.success) {
         setError(refusal(result.data?.workRestore.message, 'candidates.rejected.restoreFailed'));
+        // Reload the latest decision without automatically resubmitting the person's draft.
+        await refreshRejected();
         return;
       }
       setReason('');
-      onRestored();
+      await refreshRejected();
     } catch (failure) {
       setError({ text: changeErrorMessage(failure, t('candidates.rejected.restoreFailed')) });
+    } finally {
+      setPending(false);
     }
   }
   return (
@@ -228,7 +237,7 @@ function RejectedWorkRow({
       </label>
       {error ? <InlineError>{failureText(error)}</InlineError> : null}
       <div className="observation-card__actions">
-        <Btn variant="accent" disabled={!reason.trim() || Boolean(state?.loading)} onClick={() => void restore()}>
+        <Btn variant="accent" disabled={!reason.trim() || pending} onClick={() => void restore()}>
           {t('candidates.rejected.restore')}
         </Btn>
       </div>
