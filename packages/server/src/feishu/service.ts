@@ -1,4 +1,4 @@
-import { isIncidentWork } from '../labels.js';
+import { isBugWork, isIncidentWork } from '../labels.js';
 import { declareImIncident } from '../im-agent/declare-incident.js';
 import { consumeReceipt } from '../im-agent/receipt-queue.js';
 import { recordInboundEvent } from '../im-agent/inbound-receipt.js';
@@ -1213,115 +1213,85 @@ export interface FeishuCardActionPayload {
 export async function handleFeishuCardAction(
   prisma: PrismaClient,
   payload: FeishuCardActionPayload,
+  verifiedInstallationId: string,
   options: { appOrigin?: string; env?: NodeJS.ProcessEnv } = {},
 ): Promise<{ toast?: { type: 'success' | 'error'; content: string }; card?: Record<string, unknown> }> {
   const env = options.env ?? process.env;
   const appOrigin = options.appOrigin ?? getFeishuAppOrigin(env);
-  const value = payload.event?.action?.value ?? payload.action?.value ?? {};
+  const value = (payload.event ? payload.event.action?.value : payload.action?.value) ?? {};
   const action = typeof value.action === 'string' ? value.action : '';
   const installationId = typeof value.installationId === 'string' ? value.installationId : '';
   const issueId = typeof value.issueId === 'string' ? value.issueId : '';
-  const operatorOpenId =
-    payload.event?.operator?.open_id?.trim() || payload.open_id?.trim() || '';
-
-  if (!action || !installationId || !issueId || !operatorOpenId) {
-    return { toast: { type: 'error', content: '无效的卡片操作参数。' } };
+  const operator = payload.event ? payload.event.operator?.open_id : payload.open_id;
+  const expectedRevision = value.expectedRevision;
+  const fail = (content: string) => ({ toast: { type: 'error' as const, content } });
+  const stale = () => fail('卡片已过期，请打开工单查看最新状态。');
+  const changingPriority = action === 'feishu_set_priority';
+  if (!installationId || installationId !== verifiedInstallationId ||
+      !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(issueId) ||
+      typeof operator !== 'string' || !operator.trim() ||
+      (!changingPriority && action !== 'feishu_cancel_linked_work')) {
+    return fail('无效的卡片操作参数。');
   }
-
-  const installation = await prisma.feishuInstallation.findUnique({ where: { id: installationId } });
-  if (!installation || installation.status !== 'ACTIVE') {
-    return { toast: { type: 'error', content: '该飞书应用未启用。' } };
+  if (typeof expectedRevision !== 'number' || !Number.isSafeInteger(expectedRevision)) return stale();
+  const priority = value.priority;
+  if (changingPriority && (typeof priority !== 'number' || !Number.isInteger(priority) || priority < 0 || priority > 4)) {
+    return fail('无效的优先级数值。');
   }
-
-  const principal = await resolveFeishuPrincipal(prisma, installation.appId, operatorOpenId);
-  if (!principal) {
-    return { toast: { type: 'error', content: '请先绑定你的 Involute 账号后再操作。' } };
+  const installation = await prisma.feishuInstallation.findUnique({ where: { id: verifiedInstallationId } });
+  if (!installation || installation.status !== 'ACTIVE' ||
+      (payload.header?.app_id !== undefined && payload.header.app_id !== installation.appId)) {
+    return fail('该飞书应用未启用。');
   }
-
+  const principal = await resolveFeishuPrincipal(prisma, installation.appId, operator.trim());
+  if (!principal || principal.installation.id !== installation.id || principal.user.deactivatedAt) {
+    return fail('请先绑定你的 Involute 账号后再操作。');
+  }
   try {
     await assertCanWriteIssue(prisma, principal.context, issueId);
-  } catch {
-    return { toast: { type: 'error', content: '你没有修改此工单的权限。' } };
+  } catch (error) {
+    if (!getExposedError(error)) throw error;
+    return fail('你没有修改此工单的权限。');
   }
 
-  const actor = writeActorFromViewer(principal.user);
+  const actor = writeActorFromViewer(principal.user, 'feishu');
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const issue = await tx.issue.findUnique({ where: { id: issueId }, include: { state: true } });
+      if (!issue || issue.revision !== expectedRevision || issue.commitmentStatus === 'REJECTED' ||
+          issue.state.type === 'COMPLETED' || issue.state.type === 'CANCELED') return stale();
 
-  if (action === 'feishu_set_priority') {
-    const priority = Number(value.priority);
-    if (!Number.isInteger(priority) || priority < 0 || priority > 4) {
-      return { toast: { type: 'error', content: '无效的优先级数值。' } };
-    }
-    const updated = await updateIssue(prisma, issueId, { priority }, actor);
-    const state = await prisma.workflowState.findUnique({
-      where: { id: updated.stateId },
-      select: { name: true },
-    });
-    return {
-      toast: { type: 'success', content: `已更新 ${updated.identifier} 优先级。` },
-      card: buildFeishuWorkCard({
-        issue: updated,
-        statusName: state?.name ?? 'Ready',
-        isBug: false,
-        isIncident: await isIncidentWork(prisma, issueId),
-        parentIdentifier: null,
-        assigneeName: null,
-        appOrigin,
-        installationId,
-      }),
-    };
-  }
-
-  if (action === 'feishu_cancel_linked_work') {
-    const issue = await prisma.issue.findUnique({ where: { id: issueId } });
-    if (!issue) {
-      return { toast: { type: 'error', content: '工单不存在。' } };
-    }
-    if (issue.commitmentStatus === 'CANDIDATE') {
-      await rejectWork(
-        prisma,
-        issue.id,
-        {
-          expectedRevision: issue.revision,
-          resolution: 'OBSOLETE',
-          reason: 'Canceled from Feishu card.',
-        },
-        actor,
-      );
-    } else {
-      const canceledState = await prisma.workflowState.findFirst({
-        where: { teamId: issue.teamId, type: 'CANCELED' },
-        orderBy: { position: 'asc' },
-      });
-      if (!canceledState) {
-        return { toast: { type: 'error', content: '当前团队未配置 Canceled 状态。' } };
+      const decline = !changingPriority && issue.commitmentStatus === 'CANDIDATE';
+      let updated: Issue;
+      if (changingPriority) {
+        updated = await updateIssue(tx, issueId, { priority: priority as number, expectedRevision }, actor);
+      } else if (decline) {
+        updated = await rejectWork(tx, issueId, {
+          expectedRevision, resolution: 'OBSOLETE', reason: 'Declined from Feishu card.',
+        }, actor);
+      } else {
+        const canceledState = await tx.workflowState.findFirst({
+          where: { teamId: issue.teamId, type: 'CANCELED' }, orderBy: { position: 'asc' },
+        });
+        if (!canceledState) return fail('当前团队未配置取消状态。');
+        updated = await updateIssue(tx, issueId, {
+          expectedRevision, stateId: canceledState.id, resolution: 'OBSOLETE', reason: 'Canceled from Feishu card.',
+        }, actor);
       }
-      await updateIssue(
-        prisma,
-        issue.id,
-        {
-          stateId: canceledState.id,
-          resolution: 'OBSOLETE',
-          reason: 'Canceled from Feishu card.',
-        },
-        actor,
-      );
-    }
-    const refreshed = await prisma.issue.findUnique({ where: { id: issue.id } });
-    return {
-      toast: { type: 'success', content: `已取消 ${issue.identifier}。` },
-      card: buildFeishuWorkCard({
-        issue: refreshed ?? issue,
-        statusName: 'Canceled',
-        isBug: false,
-        isIncident: await isIncidentWork(prisma, issueId),
-        parentIdentifier: null,
-        assigneeName: null,
-        appOrigin,
-        installationId,
-        canceled: true,
-      }),
-    };
+      const state = await tx.workflowState.findUniqueOrThrow({ where: { id: updated.stateId } });
+      return {
+        toast: { type: 'success' as const, content: changingPriority
+          ? `已更新 ${updated.identifier} 优先级。`
+          : `${decline ? '已拒绝' : '已取消'} ${updated.identifier}。` },
+        card: buildFeishuWorkCard({
+          issue: updated, statusName: state.name, isBug: await isBugWork(tx, issueId),
+          isIncident: await isIncidentWork(tx, issueId), parentIdentifier: null, assigneeName: null,
+          appOrigin, installationId, canceled: !changingPriority && !decline,
+        }),
+      };
+    });
+  } catch (error) {
+    if (!getExposedError(error)) throw error;
+    return fail('操作未完成，请打开工单核对最新状态和权限。');
   }
-
-  return { toast: { type: 'error', content: '未知的卡片操作。' } };
 }

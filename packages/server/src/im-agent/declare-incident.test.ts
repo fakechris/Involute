@@ -33,9 +33,15 @@ it.each(['feishu', 'dingtalk'])('declares one investigation and links the thread
       await prisma.issue.update({ where: { id: result.issue.id }, data: { assigneeId: null } });
       const replay = await createWorkFromFeishu(prisma, principal!, client, { ...input, messageId: 'message' });
       expect(replay.assigneeName).toBeNull();
-      const reply = await handleFeishuCardAction(prisma, { open_id: 'reporter', action: { value: {
-        action: 'feishu_set_priority', installationId: installation.id, issueId: result.issue.id, priority: 2,
-      } } });
+      const click = (patch = {}) => handleFeishuCardAction(prisma, { open_id: 'reporter', action: { value: {
+        action: 'feishu_set_priority', installationId: installation.id, issueId: result.issue.id,
+        priority: 2, expectedRevision: result.issue.revision, ...patch,
+      } } }, installation.id);
+      expect((await click({ expectedRevision: undefined })).toast?.type).toBe('error');
+      expect((await click({ installationId: randomUUID() })).toast?.type).toBe('error');
+      const reply = await click();
+      const staleCancel = await click({ action: 'feishu_cancel_linked_work' });
+      expect(staleCancel.toast).toMatchObject({ type: 'error', content: expect.stringContaining('已过期') });
       expect(JSON.stringify(reply.card)).toContain('Incident');
       expect(await prisma.feishuThreadLink.count({ where: { issueId: result.issue.id } })).toBe(1);
       return result;
@@ -84,6 +90,16 @@ it.each(['feishu', 'dingtalk'])('declares one investigation and links the thread
   expect(work.state.type).toBe('STARTED');
   expect(work.labels.map((label) => label.name.toLowerCase())).toContain('incident');
   expect(await prisma.eventOutbox.count({ where: { type: 'incident.declared' } })).toBe(1);
+  if (channel === 'feishu') {
+    const installation = await prisma.feishuInstallation.findUniqueOrThrow({ where: { appId: id } });
+    const currentCancel = await handleFeishuCardAction(prisma, { open_id: 'reporter', action: { value: {
+      action: 'feishu_cancel_linked_work', installationId: installation.id, issueId: work.id, expectedRevision: work.revision,
+    } } }, installation.id);
+    expect(currentCancel.toast?.type).toBe('success');
+    expect(JSON.stringify(currentCancel.card)).toContain('Canceled');
+    expect(await prisma.issue.findUniqueOrThrow({ where: { id: work.id }, include: { state: true } }))
+      .toMatchObject({ state: { type: 'CANCELED' } });
+  }
 });
 
 it.each([true, false])('consumes only the bound DingTalk decision for a bug=%s', async (isBug) => {
@@ -118,4 +134,35 @@ it.each([true, false])('consumes only the bound DingTalk decision for a bug=%s',
     const after = await prisma.issue.findUniqueOrThrow({ where: { id: issue.id }, include: { state: true } });
     expect(isBug ? after.state.type : after.commitmentStatus).toBe(isBug ? 'CANCELED' : 'REJECTED');
   }
+});
+
+it.each([true, false])('distinguishes Feishu cancel from decline for a bug=%s', async (isBug) => {
+  const user = await prisma.user.findUniqueOrThrow({ where: { email: DEFAULT_ADMIN_EMAIL } });
+  const team = await prisma.team.findUniqueOrThrow({ where: { key: DEFAULT_TEAM_KEY } });
+  const parentId = await testParentId(prisma, team.id);
+  const appId = randomUUID();
+  const installation = await prisma.feishuInstallation.create({ data: { appId, appName: 'Test' } });
+  await prisma.feishuUserLink.create({ data: {
+    installationId: installation.id, userId: user.id, feishuAppId: appId, feishuOpenId: 'reporter',
+  } });
+  const principal = await resolveFeishuPrincipal(prisma, appId, 'reporter');
+  const client = new FeishuBotClient({ appId, appSecret: 'unused' });
+  const { issue } = await createWorkFromFeishu(prisma, principal!, client, {
+    teamId: team.id, title: 'Cannot submit', description: 'Submit fails', parentId,
+    chatId: 'room', rootMessageId: 'thread', messageId: 'message', isBug, priority: 2, stepsToReproduce: 'Click Submit',
+  });
+  const click = () => handleFeishuCardAction(prisma, {
+    header: { app_id: appId }, event: { operator: { open_id: 'reporter' }, action: { value: {
+      action: 'feishu_cancel_linked_work', installationId: installation.id, issueId: issue.id, expectedRevision: issue.revision,
+    } } },
+  }, installation.id);
+  const reply = await click();
+  expect(reply.toast?.type).toBe('success');
+  expect(JSON.stringify(reply.card)).toContain(isBug ? 'Canceled' : 'Declined');
+  expect(JSON.stringify(reply.card)).toContain(isBug ? '该工单已取消。' : '该候选已拒绝。');
+  expect(JSON.stringify(reply.card)).not.toContain(isBug ? '拒绝' : '取消');
+  expect(JSON.stringify(reply.card)).not.toContain('feishu_cancel_linked_work');
+  expect((await click()).toast?.type).toBe('error');
+  const after = await prisma.issue.findUniqueOrThrow({ where: { id: issue.id }, include: { state: true } });
+  expect(isBug ? after.state.type : after.commitmentStatus).toBe(isBug ? 'CANCELED' : 'REJECTED');
 });
