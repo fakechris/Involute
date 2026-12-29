@@ -2244,3 +2244,20 @@ model DingTalkInboundEvent {
   @@index([corpId])
 }
 
+
+/// Durable processing and delivery state for signed bridge messages.
+model DingTalkReceipt {
+  id String @id @default(uuid()) @db.Uuid
+  installationId String @db.Uuid
+  eventId String
+  phase String @default("queued")
+  attempt Int @default(0)
+  availableAt DateTime? @default(now())
+  receivedAt DateTime @default(now())
+  payloadEncrypted String?
+  workIds String[] @default([])
+
+  @@unique([installationId, eventId])
+  @@index([availableAt])
+  @@index([phase, receivedAt])
+}

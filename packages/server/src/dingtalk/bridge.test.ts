@@ -3,6 +3,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { PrismaClient, type DingTalkInstallation } from '@prisma/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { consumeDingTalkReceipt, listDingTalkReceipts, receiveDingTalkMessage } from './receipts.js';
 import * as issues from '../issue-service.js';
 import { sealSecret } from '../secret-box.js';
 import {
@@ -204,11 +205,62 @@ describe('dingtalk bridge HTTP route', () => {
     }
   });
 
+  it.each(['queued', 'reading', 'applying', 'awaiting', 'expired'])('recovers %s without repeating possible writes', async phase => {
+    const db = new PrismaClient();
+    const installation = { id: crypto.randomUUID(), corpId: 'corp', botName: 'Bot', status: 'ACTIVE', allowedChatIds: [] } as unknown as DingTalkInstallation;
+    const eventId = crypto.randomUUID();
+    const issueId = crypto.randomUUID();
+    const payload = {
+      kind: 'message' as const, eventId, chatId: 'chat', chatType: 'group' as const,
+      messageId: 'message', senderOpenDingTalkId: 'sender', text: 'Private follow up',
+    };
+    const prisma = {
+      dingTalkReceipt: db.dingTalkReceipt, dingTalkInboundEvent: db.dingTalkInboundEvent,
+      dingTalkInstallation: { findUnique: async () => installation },
+      dingTalkThreadLink: { findFirst: async () => ({ issue: { id: issueId, teamId: 'team', identifier: 'TEST-1' } }) },
+      dingTalkUserLink: { findUnique: async () => ({ user: { id: 'user', globalRole: 'ADMIN' }, installation }) },
+      issue: { findUnique: async () => ({ teamId: 'team' }) },
+      team: { findUnique: async () => ({ archivedAt: null }) },
+    } as unknown as PrismaClient;
+    const write = vi.spyOn(issues, 'createComment').mockResolvedValue({ id: 'comment' } as Awaited<ReturnType<typeof issues.createComment>>);
+    const row = await db.dingTalkReceipt.create({ data: {
+      installationId: installation.id, eventId, phase: phase === 'expired' ? 'queued' : phase,
+      payloadEncrypted: sealSecret(JSON.stringify(payload)), availableAt: new Date(0),
+      receivedAt: phase === 'expired' ? new Date(0) : new Date(),
+    } });
+    const where = { id: row.id };
+    try {
+      expect(row.payloadEncrypted).not.toContain(payload.text);
+      if (phase === 'queued') {
+        expect(await receiveDingTalkMessage(prisma, installation, { ...payload, chatId: 'other' }, {})).toMatchObject({ status: 'duplicate' });
+      }
+      await Promise.all([consumeDingTalkReceipt(prisma), consumeDingTalkReceipt(prisma)]);
+      expect(await receiveDingTalkMessage(prisma, installation, payload, {})).toMatchObject({ status: 'duplicate' });
+      const safe = phase === 'queued' || phase === 'reading';
+      expect(write).toHaveBeenCalledTimes(safe ? 1 : 0);
+      expect(await db.dingTalkReceipt.findUnique({ where })).toMatchObject({
+        phase: phase === 'expired' ? 'failed' : 'uncertain', payloadEncrypted: null,
+        availableAt: null, workIds: safe ? [issueId] : [],
+      });
+      const context = { viewer: { actorKind: 'HUMAN', globalRole: 'USER' }, prisma: db } as unknown as Parameters<typeof listDingTalkReceipts>[0];
+      expect(await listDingTalkReceipts(context)).toEqual([]);
+      const admin = { ...context, viewer: { ...context.viewer!, globalRole: 'ADMIN' as const } };
+      const rows = await listDingTalkReceipts(admin);
+      expect(rows.find(item => item.id === row.id)).toMatchObject({ eventId, identifiers: [] });
+      expect(JSON.stringify(rows)).not.toContain(payload.text);
+    } finally {
+      write.mockRestore();
+      await db.dingTalkReceipt.deleteMany({ where });
+      await db.$disconnect();
+    }
+  });
+
   it('rejects unsigned requests and handles signed heartbeat + unlinked message card', async () => {
     const secret = generateDingTalkBridgeSecret();
     const encryptedSecret = sealSecret(secret);
+    const db = new PrismaClient();
     const installation = {
-      id: 'inst-1',
+      id: crypto.randomUUID(),
       corpId: 'ding-test-corp',
       corpName: '测试公司',
       botName: '旺财',
@@ -228,6 +280,7 @@ describe('dingtalk bridge HTTP route', () => {
 
     const seenEvents = new Set<string>();
     const prisma = {
+      dingTalkReceipt: db.dingTalkReceipt,
       dingTalkInstallation: {
         findUnique: vi.fn(async ({ where }: { where: { corpId?: string } }) =>
           where.corpId === 'ding-test-corp' ? installation : null,
@@ -365,7 +418,7 @@ describe('dingtalk bridge HTTP route', () => {
       'x-involute-dingtalk-timestamp': ts,
       'x-involute-dingtalk-signature': msgSig,
     });
-    vi.mocked(prisma.dingTalkInboundEvent.create).mockRejectedValueOnce(new Error('receipt unavailable'));
+    vi.spyOn(db.dingTalkReceipt, 'upsert').mockRejectedValueOnce(new Error('receipt unavailable'));
     await handleDingTalkBridgeApiRoute({ prisma }, unavailable.req, unavailable.res, '/api/integrations/dingtalk/bridge/events');
     expect(unavailable.getStatus()).toBe(503);
     expect(unavailable.getJson()).toMatchObject({ status: 'retry-before-write', action: 'noop' });
@@ -402,5 +455,19 @@ describe('dingtalk bridge HTTP route', () => {
       '/api/integrations/dingtalk/bridge/events',
     );
     expect(dupHttp.getJson()).toMatchObject({ status: 'duplicate', action: 'noop' });
+    const where = { installationId: installation.id };
+    expect(await db.dingTalkReceipt.findFirst({ where })).toMatchObject({
+      id: json.receiptId, phase: 'awaiting', payloadEncrypted: null,
+    });
+    const delivered = JSON.stringify({ kind: 'delivered', receiptId: json.receiptId });
+    const ack = mockHttp(delivered, {
+      'x-involute-dingtalk-corp': installation.corpId,
+      'x-involute-dingtalk-timestamp': ts,
+      'x-involute-dingtalk-signature': signDingTalkBridgeRequest({ secret, timestamp: ts, rawBody: delivered }),
+    });
+    await handleDingTalkBridgeApiRoute({ prisma }, ack.req, ack.res, '/api/integrations/dingtalk/bridge/events');
+    expect(await db.dingTalkReceipt.findFirst({ where })).toMatchObject({ phase: 'completed', availableAt: null });
+    await db.dingTalkReceipt.deleteMany({ where });
+    await db.$disconnect();
   });
 });

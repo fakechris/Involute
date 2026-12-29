@@ -1,11 +1,12 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { DingTalkInstallation, PrismaClient } from '@prisma/client';
 
+import { receiveDingTalkMessage } from './receipts.js';
 import { verifyDingTalkBridgeSignature } from './bridge-crypto.js';
 import {
   handleDingTalkBridgeCardAction,
   handleDingTalkBridgeHeartbeat,
-  handleDingTalkBridgeMessage,
+
   openDingTalkBridgeSecret,
   recordDingTalkThreadCard,
   type DingTalkBridgeCardActionPayload,
@@ -121,6 +122,18 @@ export async function handleDingTalkBridgeApiRoute(
   }
 
   const kind = typeof body.kind === 'string' ? body.kind : '';
+  if (kind === 'delivered') {
+    if (typeof body.receiptId !== 'string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(body.receiptId)) {
+      sendJson(res, 400, { error: 'Invalid delivery receipt.' });
+      return true;
+    }
+    const result = await deps.prisma.dingTalkReceipt.updateMany({
+      where: { installationId: installation.id, id: body.receiptId, phase: { in: ['awaiting', 'uncertain'] } },
+      data: { phase: 'completed', availableAt: null },
+    });
+    sendJson(res, 200, { updated: result.count });
+    return true;
+  }
   if (kind === 'heartbeat') {
     const result = await handleDingTalkBridgeHeartbeat(
       deps.prisma,
@@ -142,7 +155,7 @@ export async function handleDingTalkBridgeApiRoute(
   }
 
   if (kind === 'message') {
-    const result = await handleDingTalkBridgeMessage(
+    const result = await receiveDingTalkMessage(
       deps.prisma,
       installation,
       body as unknown as DingTalkBridgeMessagePayload,
