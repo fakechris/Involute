@@ -1238,7 +1238,7 @@ export async function processReceivedSlackEvent(
 
     const resolvedLlm = llmConfig
       ? { enabled: true, ...llmConfig }
-      : await resolveEffectiveLlmConfig(prisma);
+      : await resolveEffectiveLlmConfig(prisma, process.env, { retryReadFailures: Boolean(beforeEffects) });
 
     // Only authenticated workspace Members/Admins with writable teams may invoke
     // the external LLM, and calls are bounded by per-user + per-workspace buckets
@@ -1246,8 +1246,7 @@ export async function processReceivedSlackEvent(
     const canUseExternalLlm =
       resolvedLlm.enabled &&
       Boolean(resolvedLlm.baseUrl && resolvedLlm.apiKey) &&
-      principal.user.globalRole !== 'GUEST' &&
-      checkLlmExtractRateLimit(principal.user.id, slackTeamId).allowed;
+      principal.user.globalRole !== 'GUEST';
 
     // Without an active LLM, avoid creating duplicate work in an already-linked thread;
     // the `message` event handler syncs plain replies automatically.
@@ -1296,8 +1295,13 @@ export async function processReceivedSlackEvent(
         : Promise.resolve(null),
     ]);
 
+    // Acquiring quota changes state too. An expired reader must never consume a token.
     await beforeEffects?.();
-    if (canUseExternalLlm) {
+    const admitted = canUseExternalLlm && checkLlmExtractRateLimit(principal.user.id, slackTeamId).allowed;
+    if (existingThreadLink && !admitted) {
+      return { status: 200, body: { ok: true, alreadyLinked: true, issueId: existingThreadLink.issueId } };
+    }
+    if (admitted) {
       const effectiveLlmConfig: SlackLlmConfig = {
         provider: resolvedLlm.provider,
         baseUrl: resolvedLlm.baseUrl,

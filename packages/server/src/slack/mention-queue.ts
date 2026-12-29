@@ -49,8 +49,13 @@ export async function consumeMention(prisma: PrismaClient, config: SlackEnvConfi
   try {
     const payload = JSON.parse(openSecret(row.payloadEncrypted ?? ''));
     if (payload.eventId !== row.eventId || payload.slackTeamId !== row.slackTeamId) throw new Error('Receipt mismatch');
+    const boundedFetch: SlackFetcher = (input, init) => {
+      const deadline = AbortSignal.timeout(30_000);
+      const signal = init?.signal ? AbortSignal.any([init.signal, deadline]) : deadline;
+      return (fetcher ?? fetch)(input, { ...init, signal });
+    };
     const result = await processReceivedSlackEvent(
-      prisma, row.slackTeamId, 'app_mention', payload.event, config, fetcher, undefined, beforeEffects,
+      prisma, row.slackTeamId, 'app_mention', payload.event, config, boundedFetch, undefined, beforeEffects,
     );
     if (result.body.error || result.status >= 400) throw new Error('Mention failed');
     await queue.updateMany({

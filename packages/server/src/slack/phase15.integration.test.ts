@@ -10,6 +10,7 @@ import { PrismaClient } from '@prisma/client';
 
 const prisma = new PrismaClient();
 import { sealSecret } from '../secret-box.js';
+import * as settings from '../llm-settings.js';
 import { consumeMention } from './mention-queue.js';
 import { handleSlackApiRoute } from './routes.js';
 import {
@@ -733,18 +734,35 @@ describe('Slack Phase 1.5 Postgres integration', () => {
     expect(queued.payloadEncrypted).not.toContain(event.text);
     expect(await count()).toBe(before);
 
-    const read = vi.spyOn(prisma.slackInstallation, 'findUnique').mockRejectedValueOnce(new Error('unavailable'));
+    const configRead = vi.spyOn(prisma.llmProviderSettings, 'findUnique').mockRejectedValueOnce(new Error('settings unavailable'));
     try {
       await consumeMention(prisma, slackConfig, fetcher);
+      expect(await receipt()).toMatchObject({ phase: 'queued', attempt: 1 });
+      expect(await count()).toBe(before);
+    } finally {
+      configRead.mockRestore();
+    }
+    await prisma.slackInboundEvent.update({ where: { eventId }, data: { availableAt: new Date(0) } });
+    const quota = vi.spyOn(settings, 'checkLlmExtractRateLimit');
+    const model = vi.spyOn(settings, 'resolveEffectiveLlmConfig').mockResolvedValueOnce(
+      settings.resolveEnvLlmConfig({ SLACK_LLM_BASE_URL: 'https://example.test', SLACK_LLM_API_KEY: 'test' }),
+    );
+    const read = vi.spyOn(prisma.issueLabel, 'findMany').mockRejectedValueOnce(new Error('unavailable'));
+    try {
+      await consumeMention(prisma, slackConfig, fetcher);
+      expect(read).toHaveBeenCalled();
+      expect(quota).not.toHaveBeenCalled();
     } finally {
       read.mockRestore();
+      quota.mockRestore();
+      model.mockRestore();
     }
-    expect(await receipt()).toMatchObject({ phase: 'queued', attempt: 1 });
+    expect(await receipt()).toMatchObject({ phase: 'queued', attempt: 2 });
     expect(await count()).toBe(before);
     // A replacement worker finds an expired read lease after a restart.
     await prisma.slackInboundEvent.update({ where: { eventId }, data: { phase: 'reading', availableAt: new Date(0) } });
     await Promise.all([consumeMention(prisma, slackConfig, fetcher), consumeMention(prisma, slackConfig, fetcher)]);
-    expect(await receipt()).toMatchObject({ phase: 'completed', attempt: 2, payloadEncrypted: null, availableAt: null });
+    expect(await receipt()).toMatchObject({ phase: 'completed', attempt: 3, payloadEncrypted: null, availableAt: null });
     expect(await count()).toBe(before + 1);
     expect((await deliver()).body.duplicate).toBe(true);
     expect(await consumeMention(prisma, slackConfig, fetcher)).toBe(false);
@@ -764,6 +782,35 @@ describe('Slack Phase 1.5 Postgres integration', () => {
     await consumeMention(prisma, slackConfig, fetcher);
     expect(await receipt()).toMatchObject({ phase: 'uncertain', availableAt: null, payloadEncrypted: null });
     expect(fetcher).toHaveBeenCalledTimes(calls);
+  });
+
+  it('aborts a stalled provider request and continues with the next receipt', async () => {
+    const event = { type: 'app_mention', channel: 'C_GENERAL', ts: '1700000998.000100', user: 'unbound', text: 'Hello' };
+    const deliver = (eventId: string) => invokeSlackRoute(
+      { type: 'event_callback', team_id: TEST_SLACK_TEAM, event_id: eventId, event }, fetcher, '/api/slack/events',
+    );
+    const fetcher = vi.fn<typeof fetch>()
+      .mockImplementationOnce(async (_, init) => {
+        if (!init?.signal) throw new Error('missing deadline');
+        return new Promise<Response>((_, reject) => {
+          init.signal!.addEventListener('abort', () => reject(new Error('deadline exceeded')), { once: true });
+          queueMicrotask(() => controller.abort());
+        });
+      })
+      .mockImplementation(async () => new Response(JSON.stringify({ ok: true, ts: '123' })));
+    const controller = new AbortController();
+    await deliver('Ev_stalled');
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(controller.signal);
+    try {
+      await consumeMention(prisma, slackConfig, fetcher);
+      expect(timeout).toHaveBeenCalledWith(30_000);
+      expect(controller.signal.aborted).toBe(true);
+    } finally {
+      timeout.mockRestore();
+    }
+    await deliver('Ev_next');
+    await consumeMention(prisma, slackConfig, fetcher);
+    expect(await prisma.slackInboundEvent.findUnique({ where: { eventId: 'Ev_next' } })).toMatchObject({ phase: 'completed' });
   });
 
 });
