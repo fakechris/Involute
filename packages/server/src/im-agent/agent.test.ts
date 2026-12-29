@@ -1,4 +1,4 @@
-import type { Issue, PrismaClient } from '@prisma/client';
+import type { Issue, PrismaClient, WorkflowState } from '@prisma/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../access-control.js', async (importOriginal) => ({
@@ -163,7 +163,8 @@ import { answerAgentRequestAsHuman } from '../agent-request-service.js';
 import { commitWork } from '../claim-service.js';
 import { searchWork } from '../context-service.js';
 import { acceptContractAmendment } from '../contract-amendment.js';
-import { updateIssue } from '../issue-service.js';
+import { assertCanWriteIssue } from '../access-control.js';
+import { createComment, updateIssue } from '../issue-service.js';
 import { createWorkLink, deleteWorkLink } from '../link-service.js';
 import { reviewWork } from '../run-service-review.js';
 import { IM_AGENT_TOOLS, runImAgent } from './agent.js';
@@ -218,9 +219,11 @@ const mockPrisma = {
     findMany: vi.fn(async () => [{ id: 'issue-1', identifier: 'INV-3890', title: 'DingTalk DWS Bridge' }]),
   },
   workflowState: {
+    findUnique: vi.fn(async () => ({ type: 'UNSTARTED' })),
     findMany: vi.fn(async () => [
       { id: 'state-ready', name: 'Ready', type: 'UNSTARTED' },
       { id: 'state-review', name: 'In Review', type: 'REVIEW' },
+      { id: 'state-canceled', name: 'Canceled', type: 'CANCELED' },
       { id: 'state-done', name: 'Done', type: 'COMPLETED' },
     ]),
   },
@@ -362,59 +365,59 @@ describe('shared 13-tool IM Agent (INV-3893)', () => {
     expect(prompt).toContain('Human-decision safety guardrail');
   });
 
-  it('supports multi-step Needs-you -> commit self-correction with commitBlockers', async () => {
-    const seenToolOutputs: string[] = [];
-    const fetcher = makeSequencedFetcher(
-      [
-        { toolCalls: [{ id: 'tc-1', name: 'list_attention', args: { teamKey: 'INV' } }] },
-        { toolCalls: [{ id: 'tc-2', name: 'decide_candidate', args: { action: 'commit', identifier: 'INV-3890' } }] },
-        {
-          toolCalls: [
-            {
-              id: 'tc-3',
-              name: 'decide_candidate',
-              args: {
-                action: 'commit',
-                identifier: 'INV-3890',
-                acceptance: 'All tests and live DingTalk A2UI card pass.',
-              },
-            },
-          ],
-        },
-        { text: '已补齐验收标准并将 INV-3890 提交。' },
-      ],
-      (_step, body) => {
-        const msgs = (body.messages as Array<{ role: string; content?: string }>) ?? [];
-        for (const m of msgs) {
-          if (m.role === 'tool' && m.content) seenToolOutputs.push(m.content);
-        }
-      },
-    );
-
-    const res = await runImAgent({
-      channel: 'dingtalk',
-      prisma: mockPrisma,
-      principal,
-      appOrigin: 'https://involute.test',
-      messageText: '帮我看看待办，然后把 INV-3890 审批提交',
-      teams: [{ id: 'team-1', key: 'INV', name: 'Involute' }],
-      parents: [],
-      labels: [],
-      llmConfig,
-      fetcher,
-      createWork: vi.fn(),
-    });
-
-    expect(res.ok).toBe(true);
-    if (res.ok) {
-      expect(res.toolCallsExecuted).toBe(3);
-      expect(res.replyText).toContain('INV-3890');
+  it.each(['denied', 'review'] as const)('does not let the model decide a %s item', async (scenario) => {
+    if (scenario === 'denied') vi.mocked(assertCanWriteIssue).mockRejectedValueOnce(new Error('Denied'));
+    else {
+      vi.mocked(mockPrisma.issue.findFirst).mockResolvedValueOnce({ ...mockIssue, stateId: 'state-review' });
+      vi.mocked(mockPrisma.workflowState.findUnique).mockResolvedValueOnce({ type: 'REVIEW' } as WorkflowState);
     }
-    expect(commitWork).toHaveBeenCalledTimes(2);
-    expect(seenToolOutputs.some((s) => s.includes('commitBlockers'))).toBe(true);
+    const call = scenario === 'denied'
+      ? { name: 'review_work', args: { identifier: 'INV-3890' } }
+      : { name: 'update_work', args: { identifier: 'INV-3890', state: 'Ready' } };
+    const result = await runImAgent({
+      channel: 'feishu', prisma: mockPrisma, principal, appOrigin: 'https://involute.test/',
+      messageText: '查看状态', teams: [{ id: 'team-1', key: 'INV', name: 'Involute' }],
+      parents: [], labels: [], llmConfig, createWork: vi.fn(),
+      fetcher: makeSequencedFetcher([{ toolCalls: [{ id: 'decision', ...call }] }]),
+    });
+    expect(result).toMatchObject({ requiresDecision: true, replyText: expect.stringContaining('https://involute.test/todo') });
+    if (result.ok) expect(result.replyText.endsWith('/todo')).toBe(scenario === 'denied');
+    expect(reviewWork).not.toHaveBeenCalled();
+    expect(updateIssue).not.toHaveBeenCalled();
   });
 
-  it('executes upgraded search_work, update_work, manage_links, review_work, decide_amendment, answer_agent_request, list_catalog, and get_metrics', async () => {
+  it.each([
+    ['decide_candidate', { identifier: 'INV-3890', action: 'commit', acceptance: 'Ready' }, '/todo/CANDIDATE_COMMIT%3Aissue-1'],
+    ['decide_candidate', { identifier: 'INV-3890', action: 'restore' }, '/candidates?view=rejected'],
+    ['decide_candidate', { identifier: 'INV-3890', action: 'uncommit' }, '/todo'],
+    ['add_comment', { identifier: 'INV-3890', body: 'Approved' }, '/issue/issue-1'],
+    ['review_work', { identifier: 'INV-3890', decision: 'accept' }, '/todo/WORK_REVIEW%3Aissue-1'],
+    ['decide_amendment', { amendmentId: 'amd-1', decision: 'accept' }, '/todo/CONTRACT_AMENDMENT%3Aamd-1'],
+    ['answer_agent_request', { requestId: 'req-1', body: 'Yes' }, '/todo/AGENT_REQUEST%3Areq-1'],
+    ['update_work', { identifier: 'INV-3890', state: 'Done', title: 'Changed' }, '/issue/issue-1'],
+    ['update_work', { identifier: 'INV-3890', state: 'Canceled' }, '/issue/issue-1'],
+    ['manage_links', { action: 'link', type: 'DUPLICATE_OF', fromIdentifier: 'INV-3890', toIdentifier: 'INV-3891' }, '/issue/issue-1'],
+  ] as const)('hands %s to the person even if the model claims success', async (name, args, path) => {
+    const fetcher = makeSequencedFetcher([
+      { text: 'Done!', toolCalls: [
+        { id: 'decision', name, args },
+        { id: 'later', name: 'update_work', args: { identifier: 'INV-3890', title: 'Changed' } },
+      ] },
+      { text: 'Done!' },
+    ]);
+    const result = await runImAgent({
+      channel: 'dingtalk', prisma: mockPrisma, principal, appOrigin: 'https://involute.test',
+      messageText: '帮我看看待办', teams: [{ id: 'team-1', key: 'INV', name: 'Involute' }],
+      parents: [], labels: [], llmConfig, fetcher, createWork: vi.fn(),
+    });
+    expect(result).toMatchObject({ ok: true, toolCallsExecuted: 1, replyText: expect.stringContaining('https://involute.test' + path) });
+    if (result.ok) expect(result.replyText).not.toContain('Done!');
+    for (const write of [createComment, commitWork, reviewWork, acceptContractAmendment, answerAgentRequestAsHuman, updateIssue, createWorkLink]) {
+      expect(write).not.toHaveBeenCalled();
+    }
+  });
+
+  it('executes upgraded search_work, update_work, manage_links, list_catalog, and get_metrics', async () => {
     const fetcher = makeSequencedFetcher([
       {
         toolCalls: [
@@ -447,9 +450,6 @@ describe('shared 13-tool IM Agent (INV-3893)', () => {
       },
       {
         toolCalls: [
-          { id: 't5', name: 'review_work', args: { identifier: 'INV-3890', decision: 'accept', reason: 'LGTM' } },
-          { id: 't6', name: 'decide_amendment', args: { amendmentId: 'amd-1', decision: 'accept' } },
-          { id: 't7', name: 'answer_agent_request', args: { requestId: 'req-1', body: 'Use PostgreSQL.' } },
           { id: 't8', name: 'list_catalog', args: { teamKey: 'INV', kind: 'all' } },
           { id: 't9', name: 'get_metrics', args: { kind: 'bugs', teamKey: 'INV' } },
         ],
@@ -492,8 +492,5 @@ describe('shared 13-tool IM Agent (INV-3893)', () => {
     );
     expect(createWorkLink).toHaveBeenCalledTimes(1);
     expect(deleteWorkLink).toHaveBeenCalledTimes(1);
-    expect(reviewWork).toHaveBeenCalledTimes(1);
-    expect(acceptContractAmendment).toHaveBeenCalledTimes(1);
-    expect(answerAgentRequestAsHuman).toHaveBeenCalledTimes(1);
   });
 });

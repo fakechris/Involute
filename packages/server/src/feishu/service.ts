@@ -1068,6 +1068,11 @@ export async function handleFeishuMessageEvent(
             replyInThread: !isP2p,
           });
         }
+        if (agentResult.requiresDecision) {
+          await client.replyMessage({
+            messageId, msgType: 'text', content: { text: agentResult.replyText }, replyInThread: !isP2p,
+          });
+        }
         return {
           status: 'agent-created',
           createdIdentifiers: agentResult.createdItems.map((c) => c.issue.identifier),
