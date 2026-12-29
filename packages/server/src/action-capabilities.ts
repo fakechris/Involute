@@ -244,6 +244,9 @@ export const FIELD_TYPE_EXCEPTIONS: Record<string, Record<string, string>> = {
 
 /** Explicit GraphQL-only inputs. No wildcard exemption: a newly added field fails coverage. */
 export const GRAPHQL_ONLY_FIELDS: Record<string, Record<string, string>> = {
+  workLink: {
+    expectedRevision: 'Guards closing a duplicate against the text a person read; an agent link never closes work, so it has nothing to guard.',
+  },
   agentRequestAnswer: { overrideReason: 'Human override of an agent request claim; agents must hold their claim token.' },
   bugReport: { labelIds: 'The dedicated bug tool sets Type Bug. Apply existing extra labels with work_update(label_ids), or use work_propose(labels) with the same bug rules.', capture: 'Browser environment collected by the capture extension from a page a person is looking at; an agent describes its reproduction in steps_to_reproduce (INV-1146, decision INV-1144).', attachmentIds: 'The web report dialog passes ids of images pasted into the description. Agents put /uploads URLs in the description, which are claimed on create, or use work_attach_file (INV-1003).' },
   workLinkDelete: { id: 'MCP work_unlink selects the same edge by its directed endpoints and type.' },
