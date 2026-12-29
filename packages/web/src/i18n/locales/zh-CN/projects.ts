@@ -22,6 +22,8 @@ export const projects: Record<keyof typeof english, MessageTemplate> = {
   'projects.goal.atRisk': '有风险',
   'projects.goal.offTrack': '偏离计划',
   'projects.goal.stale': '更新已满 7 天，需重新核对',
+  'projects.goal.lead': '项目负责人 · {{name}}',
+  'projects.goal.assignee': '前置工作经办人 · {{name}}',
   'projects.goal.owner': '负责人 · {{name}}',
   'projects.goal.start': '预计开始',
   'projects.goal.end': '预计完成',

@@ -191,7 +191,7 @@ export function ProjectsPage() {
   const [runUpdate] = useMutation<IssueUpdateMutationData, IssueUpdateMutationVariables>(ISSUE_UPDATE_MUTATION);
   const [runDelete] = useMutation<IssueDeleteMutationData, IssueDeleteMutationVariables>(ISSUE_DELETE_MUTATION);
 
-  const [showGoals, setShowGoals] = useState(false);
+  const [showGoals, setShowGoals] = useState<boolean | null>(null);
   const projects = data?.issues.nodes ?? [];
   const isLoading = teamsLoading || loading;
   const loadError = teamsError ?? error;
@@ -554,8 +554,8 @@ export function ProjectsPage() {
       />
 
       <PageBody width="wide">
-        <Btn aria-expanded={showGoals} onClick={() => setShowGoals(!showGoals)}>{t('projects.goal.list')}</Btn>
-        {showGoals && <PortfolioGoals />}
+        <Btn aria-expanded={!!showGoals} onClick={() => setShowGoals(!showGoals)}>{t('projects.goal.list')}</Btn>
+        {showGoals !== null && <div hidden={!showGoals}><PortfolioGoals /></div>}
         {!error && (
           <MoreResults key={currentTeamKey}
             page={data?.issues?.pageInfo}

@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import { shareScopeIssueWhere } from './project-sharing.js';
 import { assertCanWriteIssue, buildReadableIssueWhere, buildVisibleUsersWhere } from './access-control.js';
 import { requireAuthentication, type GraphQLContext } from './auth.js';
@@ -68,7 +69,10 @@ export async function saveGoal(ctx: GraphQLContext, input: GoalInput) {
 
 export async function portfolioGoals(ctx: GraphQLContext) {
   const userId = person(ctx);
-  const db = ctx.prisma;
+  return ctx.prisma.$transaction(db => readPortfolio(db, ctx, userId), { isolationLevel: 'RepeatableRead' });
+}
+
+async function readPortfolio(db: Prisma.TransactionClient, ctx: GraphQLContext, userId: string) {
   const readable = buildReadableIssueWhere(ctx) ?? {};
   const choices = await db.issue.findMany({
     where: { AND: [readable, { kind: 'PROJECT', commitmentStatus: 'COMMITTED', supersededById: null }] },

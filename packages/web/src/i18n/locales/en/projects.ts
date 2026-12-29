@@ -25,6 +25,8 @@ export const projects = {
   'projects.goal.atRisk': 'At risk',
   'projects.goal.offTrack': 'Off track',
   'projects.goal.stale': 'Last update at least 7 days old',
+  'projects.goal.lead': 'Project lead · {{name}}',
+  'projects.goal.assignee': 'Blocking work assignee · {{name}}',
   'projects.goal.owner': 'Owner · {{name}}',
   'projects.goal.start': 'Planned start',
   'projects.goal.end': 'Planned finish',

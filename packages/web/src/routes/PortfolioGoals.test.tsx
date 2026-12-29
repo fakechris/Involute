@@ -8,7 +8,7 @@ afterEach(cleanup);
 const choices = ['Shipping', 'Billing'].map((title, i) => ({ id: String(i), title, identifier: 'TEST-' + (i + 1), repository: null }));
 const members = choices.map(project => ({ project, owner: 'Morgan', health: 'unknown', stale: false, note: null, author: null, at: null, startsOn: null, endsOn: null }));
 const goal = { id: 'goal', title: 'Launch', revision: 1, owner: 'Sam', members, dependencies: [{
-  from: choices[0], to: choices[1], finish: '2026-01-05', start: '2026-01-01', conflict: true, overdue: true,
+  from: { id: 'parcel', identifier: 'TEST-3', title: 'Parcel' }, to: choices[1], finish: '2026-01-05', start: '2026-01-01', conflict: true, overdue: true,
   finishFromCycle: true, startFromCycle: true, owner: 'Morgan',
 }] };
 const read = (goals: unknown[]) => ({ request: { query: GOALS }, result: { data: { portfolioGoals: { choices, goals, editableIds: ['0', '1'] } } } });
@@ -23,7 +23,7 @@ it('creates a goal and follows its risk to the source work', async () => {
   for (const checkbox of screen.getAllByRole('checkbox')) fireEvent.click(checkbox);
   fireEvent.click(screen.getByText('Create goal'));
   expect(await screen.findByText('Schedule conflict')).toBeTruthy();
-  expect(screen.getByText('TEST-1 Shipping')).toHaveAttribute('href', '/work/0');
+  expect(screen.getByRole('link', { name: 'Parcel' })).toHaveAttribute('href', '/work/parcel');
 });
 
 it('posts a versioned update from the project card', async () => {
@@ -53,4 +53,18 @@ it('requires fresh dates and health after an update expires without changing the
   expect(screen.getByLabelText('Health')).toHaveValue('unknown');
   expect(screen.getByLabelText('Planned start')).toHaveValue('');
   expect(screen.getByLabelText('Progress and risks')).toHaveValue('Draft');
+});
+
+it('hides old goal data on refresh failure and restores the draft on retry', async () => {
+  render(<MemoryRouter><MockedProvider mocks={[
+    read([goal]), { request: { query: GOALS }, error: new Error('Offline') }, read([goal]),
+  ]}><PortfolioGoals /></MockedProvider></MemoryRouter>);
+  fireEvent.click((await screen.findAllByText('Report progress'))[0]!);
+  fireEvent.change(screen.getAllByLabelText('Progress and risks')[0]!, { target: { value: 'Keep this' } });
+  fireEvent.click(screen.getByText('Refresh list'));
+  const retry = await screen.findByText('Retry');
+  expect(screen.queryByText('Schedule conflict')).toBeNull();
+  fireEvent.click(retry);
+  fireEvent.click((await screen.findAllByText('Report progress'))[0]!);
+  expect(screen.getAllByLabelText('Progress and risks')[0]).toHaveValue('Keep this');
 });
