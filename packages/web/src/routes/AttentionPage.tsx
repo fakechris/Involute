@@ -296,7 +296,7 @@ export function AttentionPage() {
       try {
         const result = await runReview({ variables: { id: item.work.id, input: { decision: 'ACCEPTED', expectedRevision: item.work.revision, maxComments: 100 } } });
         if (!result.data?.workReview.success) return result.data?.workReview.message ?? t('attention.accept.workFailed');
-        const review = { review: result.data.workReview, decision: 'ACCEPTED' as const };
+        const review = { review: result.data.workReview, decision: 'ACCEPTED' as const, maxComments: 100 };
         batch.reviews.push(review);
         return null;
       } catch (failure) {

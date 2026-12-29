@@ -73,7 +73,12 @@ export async function reviewWorkInTransaction(
   {
     const initial = await requireWork(transaction, id);
     await lockWorkGraph(transaction, initial.teamId);
-    await transaction.$queryRaw`SELECT id FROM "Issue" WHERE id = ${initial.id}::uuid FOR NO KEY UPDATE`;
+    // Block the foreign-key check of concurrent comment inserts until commit.
+    if (input.maxComments != null) {
+      await transaction.$queryRaw`SELECT id FROM "Issue" WHERE id = ${initial.id}::uuid FOR UPDATE`;
+    } else {
+      await transaction.$queryRaw`SELECT id FROM "Issue" WHERE id = ${initial.id}::uuid FOR NO KEY UPDATE`;
+    }
     const work = await requireWork(transaction, initial.id);
     if (work.deliveryRootId) throw createValidationError('Review the delivery package to accept or return its implementation units together.');
     if (work.supersededById) throw createValidationError('Review the replacement work instead of this superseded item.');

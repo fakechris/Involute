@@ -39,7 +39,7 @@ export function DecisionUndoHost() {
         return moved.issue.revision;
       }
       const reviewed = (await runReview({
-        variables: { id: item.issueId, input: { decision: item.decision === 'ACCEPTED' ? 'ACCEPTED' : 'REJECTED', expectedRevision: item.revision, ...(item.reason ? { reason: item.reason } : {}) } },
+        variables: { id: item.issueId, input: { decision: item.decision === 'ACCEPTED' ? 'ACCEPTED' : 'REJECTED', expectedRevision: item.revision, ...(item.maxComments != null ? { maxComments: item.maxComments } : {}), ...(item.reason ? { reason: item.reason } : {}) } },
       })).data?.workReview;
       return reviewed?.success ? reviewed.issue?.revision ?? null : null;
     }

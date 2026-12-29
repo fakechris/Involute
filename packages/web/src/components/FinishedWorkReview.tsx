@@ -101,7 +101,7 @@ export function FinishedWorkReview({ item, viewer, outcome, nextLabel, onDecided
         setError(refusal(review?.message, 'review.human.notAccepted'));
         return;
       }
-      const undoId = recordReviewGesture([{ review, decision, reason: said }], { quiet: true });
+      const undoId = recordReviewGesture([{ review, decision, reason: said, maxComments: about.comments.length }], { quiet: true });
       setReason(dropSent(reason, ''));
       setUnmet(dropSent(unmet, []));
       setReturning(false);

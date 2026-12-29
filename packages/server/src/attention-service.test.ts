@@ -16,7 +16,7 @@ import { decideDeliveryChange, proposeDeliveryChange } from './delivery-change-s
 import { WEBHOOK_AUTO_DISABLE_THRESHOLD } from './event-outbox.ts';
 import { createComment, createIssue, updateIssue } from './issue-service.ts';
 import { startServer } from './index.ts';
-import { reviewWork } from './run-service-review.ts';
+import { reviewWork, reviewWorkInTransaction } from './run-service-review.ts';
 import { testParentId } from './test-placement.ts';
 
 loadProjectEnvironment();
@@ -96,9 +96,15 @@ describe('attention: what a person is waiting to decide (INV-1091)', () => {
     await expect(reviewWork(prisma, work.id, {
       decision: 'ACCEPTED', expectedRevision: work.revision, maxComments: 100,
     }, asPerson(f.admin))).rejects.toThrow(/revision/);
-    const accepted = await reviewWork(prisma, work.id, {
-      decision: 'ACCEPTED', expectedRevision: work.revision, maxComments: 101,
-    }, asPerson(f.admin));
+    const accepted = await prisma.$transaction(async (tx) => {
+      const result = await reviewWorkInTransaction(tx, work.id, {
+        decision: 'ACCEPTED', expectedRevision: work.revision, maxComments: 101,
+      }, asPerson(f.admin));
+      // A comment insert needs this foreign-key lock until the review commits.
+      await expect(prisma.$queryRaw`SELECT id FROM "Issue" WHERE id = ${work.id}::uuid FOR KEY SHARE NOWAIT`)
+        .rejects.toThrow(/55P03|could not obtain lock/);
+      return result;
+    });
     expect(accepted.decision.decision).toBe('ACCEPTED');
   });
 
