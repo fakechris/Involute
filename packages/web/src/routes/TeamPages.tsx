@@ -77,7 +77,7 @@ function TeamHeader({ team, current }: { team: TeamPageTeam; current: 'members' 
   const t = useT();
   return (
     <PageHeader
-      back={<span className="mono team-page__key">{team.key}</span>}
+      crumbs={<span className="mono team-page__key">{team.key}</span>}
       title={team.name}
       hint={`${t(team.visibility === 'PUBLIC' ? 'admin.team.publicTeam' : 'admin.team.privateTeam')}${team.archivedAt ? t('admin.team.archivedReadOnly') : ''}`}
       actions={(

@@ -626,7 +626,7 @@
 /* A refused save stays in view wherever the person acted, above the drawer (INV-1534). */
 .page-notice--floating {
   position: fixed;
-  bottom: 24px;
+  bottom: calc(24px + var(--tabs-h));
   left: 50%;
   transform: translateX(-50%);
   z-index: 45;

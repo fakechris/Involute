@@ -64,6 +64,13 @@ export const shell = {
   'shell.session.signIn': 'Sign in',
   'shell.mobile.menu': 'Menu',
 
+  'shell.phone.tabs': 'Main pages',
+  'shell.phone.create': 'Create',
+  'shell.phone.more': 'More',
+  'shell.phone.back': 'Back',
+  'shell.phone.teamSettings': 'Team settings',
+  'shell.phone.largeScreen': 'Easier on a computer',
+
   'shell.loading.restore': 'Restoring your page…',
   'shell.loading.view': 'Loading view…',
   'shell.goto.chord': 'Go to… (B, L, C, N, U, R, I, M, P, V, W, E, S)',

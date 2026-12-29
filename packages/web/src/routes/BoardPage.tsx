@@ -133,6 +133,7 @@ import type { ContractValues } from '../components/ContractSection';
 import { isAuthenticationError } from '../lib/apollo';
 import { changeErrorMessage, getBoardBootstrapErrorMessage, readOnlyTeamMessage } from '../lib/load-errors';
 import { IssueUpdateRefused, isRevisionConflict } from '../lib/refusal';
+import { usePhoneScreen } from '../lib/phone-screen';
 import { useDebouncedValue } from '../lib/use-debounced-value';
 import { writeStoredShellIssues, writeStoredShellTeams } from '../lib/app-shell-state';
 import { SAVED_VIEWS_ACCOUNT_EVENT } from '../lib/saved-views-account';
@@ -273,6 +274,7 @@ export function BoardPage() {
   const t = useT();
   // Labels read the language when they are computed, so the memoized ones follow a switch.
   const locale = useLocale();
+  const isPhone = usePhoneScreen();
   const navigate = useNavigate();
   const sessionEndedSignInUrl = useContext(SessionEndedContext);
   const [searchParams, setSearchParams] = useSearchParams();
@@ -1320,6 +1322,7 @@ export function BoardPage() {
 
   useEffect(() => {
     function handleOpenCreateIssue(event: Event) {
+      event.preventDefault();
       const detail = (event as CustomEvent<{ placement?: CreatePlacement; title?: string } | null>).detail;
       openCreateDialogRef.current(detail?.placement ?? null, detail?.title ?? '');
     }
@@ -1333,7 +1336,7 @@ export function BoardPage() {
     ) {
       const state = location.state as { createPlacement?: CreatePlacement };
       openCreateDialogRef.current(state.createPlacement ?? null);
-      navigate(location.pathname, {
+      navigate({ pathname: location.pathname, search: location.search }, {
         replace: true,
         state: {},
       });
@@ -1344,7 +1347,7 @@ export function BoardPage() {
     return () => {
       window.removeEventListener(OPEN_CREATE_ISSUE_EVENT, handleOpenCreateIssue as EventListener);
     };
-  }, [isBacklogView, location.pathname, location.state, navigate]);
+  }, [isBacklogView, location.pathname, location.search, location.state, navigate]);
 
   useEffect(() => {
     const visibleIssueIds = new Set(boardVisibleIssues.map((issue) => issue.id));
@@ -3249,13 +3252,16 @@ export function BoardPage() {
       {canWriteTeam ? (
         <>
           <span className="page-header__divider" aria-hidden="true" />
-          <Btn
-            variant="subtle"
-            icon={<IcoPlus size={12} />}
-            kbd="C"
-            size="sm"
-            onClick={() => openCreateDialog()}
-          >{t('board.create.title')}</Btn>
+          {/* On a phone the Create tab does this. */}
+          {isPhone ? null : (
+            <Btn
+              variant="subtle"
+              icon={<IcoPlus size={12} />}
+              kbd="C"
+              size="sm"
+              onClick={() => openCreateDialog()}
+            >{t('board.create.title')}</Btn>
+          )}
           <Btn
             variant="ghost"
             icon={<IcoBug size={12} />}
@@ -3720,7 +3726,7 @@ export function BoardPage() {
         />
       ) : null}
       <PageHeader
-        back={(
+        crumbs={(
           <>
             {selectedTeam ? (
               <Link to={`/?team=${encodeURIComponent(selectedTeam.key)}`} className="mono page-header__crumb-key">
