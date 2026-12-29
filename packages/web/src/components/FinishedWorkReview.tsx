@@ -1,5 +1,5 @@
 import { useMutation } from '@apollo/client/react';
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 
 import { formatDateTime, formatList, Message, useT, type PlainMessageKey } from '../i18n';
@@ -52,11 +52,16 @@ function oneRowPerPullRequest(evidence: WorkEvidenceSummary[]): WorkEvidenceSumm
 export function FinishedWorkReview({ item, viewer, outcome, nextLabel, onDecided, onNext, refresh, onRefused }: DecisionProps) {
   const t = useT();
   const about = useDecisionWork(item, refresh);
-  const { listed, bundle, work, issue, pullRequests, isPackage, readOnly, loading, unread, failed, reload } = about;
+  const { listed, bundle, work, issue, pullRequests, isPackage, readOnly, loading, unread, outdated, failed, reload } = about;
   const run = reportRun(bundle?.runs ?? []);
   const report = foldReport(run?.summary ?? '');
   const evidence = oneRowPerPullRequest((bundle?.evidence ?? []).filter((entry) => !entry.retractedAt));
   const reader = actorName(run?.actor);
+  // An agent may hand in again while the page is open; then what was read is not what is accepted.
+  const opened = useRef<string | null>(null);
+  const reported = `${run?.id ?? ''}:${run?.summary ?? ''}`;
+  if (bundle && opened.current === null) opened.current = reported;
+  const replaced = Boolean(bundle) && opened.current !== reported;
 
   const [unfolded, setUnfolded] = useState(false);
   const [reason, setReason] = useDraft(`review:${listed.id}`, '');
@@ -72,7 +77,7 @@ export function FinishedWorkReview({ item, viewer, outcome, nextLabel, onDecided
   const { field: reasonField, focusSoon } = useFocusOnce<HTMLTextAreaElement>();
   const decided = outcome !== null;
   const criteria = acceptanceLines(work.acceptance);
-  const cannotDecide = readOnly || loading || unread || decided || pending !== null;
+  const cannotDecide = readOnly || loading || unread || outdated || decided || pending !== null;
 
   async function decide(decision: 'ACCEPTED' | 'REJECTED') {
     if (cannotDecide) return;
@@ -144,6 +149,7 @@ export function FinishedWorkReview({ item, viewer, outcome, nextLabel, onDecided
   const waiting = waitingMention(about, viewer?.id);
   const failedEvidence = evidence.filter((entry) => entry.verifications?.[0]?.status === 'FAILED');
   const warnings: Array<{ key: string; text: ReactNode }> = [
+    ...(replaced && !decided ? [{ key: 'replaced', text: t('review.finished.warn.replaced') }] : []),
     ...(waiting ? [{ key: 'mention', text: t('review.finished.warn.mention', { who: actorName(waiting.user) ?? t('graph.context.someone') }) }] : []),
     ...blockerWarnings(about, t),
     ...pullRequests.filter((pr) => pr.state === 'OPEN').map((pr) => ({ key: pr.url, text: t('review.finished.warn.notMerged', { number: pr.number }) })),
@@ -205,7 +211,7 @@ export function FinishedWorkReview({ item, viewer, outcome, nextLabel, onDecided
               {folded && !returning ? <strong>{t('review.finished.stillFolded')} </strong> : null}
               {needsReason ? <strong>{t('review.finished.reasonFirst')}</strong>
                 : armed ? <strong>{t('review.finished.pressAgain')}</strong>
-                : failed && unread ? t('review.finished.sayUnread')
+                : (failed && unread) || outdated ? t('review.finished.sayUnread')
                 : isPackage ? t('review.finished.sayPackage')
                 : t(returning ? 'review.finished.sayReturn' : 'review.finished.sayAccept')}
             </>

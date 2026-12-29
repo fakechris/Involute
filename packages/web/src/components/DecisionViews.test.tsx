@@ -156,7 +156,7 @@ describe('A candidate', () => {
   });
 
   it('is closed as a duplicate only on the second press, because that stands', async () => {
-    const link = answers('WorkLink', 'workLink', { link: { id: 'l', type: 'DUPLICATE_OF', from: { id: 'w-1', revision: 4, commitmentStatus: 'REJECTED' }, to: { id: 'w-5', identifier: 'INV-5' } } });
+    const link = answers('CloseAsDuplicate', 'workLink', { link: { id: 'l', type: 'DUPLICATE_OF', from: { id: 'w-1', revision: 4, commitmentStatus: 'REJECTED' }, to: { id: 'w-5', identifier: 'INV-5' } } });
     const page = open();
     press(/Decline…/);
     fireEvent.change(bar().getByLabelText('Why not?'), { target: { value: 'DUPLICATE' } });
@@ -167,7 +167,7 @@ describe('A candidate', () => {
     expect(link).not.toHaveBeenCalled();
     expect(bar().getByText('Press again to close INV-7 as a duplicate of INV-5, “Postcode search”. You cannot undo this.')).toBeInTheDocument();
     press('Close as duplicate');
-    await waitFor(() => expect(link).toHaveBeenCalledWith({ variables: { fromId: 'w-1', toId: 'w-5', type: 'DUPLICATE_OF', expectedRevision: 3 } }));
+    await waitFor(() => expect(link).toHaveBeenCalledWith({ variables: { fromId: 'w-1', toId: 'w-5', expectedRevision: 3 } }));
     await waitFor(() => expect(onDecided).toHaveBeenCalled());
     page.result();
     expect(bar().getByText('INV-7 is closed as a duplicate of INV-5.')).toBeInTheDocument();
@@ -175,7 +175,7 @@ describe('A candidate', () => {
   });
 
   it('is declined, with Undo, when an agent had linked the duplicate already and nothing closed yet', async () => {
-    answers('WorkLink', 'workLink', { link: { id: 'l', type: 'DUPLICATE_OF', from: { id: 'w-1', revision: 3, commitmentStatus: 'CANDIDATE' }, to: { id: 'w-5', identifier: 'INV-5' } } });
+    answers('CloseAsDuplicate', 'workLink', { link: { id: 'l', type: 'DUPLICATE_OF', from: { id: 'w-1', revision: 3, commitmentStatus: 'CANDIDATE' }, to: { id: 'w-5', identifier: 'INV-5' } } });
     const reject = answers('WorkReject', 'workReject', { issue: { id: 'w-1', identifier: 'INV-7', revision: 6 } });
     const page = open();
     press(/Decline…/);
@@ -190,7 +190,7 @@ describe('A candidate', () => {
   });
 
   it('is closed as a duplicate of nothing the page could not name', async () => {
-    const link = answers('WorkLink', 'workLink');
+    const link = answers('CloseAsDuplicate', 'workLink');
     open();
     press(/Decline…/);
     fireEvent.change(bar().getByLabelText('Why not?'), { target: { value: 'DUPLICATE' } });
@@ -212,7 +212,7 @@ describe('A candidate', () => {
   });
 
   it('does not say it closed when someone had committed it meanwhile', async () => {
-    answers('WorkLink', 'workLink', { link: { id: 'l', type: 'DUPLICATE_OF', from: { id: 'w-1', revision: 4, commitmentStatus: 'COMMITTED' }, to: { id: 'w-5', identifier: 'INV-5' } } });
+    answers('CloseAsDuplicate', 'workLink', { link: { id: 'l', type: 'DUPLICATE_OF', from: { id: 'w-1', revision: 4, commitmentStatus: 'COMMITTED' }, to: { id: 'w-5', identifier: 'INV-5' } } });
     open();
     press(/Decline…/);
     fireEvent.change(bar().getByLabelText('Why not?'), { target: { value: 'DUPLICATE' } });

@@ -81,6 +81,8 @@ export const attention = {
   'attention.item.returned': 'Returned',
   'attention.page.back': 'Back to the list',
   'attention.link.waitsForYou': 'Waits for your decision',
+  'attention.page.taken': '{{from}} no longer waits for you, so {{identifier}} is open now.',
+  'attention.page.takenKeys': 'Click it or press ↑ or ↓ before you use the keys.',
   'attention.gone.title': '{{identifier}} is not waiting on your decision',
   'attention.gone.titleUnknown': 'This is not waiting on your decision',
   'attention.gone.state': '{{title}} is in {{state}}.',

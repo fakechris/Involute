@@ -27,7 +27,7 @@ type Result = { success: boolean; message?: string | null };
 export function ContractChangeDecision({ item, outcome, nextLabel, onDecided, onNext, refresh, onRefused }: DecisionProps) {
   const t = useT();
   const about = useDecisionWork(item, refresh);
-  const { listed, bundle, work, readOnly, loading, unread, failed, reload } = about;
+  const { listed, bundle, work, readOnly, loading, unread, outdated, failed, reload } = about;
   const waiting = bundle?.work.pendingContractAmendment?.id === item.subjectId ? bundle.work.pendingContractAmendment : null;
   // It is gone from the work once it is decided, and stays on screen with its result.
   const seen = useRef(waiting);
@@ -48,7 +48,7 @@ export function ContractChangeDecision({ item, outcome, nextLabel, onDecided, on
   const decided = outcome !== null;
   // The contract moved since the proposal: the server refuses to apply it, and declining still closes it.
   const stale = change?.stale ?? !item.actions.includes('ACCEPT');
-  const cannotDecide = readOnly || loading || unread || !change || decided || pending !== null;
+  const cannotDecide = readOnly || loading || unread || outdated || !change || decided || pending !== null;
 
   async function decide(decision: 'approve' | 'decline') {
     if (cannotDecide || (decision === 'approve' && stale)) return;

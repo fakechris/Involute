@@ -64,6 +64,7 @@ export const review: Record<keyof typeof english, MessageTemplate> = {
   'review.finished.assignee': '经办人：{{who}}',
   'review.finished.nobody': '暂无',
   'review.finished.warnLabel': '决定前请先看',
+  'review.finished.warn.replaced': '这份报告是页面打开期间送来的，取代了你打开时的那份。',
   'review.finished.warn.mention': '{{who}} 在评论里提到了你，还没有得到回答。',
   'review.finished.warn.blocked': '被 {{identifier}} 阻塞，它还没有完成：{{title}}',
   'review.finished.warn.notMerged': '拉取请求 #{{number}} 还没有合并。',

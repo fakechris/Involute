@@ -3,7 +3,8 @@ import { ApolloProvider, useQuery } from '@apollo/client/react';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { expect, it } from 'vitest';
 
-import { ASK_AGAIN, useRestOfQueue } from './use-rest-of-queue';
+import { ASK_AGAIN } from '../lib/newest-answer';
+import { useRestOfQueue } from './use-rest-of-queue';
 
 /** With a real Apollo client, whose own rules on requests in flight decide what a refresh reads (INV-1092). */
 

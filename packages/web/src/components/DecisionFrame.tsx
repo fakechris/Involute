@@ -7,6 +7,7 @@ import { formatDateTime, useT, type PlainMessageKey, type Translate } from '../i
 import { useDraft } from '../lib/drafts';
 import { failureText, refusal, type Failure } from '../lib/failure';
 import { changeFailure, readOnlyTeamMessage } from '../lib/load-errors';
+import { ASK_AGAIN } from '../lib/newest-answer';
 import type { SessionViewer } from '../lib/session';
 import { getStatusUndoSnapshot, subscribeStatusUndo, undoStatusGesture } from '../undo/status-undo';
 import { useUndoRefresh } from '../undo/useUndoRefresh';
@@ -97,18 +98,33 @@ export const onOneLine = (text: string): string => text.replace(/\s*\n\s*(?:- )?
  */
 export function useDecisionWork(item: AttentionItemNode, refresh: () => Promise<unknown>, { withRuns = true }: { withRuns?: boolean } = {}) {
   const listed = item.work!;
-  const context = useQuery<WorkContextPageQueryData, WorkContextPageQueryVariables>(WORK_CONTEXT_PAGE_QUERY, { variables: { id: listed.id }, skip: !withRuns });
-  const around = useQuery<FinishedWorkQueryData, { id: string; after?: string | null }>(FINISHED_WORK_QUERY, { variables: { id: listed.id } });
+  const context = useQuery<WorkContextPageQueryData, WorkContextPageQueryVariables>(WORK_CONTEXT_PAGE_QUERY, {
+    variables: { id: listed.id },
+    skip: !withRuns,
+    // The report and the revision it belongs to stay together. In the cache the
+    // list's next refresh would put its newer revision over the older report,
+    // and a decision made on the old one would pass for one on the new.
+    fetchPolicy: 'no-cache',
+    nextFetchPolicy: 'no-cache',
+    context: ASK_AGAIN,
+  });
+  const around = useQuery<FinishedWorkQueryData, { id: string; after?: string | null }>(FINISHED_WORK_QUERY, { variables: { id: listed.id }, context: ASK_AGAIN });
   async function reload() {
     await Promise.all([refetchAround(), refresh()]);
     setCommentsFailed(false);
     setAttempt((count) => count + 1);
   }
   const refetchAround = () => Promise.all([withRuns ? context.refetch() : null, around.refetch()]);
-  useUndoRefresh(refetchAround);
+  useUndoRefresh(() => readAgain(refetchAround));
 
   const loaded = context.data?.workContext ?? null;
   const bundle = loaded?.work.id === listed.id ? loaded : null;
+  // The list knows of a newer version than the one read here: read that one, and decide nothing until it is here.
+  const outdated = Boolean(bundle && listed.revision > bundle.work.revision);
+  useEffect(() => {
+    if (outdated) readAgain(() => context.refetch());
+    // One more read for each version the list brings.
+  }, [outdated, listed.revision]);
   const issue = around.data?.issue ?? null;
   // The server hands out comments oldest first, a page at a time; who still waits for an answer shows in the newest.
   const moreComments = issue?.comments.pageInfo?.hasNextPage ? issue.comments.pageInfo.endCursor : null;
@@ -137,6 +153,7 @@ export function useDecisionWork(item: AttentionItemNode, refresh: () => Promise<
     readOnly: (issue?.viewerCanWrite ?? listed.viewerCanWrite) === false,
     loading,
     unread,
+    outdated,
     failed: !loading && (unread || commentsFailed || Boolean(context.error ?? around.error)),
     reload,
     reloadComments: () => around.refetch(),

@@ -62,6 +62,7 @@ export const review = {
   'review.finished.assignee': 'Assignee: {{who}}',
   'review.finished.nobody': 'nobody',
   'review.finished.warnLabel': 'Read before you decide',
+  'review.finished.warn.replaced': 'This report arrived while the page was open and takes the place of the one you opened.',
   'review.finished.warn.mention': '{{who}} mentioned you in the comments and has no answer yet.',
   'review.finished.warn.blocked': 'Blocked by {{identifier}}, which is not finished: {{title}}',
   'review.finished.warn.notMerged': 'Pull request #{{number}} is not merged.',

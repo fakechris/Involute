@@ -743,8 +743,26 @@ export const WORK_REVIEW_MUTATION = gql`
 `;
 
 export const WORK_LINK_MUTATION = gql`
-  mutation WorkLink($fromId: String!, $toId: String!, $type: WorkLinkType!, $expectedRevision: Int) {
-    workLink(fromId: $fromId, toId: $toId, type: $type, expectedRevision: $expectedRevision) {
+  mutation WorkLink($fromId: String!, $toId: String!, $type: WorkLinkType!) {
+    workLink(fromId: $fromId, toId: $toId, type: $type) {
+      success
+      message
+      link {
+        id
+        type
+      }
+    }
+  }
+`;
+
+/**
+ * Closing a proposal as a duplicate needs to know how the proposal ended up.
+ * No other link asks for that: the answer goes into the cache, where a newer
+ * revision under older text lets the next save pass over an agent's edit.
+ */
+export const CLOSE_AS_DUPLICATE_MUTATION = gql`
+  mutation CloseAsDuplicate($fromId: String!, $toId: String!, $expectedRevision: Int!) {
+    workLink(fromId: $fromId, toId: $toId, type: DUPLICATE_OF, expectedRevision: $expectedRevision) {
       success
       message
       link {
