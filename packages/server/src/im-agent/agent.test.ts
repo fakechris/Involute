@@ -349,6 +349,18 @@ describe('shared 13-tool IM Agent (INV-3893)', () => {
     expect(updateIssue).not.toHaveBeenCalled();
   });
 
+  it.each([{ severity: 'SEV2' }, { description: 'New impact' }])('does not confirm changed incident details %j', async (changes) => {
+    const createWork = vi.fn().mockResolvedValue({ issue: { ...mockIssue, severity: 'SEV1' }, uploadedAttachments: [] });
+    const fetcher = makeSequencedFetcher([{ toolCalls: [
+      { id: 'declare', name: 'create_work', args: incident },
+      { id: 'changed', name: 'create_work', args: { ...incident, ...changes } },
+    ] }]);
+    const result = await runImAgent({ ...request, fetcher, createWork });
+    expect(createWork).toHaveBeenCalledTimes(1);
+    expect(result.replyText).toContain('INV-3890');
+    expect(result.replyText).toContain('未修改已有事故');
+  });
+
   it.each([{ status: 503 }, { text: 'Done.' }])('never reports a rejected write as complete after %j', async (last) => {
     const createWork = vi.fn();
     const fetcher = makeSequencedFetcher([

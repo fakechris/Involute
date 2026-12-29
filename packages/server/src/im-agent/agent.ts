@@ -327,7 +327,7 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
   ];
 
   const createdItems: ImAgentCreatedWork[] = [];
-  const declared = new Map<string, string>();
+  const declared = new Map<string, { id: string; identifier: string; details: string }>();
   let toolCallsExecuted = 0;
   const zh = input.principal.context.locale === 'zh-CN';
   const confirmations: string[] = [];
@@ -996,8 +996,15 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
         const labelIds = normalizeLabelIds(args.labelNames, input.labels, isBug || isIncident);
 
         const incidentKey = isIncident ? JSON.stringify([parentId, title]) : null;
+        const details = JSON.stringify([severity, description, acceptance, priority, outcome, scope, constraints, verification, labelIds, args.blocks, args.blockedBy]);
         const previous = incidentKey && declared.get(incidentKey);
-        if (previous) return { content: JSON.stringify({ ok: true, identifier: previous, alreadyDeclared: true }), isError: false };
+        if (previous) {
+          if (previous.details !== details) {
+            return handoff('/issue/' + previous.id,
+              previous.identifier, zh ? '申报内容有变化，未修改已有事故，请核对。' : 'The declaration changed. Review the existing incident. No changes were applied.');
+          }
+          return { content: JSON.stringify({ ok: true, identifier: previous.identifier, alreadyDeclared: true }), isError: false };
+        }
 
         pendingWrite = zh ? '建单' : 'Work creation';
         const created = await input.createWork({
@@ -1022,7 +1029,7 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
           labelIds,
         });
 
-        if (incidentKey) declared.set(incidentKey, created.issue.identifier);
+        if (incidentKey) declared.set(incidentKey, { id: created.issue.id, identifier: created.issue.identifier, details });
         created.isIncident = isIncident;
         createdItems.push(created);
         recordCreation(created.issue.identifier);
