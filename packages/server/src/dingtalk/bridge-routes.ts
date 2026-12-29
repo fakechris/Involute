@@ -145,7 +145,7 @@ export async function handleDingTalkBridgeApiRoute(
         fetcher: deps.fetcher,
       },
     );
-    sendJson(res, 200, result);
+    sendJson(res, result.status === 'retry-before-write' ? 503 : 200, result);
     return true;
   }
 
