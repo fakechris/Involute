@@ -969,14 +969,14 @@ export async function commitWork(
 }
 
 export async function rejectWork(
-  prisma: PrismaClient,
+  prisma: DatabaseClient,
   id: string,
   input: RejectWorkInput,
   actor: WriteActor = INTERNAL_WRITE_ACTOR,
 ): Promise<Issue> {
   assertActorCan(actor.actorKind, 'reject');
 
-  return prisma.$transaction(async (transaction) => {
+  const run = async (transaction: Prisma.TransactionClient) => {
     const existing = await requireWork(transaction, id);
 
     let rejectIdempotencyId: string | null = null;
@@ -1030,7 +1030,8 @@ export async function rejectWork(
     }
 
     return updated;
-  });
+  };
+  return '$transaction' in prisma ? prisma.$transaction(run) : run(prisma);
 }
 
 /**
