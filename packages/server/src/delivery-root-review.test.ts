@@ -98,6 +98,18 @@ it('binds both environments to the current PR per unit and discards superseded o
     ] },
     { pr: 13, merged: null, environments: [{ measured: sha }, { measured: null }] },
   ]);
+  const dispatch = await prisma.executorDispatch.findFirstOrThrow({ where: { workId: a.id } });
+  const run = await prisma.workRun.findUniqueOrThrow({ where: { id: dispatch.runId! } });
+  const live = await prisma.executorEffect.findFirstOrThrow({ where: { dispatchId: dispatch.id, environment: 'live' } });
+  const receipt = await prisma.executorDeliveryReceipt.findFirstOrThrow({ where: { effectId: live.id } });
+  await prisma.executorDeliveryReceipt.update({ where: { id: receipt.id }, data: {
+    payload: { ...(receipt.payload as object), observedAt: run.startedAt.toISOString() },
+  } });
+  expect((await read())[0]?.environments[1]).toMatchObject({ expected: 'b'.repeat(40), measured: null });
+  await prisma.executorDispatch.update({ where: { id: dispatch.id }, data: { state: 'RUNNING', leaseUntil: new Date(Date.now() + 60000) } });
+  await prisma.workClaim.update({ where: { workId: a.id }, data: { leaseUntil: new Date(0) } });
+  expect((await read())[0]).toMatchObject({ stale: true, merged: null, environments: [{ measured: null }, { measured: null }] });
+  await prisma.executorDispatch.update({ where: { id: dispatch.id }, data: { state: 'DELIVERED' } });
   await prisma.workRun.updateMany({ where: { workId: a.id }, data: { commitSha: 'd'.repeat(40) } });
   await prisma.workRun.updateMany({ where: { workId: b.id }, data: { executionRevokedAt: new Date() } });
   expect(await read()).toMatchObject([
