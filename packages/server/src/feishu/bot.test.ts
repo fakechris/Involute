@@ -230,8 +230,19 @@ describe('FeishuBotClient & routes', () => {
     }
     await expect(deliver()).rejects.toThrow('receipt unavailable');
     expect(findUnique).toHaveBeenCalledTimes(1); // Verification only.
-    expect(await deliver()).toBe(200);
-    expect(findUnique).toHaveBeenCalledTimes(3); // Verification and processing.
+    let release!: () => void;
+    const blocked = new Promise<null>((resolve) => { release = () => resolve(null); });
+    findUnique.mockResolvedValueOnce(null).mockReturnValueOnce(blocked);
+    const response = deliver();
+    try {
+      // All input is in memory. A handler waiting for processing cannot respond this turn.
+      const nextTurn = new Promise<string>((resolve) => setImmediate(() => resolve('still waiting')));
+      expect(await Promise.race([response, nextTurn])).toBe(200);
+      expect(findUnique).toHaveBeenCalledTimes(3); // Verification and processing.
+    } finally {
+      release();
+      await response;
+    }
     expect(await deliver()).toBe(200);
     expect(findUnique).toHaveBeenCalledTimes(4); // Verification only.
   });
