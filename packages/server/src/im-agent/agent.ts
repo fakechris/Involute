@@ -18,14 +18,11 @@ import {
   buildReadableIssueWhere,
   buildVisibleUsersWhere,
 } from '../access-control.js';
-import { answerAgentRequestAsHuman } from '../agent-request-service.js';
 import { loadAttention, summarizeAttention, type AttentionKind } from '../attention-service.js';
 import type { GraphQLContext } from '../auth.js';
 import { loadBugMetrics } from '../bug-metrics.js';
-import { commitWork, rejectWork } from '../claim-service.js';
 import { commitBlockers } from '../commit-blockers.js';
 import { listReadyWork, searchWork } from '../context-service.js';
-import { acceptContractAmendment, rejectContractAmendment } from '../contract-amendment.js';
 import { resolveDefinitionsFor } from '../field-definitions.js';
 import { loadIncidentSummary } from '../incident-metrics.js';
 import { createComment, updateIssue, type UpdateIssueInput } from '../issue-service.js';
@@ -35,13 +32,10 @@ import {
   sendLlmAgentTurn,
   type LlmAgentMessage,
 } from '../llm-settings.js';
-import { reviewWork } from '../run-service-review.js';
 import { loadMilestoneBurndown } from '../scope-query.js';
 import type { SlackFetcher } from '../slack/client.js';
 import { stripSlackMentionPrefix, type SlackLlmConfig } from '../slack/extractor.js';
-import { restoreWork } from '../work-restore.js';
 import { writeActorFromViewer } from '../work-service.js';
-import { uncommitWork } from '../work-uncommit.js';
 import { buildImAgentSystemPrompt, IM_AGENT_TOOLS, type ImAgentChannel } from './tools.js';
 
 export { IM_AGENT_TOOLS, type ImAgentChannel } from './tools.js';
@@ -109,6 +103,7 @@ export type RunImAgentResult =
   | {
       ok: true;
       replyText: string;
+      requiresDecision?: boolean;
       createdItems: ImAgentCreatedWork[];
       steps: number;
       toolCallsExecuted: number;
@@ -324,10 +319,23 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
 
   const actor = writeActorFromViewer(input.principal.user, channel);
 
+  // The model may point to a decision. Only the authenticated web UI submits it.
+  function handoff(path: string) {
+    const url = input.appOrigin.replace(/\/$/, '') + path;
+    const handoffText = input.principal.context.locale === 'zh-CN'
+      ? '此操作尚未执行。请在 Involute 核对最新内容后亲自决定。'
+      : 'This action was not applied. Review the current details and decide in Involute.';
+    return { content: '', isError: false, handoffText: handoffText + ' ' + url };
+  }
+
+  function decision(kind: string, id: string) {
+    return handoff('/todo/' + encodeURIComponent(kind + ':' + id));
+  }
+
   const executeTool = async (
     name: string,
     args: Record<string, unknown>,
-  ): Promise<{ content: string; isError: boolean }> => {
+  ): Promise<{ content: string; isError: boolean; handoffText?: string }> => {
     try {
       // 1. search_work
       if (name === 'search_work') {
@@ -1084,6 +1092,16 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
           if (!resolved.ok) {
             return { content: JSON.stringify(resolved), isError: true };
           }
+          if (resolved.stateType === 'COMPLETED' || resolved.stateType === 'CANCELED') {
+            return handoff('/issue/' + issue.id);
+          }
+          const current = await input.prisma.workflowState.findUnique({
+            where: { id: issue.stateId }, select: { type: true },
+          });
+          if (current?.type === 'REVIEW' && resolved.stateId !== issue.stateId) {
+            return decision('WORK_REVIEW', issue.id);
+          }
+          patch.expectedRevision = issue.revision;
           patch.stateId = resolved.stateId;
         }
 
@@ -1220,6 +1238,7 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
         await assertCanWriteIssue(input.prisma, input.principal.context, fromIssue.id);
         await assertCanWriteIssue(input.prisma, input.principal.context, toIssue.id);
 
+        if (action === 'link' && type === 'DUPLICATE_OF') return handoff('/issue/' + fromIssue.id);
         if (action === 'link') {
           const link = await createWorkLink(input.prisma, {
             fromId: fromIssue.id,
@@ -1275,295 +1294,26 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
         };
       }
 
-      // 10. decide_candidate (commit / reject / restore / uncommit)
-      if (name === 'decide_candidate') {
-        const action =
-          args.action === 'commit' ||
-          args.action === 'reject' ||
-          args.action === 'restore' ||
-          args.action === 'uncommit'
-            ? args.action
-            : null;
-        const identifier = typeof args.identifier === 'string' ? args.identifier.trim() : '';
-        if (!action || !identifier) {
-          return {
-            content: JSON.stringify({ ok: false, error: 'action and identifier are required.' }),
-            isError: true,
-          };
-        }
-        const issue = await resolveWorkByIdOrIdentifier(input.prisma, identifier);
-        if (!issue) {
-          return {
-            content: JSON.stringify({ ok: false, error: `Work item "${identifier}" not found.` }),
-            isError: true,
-          };
-        }
+      if (name === 'decide_candidate' || name === 'review_work') {
+        const issue = await resolveWorkByIdOrIdentifier(input.prisma, typeof args.identifier === 'string' ? args.identifier : '');
+        if (!issue) return handoff('/todo');
         await assertCanWriteIssue(input.prisma, input.principal.context, issue.id);
-
-        if (action === 'commit') {
-          let parentId: string | undefined;
-          if (typeof args.parentIdentifier === 'string' && args.parentIdentifier.trim()) {
-            const p = await resolveWorkByIdOrIdentifier(input.prisma, args.parentIdentifier);
-            if (!p) {
-              return {
-                content: JSON.stringify({
-                  ok: false,
-                  error: `Parent "${args.parentIdentifier}" not found.`,
-                }),
-                isError: true,
-              };
-            }
-            parentId = p.id;
-          }
-          let assigneeId: string | null | undefined;
-          if (typeof args.assignee === 'string' && args.assignee.trim()) {
-            const resolved = await resolveAssignee(input.prisma, input.principal, args.assignee);
-            if (!resolved.ok) return { content: JSON.stringify(resolved), isError: true };
-            assigneeId = resolved.userId;
-          }
-          let stateId: string | undefined;
-          if (typeof args.state === 'string' && args.state.trim()) {
-            const resolved = await resolveWorkflowState(input.prisma, issue.teamId, args.state);
-            if (!resolved.ok) return { content: JSON.stringify(resolved), isError: true };
-            stateId = resolved.stateId;
-          }
-          const priority = clampPriority(args.priority);
-          const acceptance =
-            typeof args.acceptance === 'string' && args.acceptance.trim()
-              ? args.acceptance.trim()
-              : undefined;
-
-          try {
-            const committed = await commitWork(
-              input.prisma,
-              issue.id,
-              {
-                expectedRevision: issue.revision,
-                ...(parentId ? { parentId } : {}),
-                ...(assigneeId !== undefined ? { assigneeId } : {}),
-                ...(stateId ? { stateId } : {}),
-                ...(priority !== null ? { priority } : {}),
-                ...(acceptance ? { acceptance } : {}),
-              },
-              actor,
-            );
-            return {
-              content: JSON.stringify({
-                ok: true,
-                action: 'commit',
-                identifier: committed.identifier,
-                commitmentStatus: committed.commitmentStatus,
-                url: `${input.appOrigin}/issues/${committed.identifier}`,
-              }),
-              isError: false,
-            };
-          } catch (err) {
-            const blockers = await commitBlockers(input.prisma, issue).catch(() => []);
-            return {
-              content: JSON.stringify({
-                ok: false,
-                error: err instanceof Error ? err.message : 'Commit failed.',
-                commitBlockers: blockers,
-              }),
-              isError: true,
-            };
-          }
-        }
-
-        if (action === 'reject') {
-          const resolution =
-            typeof args.resolution === 'string' && args.resolution.trim()
-              ? args.resolution.trim()
-              : 'WONT_FIX';
-          const reason =
-            typeof args.reason === 'string' && args.reason.trim()
-              ? args.reason.trim()
-              : `Declined from ${channel}.`;
-          const rejected = await rejectWork(
-            input.prisma,
-            issue.id,
-            { expectedRevision: issue.revision, resolution, reason },
-            actor,
-          );
-          return {
-            content: JSON.stringify({
-              ok: true,
-              action: 'reject',
-              identifier: rejected.identifier,
-              commitmentStatus: rejected.commitmentStatus,
-            }),
-            isError: false,
-          };
-        }
-
-        if (action === 'restore') {
-          const reason =
-            typeof args.reason === 'string' && args.reason.trim()
-              ? args.reason.trim()
-              : `Restored from ${channel}.`;
-          const restored = await restoreWork(input.prisma, { id: issue.id, reason }, actor);
-          return {
-            content: JSON.stringify({
-              ok: true,
-              action: 'restore',
-              identifier: restored.identifier,
-              commitmentStatus: restored.commitmentStatus,
-            }),
-            isError: false,
-          };
-        }
-
-        const uncommitted = await uncommitWork(
-          input.prisma,
-          issue.id,
-          { expectedRevision: issue.revision },
-          actor,
-        );
-        return {
-          content: JSON.stringify({
-            ok: true,
-            action: 'uncommit',
-            identifier: uncommitted.identifier,
-            commitmentStatus: uncommitted.commitmentStatus,
-          }),
-          isError: false,
-        };
+        if (name === 'review_work') return decision('WORK_REVIEW', issue.id);
+        if (args.action === 'restore' || args.action === 'uncommit') return handoff('/work/' + issue.id);
+        return decision('CANDIDATE_COMMIT', issue.id);
       }
 
-      // 11. review_work
-      if (name === 'review_work') {
-        const identifier = typeof args.identifier === 'string' ? args.identifier.trim() : '';
-        const decision =
-          args.decision === 'accept'
-            ? 'ACCEPTED'
-            : args.decision === 'return'
-              ? 'REJECTED'
-              : null;
-        if (!identifier || !decision) {
-          return {
-            content: JSON.stringify({
-              ok: false,
-              error: 'identifier and decision ("accept" or "return") are required.',
-            }),
-            isError: true,
-          };
-        }
-        const issue = await resolveWorkByIdOrIdentifier(input.prisma, identifier);
-        if (!issue) {
-          return {
-            content: JSON.stringify({ ok: false, error: `Work item "${identifier}" not found.` }),
-            isError: true,
-          };
-        }
-        await assertCanWriteIssue(input.prisma, input.principal.context, issue.id);
-        const reason = typeof args.reason === 'string' && args.reason.trim() ? args.reason.trim() : null;
-        const reviewed = await reviewWork(
-          input.prisma,
-          issue.id,
-          {
-            decision,
-            expectedRevision: issue.revision,
-            reason,
-          },
-          actor,
-        );
-        return {
-          content: JSON.stringify({
-            ok: true,
-            identifier: reviewed.work.identifier,
-            decision: args.decision,
-            url: `${input.appOrigin}/issues/${reviewed.work.identifier}`,
-          }),
-          isError: false,
-        };
-      }
-
-      // 12. decide_amendment
-      if (name === 'decide_amendment') {
-        const amendmentId = typeof args.amendmentId === 'string' ? args.amendmentId.trim() : '';
-        const decision = args.decision === 'accept' || args.decision === 'reject' ? args.decision : null;
-        if (!amendmentId || !decision) {
-          return {
-            content: JSON.stringify({
-              ok: false,
-              error: 'amendmentId and decision ("accept" or "reject") are required.',
-            }),
-            isError: true,
-          };
-        }
-        const amendment = await input.prisma.contractAmendment.findUnique({
-          where: { id: amendmentId },
-          select: { id: true, workId: true },
-        });
-        if (!amendment) {
-          return {
-            content: JSON.stringify({ ok: false, error: `Contract amendment "${amendmentId}" not found.` }),
-            isError: true,
-          };
-        }
-        await assertCanWriteIssue(input.prisma, input.principal.context, amendment.workId);
-        const note = typeof args.note === 'string' ? args.note.trim() : '';
-        const result =
-          decision === 'accept'
-            ? await acceptContractAmendment(input.prisma, { amendmentId, note: note || null }, actor)
-            : await rejectContractAmendment(input.prisma, { amendmentId, note }, actor);
-        return {
-          content: JSON.stringify({
-            ok: true,
-            amendmentId: result.amendment.id,
-            status: result.amendment.status,
-            workIdentifier: result.work.identifier,
-          }),
-          isError: false,
-        };
-      }
-
-      // 13. answer_agent_request
-      if (name === 'answer_agent_request') {
-        const requestId = typeof args.requestId === 'string' ? args.requestId.trim() : '';
-        const body = typeof args.body === 'string' ? args.body.trim() : '';
-        if (!requestId || !body) {
-          return {
-            content: JSON.stringify({ ok: false, error: 'requestId and body are required.' }),
-            isError: true,
-          };
-        }
-        const reqRow = await input.prisma.agentRequest.findUnique({
-          where: { id: requestId },
-          select: { id: true, workId: true },
-        });
-        if (!reqRow) {
-          return {
-            content: JSON.stringify({ ok: false, error: `Agent request "${requestId}" not found.` }),
-            isError: true,
-          };
-        }
-        await assertCanWriteIssue(input.prisma, input.principal.context, reqRow.workId);
-        const state =
-          args.state === 'failed' || args.state === 'input-required' ? args.state : 'completed';
-        const overrideReason =
-          typeof args.overrideReason === 'string' && args.overrideReason.trim()
-            ? args.overrideReason.trim()
-            : null;
-        const answered = await answerAgentRequestAsHuman(input.prisma, {
-          id: requestId,
-          body,
-          state,
-          overrideReason,
-          by: {
-            actorId: input.principal.user.id,
-            actorKind: input.principal.user.actorKind,
-            globalRole: input.principal.user.globalRole,
-          },
-        });
-        return {
-          content: JSON.stringify({
-            ok: true,
-            requestId: answered.request.id,
-            state: answered.request.state,
-          }),
-          isError: false,
-        };
+      if (name === 'decide_amendment' || name === 'answer_agent_request') {
+        const amendment = name === 'decide_amendment';
+        const id = amendment ? args.amendmentId : args.requestId;
+        if (typeof id !== 'string' || !id.trim()) return handoff('/todo');
+        const query = { where: { id: id.trim() }, select: { id: true, workId: true } };
+        const row = amendment
+          ? await input.prisma.contractAmendment.findUnique(query)
+          : await input.prisma.agentRequest.findUnique(query);
+        if (!row?.workId) return handoff('/todo');
+        await assertCanWriteIssue(input.prisma, input.principal.context, row.workId);
+        return decision(amendment ? 'CONTRACT_AMENDMENT' : 'AGENT_REQUEST', row.id);
       }
 
       return {
@@ -1571,6 +1321,10 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
         isError: true,
       };
     } catch (error) {
+      // A denied or stale request must not disclose the target or invite a retry as another action.
+      if (['decide_candidate', 'review_work', 'decide_amendment', 'answer_agent_request'].includes(name)) {
+        return handoff('/todo');
+      }
       return {
         content: JSON.stringify({
           ok: false,
@@ -1632,6 +1386,9 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
     for (const tc of turn.toolCalls) {
       toolCallsExecuted += 1;
       const result = await executeTool(tc.name, tc.arguments);
+      if (result.handoffText) {
+        return { ok: true, replyText: result.handoffText, requiresDecision: true, createdItems, steps: step, toolCallsExecuted };
+      }
       messages.push({
         role: 'tool',
         toolCallId: tc.id,
