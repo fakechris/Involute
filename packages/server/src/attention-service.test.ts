@@ -49,6 +49,28 @@ describe('attention: what a person is waiting to decide (INV-1091)', () => {
     expect(await kindsFor(f.admin)).toEqual([]);
   });
 
+  it('counts and pages every visible candidate across a batch boundary even with identical dates', async () => {
+    const f = await fixture();
+    const createdAt = new Date();
+    const ids = Array.from({ length: 501 }, () => randomUUID());
+    await prisma.issue.createMany({ data: ids.map((id, i) => ({
+      id, identifier: `INV-${90000 + i}`, title: 'Queue entry', createdAt,
+      commitmentStatus: 'CANDIDATE' as const, parentId: f.parentId, teamId: f.team.id, stateId: f.ready.id,
+    })) });
+    const items = await loadAttention(prisma, f.admin, undefined);
+    const summary = summarizeAttention(items);
+    expect(summary.total).toBe(501);
+    expect(summary.byKind.find((entry) => entry.kind === 'CANDIDATE_COMMIT')?.count).toBe(501);
+    const first = pageAttention(items, 200, null);
+    const second = pageAttention(items, 200, first.pageInfo.endCursor);
+    const last = pageAttention(items, 200, second.pageInfo.endCursor);
+    const pages = [first, second, last];
+    expect(pages.map((page) => page.nodes.length)).toEqual([200, 200, 101]);
+    expect(pages.map((page) => page.pageInfo.hasNextPage)).toEqual([true, true, false]);
+    expect(pages.flatMap((page) => page.nodes.map((entry) => entry.subjectId))).toEqual(ids.sort());
+    expect(await loadAttention(prisma, f.member, undefined)).toHaveLength(0);
+  });
+
   it('a snoozed candidate is not listed or counted until the snooze ends', async () => {
     const f = await fixture();
     const now = new Date();
@@ -204,6 +226,19 @@ describe('attention: what a person is waiting to decide (INV-1091)', () => {
 
     await createComment(prisma, { body: 'v2.', issueId: work.id }, f.admin.id);
     expect(await kindsFor(f.admin)).toEqual([]);
+  });
+
+  it('retains an older pending decision behind 500 notifications about a different work', async () => {
+    const f = await fixture();
+    const pending = await committed(f, { assigneeId: f.admin.id, stateId: f.progress.id, title: 'Pending' });
+    const other = await committed(f, { assigneeId: f.admin.id, stateId: f.progress.id, title: 'Other' });
+    const run = await prisma.workRun.create({ data: { actorId: f.agent.id, publicId: `RUN-${randomUUID()}`, status: 'RUNNING', workId: pending.id } });
+    const common = { teamId: f.team.id, type: 'decision.requested', userId: f.admin.id };
+    await prisma.notification.create({ data: { ...common, createdAt: new Date(0), workId: pending.id, payload: { publicId: run.publicId } } });
+    await prisma.notification.createMany({ data: Array.from({ length: 500 }, () => ({
+      ...common, workId: other.id, payload: { publicId: 'inactive' },
+    })) });
+    expect(await kindsFor(f.admin)).toEqual([['DECISION_REQUESTED', run.id]]);
   });
 
   it('a webhook switched off by failures waits for administrators only, until re-enabled', async () => {

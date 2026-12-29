@@ -90,12 +90,35 @@ export interface AttentionSummary {
 }
 
 export interface AttentionFilter {
+  /** Summary and page callers only need groups and blockers after slicing. */
+  deferDetails?: boolean;
   kinds?: AttentionKind[] | null | undefined;
   teamKey?: string | null | undefined;
 }
 
-/** Each kind is read up to this many rows; past it the queue is not the problem. */
-const KIND_LIMIT = 500;
+// Limit each database read, never the number of decisions. The exclusive
+// id boundary survives deletion of the last row between reads.
+const BATCH_SIZE = 500;
+type Batch = { orderBy: { id: 'asc' }; take: number };
+
+type ReadPage<T> = (after: { id?: { gt: string } }, batch: Batch) => Promise<T[]>;
+
+async function* scanBatches<T extends { id: string }>(read: ReadPage<T>) {
+  let cursor: string | undefined;
+  for (;;) {
+    const page: T[] = await read(cursor ? { id: { gt: cursor } } : {}, { orderBy: { id: 'asc' }, take: BATCH_SIZE });
+    yield page;
+    if (page.length < BATCH_SIZE) return;
+    cursor = page[page.length - 1]!.id;
+  }
+}
+
+async function readBatches<T extends { id: string }>(read: ReadPage<T>): Promise<T[]> {
+  const rows: T[] = [];
+  for await (const page of scanBatches(read)) rows.push(...page);
+  return rows;
+}
+
 const GROUP_KINDS = new Set(['EPIC', 'MILESTONE']);
 const MAX_ANCESTOR_DEPTH = 10;
 const BUG_WHERE: Prisma.IssueWhereInput = {
@@ -167,11 +190,18 @@ export async function loadAttention(
   const wanted = new Set<AttentionKind>(filter.kinds?.length ? filter.kinds : ATTENTION_KINDS);
   const lists = await Promise.all(ATTENTION_KINDS.filter((kind) => wanted.has(kind)).map((kind) => ATTENTION_LOADERS[kind](prisma, scope)));
   const items = lists.flat();
-  await assignGroups(prisma, items);
-  await assignBlockers(prisma, items);
+  if (!filter.deferDetails) await loadAttentionDetails(prisma, items);
   for (const entry of items) entry.overdue = now.getTime() - entry.since.getTime() >= ATTENTION_OVERDUE_MS[entry.kind];
   // Longest wait first: the oldest decision is the one most likely forgotten.
-  return items.sort((a, b) => a.since.getTime() - b.since.getTime() || a.id.localeCompare(b.id));
+  return items.sort((a, b) => a.since.getTime() - b.since.getTime() || compareIds(a.id, b.id));
+}
+
+export async function loadAttentionDetails(prisma: DatabaseClient, items: AttentionItem[]): Promise<void> {
+  for (let start = 0; start < items.length; start += BATCH_SIZE) {
+    const batch = items.slice(start, start + BATCH_SIZE);
+    await assignGroups(prisma, batch);
+    await assignBlockers(prisma, batch);
+  }
 }
 
 export function summarizeAttention(items: AttentionItem[]): AttentionSummary {
@@ -192,7 +222,7 @@ export function pageAttention(items: AttentionItem[], first: number, after: stri
   let start = 0;
   if (after) {
     const cursor = decodeCursor(after);
-    start = items.findIndex((entry) => entry.since.getTime() > cursor.since || (entry.since.getTime() === cursor.since && entry.id > cursor.id));
+    start = items.findIndex((entry) => entry.since.getTime() > cursor.since || (entry.since.getTime() === cursor.since && compareIds(entry.id, cursor.id) > 0));
     if (start === -1) start = items.length;
   }
   const nodes = items.slice(start, start + first);
@@ -201,6 +231,10 @@ export function pageAttention(items: AttentionItem[], first: number, after: stri
     nodes,
     pageInfo: { endCursor: last ? encodeCursor(last) : null, hasNextPage: start + first < items.length },
   };
+}
+
+function compareIds(a: string, b: string): number {
+  return a.localeCompare(b);
 }
 
 function encodeCursor(entry: AttentionItem): string {
@@ -285,18 +319,17 @@ async function candidates(prisma: DatabaseClient, scope: Scope): Promise<Attenti
       { AND: [scope.responsible, { NOT: { AND: [BUG_WHERE, { teamId: { in: scope.rotationTeamIds } }] } }] },
     ],
   };
-  const rows = await prisma.issue.findMany({
+  const rows = await readBatches((after, batch) => prisma.issue.findMany({
     where: visibleWork(
-      scope,
+      scope, after,
       { commitmentStatus: 'CANDIDATE' },
       // Work with a pending delivery change is decided there first; commit refuses it.
       { deliveryChanges: { none: { status: 'PENDING' } } },
       decider,
     ),
     select: { createdAt: true, id: true, labels: { select: { name: true } } },
-    orderBy: { createdAt: 'asc' },
-    take: KIND_LIMIT,
-  });
+    ...batch,
+  }));
   return rows.map((row) => {
     const isBug = row.labels.some((label) => label.name.toLowerCase() === BUG_LABEL_NAME.toLowerCase());
     return item('CANDIDATE_COMMIT', row.id, row.id, row.createdAt, serverTranslate(scope.locale, isBug ? 'attention.bugTriage' : 'attention.candidate'), ['COMMIT', 'REJECT']);
@@ -304,18 +337,22 @@ async function candidates(prisma: DatabaseClient, scope: Scope): Promise<Attenti
 }
 
 async function reviews(prisma: DatabaseClient, scope: Scope): Promise<AttentionItem[]> {
-  const rows = await prisma.issue.findMany({
+  const rows = await readBatches((after, batch) => prisma.issue.findMany({
     where: visibleWork(
-      scope,
+      scope, after,
       { commitmentStatus: 'COMMITTED', state: { type: 'REVIEW' } },
       // Implementation units are accepted with their delivery package, at the root.
       { deliveryRootId: null },
       scope.responsible,
     ),
     select: { id: true, revision: true, deliveryPackage: { select: { workId: true } }, _count: { select: { comments: true } } },
-    take: KIND_LIMIT,
-  });
-  const waits = await loadReviewWaits(prisma, rows.map((row) => row.id), scope.now);
+    ...batch,
+  }));
+  const waits = new Map<string, { since: Date; overdue: boolean }>();
+  for (let start = 0; start < rows.length; start += BATCH_SIZE) {
+    const ids = rows.slice(start, start + BATCH_SIZE).map((row) => row.id);
+    for (const [id, wait] of await loadReviewWaits(prisma, ids, scope.now)) waits.set(id, wait);
+  }
   return rows.flatMap((row) => {
     const wait = waits.get(row.id);
     if (!wait) return [];
@@ -327,34 +364,37 @@ async function reviews(prisma: DatabaseClient, scope: Scope): Promise<AttentionI
 }
 
 async function amendments(prisma: DatabaseClient, scope: Scope): Promise<AttentionItem[]> {
-  const rows = await prisma.contractAmendment.findMany({
-    where: { status: 'PENDING', work: visibleWork(scope, { commitmentStatus: 'COMMITTED' }, scope.responsible) },
+  const pages = scanBatches((after, batch) => prisma.contractAmendment.findMany({
+    where: { ...after, status: 'PENDING', work: visibleWork(scope, { commitmentStatus: 'COMMITTED' }, scope.responsible) },
     include: { work: true },
-    orderBy: { createdAt: 'asc' },
-    take: KIND_LIMIT,
-  });
-  return rows.map((row) => {
-    // The contract moved since the proposal: accepting is refused, declining still closes it.
-    if (isAmendmentStale(row, row.work)) {
-      return item('CONTRACT_AMENDMENT', row.id, row.workId, row.createdAt, serverTranslate(scope.locale, 'attention.amendmentStale'), ['REJECT']);
+    ...batch,
+  }));
+  const items: AttentionItem[] = [];
+  for await (const rows of pages) {
+    for (const row of rows) {
+      const stale = isAmendmentStale(row, row.work);
+      const reason = stale
+        ? serverTranslate(scope.locale, 'attention.amendmentStale')
+        : serverTranslate(scope.locale, 'attention.amendmentProposed', { reason: row.reason });
+      items.push(item('CONTRACT_AMENDMENT', row.id, row.workId, row.createdAt, reason, stale ? ['REJECT'] : ['ACCEPT', 'REJECT']));
     }
-    return item('CONTRACT_AMENDMENT', row.id, row.workId, row.createdAt, serverTranslate(scope.locale, 'attention.amendmentProposed', { reason: row.reason }), ['ACCEPT', 'REJECT']);
-  });
+  }
+  return items;
 }
 
 async function deliveryChanges(prisma: DatabaseClient, scope: Scope): Promise<AttentionItem[]> {
-  const rows = await prisma.deliveryChangeSet.findMany({
-    where: { status: 'PENDING', work: visibleWork(scope, scope.responsible) },
+  const rows = await readBatches((after, batch) => prisma.deliveryChangeSet.findMany({
+    where: { ...after, status: 'PENDING', work: visibleWork(scope, scope.responsible) },
     select: { createdAt: true, id: true, reason: true, workId: true },
-    orderBy: { createdAt: 'asc' },
-    take: KIND_LIMIT,
-  });
+    ...batch,
+  }));
   return rows.map((row) => item('DELIVERY_CHANGE', row.id, row.workId, row.createdAt, serverTranslate(scope.locale, 'attention.deliveryChangeProposed', { reason: row.reason }), ['APPROVE', 'DECLINE']));
 }
 
 async function agentRequests(prisma: DatabaseClient, scope: Scope): Promise<AttentionItem[]> {
-  const rows = await prisma.agentRequest.findMany({
+  const rows = await readBatches((after, batch) => prisma.agentRequest.findMany({
     where: {
+      ...after,
       canceledAt: null,
       work: visibleWork(scope),
       OR: [
@@ -365,9 +405,8 @@ async function agentRequests(prisma: DatabaseClient, scope: Scope): Promise<Atte
       ],
     },
     select: { body: true, createdAt: true, id: true, needInfo: true, requestedByActor: { select: { name: true } }, state: true, updatedAt: true, workId: true },
-    orderBy: { createdAt: 'asc' },
-    take: KIND_LIMIT,
-  });
+    ...batch,
+  }));
   return rows.map((row) => {
     if (row.state === 'INPUT_REQUIRED') {
       return item('AGENT_REQUEST', row.id, row.workId, row.updatedAt, serverTranslate(scope.locale, row.needInfo ? 'attention.agentAskedBack' : 'attention.agentNeedsInfo'), ['REPLY']);
@@ -388,47 +427,55 @@ async function agentRequests(prisma: DatabaseClient, scope: Scope): Promise<Atte
  * from; whether it is still open is decided by the run and the comments.
  */
 async function decisionRequests(prisma: DatabaseClient, scope: Scope): Promise<AttentionItem[]> {
-  const notifications = await prisma.notification.findMany({
-    where: { type: 'decision.requested', userId: scope.viewer.id, work: { is: visibleWork(scope, { state: { type: { notIn: ['COMPLETED', 'CANCELED'] } } }) } },
-    select: { createdAt: true, payload: true, workId: true },
-    orderBy: { createdAt: 'desc' },
-    take: KIND_LIMIT,
-  });
-  const latestByWork = new Map<string, (typeof notifications)[number]>();
-  for (const notification of notifications) {
-    if (notification.workId && !latestByWork.has(notification.workId)) latestByWork.set(notification.workId, notification);
+  const notifications = scanBatches((after, batch) => prisma.notification.findMany({
+    where: { ...after, type: 'decision.requested', userId: scope.viewer.id, work: { is: visibleWork(scope, { state: { type: { notIn: ['COMPLETED', 'CANCELED'] } } }) } },
+    select: { id: true, createdAt: true, payload: true, workId: true },
+    ...batch,
+  }));
+  const latestByWork = new Map<string, { createdAt: Date; payload: Prisma.JsonValue }>();
+  for await (const page of notifications) {
+    for (const notification of page) {
+      if (!notification.workId) continue;
+      const previous = latestByWork.get(notification.workId);
+      if (!previous || notification.createdAt >= previous.createdAt) latestByWork.set(notification.workId, notification);
+    }
   }
   const open = [...latestByWork.entries()].flatMap(([workId, notification]) => {
     const payload = (notification.payload ?? {}) as { publicId?: unknown; summary?: unknown };
     return typeof payload.publicId === 'string' ? [{ notification, publicId: payload.publicId, summary: payload.summary, workId }] : [];
   });
   if (open.length === 0) return [];
-  // Two reads for all of them: the runs still going, and people's comments since the oldest request.
-  const [runs, comments] = await Promise.all([
-    prisma.workRun.findMany({
-      where: { publicId: { in: open.map((entry) => entry.publicId) }, status: { in: [...ACTIVE_RUN_STATUSES] } },
-      select: { id: true, publicId: true, workId: true },
-    }),
-    prisma.comment.findMany({
-      where: {
-        createdAt: { gt: new Date(Math.min(...open.map((entry) => entry.notification.createdAt.getTime()))) },
-        issueId: { in: open.map((entry) => entry.workId) },
-        user: { actorKind: 'HUMAN' },
-      },
-      select: { createdAt: true, issueId: true },
-    }),
-  ]);
-  const runByPublicId = new Map(runs.map((run) => [run.publicId, run]));
   const items: AttentionItem[] = [];
-  for (const entry of open) {
-    const run = runByPublicId.get(entry.publicId);
-    if (!run || run.workId !== entry.workId) continue;
-    const answered = comments.some((comment) => comment.issueId === entry.workId && comment.createdAt > entry.notification.createdAt);
-    if (answered) continue;
-    const summary = typeof entry.summary === 'string' && entry.summary.trim() ? entry.summary.trim() : '';
-    items.push(item('DECISION_REQUESTED', run.id, entry.workId, entry.notification.createdAt, summary
-      ? serverTranslate(scope.locale, 'attention.decisionRequestedWithSummary', { summary })
-      : serverTranslate(scope.locale, 'attention.decisionRequested'), ['RESPOND']));
+  for (let start = 0; start < open.length; start += BATCH_SIZE) {
+    const batch = open.slice(start, start + BATCH_SIZE);
+    // Only the latest human comment per work can affect the result.
+    const [runs, comments] = await Promise.all([
+      prisma.workRun.findMany({
+        where: { publicId: { in: batch.map((entry) => entry.publicId) }, status: { in: [...ACTIVE_RUN_STATUSES] } },
+        select: { id: true, publicId: true, workId: true },
+      }),
+      prisma.comment.groupBy({
+        by: ['issueId'],
+        where: {
+          createdAt: { gt: new Date(Math.min(...batch.map((entry) => entry.notification.createdAt.getTime()))) },
+          issueId: { in: batch.map((entry) => entry.workId) },
+          user: { actorKind: 'HUMAN' },
+        },
+        _max: { createdAt: true },
+      }),
+    ]);
+    const lastComment = new Map(comments.map((row) => [row.issueId, row._max.createdAt]));
+    const runByPublicId = new Map(runs.map((run) => [run.publicId, run]));
+    for (const entry of batch) {
+      const run = runByPublicId.get(entry.publicId);
+      if (!run || run.workId !== entry.workId) continue;
+      const answeredAt = lastComment.get(entry.workId);
+      if (answeredAt && answeredAt > entry.notification.createdAt) continue;
+      const summary = typeof entry.summary === 'string' && entry.summary.trim() ? entry.summary.trim() : '';
+      items.push(item('DECISION_REQUESTED', run.id, entry.workId, entry.notification.createdAt, summary
+        ? serverTranslate(scope.locale, 'attention.decisionRequestedWithSummary', { summary })
+        : serverTranslate(scope.locale, 'attention.decisionRequested'), ['RESPOND']));
+    }
   }
   return items;
 }
@@ -438,12 +485,11 @@ async function githubDisconnections(prisma: DatabaseClient, scope: Scope): Promi
   const admin = scope.viewer.globalRole === 'ADMIN';
   const owned = admin ? null : (await prisma.teamMembership.findMany({ where: { userId: scope.viewer.id, role: 'OWNER' }, select: { teamId: true } })).map((row) => row.teamId);
   if (owned && owned.length === 0) return [];
-  const connections = await prisma.gitHubConnection.findMany({
-    where: { status: 'DISCONNECTED', ...(owned ? { teamId: { in: owned } } : {}), ...(scope.teamKey ? { team: { key: scope.teamKey } } : {}) },
+  const connections = await readBatches((after, batch) => prisma.gitHubConnection.findMany({
+    where: { ...after, status: 'DISCONNECTED', ...(owned ? { teamId: { in: owned } } : {}), ...(scope.teamKey ? { team: { key: scope.teamKey } } : {}) },
     include: { team: { select: { key: true } } },
-    orderBy: { updatedAt: 'asc' },
-    take: KIND_LIMIT,
-  });
+    ...batch,
+  }));
   return connections.map((connection) =>
     item(
       'GITHUB_DISCONNECTED',
@@ -464,18 +510,17 @@ async function opsItems(prisma: DatabaseClient, scope: Scope): Promise<Attention
   // Operations belong to administrators and to no team.
   if (scope.viewer.globalRole !== 'ADMIN' || scope.teamKey) return [];
   const [webhooks, deadLetters] = await Promise.all([
-    prisma.webhookSubscription.findMany({
+    readBatches((after, batch) => prisma.webhookSubscription.findMany({
       // Switched off by the failure threshold, not by a person.
-      where: { consecutiveFailures: { gte: WEBHOOK_AUTO_DISABLE_THRESHOLD }, enabled: false },
+      where: { ...after, consecutiveFailures: { gte: WEBHOOK_AUTO_DISABLE_THRESHOLD }, enabled: false },
       select: { id: true, label: true, updatedAt: true, url: true },
-      orderBy: { updatedAt: 'asc' },
-      take: KIND_LIMIT,
-    }),
-    prisma.syncDeadLetter.findMany({
+      ...batch,
+    })),
+    readBatches((after, batch) => prisma.syncDeadLetter.findMany({
+      where: after,
       select: { createdAt: true, id: true, itemRef: true, repository: true },
-      orderBy: { createdAt: 'asc' },
-      take: KIND_LIMIT,
-    }),
+      ...batch,
+    })),
   ]);
   return [
     ...webhooks.map((webhook) => item('OPS', webhook.id, null, webhook.updatedAt, serverTranslate(scope.locale, 'attention.opsWebhookOff', { label: webhook.label ?? webhook.url }), ['OPEN'])),
