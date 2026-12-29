@@ -2129,6 +2129,12 @@ model FeishuInboundEvent {
   eventType  String
   receivedAt DateTime @default(now())
 
+  payloadEncrypted String?
+  phase            String?
+  attempt          Int       @default(0)
+  availableAt      DateTime?
+
+  @@index([availableAt])
   @@index([feishuAppId])
 }
 

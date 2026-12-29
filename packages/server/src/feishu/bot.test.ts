@@ -3,6 +3,8 @@ import { Readable } from 'node:stream';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { describe, expect, it, vi } from 'vitest';
 
+import { PrismaClient } from '@prisma/client';
+import { openSecret, sealSecret } from '../secret-box.js';
 import { FeishuBotClient } from './bot-client.js';
 import {
   buildFeishuHelpCard,
@@ -17,7 +19,7 @@ import {
   verifyFeishuVerificationToken,
 } from './crypto.js';
 import { handleFeishuApiRoute } from './routes.js';
-import { parseFeishuMessageContent, stripFeishuMentionPlaceholders } from './service.js';
+import { consumeFeishuMessage, parseFeishuMessageContent, stripFeishuMentionPlaceholders } from './service.js';
 
 function encryptForFeishu(plaintext: string, encryptKey: string): string {
   const key = createHash('sha256').update(encryptKey, 'utf8').digest();
@@ -215,7 +217,7 @@ describe('FeishuBotClient & routes', () => {
       .mockRejectedValueOnce(new Error('receipt unavailable'))
       .mockResolvedValueOnce({})
       .mockRejectedValueOnce(Object.assign(new Error('duplicate'), { code: 'P2002', meta: { target: ['eventId'] } }));
-    const findUnique = vi.fn(async () => null);
+    const findUnique = vi.fn(async () => ({ id: 'installation', status: 'ACTIVE' }));
     const prisma = {
       feishuInstallation: { findUnique },
       feishuInboundEvent: { create },
@@ -225,26 +227,66 @@ describe('FeishuBotClient & routes', () => {
         header: { app_id: 'app-1', event_id: 'event-1', event_type: 'im.message.receive_v1' },
         event: { message: { message_id: 'm', chat_id: 'c' }, sender: { sender_id: { open_id: 'u' } } },
       }));
-      await handleFeishuApiRoute({ prisma }, http.req, http.res, '/api/integrations/feishu/events');
+      await handleFeishuApiRoute({ prisma, env: { INVOLUTE_SECRET_KEY: 'test-key' } }, http.req, http.res, '/api/integrations/feishu/events');
       return http.getStatus();
     }
     await expect(deliver()).rejects.toThrow('receipt unavailable');
     expect(findUnique).toHaveBeenCalledTimes(1); // Verification only.
-    let release!: () => void;
-    const blocked = new Promise<null>((resolve) => { release = () => resolve(null); });
-    findUnique.mockResolvedValueOnce(null).mockReturnValueOnce(blocked);
-    const response = deliver();
-    try {
-      // All input is in memory. A handler waiting for processing cannot respond this turn.
-      const nextTurn = new Promise<string>((resolve) => setImmediate(() => resolve('still waiting')));
-      expect(await Promise.race([response, nextTurn])).toBe(200);
-      expect(findUnique).toHaveBeenCalledTimes(3); // Verification and processing.
-    } finally {
-      release();
-      await response;
-    }
     expect(await deliver()).toBe(200);
-    expect(findUnique).toHaveBeenCalledTimes(4); // Verification only.
+    expect(await deliver()).toBe(200);
+    expect(findUnique).toHaveBeenCalledTimes(3); // HTTP requests only verify the installation.
+    expect(create).toHaveBeenCalledTimes(3);
+  });
+
+  it('recovers an encrypted event after restart and never repeats an uncertain reply', async () => {
+    const prisma = new PrismaClient();
+    const appId = 'test_queue_app';
+    const eventId = 'test_queue_event';
+    vi.stubEnv('INVOLUTE_SECRET_KEY', 'local-test-secret');
+    const fetcher = vi.fn(async (url: RequestInfo | URL) => {
+      if (String(url).includes('tenant_access_token')) {
+        return new Response(JSON.stringify({ code: 0, tenant_access_token: 'tenant' }));
+      }
+      throw new Error('reply response lost');
+    });
+    try {
+      await prisma.feishuInstallation.create({
+        data: { appId, appName: 'Test', appSecretEncrypted: sealSecret('secret'), verificationTokenEncrypted: sealSecret('verify') },
+      });
+      const deliver = async () => {
+        const http = mockHttp(JSON.stringify({
+          header: { app_id: appId, event_id: eventId, event_type: 'im.message.receive_v1', token: 'verify' },
+          event: { message: { message_id: 'm', chat_id: 'c', chat_type: 'p2p' }, sender: { sender_id: { open_id: 'u' } } },
+        }));
+        await handleFeishuApiRoute({ prisma }, http.req, http.res, '/api/integrations/feishu/events');
+        expect(http.getStatus()).toBe(200);
+      };
+      await deliver();
+      await deliver();
+      const receipt = () => prisma.feishuInboundEvent.findUniqueOrThrow({ where: { eventId } });
+      const saved = await receipt();
+      expect(saved.phase).toBe('queued');
+      expect(openSecret(saved.payloadEncrypted!)).not.toContain('verify');
+      const read = vi.spyOn(prisma.feishuThreadLink, 'findFirst').mockRejectedValueOnce(new Error('read failure'));
+      try {
+        await consumeFeishuMessage(prisma, { fetcher });
+      } finally {
+        read.mockRestore();
+      }
+      expect(await receipt()).toMatchObject({ phase: 'queued', attempt: 1 });
+      expect(fetcher).not.toHaveBeenCalled();
+      await prisma.feishuInboundEvent.update({ where: { eventId }, data: { phase: 'reading', availableAt: new Date(0) } });
+      await Promise.all([consumeFeishuMessage(prisma, { fetcher }), consumeFeishuMessage(prisma, { fetcher })]);
+      expect(await receipt()).toMatchObject({ phase: 'uncertain', attempt: 2, payloadEncrypted: null, availableAt: null });
+      expect(fetcher).toHaveBeenCalledTimes(2);
+      await deliver();
+      expect(await consumeFeishuMessage(prisma, { fetcher })).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+      await prisma.feishuInboundEvent.deleteMany({ where: { eventId } });
+      await prisma.feishuInstallation.deleteMany({ where: { appId } });
+      await prisma.$disconnect();
+    }
   });
 
   it('answers url_verification handshake on /api/integrations/feishu/events', async () => {

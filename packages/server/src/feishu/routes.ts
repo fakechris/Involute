@@ -1,7 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { PrismaClient } from '@prisma/client';
 
-import type { FeishuFetcher } from './bot-client.js';
 import {
   decryptFeishuPayload,
   verifyFeishuSignature,
@@ -21,9 +20,6 @@ export interface FeishuRouteDeps {
   prisma: PrismaClient;
   appOrigin?: string;
   env?: NodeJS.ProcessEnv;
-  fetcher?: FeishuFetcher;
-  /** In tests, set true to await async event processing before replying. */
-  awaitEventProcessing?: boolean;
 }
 
 function sendJson(res: ServerResponse, status: number, payload: unknown): void {
@@ -52,7 +48,7 @@ async function decodeFeishuBody(
   prisma: PrismaClient,
   rawBody: string,
   headers: IncomingMessage['headers'],
-): Promise<{ parsed: Record<string, unknown>; matchedVerificationToken: boolean }> {
+): Promise<{ parsed: Record<string, unknown>; installationId?: string }> {
   let body: Record<string, unknown>;
   try {
     body = JSON.parse(rawBody) as Record<string, unknown>;
@@ -78,7 +74,9 @@ async function decodeFeishuBody(
         }
         const decryptedText = decryptFeishuPayload(body.encrypt, encryptKey);
         const decrypted = JSON.parse(decryptedText) as Record<string, unknown>;
-        return { parsed: decrypted, matchedVerificationToken: true };
+        const header = decrypted.header as { app_id?: string } | undefined;
+        if (header?.app_id && header.app_id !== inst.appId) continue;
+        return { parsed: decrypted, installationId: inst.id };
       } catch {
         // Try next installation key.
       }
@@ -101,6 +99,7 @@ async function decodeFeishuBody(
         throw new Error('Invalid Feishu verification token.');
       }
     }
+    if (inst?.status === 'ACTIVE') return { parsed: body, installationId: inst.id };
   } else if (body.type === 'url_verification' && token) {
     const installations = await prisma.feishuInstallation.findMany({
       where: { status: 'ACTIVE', verificationTokenEncrypted: { not: null } },
@@ -120,7 +119,7 @@ async function decodeFeishuBody(
     }
   }
 
-  return { parsed: body, matchedVerificationToken: true };
+  return { parsed: body };
 }
 
 /**
@@ -155,9 +154,11 @@ export async function handleFeishuApiRoute(
   }
 
   let decoded: Record<string, unknown>;
+  let installationId: string | undefined;
   try {
     const result = await decodeFeishuBody(deps.prisma, rawBody, req.headers);
     decoded = result.parsed;
+    installationId = result.installationId;
   } catch (error) {
     sendJson(res, 401, { error: error instanceof Error ? error.message : 'Unauthorized.' });
     return true;
@@ -172,18 +173,8 @@ export async function handleFeishuApiRoute(
   if (pathname === '/api/integrations/feishu/events') {
     const eventPayload = decoded as FeishuMessageReceiveEvent;
     const eventType = eventPayload.header?.event_type;
-    if (eventType === 'im.message.receive_v1') {
-      const eventOpts: { appOrigin?: string; env?: NodeJS.ProcessEnv; fetcher?: FeishuFetcher } = {};
-      if (deps.appOrigin !== undefined) eventOpts.appOrigin = deps.appOrigin;
-      if (deps.env !== undefined) eventOpts.env = deps.env;
-      if (deps.fetcher !== undefined) eventOpts.fetcher = deps.fetcher;
-      const processMessage = await receiveFeishuMessage(deps.prisma, eventPayload, eventOpts);
-      const work = processMessage?.().catch((err) => {
-        console.error('[feishu] event handling failed:', err);
-      });
-      if (deps.awaitEventProcessing) {
-        await work;
-      }
+    if (eventType === 'im.message.receive_v1' && installationId) {
+      await receiveFeishuMessage(deps.prisma, eventPayload, installationId, deps.env);
     }
     sendJson(res, 200, { ok: true });
     return true;

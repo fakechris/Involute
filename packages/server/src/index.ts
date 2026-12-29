@@ -1,3 +1,5 @@
+import { consumeFeishuMessage } from './feishu/service.js';
+import { startReceiptWorker } from './im-agent/receipt-queue.js';
 import { createLocalEmbedder, readEmbeddingSettings } from './embeddings/embedder.js';
 import { SemanticIndex, startSemanticIndexer } from './embeddings/semantic-index.js';
 import { startEvidenceVerifier } from './evidence-verification.js';
@@ -1065,6 +1067,9 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
     .then((active) => { if (active) onGitLabConfigured(); })
     .catch(() => undefined);
 
+  const stopFeishu = startReceiptWorker('feishu', () =>
+    consumeFeishuMessage(prisma, { appOrigin: options.appOrigin ?? environment.appOrigin }),
+  );
   const slack = getSlackEnvConfig();
   const stopMentions = slack.signingSecret
     ? startMentionWorker(prisma, { ...slack, appOrigin: options.appOrigin ?? environment.appOrigin ?? slack.appOrigin })
@@ -1125,6 +1130,7 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
         });
       });
 
+      await stopFeishu();
       await stopMentions?.();
       if (stopGitHubInbound) await stopGitHubInbound();
       if (stopEvidenceVerifier) await stopEvidenceVerifier();
