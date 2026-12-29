@@ -32,11 +32,19 @@
     min-height: var(--tap);
   }
 
-  /* The field inside the box is the part that takes a tap. */
+  /* The field takes the tap, so it covers its box: the icon, and the outline above and below. */
   .filter-search__input,
   .project-combobox__search-input {
     height: auto;
-    min-height: calc(var(--tap) - 2px);
+    min-height: var(--tap);
+    margin-block: -1px;
+    margin-left: -26px;
+    padding-left: 26px;
+  }
+
+  .filter-search__icon,
+  .project-combobox__search-icon {
+    pointer-events: none;
   }
 
   /* ---------- Buttons ---------- */
