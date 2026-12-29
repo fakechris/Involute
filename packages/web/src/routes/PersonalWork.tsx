@@ -14,7 +14,7 @@ export const PERSONAL_QUERY = gql`
     personalWork(view: $view, team: $team, issueId: $issueId, after: $after) {
       dueCount next
       nodes {
-        id identifier title repository priority state { id name type }
+        rowId id identifier title repository priority state { id name type }
         target owner response respondedAt following revisitAt
       }
     }
@@ -26,7 +26,7 @@ export const PERSONAL_FOLLOW_MUTATION = gql`
   }
 `;
 type Item = IssueRowWork & {
-  target: string | null; owner: string | null; response: string | null; respondedAt: string | null;
+  rowId: string; target: string | null; owner: string | null; response: string | null; respondedAt: string | null;
   following: boolean; revisitAt: string | null;
 };
 type Page = { personalWork: { dueCount: number; next: string | null; nodes: Item[] } };
@@ -122,7 +122,7 @@ export function PersonalWork({ view, team, issueId }: Team & { view: string; iss
     {after && <Btn type="button" onClick={() => setAfter(null)}>{t('projects.personal.first')}</Btn>}
     {!page.nodes.length && <p>{t('projects.personal.empty')}</p>}
     <ul className="list-rows list-rows--divided">
-      {page.nodes.map(row => <IssueRow key={row.id} issue={row} showState variant="divided" open="drawer"
+      {page.nodes.map(row => <IssueRow key={row.rowId} issue={row} showState variant="divided" open="drawer"
         meta={<>{row.owner && <span>{t('projects.personal.owner')} {row.owner}</span>}
           {row.target && <span>{t('projects.personal.target')} {row.target}</span>}</>}
         detail={<>

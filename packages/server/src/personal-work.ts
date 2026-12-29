@@ -45,7 +45,7 @@ export interface PersonalFilter {
 export async function personalWork(ctx: GraphQLContext, args: PersonalFilter) {
   const userId = viewer(ctx);
   const base: Prisma.IssueWhereInput = {
-    ...buildReadableIssueWhere(ctx),
+    AND: [buildReadableIssueWhere(ctx) ?? {}],
     ...(args.team ? { team: { key: args.team } } : {}),
     ...(args.issueId ? { id: args.issueId } : {}),
   };
@@ -54,53 +54,62 @@ export async function personalWork(ctx: GraphQLContext, args: PersonalFilter) {
     requestedByActorId: userId, targetActorId: { not: userId },
     ...(args.view === 'waiting' ? { state: { in: ['SUBMITTED', 'WORKING'] } } : {}),
   };
-  const filters: Record<string, Prisma.IssueWhereInput> = {
-    delegated: { agentRequests: { some: request } },
-    waiting: { agentRequests: { some: request } },
-    following: { personalFollows: { some: { userId } } },
-    due,
-  };
   const dueCount = await ctx.prisma.issue.count({ where: { AND: [base, due] } });
   if (args.view === 'count') return { dueCount, nodes: [], next: null };
-  if (!Object.hasOwn(filters, args.view)) throw createValidationError('Unknown personal filter.');
+  const requests = args.view === 'delegated' || args.view === 'waiting';
+  if (!requests && args.view !== 'following' && args.view !== 'due') throw createValidationError('Unknown personal filter.');
   const first = Math.max(1, Math.min(args.first ?? 40, 100));
-  const rows = await ctx.prisma.issue.findMany({
-    where: { AND: [base, filters[args.view]!] },
-    orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+  const page = {
+    orderBy: [{ updatedAt: 'desc' as const }, { id: 'desc' as const }],
     take: first + 1, ...(args.after ? { cursor: { id: args.after }, skip: 1 } : {}),
-    select: {
-      id: true, identifier: true, title: true, repository: true, priority: true, state: true,
-      assigneeId: true,
-      personalFollows: { where: { userId }, select: { revisitAt: true } },
-      agentRequests: {
-        where: request, orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }], take: 1,
-        select: {
-          targetActorId: true,
-          answeredComment: { select: { body: true, createdAt: true } },
-          rootComment: { select: { replies: {
-            where: { userId: { not: userId } }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1,
-            select: { body: true, createdAt: true },
-          } } },
-        },
+  };
+  const work = {
+    id: true, identifier: true, title: true, repository: true, priority: true, state: true,
+    assigneeId: true, personalFollows: { where: { userId }, select: { revisitAt: true } },
+  } as const;
+  // A thread may have multiple recipients. Paginate requests, not distinct work IDs.
+  const rows = requests
+    ? await ctx.prisma.agentRequest.findMany({
+      ...page, where: { ...request, work: base },
+      select: {
+        id: true, targetActorId: true, rootCommentId: true, createdAt: true, work: { select: work },
+        answeredComment: { select: { body: true, createdAt: true, userId: true, issueId: true } },
       },
-      comments: { where: { userId: { not: userId } }, orderBy: { createdAt: 'desc' }, take: 1, select: { body: true, createdAt: true } },
-    },
-  });
+    })
+    : (await ctx.prisma.issue.findMany({
+      ...page, where: { AND: [base, args.view === 'due' ? due : { personalFollows: { some: { userId } } }] },
+      select: {
+        ...work,
+        comments: { where: { userId: { not: userId } }, orderBy: { createdAt: 'desc' }, take: 1, select: { body: true, createdAt: true } },
+      },
+    })).map(({ comments, ...work }) => ({
+      id: work.id, work, targetActorId: null, rootCommentId: null, createdAt: null,
+      answeredComment: null, comment: comments[0],
+    }));
   const users = await ctx.prisma.user.findMany({
     where: { AND: [buildVisibleUsersWhere(ctx) ?? {}, {
-      id: { in: rows.flatMap(row => [...(row.assigneeId ? [row.assigneeId] : []), ...row.agentRequests.map(r => r.targetActorId)]) },
+      id: { in: rows.flatMap(row => [row.work.assigneeId, row.targetActorId].filter((id): id is string => !!id)) },
     }] }, select: { id: true, name: true },
   });
   const names = new Map(users.map(user => [user.id, user.name]));
-  const nodes = rows.slice(0, first).map(({ assigneeId, agentRequests, comments, personalFollows, ...issue }) => {
-    const latest = agentRequests[0];
-    const reply = args.view === 'delegated' || args.view === 'waiting'
-      ? latest?.answeredComment ?? latest?.rootComment.replies[0] : comments[0];
+  const replies = requests ? await ctx.prisma.comment.findMany({
+    where: { OR: rows.flatMap(row => row.targetActorId ? [{
+      issueId: row.work.id, parentCommentId: row.rootCommentId, userId: row.targetActorId, createdAt: { gte: row.createdAt },
+    }] : []) },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], distinct: ['parentCommentId', 'userId'],
+    select: { body: true, createdAt: true, parentCommentId: true, userId: true },
+  }) : [];
+  const nodes = rows.slice(0, first).map(row => {
+    const { assigneeId, personalFollows, ...issue } = row.work;
+    const answer = row.answeredComment;
+    const reply = 'comment' in row ? row.comment :
+      answer && answer.issueId === issue.id && answer.userId === row.targetActorId && answer.createdAt >= row.createdAt ? answer :
+        replies.find(c => c.parentCommentId === row.rootCommentId && c.userId === row.targetActorId && c.createdAt >= row.createdAt);
     return {
-      ...issue, owner: assigneeId && names.get(assigneeId), target: latest && names.get(latest.targetActorId),
+      ...issue, rowId: row.id, owner: assigneeId && names.get(assigneeId), target: row.targetActorId && names.get(row.targetActorId),
       response: reply?.body.slice(0, 180), respondedAt: reply?.createdAt,
       following: !!personalFollows.length, revisitAt: personalFollows[0]?.revisitAt,
     };
   });
-  return { dueCount, nodes, next: rows.length > first ? nodes.at(-1)?.id : null };
+  return { dueCount, nodes, next: rows.length > first ? nodes.at(-1)?.rowId : null };
 }

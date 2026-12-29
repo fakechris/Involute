@@ -35,6 +35,15 @@ it('isolates both directions of requests and private reminders without changing 
   const snapshot = await prisma.issue.findUniqueOrThrow({ where: { id: issueId } });
   expect((await personalWork(a, { view: 'waiting' })).nodes.map(row => row.id)).toEqual([issueId]);
   expect((await personalWork(b, { view: 'delegated' })).nodes.map(row => row.id)).toEqual([ids[1]]);
+  const other = await prisma.user.create({ data: { name: 'Another', email: 'another@example.test' } });
+  await prisma.agentRequest.create({ data: {
+    workId: issueId, requestedByActorId: admin.id, targetActorId: other.id,
+    rootCommentId: pending.rootCommentId, body: 'Please also check', deadlineAt: new Date(Date.now() + 60000),
+  } });
+  const both = await personalWork(a, { view: 'waiting', team: team.key });
+  expect(both.nodes).toHaveLength(2);
+  expect(both.nodes.find(item => item.target === 'Reader')?.response).toBe('Checking');
+  expect(both.nodes.find(item => item.target === 'Another')?.response).toBeUndefined();
   await prisma.agentRequest.updateMany({ where: { workId: issueId }, data: { state: 'INPUT_REQUIRED' } });
   expect((await personalWork(a, { view: 'waiting' })).nodes).toHaveLength(0);
   for (const id of ids) await setFollow(a, { issueId: id, action: 'follow' });
@@ -51,8 +60,12 @@ it('isolates both directions of requests and private reminders without changing 
   expect((await personalWork(b, { view: 'count' })).dueCount).toBe(0);
   await setFollow(a, { issueId, action: 'remove' });
   expect((await personalWork(b, { view: 'following' })).nodes).toHaveLength(1);
+  await prisma.personalFollow.updateMany({ where: { userId: guest.id }, data: { revisitAt: new Date(0) } });
   await prisma.teamMembership.delete({ where: { id: membership.id } });
   expect((await personalWork(b, { view: 'following' })).nodes).toHaveLength(0);
+  for (const view of ['delegated', 'waiting', 'following', 'due', 'count']) {
+    expect(await personalWork(b, { view, team: team.key })).toMatchObject({ nodes: [], dueCount: 0 });
+  }
   await expect(setFollow(b, { issueId, action: 'follow' })).rejects.toThrow();
   expect(await prisma.issue.findUniqueOrThrow({ where: { id: issueId } })).toEqual(snapshot);
 });

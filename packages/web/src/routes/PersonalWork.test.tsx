@@ -9,7 +9,7 @@ afterEach(cleanup);
 it('follows privately, refreshes and offers unfollow', async () => {
   const request = { query: PERSONAL_QUERY, variables: { view: 'following', team: null, issueId: 'work', after: null } };
   const item = {
-    id: 'work', identifier: 'TEST-1', title: 'Task', repository: null, priority: 0, state: { id: 's', name: 'Ready', type: 'UNSTARTED' },
+    rowId: 'work', id: 'work', identifier: 'TEST-1', title: 'Task', repository: null, priority: 0, state: { id: 's', name: 'Ready', type: 'UNSTARTED' },
     owner: null, target: null, response: null, respondedAt: null, following: true, revisitAt: null,
   };
   render(<MockedProvider mocks={[

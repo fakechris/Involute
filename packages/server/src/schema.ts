@@ -3596,6 +3596,7 @@ const typeDefs = /* GraphQL */ `
 
   type PersonalPage { dueCount: Int! nodes: [PersonalItem!]! next: String }
   type PersonalItem {
+    rowId: String!
     id: String!
     title: String!
     identifier: String!
