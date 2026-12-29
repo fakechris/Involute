@@ -1,3 +1,4 @@
+import { threadOptions, sendThreadReply, type ThreadReply } from './feishu/thread-reply.js';
 import { listDingTalkReceipts } from './dingtalk/receipts.js';
 import { commitBlockers } from './commit-blockers.js';
 import { rollbackImportBatch } from './bundle-import.js';
@@ -588,6 +589,7 @@ const typeDefs = /* GraphQL */ `
     """Inspect a signed Slack personal link token before confirming (INV-3838)."""
     slackLinkPreview(token: String!): SlackLinkPreview!
     """Feishu / Lark native bot integration setup, chat routes, and personal links (INV-3881)."""
+    feishuReplyOptions(issueId: String!): FeishuReplyOptions!
     feishuSetup: FeishuSetup!
     """Inspect a signed Feishu personal link token before confirming (INV-3881)."""
     feishuLinkPreview(token: String!): FeishuLinkPreview!
@@ -741,6 +743,7 @@ const typeDefs = /* GraphQL */ `
     slackChannelRouteRemove(id: String!): SlackDeletePayload!
     slackUserLinkConfirm(token: String!): SlackUserLinkPayload!
     slackUserLinkRemove(id: String!): SlackDeletePayload!
+    feishuThreadReply(input: FeishuThreadReplyInput!): FeishuReplyResult!
     feishuInstallationConnect(input: FeishuInstallationConnectInput!): FeishuInstallationPayload!
     feishuInstallationDisconnect(id: String!): FeishuInstallationPayload!
     feishuChatRouteUpsert(input: FeishuChatRouteInput!): FeishuChatRoutePayload!
@@ -3588,8 +3591,23 @@ const typeDefs = /* GraphQL */ `
     removed: Boolean!
   }
 
-  "How this deployment connects to GitLab instances, self-hosted or gitlab.com (INV-3494)."
-type FeishuSetup {
+  type FeishuReplyOptions {
+    threads: [FeishuReplyTarget!]!
+    receipts: [FeishuReplyReceipt!]!
+  }
+  type FeishuReplyTarget { id: String! label: String! version: String! }
+  type FeishuReplyReceipt { id: String! threadId: String! status: String! messageId: String updatedAt: DateTime! }
+  type FeishuReplyResult { success: Boolean! message: String receipt: FeishuReplyReceipt }
+  input FeishuThreadReplyInput {
+    issueId: String!
+    threadId: String!
+    version: String!
+    requestId: String!
+    text: String!
+    image: String
+  }
+
+  type FeishuSetup {
     secretKeyConfigured: Boolean!
     canManageApps: Boolean!
     eventsWebhookUrl: String!
@@ -4707,6 +4725,7 @@ const resolvers = {
         teams: await githubTeamsFor(context),
       };
     },
+    feishuReplyOptions: (_: unknown, args: { issueId: string }, ctx: GraphQLContext) => threadOptions(ctx, args.issueId),
     feishuSetup: async (_parent: unknown, _args: unknown, context: GraphQLContext) => {
       const appOrigin = await resolveEffectiveOrigin(context.prisma);
       const setup = await loadFeishuSetup(context.prisma, context, { ...process.env, APP_ORIGIN: appOrigin });
@@ -7395,6 +7414,11 @@ const resolvers = {
         await context.prisma.gitHubConnection.delete({ where: { id: connection.id } });
         return { success: true as const, removed: true };
       }, { success: false as const, removed: false }),
+    feishuThreadReply: (_: unknown, args: { input: ThreadReply }, ctx: GraphQLContext) =>
+      runMutationWithReason(async () => {
+        const receipt = await sendThreadReply(ctx, args.input);
+        return { success: true as const, receipt };
+      }, { success: false as const, receipt: null }),
     feishuInstallationConnect: async (
       _parent: unknown,
       args: {

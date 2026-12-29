@@ -82,6 +82,7 @@ it.each(['disabled', 'limited', 'unlinked'])('protects existing links during fal
   expect(answers).toHaveLength(1);
   if (mode === 'limited') expect(limit).toHaveBeenCalledTimes(2);
   if (linked) {
+    expect(await prisma.feishuThreadLink.findFirst({ where: { installationId: feishu.id } })).toMatchObject({ groupThread: true });
     expect(dingReply.status).toBe('already-linked');
     for (const reply of [JSON.stringify(dingReply), answers[0]!]) {
       expect(reply).toContain('新话题');

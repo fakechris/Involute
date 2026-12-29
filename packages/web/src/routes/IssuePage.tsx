@@ -1,3 +1,4 @@
+import { FeishuThreadReply } from './FeishuThreadReply';
 import { HandoffCard } from '../components/HandoffCard';
 import { WorkSchedulePanel } from '../components/WorkSchedulePanel';
 import { isBugIssue, resolutionLabel, supersededPrefill, useCloseReason, type WorkResolution } from '../components/CloseReasonDialog';
@@ -1069,6 +1070,7 @@ export function IssuePage() {
               )}
             />
 
+            {!locked && <FeishuThreadReply key={activeIssue.id} issueId={activeIssue.id} />}
             {/* Comment box */}
             <RichTextEditor
               value={commentBody}

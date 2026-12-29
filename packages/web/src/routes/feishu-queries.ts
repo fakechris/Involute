@@ -181,3 +181,20 @@ export const FEISHU_USER_LINK_REMOVE_MUTATION = gql`
     }
   }
 `;
+
+export const FEISHU_REPLY_OPTIONS = gql`
+  query FeishuReplyOptions($issueId: String!) {
+    feishuReplyOptions(issueId: $issueId) {
+      threads { id label version }
+      receipts { id threadId status messageId updatedAt }
+    }
+  }
+`;
+
+export const FEISHU_THREAD_REPLY_MUTATION = gql`
+  mutation FeishuThreadReply($input: FeishuThreadReplyInput!) {
+    feishuThreadReply(input: $input) {
+      success message receipt { id threadId status messageId updatedAt }
+    }
+  }
+`;
