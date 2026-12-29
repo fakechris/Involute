@@ -7320,6 +7320,13 @@ kbd {
   font-size: 13px;
 }
 
+.decision-change__text {
+  margin: 0;
+  font-size: 14px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .decision-question {
   margin: 0;
   padding: 10px 14px;

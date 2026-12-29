@@ -1,15 +1,17 @@
+import { useQuery } from '@apollo/client/react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 
 import { formatDate, priorityLabel, stateLabel, useT } from '../i18n';
-import { changeFailure } from '../lib/load-errors';
 import { commitBlockerText } from '../work/commit-blockers';
-import type { WorkUserSummary } from '../work/types';
+import { WORK_PREVIEWS_QUERY } from '../work/queries';
+import type { WorkPreviewsQueryData, WorkPreviewsQueryVariables, WorkUserSummary } from '../work/types';
+import { isWorkIdentifier, workReferenceKey } from '../work/work-reference';
 import { AttachmentChips } from './AttachmentChips';
-import { isSnoozed, ParentField, useCandidateForm, type CandidateDone } from './candidate-form';
+import { CANDIDATE_FIELD_LABELS, isSnoozed, ParentField, useCandidateForm, type CandidateDone, type CandidateField } from './candidate-form';
 import { resolutionLabel, ResolutionSelect } from './CloseReasonDialog';
 import { Select, TextArea, TextInput } from './controls';
-import { actorName, blockerWarnings, DecisionArticle, DecisionBar, DecisionComments, onOneLine, useDecisionKeys, useDecisionWork, useFocusOnce, waitingMention, type DecisionOutcome, type DecisionProps } from './DecisionFrame';
+import { actorName, blockerWarnings, DecisionArticle, DecisionBar, DecisionComments, onOneLine, readAgain, useDecisionKeys, useDecisionWork, useFocusOnce, waitingMention, type DecisionOutcome, type DecisionProps } from './DecisionFrame';
 import { DialogFields } from './DialogFields';
 import { DraftNote } from './DraftNote';
 import { MarkdownRenderer } from './MarkdownRenderer';
@@ -17,13 +19,14 @@ import { Btn } from './Primitives';
 import { EmptyState } from './status';
 import { TriageSuggestions } from './TriageSuggestions';
 
-type Missing = 'acceptance' | 'parent' | 'owner' | 'priority' | 'fields' | 'resolution' | 'reason';
+type Missing = 'acceptance' | 'parent' | 'owner' | 'priority' | 'fields' | 'resolution' | 'duplicateOf' | 'reason';
 
 /**
  * A proposal, decided on one page (INV-1092): what it is, when it is done,
  * what committing it needs, and the comments. Commit, Decline and Snooze can
  * be undone; closing it as a duplicate of another item links the two and
- * cannot, so it asks for a second press.
+ * cannot, so it names that item first and asks for a second press. Text typed
+ * for this proposal elsewhere and not sent goes with a commit, so it is open here.
  */
 export function CandidateDecision({ item, viewer, outcome, nextLabel, onDecided, onNext, refresh, onRefused, humans, states }: DecisionProps & {
   humans: WorkUserSummary[];
@@ -39,6 +42,8 @@ export function CandidateDecision({ item, viewer, outcome, nextLabel, onDecided,
   const readOnly = about.readOnly || form.readOnly;
   const [mode, setMode] = useState<'decline' | 'snooze' | null>(() => (reason.trim() ? 'decline' : null));
   const [editing, setEditing] = useState(false);
+  /** Fields that stay open while they are typed in, also when the text is back to what it was. */
+  const [opened, setOpened] = useState<CandidateField[]>([]);
   const [missing, setMissing] = useState<Missing | null>(null);
   /** Where the cursor goes: what is missing, or the first field of what was just opened. */
   const [goTo, setGoTo] = useState<Missing | 'snooze' | null>(null);
@@ -47,9 +52,29 @@ export function CandidateDecision({ item, viewer, outcome, nextLabel, onDecided,
   // The queue holds the whole proposal, so nothing has to load before it is decided.
   const cannotDecide = readOnly || decided || pendingAction !== null;
 
-  // The acceptance that was committed stays on screen with the result.
-  const [committed, setCommitted] = useState<string | null>(null);
-  const shownAcceptance = decided && committed !== null ? committed : acceptance;
+  const canType = !readOnly && !decided;
+  const unsent = canType ? form.unsent : [];
+  const isOpen = (field: CandidateField) => canType && (opened.includes(field) || unsent.some(([name]) => name === field));
+  const type = (field: CandidateField, text: string) => {
+    setOpened((current) => (current.includes(field) ? current : [...current, field]));
+    form.editField(field, text);
+  };
+  const drop = (field: CandidateField) => {
+    setOpened((current) => current.filter((name) => name !== field));
+    form.dropField(field);
+  };
+
+  /** What this person's text replaces, for a field whose text here is not the proposal's. */
+  const says = (field: CandidateField) => (unsent.some(([name]) => name === field) && candidate[field]?.trim() ? (
+    <div role="group" aria-label={t('attention.candidate.proposalSays')}>
+      <p className="observation-card__meta">{t('attention.candidate.proposalSays')}</p>
+      <MarkdownRenderer content={candidate[field]!} clamp={6} size="sm" />
+    </div>
+  ) : null);
+
+  // The contract that was committed stays on screen with the result.
+  const [committed, setCommitted] = useState<Record<CandidateField, string> | null>(null);
+  const textOf = (field: CandidateField) => (decided && committed ? committed[field] : candidate[field] ?? '');
   useEffect(() => {
     if (decided) return;
     setCommitted(null);
@@ -59,7 +84,18 @@ export function CandidateDecision({ item, viewer, outcome, nextLabel, onDecided,
   // Commit refuses an empty acceptance and a placeholder; typing another text clears that.
   const acceptanceRefused = !acceptance.trim()
     || ((candidate.commitBlockers ?? []).some((blocker) => blocker.code === 'MISSING_ACCEPTANCE') && acceptance.trim() === (candidate.acceptance ?? '').trim());
-  const duplicate = resolution === 'DUPLICATE' && Boolean(form.duplicateOfId.trim());
+  const typedOther = resolution === 'DUPLICATE' ? form.duplicateOfId.trim() : '';
+  const duplicate = Boolean(typedOther);
+  // Closing it as a duplicate stands, so the page says which item that is before it can be done.
+  const others = useQuery<WorkPreviewsQueryData, WorkPreviewsQueryVariables>(WORK_PREVIEWS_QUERY, { variables: { identifiers: [typedOther] }, skip: !isWorkIdentifier(typedOther) });
+  const found = duplicate ? others.data?.issuePreviews.find((entry) => workReferenceKey(entry.reference) === workReferenceKey(typedOther)) ?? null : null;
+  const other = found && found.id !== candidate.id ? found : null;
+  const otherSays = !duplicate ? null
+    : other ? `${other.identifier} · ${other.title} · ${stateLabel({ name: other.stateName, type: other.stateType })}`
+    : found ? t('attention.candidate.duplicateSelf')
+    : others.loading ? t('attention.candidate.duplicateLooking')
+    : others.error ? t('attention.candidate.duplicateNotChecked')
+    : t('attention.candidate.duplicateUnknown');
 
   function onDone(done: CandidateDone) {
     if (done.kind === 'linked' || done.kind === 'woken') {
@@ -84,11 +120,12 @@ export function CandidateDecision({ item, viewer, outcome, nextLabel, onDecided,
       title: (say) => say('attention.candidate.snoozed', { identifier, date: done.until ? formatDate(done.until) : '' }),
       detail: () => '',
     };
-    if (done.kind === 'committed') setCommitted(acceptance);
+    if (done.kind === 'committed') setCommitted({ ...form.contract, acceptance });
     setMode(null);
     setEditing(false);
+    setOpened([]);
     onDecided({ ...said, revision: done.revision, final: done.kind === 'duplicate', undoId: done.undoId });
-    void refresh().catch((failure: unknown) => form.setError(changeFailure(failure, 'attention.page.loadFailed')));
+    readAgain(refresh);
   }
 
   function commit() {
@@ -111,14 +148,14 @@ export function CandidateDecision({ item, viewer, outcome, nextLabel, onDecided,
 
   function decline() {
     if (cannotDecide) return;
-    const first: Missing | null = !resolution ? 'resolution' : !duplicate && form.needsReason ? 'reason' : null;
+    const first: Missing | null = !resolution ? 'resolution' : duplicate && !other ? 'duplicateOf' : !duplicate && form.needsReason ? 'reason' : null;
     setMissing(first);
     setGoTo(first);
     if (first) {
       focusSoon();
       return;
     }
-    if (!duplicate) {
+    if (!other) {
       void form.handleReject();
       return;
     }
@@ -127,7 +164,7 @@ export function CandidateDecision({ item, viewer, outcome, nextLabel, onDecided,
       return;
     }
     setArmed(false);
-    void form.handleMarkDuplicate();
+    void form.handleMarkDuplicate(other.id);
   }
 
   function open(next: 'decline' | 'snooze') {
@@ -151,18 +188,18 @@ export function CandidateDecision({ item, viewer, outcome, nextLabel, onDecided,
     snooze: () => { if (!cannotDecide && !mode) void form.handleSnooze(7); },
   });
 
+  // Written before this page was opened, on Candidates say: whoever opens it need not remember that.
+  const left = unsent.filter(([name]) => !opened.includes(name));
   const waiting = waitingMention(about, viewer?.id);
   const warnings: Array<{ key: string; text: ReactNode }> = [
     ...form.unfixable.map((blocker) => ({ key: blocker.code, text: commitBlockerText(blocker) })),
     ...(waiting ? [{ key: 'mention', text: t('review.finished.warn.mention', { who: actorName(waiting.user) ?? t('graph.context.someone') }) }] : []),
     ...blockerWarnings(about, t),
+    ...(left.length ? [{ key: 'unsent', text: t('attention.candidate.unsent', { fields: left.map(([, label]) => t(label)).join(t('common.form.separator')) }) }] : []),
   ];
-  const rest = ([
-    ['outcome', 'issue.contract.outcome'],
-    ['scope', 'issue.contract.scope'],
-    ['constraints', 'issue.contract.constraints'],
-    ['verification', 'issue.contract.verification'],
-  ] as const).filter(([name]) => form.contract[name].trim());
+  const otherFields = CANDIDATE_FIELD_LABELS.filter(([name]) => name !== 'acceptance');
+  const written = otherFields.filter(([name]) => isOpen(name));
+  const rest = otherFields.filter(([name]) => !isOpen(name) && textOf(name).trim());
   const here = (name: Missing | 'snooze') => (goTo === name ? { ref: field } : {});
   const need = missing === 'acceptance' ? t('attention.candidate.need.acceptance')
     : missing === 'parent' ? t('candidates.card.commitNeedParent')
@@ -170,6 +207,7 @@ export function CandidateDecision({ item, viewer, outcome, nextLabel, onDecided,
     : missing === 'priority' ? t('candidates.card.commitNeedPriority')
     : missing === 'fields' ? t('candidates.card.commitNeedFields', { fields: missingFields.join(', ') })
     : missing === 'resolution' ? t('candidates.card.rejectNeedResolution')
+    : missing === 'duplicateOf' ? (other ? null : otherSays)
     : missing === 'reason' ? t('review.finished.reasonFirst')
     : null;
 
@@ -203,12 +241,25 @@ export function CandidateDecision({ item, viewer, outcome, nextLabel, onDecided,
                   />
                 </div>
                 {resolution === 'DUPLICATE' ? (
-                  <label className="finished-review__reason">
-                    <span>{t('attention.candidate.duplicateOf')}</span>
-                    <TextInput value={form.duplicateOfId} placeholder={t('attention.candidate.duplicateHint')} onChange={(event) => { form.setDuplicateOfId(event.target.value.trim()); setArmed(false); }} />
-                  </label>
+                  <div {...here('duplicateOf')} className="finished-review__reason">
+                    <span id={`other-${candidate.id}`}>{t('attention.candidate.duplicateOf')}</span>
+                    <TextInput
+                      aria-labelledby={`other-${candidate.id}`}
+                      aria-describedby={`other-is-${candidate.id}`}
+                      value={form.duplicateOfId}
+                      readOnly={pendingAction !== null}
+                      placeholder={t('attention.candidate.duplicateHint')}
+                      onChange={(event) => { form.setDuplicateOfId(event.target.value.trim()); setMissing(null); setArmed(false); }}
+                    />
+                  </div>
                 ) : null}
               </div>
+              {resolution === 'DUPLICATE' ? (
+                <p id={`other-is-${candidate.id}`} className="observation-card__meta" role="status">
+                  {otherSays}
+                  {duplicate && others.error && !others.loading ? <Btn size="sm" variant="ghost" onClick={() => void others.refetch().catch(() => undefined)}>{t('common.retry')}</Btn> : null}
+                </p>
+              ) : null}
               {duplicate ? null : (
                 <div {...here('reason')} className="finished-review__reason">
                   <span id={`why-${candidate.id}`}>{t(isBug ? 'attention.candidate.reason' : 'attention.candidate.reasonOptional')}</span>
@@ -226,7 +277,7 @@ export function CandidateDecision({ item, viewer, outcome, nextLabel, onDecided,
           ) : null}
           loud={Boolean(need) || armed}
           say={need ? <strong>{need}</strong>
-            : armed ? <strong>{t('review.finished.pressAgain')}</strong>
+            : armed && other ? <strong>{t('attention.candidate.againDuplicate', { identifier: candidate.identifier, other: other.identifier, title: other.title })}</strong>
             : mode === 'snooze' ? t('attention.candidate.saySnooze')
             : mode === 'decline' ? t(duplicate ? 'attention.candidate.sayDuplicate' : 'attention.candidate.sayDecline')
             : form.unfixable.length ? t('attention.candidate.sayBlocked')
@@ -263,21 +314,39 @@ export function CandidateDecision({ item, viewer, outcome, nextLabel, onDecided,
         <section className="finished-review__asked" aria-label={t('issue.contract.acceptance')}>
           <h3>
             {t('issue.contract.acceptance')}
-            {!readOnly && !decided && !editing ? <Btn size="sm" variant="ghost" onClick={() => { setGoTo('acceptance'); setEditing(true); focusSoon(); }}>{t('attention.candidate.edit')}</Btn> : null}
+            {canType && !editing && !isOpen('acceptance') ? <Btn size="sm" variant="ghost" onClick={() => { setGoTo('acceptance'); setEditing(true); focusSoon(); }}>{t('attention.candidate.edit')}</Btn> : null}
+            {unsent.some(([name]) => name === 'acceptance') ? <Btn size="sm" variant="ghost" disabled={pendingAction !== null} onClick={() => { setEditing(false); drop('acceptance'); }}>{t('attention.candidate.dropUnsent')}</Btn> : null}
           </h3>
-          {editing && !decided ? (
+          {canType && (editing || isOpen('acceptance')) ? (
             <div {...here('acceptance')}>
               <TextArea
                 rows={5}
                 aria-label={t('candidates.card.fieldFor', { field: t('issue.contract.acceptance'), identifier: candidate.identifier })}
                 value={acceptance}
                 readOnly={pendingAction !== null}
-                onChange={(event) => { form.editField('acceptance', event.target.value); setMissing(null); }}
+                onChange={(event) => { type('acceptance', event.target.value); setMissing(null); }}
               />
               <p className="observation-card__meta">{t('attention.candidate.editHint')}</p>
+              {says('acceptance')}
             </div>
-          ) : shownAcceptance.trim() ? <MarkdownRenderer content={shownAcceptance} size="sm" /> : <EmptyState size="inline" title={t('review.finished.noAcceptance')} />}
-          {form.changedMeanwhile.length > 0 ? (
+          ) : textOf('acceptance').trim() ? <MarkdownRenderer content={textOf('acceptance')} size="sm" /> : <EmptyState size="inline" title={t('review.finished.noAcceptance')} />}
+          {written.map(([name, label]) => (
+            <div key={name} className="finished-review__description">
+              <h3>
+                {t(label)}
+                <Btn size="sm" variant="ghost" disabled={pendingAction !== null} onClick={() => drop(name)}>{t('attention.candidate.dropUnsent')}</Btn>
+              </h3>
+              <TextArea
+                rows={3}
+                aria-label={t('candidates.card.fieldFor', { field: t(label), identifier: candidate.identifier })}
+                value={form.contract[name as keyof typeof form.contract]}
+                readOnly={pendingAction !== null}
+                onChange={(event) => type(name, event.target.value)}
+              />
+              {says(name)}
+            </div>
+          ))}
+          {canType && form.changedMeanwhile.length > 0 ? (
             <DraftNote tone="warn" actions={<Btn size="sm" variant="subtle" onClick={form.takeTheirs}>{t('candidates.card.useTheirs')}</Btn>}>
               {t('candidates.card.changedMeanwhile', { fields: form.changedMeanwhile.map(([, label]) => t(label)).join(t('common.form.separator')) })}
             </DraftNote>
@@ -292,7 +361,7 @@ export function CandidateDecision({ item, viewer, outcome, nextLabel, onDecided,
               {rest.map(([name, label]) => (
                 <div key={name}>
                   <h4>{t(label)}</h4>
-                  <MarkdownRenderer content={form.contract[name]} clamp={12} size="sm" />
+                  <MarkdownRenderer content={textOf(name)} clamp={12} size="sm" />
                 </div>
               ))}
             </details>

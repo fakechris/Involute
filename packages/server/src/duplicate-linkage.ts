@@ -1,7 +1,7 @@
 import type { Prisma, PrismaClient, WorkLink } from '@prisma/client';
 
 import { notifyDuplicateMarked, postDuplicateNote } from './duplicate-notes.js';
-import { createNotFoundError, WORK_LINK_ENDPOINT_NOT_FOUND_MESSAGE } from './errors.js';
+import { createNotFoundError, createValidationError, WORK_LINK_ENDPOINT_NOT_FOUND_MESSAGE, WORK_REVISION_CONFLICT_MESSAGE } from './errors.js';
 import { createWorkLinkDetailed, type CreateWorkLinkInput } from './link-service.js';
 import { closeWorkAsDuplicate } from './work-close.js';
 import { INTERNAL_WRITE_ACTOR, type WriteActor } from './work-service.js';
@@ -78,14 +78,20 @@ export async function applyDuplicateOf(
 
 /**
  * Create a link from a person's or agent's request (GraphQL workLink, MCP
- * work_link), applying the DUPLICATE_OF effects when the edge is new.
+ * work_link), applying the DUPLICATE_OF effects when the edge is new. With an
+ * `expectedRevision`, nothing is linked or closed once `fromId` has moved on:
+ * whoever closes a duplicate closes the text and state they read.
  */
 export async function linkWork(
   prisma: PrismaClient,
-  input: CreateWorkLinkInput,
+  input: CreateWorkLinkInput & { expectedRevision?: number | null },
 ): Promise<{ duplicate: DuplicateLinkOutcome | null; link: WorkLink }> {
   return prisma.$transaction(async (tx) => {
     const { created, link } = await createWorkLinkDetailed(tx, input);
+    if (input.expectedRevision != null) {
+      const [from] = await tx.$queryRaw<Array<{ revision: number }>>`SELECT revision FROM "Issue" WHERE id = ${input.fromId}::uuid FOR UPDATE`;
+      if (from?.revision !== input.expectedRevision) throw createValidationError(WORK_REVISION_CONFLICT_MESSAGE);
+    }
     const duplicate = created && input.type === 'DUPLICATE_OF'
       ? await applyDuplicateOf(tx, { duplicateId: input.fromId, originalId: input.toId, actor: input.actor ?? INTERNAL_WRITE_ACTOR })
       : null;

@@ -781,7 +781,11 @@ const typeDefs = /* GraphQL */ `
     userUpdate(input: UserUpdateInput!): UserUpdatePayload!
     fileUpload(input: FileUploadInput!): FileUploadPayload!
     workPropose(input: WorkProposeInput!): WorkProposePayload!
-    workLink(fromId: String!, toId: String!, type: WorkLinkType!): WorkLinkMutationPayload!
+    """
+    expectedRevision is the revision of fromId the caller read. DUPLICATE_OF closes
+    that work when a person links it, so it is refused when the work has changed since.
+    """
+    workLink(fromId: String!, toId: String!, type: WorkLinkType!, expectedRevision: Int): WorkLinkMutationPayload!
     workLinkDelete(id: String!): WorkLinkDeletePayload!
     """Share a PROJECT node with a person or agent, or change their role. Team OWNER or ADMIN only."""
     workShareUpsert(workId: String!, userId: String!, role: WorkShareRole!): WorkShareMutationPayload!
@@ -6018,7 +6022,7 @@ const resolvers = {
       }),
     workLink: async (
       _parent: unknown,
-      args: { fromId: string; toId: string; type: WorkLinkType },
+      args: { expectedRevision?: number | null; fromId: string; toId: string; type: WorkLinkType },
       context: GraphQLContext,
     ): Promise<{ link: WorkLink | null; message?: string | null; success: boolean }> =>
       runMutationWithReason(async () => {
@@ -6033,6 +6037,7 @@ const resolvers = {
           fromId: from.id,
           toId: to.id,
           type: args.type,
+          expectedRevision: args.expectedRevision ?? null,
         });
         return { link, success: true as const };
       }, { link: null, success: false as const }),

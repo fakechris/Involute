@@ -23,6 +23,7 @@ const states = [{ id: 's-ready', name: 'Ready', type: 'UNSTARTED' }];
 let work: Record<string, unknown>;
 let bundle: Record<string, unknown>;
 let issue: Record<string, unknown> | null;
+let previews: { data?: unknown; error?: Error; loading?: boolean };
 type Run = ReturnType<typeof vi.fn<(options: unknown) => Promise<unknown>>>;
 let runs: Record<string, Run>;
 const refetch = vi.fn();
@@ -30,12 +31,13 @@ const fetchMore = vi.fn();
 const refresh = vi.fn();
 const onDecided = vi.fn();
 const onNext = vi.fn();
+const onRefused = vi.fn();
 type Doc = { definitions: Array<{ name?: { value: string } }> };
 const nameOf = (doc: Doc) => doc.definitions.find((entry) => entry.name)?.name?.value ?? '';
 
 vi.mock('@apollo/client/react', () => ({
   useApolloClient: () => ({ query: vi.fn().mockResolvedValue({ data: { issuePreviews: [] } }) }),
-  useQuery: (doc: Doc, options?: { skip?: boolean }) => ({
+  useQuery: (doc: Doc, options?: { skip?: boolean }) => (nameOf(doc) === 'WorkPreviews' ? { loading: false, refetch, data: undefined, ...(options?.skip ? {} : previews) } : {
     loading: false,
     refetch,
     fetchMore,
@@ -53,7 +55,7 @@ const answers = (name: string, field: string, payload: Record<string, unknown> =
 };
 const itemOf = (kind: AttentionItemNode['kind'], subjectId: string, actions: string[]) =>
   ({ id: `${kind}:${subjectId}`, kind, since: AT, subjectId, reason: 'Why it waits', actions, groupKey: '', group: null, work }) as unknown as AttentionItemNode;
-const shared = (item: AttentionItemNode, outcome: DecisionOutcome | null) => ({ item, viewer, outcome, nextLabel: 'INV-8', onDecided, onNext, refresh });
+const shared = (item: AttentionItemNode, outcome: DecisionOutcome | null) => ({ item, viewer, outcome, nextLabel: 'INV-8', onDecided, onNext, onRefused, refresh });
 
 function shows(make: (outcome: DecisionOutcome | null) => React.ReactNode) {
   const shown = render(<MemoryRouter>{make(null)}</MemoryRouter>);
@@ -79,6 +81,7 @@ beforeEach(() => {
     outcome: '', scope: 'Only the list', constraints: '', verification: '', revision: 3, repository: 'northwind/app', viewerCanWrite: true, priority: 0,
     labels: { nodes: [] }, parent: { id: 'm', identifier: 'INV-1', kind: 'MILESTONE', title: 'Milestone' }, assignee: null, team: { id: 't', key: 'INV' }, state: { id: 's', name: 'Backlog', type: 'BACKLOG' },
   };
+  previews = { data: { issuePreviews: [{ id: 'w-5', reference: 'INV-5', identifier: 'INV-5', title: 'Postcode search', stateName: 'Ready', stateType: 'UNSTARTED' }] } };
   bundle = { work: { ...work, pendingContractAmendment: null, agentRequests: [] }, runs: [], evidence: [] };
   issue = { id: 'w-1', viewerCanWrite: true, openBlockers: [], pullRequests: [], comments: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } } };
 });
@@ -153,16 +156,18 @@ describe('A candidate', () => {
   });
 
   it('is closed as a duplicate only on the second press, because that stands', async () => {
-    const link = answers('WorkLink', 'workLink');
+    const link = answers('WorkLink', 'workLink', { link: { id: 'l', type: 'DUPLICATE_OF', from: { id: 'w-1', revision: 4, commitmentStatus: 'REJECTED' }, to: { id: 'w-5', identifier: 'INV-5' } } });
     const page = open();
     press(/Decline…/);
     fireEvent.change(bar().getByLabelText('Why not?'), { target: { value: 'DUPLICATE' } });
     fireEvent.change(bar().getByLabelText('Duplicate of (optional)'), { target: { value: 'INV-5' } });
     expect(bar().getByText('It closes and is linked to that item. You cannot undo this.')).toBeInTheDocument();
+    expect(bar().getByText('INV-5 · Postcode search · Ready')).toBeInTheDocument();
     press('Close as duplicate');
     expect(link).not.toHaveBeenCalled();
+    expect(bar().getByText('Press again to close INV-7 as a duplicate of INV-5, “Postcode search”. You cannot undo this.')).toBeInTheDocument();
     press('Close as duplicate');
-    await waitFor(() => expect(link).toHaveBeenCalledWith({ variables: { fromId: 'w-1', toId: 'INV-5', type: 'DUPLICATE_OF' } }));
+    await waitFor(() => expect(link).toHaveBeenCalledWith({ variables: { fromId: 'w-1', toId: 'w-5', type: 'DUPLICATE_OF', expectedRevision: 3 } }));
     await waitFor(() => expect(onDecided).toHaveBeenCalled());
     page.result();
     expect(bar().getByText('INV-7 is closed as a duplicate of INV-5.')).toBeInTheDocument();
@@ -170,7 +175,7 @@ describe('A candidate', () => {
   });
 
   it('is declined, with Undo, when an agent had linked the duplicate already and nothing closed yet', async () => {
-    answers('WorkLink', 'workLink', { link: { id: 'l', type: 'DUPLICATE_OF', from: { id: 'w-1', revision: 5, commitmentStatus: 'CANDIDATE' }, to: { id: 'w-5', identifier: 'INV-5' } } });
+    answers('WorkLink', 'workLink', { link: { id: 'l', type: 'DUPLICATE_OF', from: { id: 'w-1', revision: 3, commitmentStatus: 'CANDIDATE' }, to: { id: 'w-5', identifier: 'INV-5' } } });
     const reject = answers('WorkReject', 'workReject', { issue: { id: 'w-1', identifier: 'INV-7', revision: 6 } });
     const page = open();
     press(/Decline…/);
@@ -178,10 +183,64 @@ describe('A candidate', () => {
     fireEvent.change(bar().getByLabelText('Duplicate of (optional)'), { target: { value: 'INV-5' } });
     press('Close as duplicate');
     press('Close as duplicate');
-    await waitFor(() => expect(reject).toHaveBeenCalledWith({ variables: { id: 'w-1', input: { expectedRevision: 5, resolution: 'DUPLICATE', reason: 'Duplicate of INV-5' } } }));
+    await waitFor(() => expect(reject).toHaveBeenCalledWith({ variables: { id: 'w-1', input: { expectedRevision: 3, resolution: 'DUPLICATE', reason: 'Duplicate of INV-5' } } }));
     await waitFor(() => expect(onDecided).toHaveBeenCalled());
     page.result();
     expect(bar().getByRole('button', { name: /Undo/ })).toBeInTheDocument();
+  });
+
+  it('is closed as a duplicate of nothing the page could not name', async () => {
+    const link = answers('WorkLink', 'workLink');
+    open();
+    press(/Decline…/);
+    fireEvent.change(bar().getByLabelText('Why not?'), { target: { value: 'DUPLICATE' } });
+    const type = (value: string) => fireEvent.change(bar().getByLabelText('Duplicate of (optional)'), { target: { value } });
+    const twice = () => { press('Close as duplicate'); press('Close as duplicate'); };
+    type('INV-55');
+    twice();
+    expect(bar().getAllByText('No item you can open has that identifier.')[0]).toBeInTheDocument();
+    expect(bar().getByLabelText('Duplicate of (optional)')).toHaveFocus();
+    previews = { error: new Error('offline') };
+    type('INV-5');
+    twice();
+    expect(bar().getAllByText(/That item could not be looked up/)[0]).toBeInTheDocument();
+    previews = { data: { issuePreviews: [{ id: 'w-1', reference: 'INV-7', identifier: 'INV-7', title: 'Filter by postcode', stateName: 'Backlog', stateType: 'BACKLOG' }] } };
+    type('inv-7');
+    twice();
+    expect(bar().getAllByText('That is this candidate itself.')[0]).toBeInTheDocument();
+    expect(link).not.toHaveBeenCalled();
+  });
+
+  it('does not say it closed when someone had committed it meanwhile', async () => {
+    answers('WorkLink', 'workLink', { link: { id: 'l', type: 'DUPLICATE_OF', from: { id: 'w-1', revision: 4, commitmentStatus: 'COMMITTED' }, to: { id: 'w-5', identifier: 'INV-5' } } });
+    open();
+    press(/Decline…/);
+    fireEvent.change(bar().getByLabelText('Why not?'), { target: { value: 'DUPLICATE' } });
+    fireEvent.change(bar().getByLabelText('Duplicate of (optional)'), { target: { value: 'INV-5' } });
+    press('Close as duplicate');
+    press('Close as duplicate');
+    expect(await bar().findByRole('alert')).toBeInTheDocument();
+    expect(onDecided).not.toHaveBeenCalled();
+  });
+
+  it('opens text that was written elsewhere and not sent, and commits only what is on the page', async () => {
+    Object.assign(work, { assignee: lin, constraints: 'Keep the old list.' });
+    window.sessionStorage.setItem('involute.draft.proposal:w-1', JSON.stringify({ scope: '', constraints: 'Half a sen', replaces: { scope: 'Only the list', constraints: 'Keep the old list.' } }));
+    const commit = answers('WorkCommit', 'workCommit', { issue: { id: 'w-1', identifier: 'INV-7', revision: 4 } });
+    open();
+    expect(screen.getByText(/You wrote this earlier and did not send it: Scope, Constraints/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Scope for INV-7')).toHaveValue('');
+    expect(screen.getByLabelText('Constraints for INV-7')).toHaveValue('Half a sen');
+    // What an emptied field would remove is on the page too.
+    expect(within(screen.getAllByRole('group', { name: 'The proposal says:' })[0]!).getByText('Only the list')).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Drop my text' })[0]!);
+    expect(screen.queryByLabelText('Scope for INV-7')).toBeNull();
+    expect(screen.getByText('Only the list')).toBeInTheDocument();
+    // Typing the proposal's own text back does not close the field under the cursor.
+    fireEvent.change(screen.getByLabelText('Constraints for INV-7'), { target: { value: 'Keep the old list.' } });
+    fireEvent.change(screen.getByLabelText('Constraints for INV-7'), { target: { value: 'Keep both lists.' } });
+    press(/Commit/);
+    await waitFor(() => expect(commit).toHaveBeenCalledWith({ variables: { id: 'w-1', input: { expectedRevision: 3, acceptance: 'Typing 1010 lists only Vienna.', assigneeId: 'me', constraints: 'Keep both lists.' } } }));
   });
 
   it('puts the cursor in what was just opened, so typed letters are not taken for shortcuts', () => {
@@ -352,6 +411,13 @@ describe('A contract change', () => {
     expect(bar().getByRole('button', { name: /Decline/ })).toBeEnabled();
   });
 
+  it('shows the text as it is written, so a link to another address is seen to change', () => {
+    (bundle.work as Record<string, unknown>).pendingContractAmendment = { ...change, changes: [{ field: 'scope', before: '[the policy](https://a.test/strict)', after: '[the policy](https://a.test/none)' }] };
+    open();
+    expect(screen.getByRole('group', { name: 'Scope now' })).toHaveTextContent('[the policy](https://a.test/strict)');
+    expect(screen.getByRole('group', { name: 'Scope proposed' })).toHaveTextContent('[the policy](https://a.test/none)');
+  });
+
   it('shows no other change under this one’s name', () => {
     (bundle.work as Record<string, unknown>).pendingContractAmendment = { ...change, id: 'a-2' };
     open();
@@ -483,5 +549,20 @@ describe('A question', () => {
     cleanup();
     open();
     expect(bar().getByLabelText('Your answer')).toHaveValue('Second thought.');
+  });
+
+  it('is not told as unsent when only reading the page again failed', async () => {
+    answers('AgentRequestAnswer', 'agentRequestAnswer');
+    refresh.mockRejectedValue(new TypeError('Failed to fetch'));
+    refetch.mockRejectedValue(new DOMException('aborted', 'AbortError'));
+    const page = open();
+    fireEvent.change(bar().getByLabelText('Your answer'), { target: { value: 'The two in Vienna.' } });
+    press('Send answer');
+    await waitFor(() => expect(onDecided).toHaveBeenCalled());
+    page.result();
+    await act(async () => { await Promise.resolve(); });
+    expect(refetch).toHaveBeenCalled();
+    expect(bar().queryByRole('alert')).toBeNull();
+    expect(onRefused).not.toHaveBeenCalled();
   });
 });

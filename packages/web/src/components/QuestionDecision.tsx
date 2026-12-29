@@ -10,7 +10,7 @@ import { refusal } from '../lib/failure';
 import { changeFailure } from '../lib/load-errors';
 import { recordFinalDecision } from '../undo/status-undo';
 import { TextArea } from './controls';
-import { actorName, blockerWarnings, DecisionArticle, DecisionBar, DecisionComments, onOneLine, useDecisionKeys, useDecisionWork, useFocusOnce, type DecisionProps } from './DecisionFrame';
+import { actorName, blockerWarnings, DecisionArticle, DecisionBar, DecisionComments, onOneLine, readAgain, useDecisionKeys, useDecisionWork, useFocusOnce, type DecisionProps } from './DecisionFrame';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { Btn } from './Primitives';
 import { EmptyState, LoadingState } from './status';
@@ -88,7 +88,7 @@ export function QuestionDecision({ item, outcome, nextLabel, onDecided, onNext, 
         final: true,
         undoId: null,
       });
-      await Promise.all([refresh(), about.reloadComments()]);
+      readAgain(refresh, about.reloadComments);
     } catch (failure) {
       setError(changeFailure(failure, 'attention.request.sendFailed'));
     } finally {

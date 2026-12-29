@@ -10,11 +10,12 @@ import { changeFailure } from '../lib/load-errors';
 import { recordFinalDecision } from '../undo/status-undo';
 import { FIELD_LABEL_KEYS } from './ContractAmendmentPanel';
 import { TextArea } from './controls';
-import { actorName, blockerWarnings, DecisionArticle, DecisionBar, DecisionComments, onOneLine, useDecisionKeys, useDecisionWork, useFocusOnce, type DecisionProps } from './DecisionFrame';
+import { actorName, blockerWarnings, DecisionArticle, DecisionBar, DecisionComments, onOneLine, readAgain, useDecisionKeys, useDecisionWork, useFocusOnce, type DecisionProps } from './DecisionFrame';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { Btn } from './Primitives';
 import { EmptyState, LoadingState } from './status';
 import { useFailure } from './use-failure';
+import { WorkReferenceText } from './WorkReference';
 
 type Result = { success: boolean; message?: string | null };
 
@@ -82,7 +83,7 @@ export function ContractChangeDecision({ item, outcome, nextLabel, onDecided, on
         final: true,
         undoId: null,
       });
-      await refresh();
+      readAgain(refresh);
     } catch (failure) {
       setError(changeFailure(failure, 'issue.amendment.decisionFailed'));
     } finally {
@@ -183,16 +184,17 @@ export function ContractChangeDecision({ item, outcome, nextLabel, onDecided, on
           // The proposal keeps the text it started from; once the contract moved on, that is no longer what it says now.
           const now = stale ? work[entry.field] : entry.before;
           return (
+            // Both sides show the text as it is written: rendered, a link to another address looks the same.
             <div key={entry.field} className="decision-change">
               <h4>{field}</h4>
               <div className="decision-change__sides">
                 <div className="decision-change__side" role="group" aria-label={t('issue.amendment.beforeAria', { field })}>
                   <p className="decision-change__when">{t('attention.change.now')}</p>
-                  {now?.trim() ? <MarkdownRenderer content={now} size="sm" /> : <EmptyState size="inline" title={t('attention.change.nothing')} />}
+                  {now?.trim() ? <p className="decision-change__text"><WorkReferenceText text={now} /></p> : <EmptyState size="inline" title={t('attention.change.nothing')} />}
                 </div>
                 <div className="decision-change__side decision-change__side--new" role="group" aria-label={t('issue.amendment.afterAria', { field })}>
                   <p className="decision-change__when">{t('attention.change.proposed')}</p>
-                  {entry.after?.trim() ? <MarkdownRenderer content={entry.after} size="sm" /> : <EmptyState size="inline" title={t('issue.amendment.cleared')} />}
+                  {entry.after?.trim() ? <p className="decision-change__text"><WorkReferenceText text={entry.after} /></p> : <EmptyState size="inline" title={t('issue.amendment.cleared')} />}
                 </div>
               </div>
             </div>

@@ -145,6 +145,15 @@ export function useDecisionWork(item: AttentionItemNode, refresh: () => Promise<
 
 export type DecisionWork = ReturnType<typeof useDecisionWork>;
 
+/**
+ * Reads again what a decision changed. The decision stands whatever becomes of
+ * this: leaving the item cuts these requests off, and the list says itself when
+ * it could not be refreshed. So a failure here is never told as a refusal.
+ */
+export function readAgain(...reads: Array<() => Promise<unknown>>): void {
+  for (const read of reads) void read().catch(() => undefined);
+}
+
 export function DecisionArticle({
   item,
   about,

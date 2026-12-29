@@ -11,7 +11,7 @@ import { WORK_REVIEW_MUTATION } from '../work/queries';
 import { acceptanceLines, foldReport } from '../work/review-text';
 import type { FinishedWorkQueryData, WorkEvidenceSummary, WorkReviewMutationData, WorkReviewMutationVariables, WorkRunSummary } from '../work/types';
 import { TextArea } from './controls';
-import { actorName, blockerWarnings, DecisionArticle, DecisionBar, DecisionComments, onOneLine, useDecisionKeys, useDecisionWork, useFocusOnce, waitingMention, type DecisionProps } from './DecisionFrame';
+import { actorName, blockerWarnings, DecisionArticle, DecisionBar, DecisionComments, onOneLine, readAgain, useDecisionKeys, useDecisionWork, useFocusOnce, waitingMention, type DecisionProps } from './DecisionFrame';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { Btn } from './Primitives';
 import { PullRequestBadge, PullRequestList } from './PullRequestLinks';
@@ -117,7 +117,7 @@ export function FinishedWorkReview({ item, viewer, outcome, nextLabel, onDecided
         final,
         undoId,
       });
-      await refresh();
+      readAgain(refresh);
     } catch (failure) {
       setError(changeFailure(failure, 'review.human.requestFailed'));
     } finally {

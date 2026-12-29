@@ -77,6 +77,7 @@ interface WorkLinkMutationVariables {
   fromId: string;
   toId: string;
   type: 'DUPLICATE_OF' | 'BLOCKS';
+  expectedRevision?: number;
 }
 
 export function isSnoozed(candidate: CandidateWork): boolean {
@@ -271,6 +272,14 @@ export function useCandidateForm({
   }));
   // An agent may revise a proposal while a person's text about it waits here.
   const changedMeanwhile = CANDIDATE_FIELD_LABELS.filter(([field]) => draft[field] !== undefined && draft.replaces?.[field] !== undefined && draft.replaces[field] !== (candidate[field] ?? '') && draft[field] !== (candidate[field] ?? ''));
+  /** Fields whose text here is not what the proposal says: a commit sends these. */
+  const unsent = CANDIDATE_FIELD_LABELS.filter(([field]) => draft[field] !== undefined && draft[field].trim() !== (candidate[field] ?? '').trim());
+  const dropField = (field: CandidateField) => setDraft((current) => {
+    const next: CandidateDraft = { ...current, replaces: { ...current.replaces } };
+    delete next[field];
+    delete next.replaces![field];
+    return next;
+  });
   const takeTheirs = () => setDraft((current) => {
     const next: CandidateDraft = { ...current, replaces: { ...current.replaces } };
     for (const [field] of changedMeanwhile) {
@@ -392,13 +401,13 @@ export function useCandidateForm({
     }
   }
 
-  async function handleMarkDuplicate() {
-    if (!duplicateOfId) return;
+  async function handleMarkDuplicate(ofId = duplicateOfId) {
+    if (!ofId) return;
     setError(null);
     setPendingAction('duplicate');
     try {
       const result = await runLink({
-        variables: { fromId: candidate.id, toId: duplicateOfId, type: 'DUPLICATE_OF' },
+        variables: { fromId: candidate.id, toId: ofId, type: 'DUPLICATE_OF', expectedRevision: candidate.revision },
       });
       if (!result.data?.workLink.success) {
         setError(refusal(result.data?.workLink.message, 'candidates.card.duplicateFailed'));
@@ -407,12 +416,16 @@ export function useCandidateForm({
       const { from, to } = result.data.workLink.link ?? {};
       if (from?.commitmentStatus === 'CANDIDATE') {
         // An agent had linked the two already, and only a person closes the proposal: this is that decline.
-        await reject('DUPLICATE', from.revision, reason.trim() || t('candidates.card.duplicateReason', { identifier: to?.identifier ?? duplicateOfId }));
+        await reject('DUPLICATE', candidate.revision, t('candidates.card.duplicateReason', { identifier: to?.identifier ?? ofId }));
+        return;
+      }
+      if (from && from.commitmentStatus !== 'REJECTED') {
+        setError({ key: 'common.save.changedMeanwhile' });
         return;
       }
       // The link and the closed proposal go together, so one undo cannot take both back.
       recordFinalDecision(t('issue.undo.closedAsDuplicate', { identifier: candidate.identifier }), { quiet });
-      onDone({ kind: 'duplicate', revision: from?.revision ?? candidate.revision, undoId: null, of: to?.identifier ?? duplicateOfId });
+      onDone({ kind: 'duplicate', revision: from?.revision ?? candidate.revision, undoId: null, of: to?.identifier ?? ofId });
     } catch (failure) {
       setError(changeFailure(failure, 'candidates.card.duplicateFailed'));
     } finally {
@@ -507,7 +520,7 @@ export function useCandidateForm({
   const commitBlocked = readOnly || pendingAction !== null || snoozed || (missingParent && !parentChoice) || missingOwner || needsPriority || missingFields.length > 0 || unfixable.length > 0;
 
   return {
-    readOnly, acceptance, contract, reason, editField, setDraft, giveBackDraft, changedMeanwhile, takeTheirs,
+    readOnly, acceptance, contract, reason, editField, setDraft, giveBackDraft, changedMeanwhile, takeTheirs, unsent, dropField,
     startStates, targetStateId, setTargetStateId, assigneeId, setAssigneeId, missingOwner,
     resolution, setResolution, needsReason, rejectBlockedReason, error, setError, pendingAction,
     duplicateOfId, setDuplicateOfId, parentChoice, setParentChoice, missingParent, unfixable,
