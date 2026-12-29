@@ -283,7 +283,7 @@ export const IM_AGENT_TOOLS: LlmToolDefinition[] = [
   {
     name: 'decide_candidate',
     description:
-      'Human-only lifecycle decision on a Candidate or Committed item: commit a Candidate, reject/decline a Candidate, restore a Rejected item back to Candidate, or uncommit a Committed item. ONLY call when the user explicitly requests this decision.',
+      'Lifecycle decision on a Candidate or Committed item (executed under the linked user permissions): commit a Candidate, reject/decline a Candidate, restore a Rejected item back to Candidate, or uncommit a Committed item. ONLY call when the user explicitly requests this decision.',
     parameters: {
       type: 'object',
       properties: {
@@ -310,7 +310,7 @@ export const IM_AGENT_TOOLS: LlmToolDefinition[] = [
   {
     name: 'review_work',
     description:
-      'Human-only acceptance review on finished In Review work: Accept (moves to Done) or Return (sends back for rework with feedback). ONLY call when the user explicitly instructs to accept or return the work.',
+      'Acceptance review on finished In Review work (executed under the linked user permissions): Accept (moves to Done) or Return (sends back for rework with feedback). ONLY call when the user explicitly instructs to accept or return the work.',
     parameters: {
       type: 'object',
       properties: {
@@ -328,7 +328,7 @@ export const IM_AGENT_TOOLS: LlmToolDefinition[] = [
   {
     name: 'decide_amendment',
     description:
-      'Human-only decision on a pending contract amendment proposed by a coding agent: approve (accept) or decline (reject with required note). ONLY call when the user explicitly instructs to approve or decline the amendment.',
+      'Decision on a pending contract amendment proposed by a coding agent (executed under the linked user permissions): approve (accept) or decline (reject with required note). ONLY call when the user explicitly instructs to approve or decline the amendment.',
     parameters: {
       type: 'object',
       properties: {
