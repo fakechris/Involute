@@ -750,15 +750,28 @@ export async function createWorkFromSlack(
   }
 
   let parentIdentifier: string | null = null;
+  let parentRepository: string | null = null;
+  let parentRepositoryProvider: string | null = null;
+  let parentRepositoryHost: string | null = null;
   if (input.parentId) {
     const parent = await prisma.issue.findUnique({
       where: { id: input.parentId },
-      select: { id: true, teamId: true, identifier: true },
+      select: {
+        id: true,
+        teamId: true,
+        identifier: true,
+        repository: true,
+        repositoryProvider: true,
+        repositoryHost: true,
+      },
     });
     if (!parent || parent.teamId !== input.teamId) {
       throw createValidationError('Selected Project / Milestone does not belong to the chosen team.');
     }
     parentIdentifier = parent.identifier;
+    parentRepository = parent.repository ?? null;
+    parentRepositoryProvider = parent.repositoryProvider ?? null;
+    parentRepositoryHost = parent.repositoryHost ?? null;
   }
 
   const descriptionParts = [input.description?.trim() || ''];
@@ -781,6 +794,9 @@ export async function createWorkFromSlack(
           priority: input.priority ?? null,
           stepsToReproduce: input.stepsToReproduce ?? null,
           parentId: input.parentId ?? null,
+          repository: parentRepository,
+          repositoryProvider: parentRepositoryProvider,
+          repositoryHost: parentRepositoryHost,
           labelIds: input.labelIds ?? null,
         },
         actor,
@@ -795,6 +811,9 @@ export async function createWorkFromSlack(
           commitmentStatus: input.commitmentStatus ?? 'CANDIDATE',
           source: 'slack',
           parentId: input.parentId ?? null,
+          repository: parentRepository,
+          repositoryProvider: parentRepositoryProvider,
+          repositoryHost: parentRepositoryHost,
           assigneeId: resolvedAssigneeId,
           labelIds: input.labelIds ?? null,
         },
@@ -1273,27 +1292,41 @@ export async function handleSlackEventPayload(
       fetcher,
     );
 
-    const created = await createWorkFromSlack(prisma, {
-      slackTeamId,
-      slackUserId,
-      teamId: draft.teamId,
-      title: draft.title,
-      description: draft.description,
-      isBug: draft.isBug,
-      priority: draft.priority ?? (draft.isBug ? 3 : 0),
-      stepsToReproduce: draft.isBug
-        ? draft.stepsToReproduce?.trim() || draft.description?.trim() || 'Reported via Slack thread.'
-        : null,
-      parentId: draft.parentId,
-      labelIds: draft.labelIds,
-      commitmentStatus: 'CANDIDATE',
-      channelId,
-      threadTs,
-      permalink: threadContext.permalink,
-      files: threadContext.files,
-      syncAttachments: true,
-      fetcher,
-    });
+    let created: Awaited<ReturnType<typeof createWorkFromSlack>>;
+    try {
+      created = await createWorkFromSlack(prisma, {
+        slackTeamId,
+        slackUserId,
+        teamId: draft.teamId,
+        title: draft.title,
+        description: draft.description,
+        isBug: draft.isBug,
+        priority: draft.priority ?? (draft.isBug ? 3 : 0),
+        stepsToReproduce: draft.isBug
+          ? draft.stepsToReproduce?.trim() || draft.description?.trim() || 'Reported via Slack thread.'
+          : null,
+        parentId: draft.parentId,
+        labelIds: draft.labelIds,
+        commitmentStatus: 'CANDIDATE',
+        channelId,
+        threadTs,
+        permalink: threadContext.permalink,
+        files: threadContext.files,
+        syncAttachments: true,
+        fetcher,
+      });
+    } catch (error) {
+      await postSlackMessage(
+        botToken,
+        {
+          channel: channelId,
+          threadTs,
+          text: `Could not create Involute work item: ${error instanceof Error ? error.message : 'Unknown error'}`,
+        },
+        fetcher,
+      ).catch(() => undefined);
+      return { status: 200, body: { ok: true, error: error instanceof Error ? error.message : 'Unknown error' } };
+    }
 
     const issueUrl = `${config.appOrigin}/issues/${created.issue.identifier}`;
     await postSlackMessage(
