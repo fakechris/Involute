@@ -48,6 +48,7 @@ const MAX_THREAD_CONTEXT_CHARS = 8000;
 export interface ImAgentCreatedWork {
   issue: Issue;
   installation?: SlackInstallation;
+  replayed?: boolean;
   isIncident?: boolean;
   statusName: string;
   isBug: boolean;
@@ -1039,6 +1040,12 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
           labelIds,
         });
 
+        if (created.replayed) {
+          pendingWrite = '';
+          return handoff('/issue/' + created.issue.id, created.issue.identifier, zh
+            ? '该事故已申报。未重复写入，请核对当前内容、附件和依赖。'
+            : 'Already declared. No changes were replayed. Check the current details, attachments and dependencies.');
+        }
         if (incidentKey) declared.set(incidentKey, { id: created.issue.id, identifier: created.issue.identifier, details });
         created.isIncident = isIncident;
         createdItems.push(created);

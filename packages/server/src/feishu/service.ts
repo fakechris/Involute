@@ -675,7 +675,7 @@ export async function createWorkFromFeishu(
   const isBug = Boolean(input.isBug);
   if (input.isIncident) {
     ({ issue, replayed } = await declareImIncident(prisma, principal, 'feishu', [principal.installation.id, input.chatId, input.messageId], input));
-    input.onCreated?.(issue.identifier);
+    if (!replayed) input.onCreated?.(issue.identifier);
   } else if (isBug) {
     issue = await reportBug(
       prisma,
@@ -738,24 +738,26 @@ export async function createWorkFromFeishu(
     }
   }
 
-  await prisma.feishuThreadLink.upsert({
-    where: {
-      installationId_chatId_rootMessageId: {
+  if (!replayed) {
+    await prisma.feishuThreadLink.upsert({
+      where: {
+        installationId_chatId_rootMessageId: {
+          installationId: principal.installation.id,
+          chatId: input.chatId,
+          rootMessageId: input.rootMessageId,
+        },
+      },
+      update: { issueId: issue.id, syncComments: true },
+      create: {
         installationId: principal.installation.id,
         chatId: input.chatId,
         rootMessageId: input.rootMessageId,
+        issueId: issue.id,
+        syncComments: true,
+        createdById: principal.user.id,
       },
-    },
-    update: replayed ? {} : { issueId: issue.id, syncComments: true },
-    create: {
-      installationId: principal.installation.id,
-      chatId: input.chatId,
-      rootMessageId: input.rootMessageId,
-      issueId: issue.id,
-      syncComments: true,
-      createdById: principal.user.id,
-    },
-  });
+    });
+  }
 
   const state = await prisma.workflowState.findUnique({
     where: { id: issue.stateId },
@@ -764,6 +766,7 @@ export async function createWorkFromFeishu(
 
   return {
     issue,
+    replayed,
     statusName: state?.name ?? 'Triage',
     isBug,
     parentIdentifier,

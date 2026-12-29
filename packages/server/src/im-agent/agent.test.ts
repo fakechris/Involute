@@ -362,6 +362,18 @@ describe('shared 13-tool IM Agent (INV-3893)', () => {
     expect(updateIssue).not.toHaveBeenCalled();
   });
 
+  it('leaves removed fields and dependencies alone when an incident is replayed', async () => {
+    const createWork = vi.fn().mockResolvedValue({ issue: { ...mockIssue, outcome: null }, replayed: true });
+    const fetcher = makeSequencedFetcher([{ toolCalls: [{
+      id: 'replay', name: 'create_work', args: { ...incident, outcome: 'Original', blockedBy: ['INV-3891'] },
+    }] }]);
+    const result = await runImAgent({ ...request, fetcher, createWork });
+    expect(result.replyText).toContain('该事故已申报');
+    expect(result.replyText).toContain('INV-3890');
+    expect(updateIssue).not.toHaveBeenCalled();
+    expect(createWorkLink).not.toHaveBeenCalled();
+  });
+
   it('recognizes a repeat with reordered labels even at the creation limit', async () => {
     const createWork = vi.fn().mockResolvedValue({ issue: { ...mockIssue, severity: 'SEV1' }, uploadedAttachments: [] });
     const labels = [{ id: 'a', name: 'Billing' }, { id: 'b', name: 'Checkout' }];

@@ -736,6 +736,7 @@ export async function createWorkFromSlack(
     fetcher?: SlackFetcher | undefined;
   },
 ): Promise<{
+  replayed: boolean;
   issue: Issue;
   installation: SlackInstallation;
   statusName: string;
@@ -839,7 +840,7 @@ export async function createWorkFromSlack(
       actor,
     );
   }
-  input.onCreated?.(issue.identifier);
+  if (!replayed) input.onCreated?.(issue.identifier);
   if (input.isBug) {
     const bugPatch: Record<string, unknown> = {};
     if (input.assigneeId && issue.assigneeId !== input.assigneeId) {
@@ -924,6 +925,7 @@ export async function createWorkFromSlack(
 
   return {
     issue,
+    replayed,
     installation: principal.installation,
     statusName: stateRow?.name ?? 'Ready',
     parentIdentifier,

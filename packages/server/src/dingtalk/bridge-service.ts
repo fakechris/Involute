@@ -888,31 +888,33 @@ export async function createWorkFromDingTalk(
     );
   }
 
-  args.onCreated?.(issue.identifier);
+  if (!replayed) args.onCreated?.(issue.identifier);
   const { uploaded, skipped } = await storeBridgeAttachments(prisma, principal, {
     issueId: issue.id,
     teamId: args.teamId,
     attachments: replayed ? [] : args.attachments,
   });
 
-  await prisma.dingTalkThreadLink.upsert({
-    where: {
-      installationId_chatId_rootMessageId: {
+  if (!replayed) {
+    await prisma.dingTalkThreadLink.upsert({
+      where: {
+        installationId_chatId_rootMessageId: {
+          installationId: principal.installation.id,
+          chatId: args.chatId,
+          rootMessageId: args.rootMessageId,
+        },
+      },
+      update: { issueId: issue.id, syncComments: true },
+      create: {
         installationId: principal.installation.id,
         chatId: args.chatId,
         rootMessageId: args.rootMessageId,
+        issueId: issue.id,
+        syncComments: true,
+        createdById: principal.user.id,
       },
-    },
-    update: replayed ? {} : { issueId: issue.id, syncComments: true },
-    create: {
-      installationId: principal.installation.id,
-      chatId: args.chatId,
-      rootMessageId: args.rootMessageId,
-      issueId: issue.id,
-      syncComments: true,
-      createdById: principal.user.id,
-    },
-  });
+    });
+  }
 
   const state = await prisma.workflowState.findUnique({
     where: { id: issue.stateId },
@@ -924,6 +926,7 @@ export async function createWorkFromDingTalk(
 
   return {
     issue,
+    replayed,
     statusName: state?.name ?? 'Ready',
     isBug: args.isBug,
     parentIdentifier,
