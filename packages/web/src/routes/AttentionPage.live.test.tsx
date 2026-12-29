@@ -427,6 +427,22 @@ describe('An item that somebody else decides while it is open', () => {
     expect(inputs('WorkReview').map((v) => v.id)).toEqual(['w3']);
   });
 
+  it('holds the keys back too where the question shows its discussion once somebody else answered', async () => {
+    queue = [asks(work('w9', 'INV-29')), ...queue];
+    answers.DecidedWork = () => ({ attentionQuestion: { __typename: 'AttentionQuestion', body: 'Which one?', replies: [], work: { ...work('w9', 'INV-29') } } });
+    await open('/todo/AGENT_REQUEST:q1');
+    fireEvent.keyDown(pane().getByLabelText('Your answer'), { key: 't' });
+    queue = queue.slice(1);
+    await refreshed();
+    expect(pane().getByText('Original question and discussion')).toBeInTheDocument();
+    for (const key of ['a', 'l', 'k', ' ', 'a']) await press(key);
+    expect(inputs('WorkReview')).toEqual([]);
+    expect(pane().getByText('Original question and discussion')).toBeInTheDocument();
+    await press('ArrowDown');
+    await press('a');
+    expect(inputs('WorkReview').map((v) => v.id)).toEqual(['w1']);
+  });
+
   it('takes A again once the next one is clicked, and J moves on when nothing was being typed', async () => {
     await open();
     queue = queue.slice(1);

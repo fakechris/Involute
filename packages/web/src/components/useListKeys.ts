@@ -35,7 +35,8 @@ export function useListKeys<T extends { id: string }>(
   const ref = useRef({ items, handlers, focusedId, taken });
   ref.current = { items, handlers, focusedId, taken };
   const setFocusedId = useCallback((id: string | null) => {
-    if (id !== ref.current.focusedId) setTaken(null);
+    // Letting go of every row chooses none, so the keys stay back.
+    if (id !== null && id !== ref.current.focusedId) setTaken(null);
     moveTo(id);
   }, []);
   /** The person works on this row now, so the keys act on it. With an id, only when that row was the one taken. */

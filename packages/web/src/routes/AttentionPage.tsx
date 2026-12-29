@@ -608,8 +608,8 @@ export function AttentionPage() {
     for (const item of batchable) {
       const changed = tickedAt.current.has(item.id) && tickedAt.current.get(item.id) !== item.work?.revision;
       const message = changed ? t('common.save.changedMeanwhile') : await accept(item, together);
-      // Told once: the next press is for the version on screen now.
-      if (changed) rememberVersions([item]);
+      // Told once: the next press is for the version on screen by then.
+      if (message) tickedAt.current.delete(item.id);
       results.push({ id: item.id, label: item.work?.identifier ?? item.reason, message });
       if (!message) decidedHere.add(item.id);
     }
