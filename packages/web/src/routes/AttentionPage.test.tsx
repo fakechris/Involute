@@ -218,7 +218,7 @@ describe('Needs you (INV-1092)', () => {
     decision.scrollTop = 240;
     press('k');
 
-    expect(within(decision).getByRole('link', { name: 'INV-30' })).toBeInTheDocument();
+    expect(within(decision).getByRole('article', { name: 'Contract change on INV-30' })).toBeInTheDocument();
     expect(decision.scrollTop).toBe(0);
     expect(list.scrollTop).toBe(70);
     await waitFor(() => expect(within(decision).getByText('The rule changed.')).toBeInTheDocument());
@@ -411,7 +411,7 @@ describe('Needs you (INV-1092)', () => {
     expect(await within(review).findByText(/Your reason: The empty state is missing\.$/)).toBeInTheDocument();
   });
 
-  it('A on a candidate commits it at once through its card (commit can be undone)', async () => {
+  it('A on a candidate commits it in one press, with its result and Undo in place (INV-1092)', async () => {
     renderPage();
     press('j');
     press('j');
@@ -419,6 +419,28 @@ describe('Needs you (INV-1092)', () => {
     press('a');
     await waitFor(() => expect(mutations.WorkCommit).toHaveBeenCalledTimes(1));
     expect(mutations.WorkCommit!.mock.calls[0]![0].variables.id).toBe('c-1');
+    const decision = within(screen.getByLabelText('Decision'));
+    expect(await decision.findByText('INV-41 is committed.')).toBeInTheDocument();
+    expect(decision.getByRole('button', { name: /Undo/ })).toBeInTheDocument();
+    expect(within(screen.getByLabelText('Waiting on your decision')).getByText('Committed')).toBeInTheDocument();
+  });
+
+  it('approves a contract change only on the second press of A, wherever the first came from (INV-1092)', async () => {
+    mutation('ContractAmendmentAccept').mockResolvedValue({ data: { contractAmendmentAccept: { success: true, message: null } } });
+    renderPage();
+    press('a');
+    const decision = within(screen.getByLabelText('Decision'));
+    expect(decision.getByText('You cannot undo this. Press again to confirm.')).toBeInTheDocument();
+    expect(mutations.ContractAmendmentAccept).not.toHaveBeenCalled();
+    // Looking at another item takes the first press back.
+    press('j');
+    press('k');
+    press('a');
+    expect(mutations.ContractAmendmentAccept).not.toHaveBeenCalled();
+    press('a');
+    await waitFor(() => expect(mutations.ContractAmendmentAccept).toHaveBeenCalledWith({ variables: { input: { amendmentId: 'amend-1' } } }));
+    expect(await decision.findByText('The change is approved, and the contract now says it.')).toBeInTheDocument();
+    expect(decision.queryByRole('button', { name: /Undo/ })).toBeNull();
   });
 
   it('undoes a batch accepted in one press with one undo', async () => {
@@ -622,8 +644,38 @@ describe('Every decision has its own address (INV-1092)', () => {
     await waitFor(() => expect(fetchMore).toHaveBeenCalledTimes(2));
     const row = () => document.querySelector('[data-list-key-id="WORK_REVIEW:w-far"]');
     expect(row()).not.toBeNull();
+    // A request from before the refresh must not answer for the time after it.
+    expect(fetchMore.mock.lastCall![0].context).toEqual({ queryDeduplication: false });
     await act(async () => answer({ data: queuePage([], null) }));
     expect(row()).toBeNull();
+  });
+
+  it('says so when only the later pages could not be refreshed, keeps the decision, and reads them again', async () => {
+    firstPage = queuePage(nodes.slice(0, 1), 'more');
+    const far = node('WORK_REVIEW', 'w-far', work('w-far', 'INV-77'), ago(HOUR));
+    fetchMore.mockReset().mockResolvedValueOnce({ data: queuePage([far], null) }).mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ data: queuePage([far], null) });
+    const shown = openAt('/todo/INV-77');
+    await waitFor(() => expect(current()).toBe('WORK_REVIEW:w-far'));
+    for (const networkStatus of [4, 7]) {
+      request = { networkStatus };
+      again(shown, '/todo/INV-77');
+    }
+    expect(await screen.findByText('Could not refresh. This list may be out of date.')).toBeInTheDocument();
+    expect(current()).toBe('WORK_REVIEW:w-far');
+    fireEvent.click(within(document.querySelector<HTMLElement>('.attention-stale')!).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByText('Could not refresh. This list may be out of date.')).toBeNull());
+    expect(fetchMore).toHaveBeenCalledTimes(3);
+  });
+
+  it('says that nothing waits only once that is known', () => {
+    firstPage = queuePage([], null);
+    request = { networkStatus: 4 };
+    const shown = openAt('/todo');
+    expect(screen.queryByText('Nothing is waiting on your decision')).toBeNull();
+    expect(screen.getByText('Loading…')).toBeInTheDocument();
+    request = { networkStatus: 7 };
+    again(shown, '/todo');
+    expect(screen.getByText('Nothing is waiting on your decision')).toBeInTheDocument();
   });
 
   it('reads no further than the first page when the address can only mean what is on it', () => {

@@ -7,7 +7,7 @@ import { MarkdownRenderer } from '../components/MarkdownRenderer';
 import { TriageSuggestions } from '../components/TriageSuggestions';
 
 import { readStoredTeamKey } from '../board/utils';
-import { recordCommitGesture, recordDecisionGesture, recordFieldGesture, recordFinalDecision, type CommitUndoItem, type DecisionUndoItem } from '../undo/status-undo';
+import { recordCommitGesture, recordDecisionGesture, type CommitUndoItem, type DecisionUndoItem } from '../undo/status-undo';
 import { useUndoRefresh } from '../undo/useUndoRefresh';
 import { selectCandidatesEventName } from '../undo/CommitUndoHost';
 import { IcoCheck, IcoClose } from '../components/Icons';
@@ -18,29 +18,22 @@ import { ProjectFilterCombobox, type AvailableProject } from '../components/Proj
 import { Badge, BulkActionBar, EmptyState, InlineError, LoadingState } from '../components/status';
 import { filtersToIql, useWorkFilters, WorkFilterBar } from '../components/WorkFilterBar';
 import { useListKeys } from '../components/useListKeys';
-import { kindLabel, priorityLabel, stateLabel, useT, type PlainMessageKey } from '../i18n';
+import { priorityLabel, stateLabel, useT, type PlainMessageKey } from '../i18n';
 import { isForbiddenError } from '../lib/apollo';
 import { useDraft } from '../lib/drafts';
 import { failureText, refusal, type Failure } from '../lib/failure';
 import { changeErrorMessage, readOnlyTeamMessage } from '../lib/load-errors';
 
 export const COMMIT_CANDIDATE_EVENT = 'involute:commit-candidate';
-/** H on a focused candidate in Needs you snoozes it for a week, the card's shortest Snooze (INV-1092). */
-export const SNOOZE_CANDIDATE_EVENT = 'involute:snooze-candidate';
-import { PlacementPicker } from '../components/PlacementPicker';
+import { commitUndoItem, declineUndoItem, humanUsers, isBugCandidate, isSnoozed, needsParent, startingOwner, ParentField, useCandidateForm } from '../components/candidate-form';
 import { commitBlockerText } from '../work/commit-blockers';
-import { placementProjects, type CreatePlacement } from '../work/placement';
 import { WorkReferenceText } from '../components/WorkReference';
-import { DialogFields, missingRequiredFields, type FieldValues } from '../components/DialogFields';
+import { DialogFields } from '../components/DialogFields';
 import { ResolutionSelect, type WorkResolution } from '../components/CloseReasonDialog';
 import {
   CANDIDATES_PAGE_QUERY,
-  GRAPH_PROJECTS_QUERY,
-  ISSUE_SNOOZE_MUTATION,
-  PLACEMENT_OPTIONS_QUERY,
   REJECTED_WORK_QUERY,
   WORK_COMMIT_MUTATION,
-  WORK_LINK_MUTATION,
   WORK_REJECT_MUTATION,
   WORK_RESTORE_MUTATION,
 } from '../work/queries';
@@ -48,8 +41,6 @@ import type {
   CandidateWork,
   CandidatesPageQueryData,
   CandidatesPageQueryVariables,
-  GraphProjectsQueryData,
-  PlacementOptionsQueryData,
   WorkCommitMutationData,
   WorkCommitMutationVariables,
   WorkRejectMutationData,
@@ -60,51 +51,13 @@ import type {
 import { Select } from '../components/controls';
 import { DialogShell } from '../components/DialogShell';
 
-const COMMIT_ERROR_MESSAGE: PlainMessageKey = 'candidates.card.commitFailed';
 
-export function commitUndoItem(
-  candidate: CandidateWork,
-  revision: number,
-  input: { acceptance: string; assigneeId: string | null; priority: number | null },
-): CommitUndoItem {
-  return {
-    acceptance: input.acceptance,
-    assigneeId: input.assigneeId,
-    identifier: candidate.identifier,
-    issueId: candidate.id,
-    phase: 'committed',
-    priority: input.priority,
-    revision,
-  };
-}
-const REJECT_ERROR_MESSAGE: PlainMessageKey = 'candidates.card.declineFailed';
 
-export function humanUsers(users: WorkUserSummary[]): WorkUserSummary[] {
-  return users.filter((user) => user.actorKind !== 'AGENT' && user.actorKind !== 'SERVICE');
-}
 
-interface SnoozeMutationData {
-  issueUpdate: { issue: { id: string; revision: number; snoozedUntil: string | null } | null; success: boolean; message?: string | null };
-}
 
-interface SnoozeMutationVariables {
-  id: string;
-  input: { expectedRevision: number; snoozedUntil?: string | null };
-}
 
-interface WorkLinkMutationData {
-  workLink: { success: boolean; message?: string | null };
-}
 
-interface WorkLinkMutationVariables {
-  fromId: string;
-  toId: string;
-  type: 'DUPLICATE_OF' | 'BLOCKS';
-}
 
-function isSnoozed(candidate: CandidateWork): boolean {
-  return Boolean(candidate.snoozedUntil && new Date(candidate.snoozedUntil).getTime() > Date.now());
-}
 
 // Mirrors the server-side commit routing in claim-service.ts: REVIEW/STARTED
 // states are commit targets; BACKLOG only survives commit when the candidate
@@ -188,25 +141,9 @@ function CommitGlanceDialog({
   );
 }
 
-// Mirrors the server's CONTAINS rules (norm v1, INV-718): which kinds may hold which.
-const LEGAL_PARENT_KINDS: Record<WorkKind, WorkKind[]> = {
-  PROJECT: [],
-  MILESTONE: ['PROJECT'],
-  DECISION: ['PROJECT'],
-  EPIC: ['PROJECT', 'MILESTONE'],
-  ISSUE: ['MILESTONE', 'EPIC', 'PROJECT'],
-};
 
-export function needsParent(candidate: Pick<CandidateWork, 'kind' | 'parent'>): boolean {
-  return candidate.kind !== 'PROJECT' && !candidate.parent;
-}
 
-/** Blockers a person cannot clear by typing on the card: the card shows them and its Commit stays off (INV-2193). */
-const CARD_CLEARED_BLOCKERS = new Set(['MISSING_ACCEPTANCE', 'BUG_PRIORITY', 'MISSING_PARENT', 'MISSING_FIELDS']);
 
-export function fixedBlockers(candidate: Pick<CandidateWork, 'commitBlockers'>): Array<{ code: string; message: string }> {
-  return (candidate.commitBlockers ?? []).filter((blocker) => !CARD_CLEARED_BLOCKERS.has(blocker.code));
-}
 
 /**
  * Why a selected candidate cannot go in a batch commit (INV-2193): everything
@@ -219,72 +156,7 @@ export function batchCommitBlockers(candidate: Pick<CandidateWork, 'commitBlocke
   return (candidate.commitBlockers ?? []).filter((blocker) => blocker.code !== 'BUG_PRIORITY');
 }
 
-/**
- * Committed work needs a parent (INV-719). Shows where the candidate will live,
- * or — when it has none — offers the committed containers of its repository it
- * may legally go under; the choice is sent with the commit.
- */
-function ParentField({
-  candidate,
-  value,
-  onChange,
-}: {
-  candidate: CandidateWork;
-  value: string;
-  onChange: (parentId: string) => void;
-}) {
-  const t = useT();
-  const missing = needsParent(candidate);
-  const { data, loading } = useQuery<PlacementOptionsQueryData, { repository: string }>(PLACEMENT_OPTIONS_QUERY, {
-    variables: { repository: candidate.repository ?? '' },
-    skip: !missing || !candidate.repository,
-  });
 
-  if (candidate.kind === 'PROJECT') return null;
-  if (candidate.parent) {
-    return (
-      <p className="observation-field observation-parent">
-        <span>{t('issue.field.parent')}</span>
-        <span>
-          <span className="mono">{candidate.parent.identifier}</span> {candidate.parent.title}{' '}
-          <span className="observation-card__meta">{kindLabel(candidate.parent.kind)}</span>
-        </span>
-      </p>
-    );
-  }
-  if (!candidate.repository) {
-    // Triaged reports (INV-749) arrive without a repository: choose the
-    // project first, then where in it; committing gives it that repository.
-    return <UnscopedParentField candidate={candidate} onChange={onChange} />;
-  }
-  const legal = LEGAL_PARENT_KINDS[candidate.kind];
-  const options = [...(data?.projects?.nodes ?? []), ...(data?.milestones?.nodes ?? []), ...(data?.epics?.nodes ?? [])]
-    .filter((option) => legal.includes(option.kind))
-    .sort((left, right) => legal.indexOf(left.kind) - legal.indexOf(right.kind) || left.identifier.localeCompare(right.identifier, undefined, { numeric: true }));
-  return (
-    <label className="observation-field observation-parent observation-parent--missing">
-      <span>{t('candidates.card.parentRequired')}</span>
-      <Select
-        size="sm"
-        aria-label={t('candidates.card.parentFor', { identifier: candidate.identifier })}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        disabled={loading}
-      >
-        <option value="">{loading ? t('common.loading') : options.length ? t('candidates.card.parent.choose') : t('candidates.card.parent.noneInRepository')}</option>
-        {options.map((option) => (
-          <option key={option.id} value={option.id}>
-            {option.kind === 'PROJECT' && candidate.kind === 'ISSUE' ? t('candidates.card.parent.noMilestone', { identifier: option.identifier }) : `${option.identifier} — ${option.title}`}
-          </option>
-        ))}
-      </Select>
-    </label>
-  );
-}
-
-function isBugCandidate(candidate: CandidateWork): boolean {
-  return (candidate.labels?.nodes ?? []).some((label) => label.name.trim().toLowerCase() === 'bug');
-}
 
 /** Rejected work with why, and "Restore to candidate" with a reason (INV-792). */
 function RejectedWorkList({ teamKey }: { teamKey: string | null }) {
@@ -311,31 +183,8 @@ function RejectedWorkList({ teamKey }: { teamKey: string | null }) {
   );
 }
 
-/** Who owns a proposal before anyone chooses: the person already on it, or the only one there is. */
-function startingOwner(candidate: CandidateWork, humans: WorkUserSummary[]): string {
-  const assigned = candidate.assignee && candidate.assignee.actorKind !== 'AGENT' && candidate.assignee.actorKind !== 'SERVICE' ? candidate.assignee.id : '';
-  return assigned || (humans.length === 1 ? humans[0]!.id : '');
-}
 
-/** Text typed on a proposal's card and not sent: its contract, and why it is declined. */
-type CandidateField = 'acceptance' | 'outcome' | 'scope' | 'constraints' | 'verification';
-type CandidateDraft = Partial<Record<CandidateField | 'reason', string>> & {
-  /** What each contract field said when the person started on it. */
-  replaces?: Partial<Record<CandidateField, string>>;
-};
-const CANDIDATE_FIELD_LABELS: Array<[CandidateField, PlainMessageKey]> = [
-  ['outcome', 'issue.contract.outcome'],
-  ['scope', 'issue.contract.scope'],
-  ['constraints', 'issue.contract.constraints'],
-  ['verification', 'issue.contract.verification'],
-  ['acceptance', 'issue.contract.acceptance'],
-];
-const EMPTY_CANDIDATE_DRAFT: CandidateDraft = {};
 
-/** A declined proposal as the undo stack keeps it. */
-function declineUndoItem(issue: { id: string; identifier: string; revision: number }, resolution: WorkResolution, reason: string): DecisionUndoItem {
-  return { issueId: issue.id, identifier: issue.identifier, decision: 'DECLINED', phase: 'decided', revision: issue.revision, resolution, ...(reason ? { reason } : {}) };
-}
 
 function RejectedWorkRow({
   item,
@@ -387,28 +236,6 @@ function RejectedWorkRow({
   );
 }
 
-function UnscopedParentField({ candidate, onChange }: { candidate: CandidateWork; onChange: (parentId: string) => void }) {
-  const t = useT();
-  const teamKey = readStoredTeamKey();
-  const [placement, setPlacement] = useState<CreatePlacement | null>(null);
-  const { data } = useQuery<GraphProjectsQueryData>(GRAPH_PROJECTS_QUERY, {
-    variables: teamKey ? { teamFilter: { key: { eq: teamKey } } } : {},
-  });
-  return (
-    <div className="observation-field observation-parent observation-parent--missing" aria-label={t('candidates.card.parentFor', { identifier: candidate.identifier })}>
-      <span>{t('candidates.card.parentRequired')}</span>
-      <PlacementPicker
-        projects={placementProjects(data?.projectSummary)}
-        value={placement}
-        source={null}
-        onChange={(next) => {
-          setPlacement(next);
-          onChange(next?.parentId ?? '');
-        }}
-      />
-    </div>
-  );
-}
 
 export function CandidateCard({
   candidate,
@@ -445,242 +272,29 @@ export function CandidateCard({
   const readOnly = candidate.viewerCanWrite === false;
   // Linking a duplicate changes both items, so only work the viewer may change is offered.
   const duplicateTargets = otherCandidates.filter((other) => other.viewerCanWrite !== false);
-  // Only what the person typed on this card, kept until it is committed or declined.
-  const [draft, setDraft] = useDraft<CandidateDraft>(`proposal:${candidate.id}`, EMPTY_CANDIDATE_DRAFT);
-  const acceptance = draft.acceptance ?? candidate.acceptance ?? '';
-  // The whole contract can be settled at commit, not only acceptance (INV-792).
-  const contract = {
-    outcome: draft.outcome ?? candidate.outcome ?? '',
-    scope: draft.scope ?? candidate.scope ?? '',
-    constraints: draft.constraints ?? candidate.constraints ?? '',
-    verification: draft.verification ?? candidate.verification ?? '',
-  };
-  const reason = draft.reason ?? '';
-  const editField = (field: CandidateField, text: string) => setDraft((current) => ({
-    ...current,
-    [field]: text,
-    replaces: { ...current.replaces, [field]: current.replaces?.[field] ?? candidate[field] ?? '' },
-  }));
-  // An agent may revise a proposal while a person's text about it waits here.
-  const changedMeanwhile = CANDIDATE_FIELD_LABELS.filter(([field]) => draft[field] !== undefined && draft.replaces?.[field] !== undefined && draft.replaces[field] !== (candidate[field] ?? '') && draft[field] !== (candidate[field] ?? ''));
-  const takeTheirs = () => setDraft((current) => {
-    const next: CandidateDraft = { ...current, replaces: { ...current.replaces } };
-    for (const [field] of changedMeanwhile) {
-      delete next[field];
-      delete next.replaces![field];
-    }
-    return next;
+  const {
+    acceptance, contract, reason, editField, setDraft, changedMeanwhile, takeTheirs,
+    startStates, targetStateId, setTargetStateId, assigneeId, setAssigneeId, missingOwner,
+    resolution, setResolution, rejectBlockedReason, error, pendingAction,
+    duplicateOfId, setDuplicateOfId, parentChoice, setParentChoice, missingParent, unfixable,
+    isBug, priority, setPriority, needsPriority, fieldDefinitions, fieldValues, setFieldValues, missingFields,
+    snoozed, commitBlocked, handleCommit, handleReject, handleSnooze, handleRecordBlocker, handleMarkDuplicate,
+  } = useCandidateForm({
+    candidate,
+    humans,
+    states,
+    onDone: ({ kind }) => { if (kind === 'committed') onCommitted(); else if (kind === 'declined') onRejected(); else onRefresh(); },
   });
-  const [targetStateId, setTargetStateId] = useState('');
-  const startStates = states.filter((state) => state.type === 'UNSTARTED' || state.type === 'STARTED' || state.type === 'REVIEW' || state.type === 'BACKLOG');
-  // Nobody is picked for the person: the first name on the list used to become the
-  // owner of whatever was committed in a hurry.
-  const [assigneeId, setAssigneeId] = useState(startingOwner(candidate, humans));
-  const missingOwner = !assigneeId;
-  // Rejecting says why first (INV-1118): a resolution, then the reason.
-  const [resolution, setResolution] = useState<WorkResolution | ''>('');
-  const [error, setError] = useState<Failure | null>(null);
-  const [pendingAction, setPendingAction] = useState<'commit' | 'reject' | 'snooze' | 'duplicate' | null>(null);
-  const [duplicateOfId, setDuplicateOfId] = useState('');
-  const [parentChoice, setParentChoice] = useState('');
-  const missingParent = needsParent(candidate);
-  const unfixable = fixedBlockers(candidate);
-  // Zero-bug (INV-750): a bug is committed with a priority (its SLA) or declined with a reason.
-  const isBug = isBugCandidate(candidate);
-  const [priority, setPriority] = useState(candidate.priority ?? 0);
-  const needsPriority = isBug && !(priority >= 1 && priority <= 4);
-  // Required fields are set before commit, like acceptance (INV-1505).
-  const fieldDefinitions = candidate.fieldDefinitions ?? [];
-  const [fieldValues, setFieldValues] = useState<FieldValues>(candidate.attributes ?? {});
-  const missingFields = missingRequiredFields(fieldDefinitions, fieldValues);
-  const changedFields = Object.fromEntries([
-    ...Object.entries(fieldValues).filter(([key, value]) => JSON.stringify(candidate.attributes?.[key]) !== JSON.stringify(value)),
-    ...Object.keys(candidate.attributes ?? {}).filter((key) => !(key in fieldValues)).map((key) => [key, null]),
-  ]);
-  const needsReason = isBug && !reason.trim();
-  const rejectBlockedReason = !resolution ? t('candidates.card.rejectNeedResolution') : needsReason ? t('candidates.card.rejectNeedReason') : null;
-  const [runCommit] = useMutation<WorkCommitMutationData, WorkCommitMutationVariables>(WORK_COMMIT_MUTATION);
-  const [runReject] = useMutation<WorkRejectMutationData, WorkRejectMutationVariables>(WORK_REJECT_MUTATION);
-  const [runSnooze] = useMutation<SnoozeMutationData, SnoozeMutationVariables>(ISSUE_SNOOZE_MUTATION);
-  const [runLink] = useMutation<WorkLinkMutationData, WorkLinkMutationVariables>(WORK_LINK_MUTATION);
-
-  const snoozed = isSnoozed(candidate);
-
-  async function handleSnooze(days: number | null) {
-    setError(null);
-    setPendingAction('snooze');
-    try {
-      const result = await runSnooze({
-        variables: {
-          id: candidate.id,
-          input: {
-            expectedRevision: candidate.revision,
-            ...(days === null
-              ? { snoozedUntil: null }
-              : { snoozedUntil: new Date(Date.now() + days * 24 * 60 * 60_000).toISOString() }),
-          },
-        },
-      });
-      if (!result.data?.issueUpdate.success) {
-        setError(refusal(result.data?.issueUpdate.message, 'candidates.card.snoozeFailed'));
-        return;
-      }
-      // Snoozing is one undo entry like any other field edit (INV-839).
-      const written = result.data.issueUpdate.issue;
-      if (written) {
-        recordFieldGesture([{
-          issueId: candidate.id,
-          identifier: candidate.identifier,
-          after: { snoozedUntil: written.snoozedUntil ?? null },
-          before: { snoozedUntil: candidate.snoozedUntil ?? null },
-          revision: written.revision,
-          summary: days === null ? t('candidates.card.undo.unsnoozed') : t('candidates.card.undo.snoozed'),
-          reverseSummary: days === null ? t('candidates.card.undo.snoozed') : t('candidates.card.undo.unsnoozed'),
-        }]);
-      }
-      onRefresh();
-    } catch (err) {
-      setError({ text: changeErrorMessage(err, t('candidates.card.snoozeFailed')) });
-    } finally {
-      setPendingAction(null);
-    }
-  }
-
-  async function handleRecordBlocker(identifier: string) {
-    setError(null);
-    setPendingAction('duplicate');
-    try {
-      const result = await runLink({ variables: { fromId: identifier, toId: candidate.id, type: 'BLOCKS' } });
-      if (!result.data?.workLink.success) {
-        setError({ text: result.data?.workLink.message ?? t('candidates.card.blockerFailed', { identifier }) });
-        return;
-      }
-      onRefresh();
-    } catch (failure) {
-      setError({ text: changeErrorMessage(failure, t('candidates.card.blockerFailed', { identifier })) });
-    } finally {
-      setPendingAction(null);
-    }
-  }
-
-  async function handleMarkDuplicate() {
-    if (!duplicateOfId) return;
-    setError(null);
-    setPendingAction('duplicate');
-    try {
-      const result = await runLink({
-        variables: { fromId: candidate.id, toId: duplicateOfId, type: 'DUPLICATE_OF' },
-      });
-      if (!result.data?.workLink.success) {
-        setError(refusal(result.data?.workLink.message, 'candidates.card.duplicateFailed'));
-        return;
-      }
-      // The link and the closed proposal go together, so one undo cannot take both back.
-      recordFinalDecision(t('issue.undo.closedAsDuplicate', { identifier: candidate.identifier }));
-      onRefresh();
-    } catch (failure) {
-      setError({ text: changeErrorMessage(failure, t('candidates.card.duplicateFailed')) });
-    } finally {
-      setPendingAction(null);
-    }
-  }
 
   // ⌘↵ on the focused card commits it with what the card holds (INV-1087).
   const commitRef = useRef<() => void>(() => undefined);
-  const snoozeRef = useRef<() => void>(() => undefined);
   useEffect(() => {
     const onCommit = (event: Event) => {
       if ((event as CustomEvent<{ id: string }>).detail?.id === candidate.id) commitRef.current();
     };
-    const onSnooze = (event: Event) => {
-      if ((event as CustomEvent<{ id: string }>).detail?.id === candidate.id) snoozeRef.current();
-    };
     window.addEventListener(COMMIT_CANDIDATE_EVENT, onCommit);
-    window.addEventListener(SNOOZE_CANDIDATE_EVENT, onSnooze);
-    return () => {
-      window.removeEventListener(COMMIT_CANDIDATE_EVENT, onCommit);
-      window.removeEventListener(SNOOZE_CANDIDATE_EVENT, onSnooze);
-    };
+    return () => window.removeEventListener(COMMIT_CANDIDATE_EVENT, onCommit);
   }, [candidate.id]);
-
-  async function handleCommit() {
-    setError(null);
-    setPendingAction('commit');
-    try {
-      const result = await runCommit({
-        variables: {
-          id: candidate.id,
-          input: {
-            expectedRevision: candidate.revision,
-            ...(acceptance.trim() ? { acceptance: acceptance.trim() } : {}),
-            ...(assigneeId ? { assigneeId } : {}),
-            ...(missingParent && parentChoice ? { parentId: parentChoice } : {}),
-            ...(isBug ? { priority } : {}),
-            ...(Object.fromEntries(
-              (Object.keys(contract) as Array<keyof typeof contract>)
-                .filter((field) => contract[field].trim() !== (candidate[field] ?? '').trim())
-                .map((field) => [field, contract[field].trim()]),
-            ) as Partial<typeof contract>),
-            ...(targetStateId ? { stateId: targetStateId } : {}),
-            ...(Object.keys(changedFields).length ? { attributes: changedFields } : {}),
-          },
-        },
-      });
-
-      const committedIssue = result.data?.workCommit.issue;
-      if (!result.data?.workCommit.success || !committedIssue) {
-        setError(refusal(result.data?.workCommit.message, COMMIT_ERROR_MESSAGE));
-        return;
-      }
-
-      if (committedIssue.revision) {
-        recordCommitGesture([
-          commitUndoItem(candidate, committedIssue.revision, {
-            acceptance: acceptance.trim() || candidate.acceptance || '',
-            assigneeId: assigneeId || candidate.assignee?.id || null,
-            priority: isBug ? priority : (candidate.priority ?? null),
-          }),
-        ]);
-      }
-      setDraft(EMPTY_CANDIDATE_DRAFT);
-      onCommitted();
-    } catch (err) {
-      setError({ text: changeErrorMessage(err, t(COMMIT_ERROR_MESSAGE)) });
-    } finally {
-      setPendingAction(null);
-    }
-  }
-
-  async function handleReject() {
-    if (!resolution) return;
-    setError(null);
-    setPendingAction('reject');
-    try {
-      const result = await runReject({
-        variables: {
-          id: candidate.id,
-          input: {
-            expectedRevision: candidate.revision,
-            resolution,
-            ...(reason.trim() ? { reason: reason.trim() } : {}),
-          },
-        },
-      });
-
-      if (!result.data?.workReject.success || !result.data.workReject.issue) {
-        setError(refusal(result.data?.workReject.message, REJECT_ERROR_MESSAGE));
-        return;
-      }
-
-      recordDecisionGesture([declineUndoItem(result.data.workReject.issue, resolution, reason.trim())]);
-      setDraft(EMPTY_CANDIDATE_DRAFT);
-      onRejected();
-    } catch (err) {
-      setError({ text: changeErrorMessage(err, t(REJECT_ERROR_MESSAGE)) });
-    } finally {
-      setPendingAction(null);
-    }
-  }
 
   return (
     <article
@@ -882,20 +496,16 @@ export function CandidateCard({
       {error ? <InlineError>{failureText(error)}</InlineError> : null}
       <div className="observation-card__actions">
         {(() => {
-          const blocked = readOnly || pendingAction !== null || snoozed || (missingParent && !parentChoice) || missingOwner || needsPriority || missingFields.length > 0 || unfixable.length > 0;
           commitRef.current = () => {
-            if (!blocked) void handleCommit();
+            if (!commitBlocked) void handleCommit();
             else document.getElementById(missingOwner && acceptance.trim() ? `owner-${candidate.id}` : `acceptance-${candidate.id}`)?.focus();
-          };
-          snoozeRef.current = () => {
-            if (!readOnly && pendingAction === null && !snoozed) void handleSnooze(7);
           };
           return null;
         })()}
         <Btn
           variant="accent"
           icon={<IcoCheck size={12} />}
-          disabled={readOnly || pendingAction !== null || snoozed || (missingParent && !parentChoice) || missingOwner || needsPriority || missingFields.length > 0 || unfixable.length > 0}
+          disabled={commitBlocked}
           {...(unfixable.length
             ? { title: commitBlockerText(unfixable[0]!) }
             : missingParent && !parentChoice

@@ -109,12 +109,12 @@ export const shortcuts: Record<keyof typeof english, MessageTemplate> = {
   'shortcuts.list.copyLink.description': '复制焦点所在工单的链接',
 
   'shortcuts.needsYou.title': '需要你',
-  'shortcuts.needsYou.accept': '接受或承诺',
-  'shortcuts.needsYou.accept.description': '承诺焦点所在的候选；连按两次可接受合同变更或已完成的工作，此操作无法撤销',
+  'shortcuts.needsYou.accept': '接受、承诺或批准',
+  'shortcuts.needsYou.accept.description': '接受完成的工作、承诺候选或批准合同修改；不能撤销的决定会要求再按一次',
   'shortcuts.needsYou.reason': '填写原因',
-  'shortcuts.needsYou.reason.description': '把光标移到决定备注中，以便拒绝或退回',
+  'shortcuts.needsYou.reason.description': '退回完成的工作、拒绝，或去写回答；光标会落在要写字的地方',
   'shortcuts.needsYou.snooze': '暂缓候选',
   'shortcuts.needsYou.snooze.description': '把焦点所在的候选暂缓一周',
   'shortcuts.needsYou.undo': '撤销',
-  'shortcuts.needsYou.undo.description': '撤回最近一次承诺或暂缓',
+  'shortcuts.needsYou.undo.description': '撤销最近一个可以撤销的决定',
 };

@@ -457,17 +457,18 @@ function entryId() {
   return globalThis.crypto?.randomUUID?.() ?? `undo-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
-export function recordCommitGesture(items: CommitUndoItem[]) {
+export function recordCommitGesture(items: CommitUndoItem[], { quiet = false }: { quiet?: boolean } = {}): string | null {
   if (items.length === 0) {
-    return;
+    return null;
   }
   const entry: CommitUndoEntry = { id: entryId(), items };
   emit({
     undo: [...snapshot.undo, entry].slice(-STATUS_UNDO_LIMIT),
     redo: [],
-    toast: { entry, action: 'undo', conflicts: [] },
+    toast: quiet ? null : { entry, action: 'undo', conflicts: [] },
   });
-  scheduleToastDismiss();
+  if (!quiet) scheduleToastDismiss();
+  return entry.id;
 }
 
 /** Proposals declined, or work accepted or returned, in one gesture: the next undo takes back exactly these. */
@@ -551,17 +552,18 @@ export function recordDeleteGesture(deletions: DeleteUndoItem[]) {
 }
 
 /** One gesture's field edits become one undo entry (INV-839). */
-export function recordFieldGesture(fields: FieldUndoChange[]) {
+export function recordFieldGesture(fields: FieldUndoChange[], { quiet = false }: { quiet?: boolean } = {}): string | null {
   if (fields.length === 0) {
-    return;
+    return null;
   }
   const entry: FieldUndoEntry = { id: entryId(), fields };
   emit({
     undo: [...snapshot.undo, entry].slice(-STATUS_UNDO_LIMIT),
     redo: [],
-    toast: { entry, action: 'undo', conflicts: [] },
+    toast: quiet ? null : { entry, action: 'undo', conflicts: [] },
   });
-  scheduleToastDismiss();
+  if (!quiet) scheduleToastDismiss();
+  return entry.id;
 }
 
 export function recordStatusGesture(changes: StatusUndoChange[]) {

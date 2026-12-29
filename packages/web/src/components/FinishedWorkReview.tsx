@@ -1,55 +1,24 @@
-import { useMutation, useQuery } from '@apollo/client/react';
-import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
+import { useMutation } from '@apollo/client/react';
+import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 
-import { COMMENT_CREATE_MUTATION } from '../board/queries';
-import type { CommentCreateMutationData, CommentCreateMutationVariables } from '../board/types';
 import { formatDateTime, formatList, Message, useT, type PlainMessageKey } from '../i18n';
 import { useDraft } from '../lib/drafts';
-import { failureText, refusal, type Failure } from '../lib/failure';
-import { changeErrorMessage, readOnlyTeamMessage } from '../lib/load-errors';
-import type { SessionViewer } from '../lib/session';
+import { refusal, type Failure } from '../lib/failure';
+import { changeErrorMessage } from '../lib/load-errors';
 import { recordReviewGesture } from '../undo/review-gesture';
-import { getStatusUndoSnapshot, subscribeStatusUndo, undoStatusGesture } from '../undo/status-undo';
-import { useUndoRefresh } from '../undo/useUndoRefresh';
-import { formatWait } from '../work/attention-text';
-import { FINISHED_WORK_QUERY, WORK_CONTEXT_PAGE_QUERY, WORK_REVIEW_MUTATION } from '../work/queries';
+import { WORK_REVIEW_MUTATION } from '../work/queries';
 import { acceptanceLines, foldReport } from '../work/review-text';
-import type {
-  AttentionItemNode,
-  FinishedWorkQueryData,
-  WorkContextPageQueryData,
-  WorkContextPageQueryVariables,
-  WorkEvidenceSummary,
-  WorkReviewMutationData,
-  WorkReviewMutationVariables,
-  WorkRunSummary,
-} from '../work/types';
+import type { FinishedWorkQueryData, WorkEvidenceSummary, WorkReviewMutationData, WorkReviewMutationVariables, WorkRunSummary } from '../work/types';
 import { TextArea } from './controls';
-import { IcoCheck } from './Icons';
+import { actorName, blockerWarnings, DecisionArticle, DecisionBar, DecisionComments, onOneLine, useDecisionKeys, useDecisionWork, useFocusOnce, waitingMention, type DecisionProps } from './DecisionFrame';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { Btn } from './Primitives';
 import { PullRequestBadge, PullRequestList } from './PullRequestLinks';
 import { EvidenceVerificationStatus } from './ReviewEvidence';
 import { SafeImage } from './SafeImage';
-import { EmptyState, InlineError, LoadingState } from './status';
-import { WorkReference, WorkReferenceText } from './WorkReference';
-
-/** A accepts and R returns the item in focus; the page owns the keys, this owns the decision. */
-export const REVIEW_ACCEPT_EVENT = 'involute:review-accept';
-export const REVIEW_RETURN_EVENT = 'involute:review-return';
-
-/** What a person just decided, while the item stays on screen. */
-export interface ReviewOutcome {
-  decision: 'ACCEPTED' | 'REJECTED';
-  /** The item's revision after the decision; a higher one means it was taken back. */
-  revision: number;
-  reason: string;
-  /** A delivery package: nothing takes the decision back. */
-  final: boolean;
-  /** The entry on the undo stack, to show its message once the person moves on. */
-  undoId: string | null;
-}
+import { EmptyState, LoadingState } from './status';
+import { WorkReferenceText } from './WorkReference';
 
 const EVIDENCE_KIND: Record<string, PlainMessageKey> = {
   PR: 'graph.context.evidenceKindPr',
@@ -74,64 +43,19 @@ function oneRowPerPullRequest(evidence: WorkEvidenceSummary[]): WorkEvidenceSumm
   )));
 }
 
-const actorName = (actor: { name?: string | null; handle?: string | null; email?: string | null } | null | undefined): string | null =>
-  actor?.name ?? (actor?.handle ? `@${actor.handle}` : null) ?? actor?.email ?? null;
-
 /**
  * Finished work, decided on one page (INV-1092): what was asked, the report,
  * the evidence and the comments, with Accept and Return always in view. After
  * the decision the item stays, with its result, Undo and the next item.
  */
-export function FinishedWorkReview({
-  item,
-  viewer,
-  outcome,
-  nextLabel,
-  onDecided,
-  onNext,
-  refresh,
-}: {
-  item: AttentionItemNode;
-  viewer: SessionViewer | null;
-  outcome: ReviewOutcome | null;
-  /** The next item waiting, by identifier; null when this was the last one. */
-  nextLabel: string | null;
-  onDecided: (outcome: ReviewOutcome) => void;
-  onNext: () => void;
-  refresh: () => Promise<unknown>;
-}) {
+export function FinishedWorkReview({ item, viewer, outcome, nextLabel, onDecided, onNext, refresh }: DecisionProps) {
   const t = useT();
-  const listed = item.work!;
-  const context = useQuery<WorkContextPageQueryData, WorkContextPageQueryVariables>(WORK_CONTEXT_PAGE_QUERY, { variables: { id: listed.id } });
-  const around = useQuery<FinishedWorkQueryData, { id: string; after?: string | null }>(FINISHED_WORK_QUERY, { variables: { id: listed.id } });
-  async function reload() {
-    await Promise.all([context.refetch(), around.refetch(), refresh()]);
-  }
-  useUndoRefresh(() => Promise.all([context.refetch(), around.refetch()]));
-
-  const loaded = context.data?.workContext ?? null;
-  const bundle = loaded?.work.id === listed.id ? loaded : null;
-  const work = bundle?.work ?? listed;
-  const issue = around.data?.issue ?? null;
-  const comments = issue?.comments.nodes ?? [];
-  // The server hands out comments oldest first, a page at a time; who still waits for an answer shows in the newest.
-  const moreComments = issue?.comments.pageInfo?.hasNextPage ? issue.comments.pageInfo.endCursor : null;
-  const { fetchMore } = around;
-  useEffect(() => {
-    if (!moreComments) return;
-    void fetchMore({ variables: { after: moreComments }, updateQuery: withMoreComments }).catch(() => undefined);
-  }, [fetchMore, moreComments]);
-  const loading = (context.loading && !context.data) || (around.loading && !around.data);
-  // Without the details nobody knows what is decided, nor whether it can be undone.
-  const unread = !bundle || !issue;
-  const failed = !loading && (unread || Boolean(context.error ?? around.error));
+  const about = useDecisionWork(item, refresh);
+  const { listed, bundle, work, issue, pullRequests, isPackage, readOnly, loading, unread, failed, reload } = about;
   const run = reportRun(bundle?.runs ?? []);
   const report = foldReport(run?.summary ?? '');
   const evidence = oneRowPerPullRequest((bundle?.evidence ?? []).filter((entry) => !entry.retractedAt));
-  const pullRequests = issue?.pullRequests ?? [];
   const reader = actorName(run?.actor);
-  const readOnly = (issue?.viewerCanWrite ?? listed.viewerCanWrite) === false;
-  const isPackage = Boolean(around.data?.deliveryContext?.grant);
 
   const [unfolded, setUnfolded] = useState(false);
   const [reason, setReason] = useDraft(`review:${listed.id}`, '');
@@ -144,31 +68,17 @@ export function FinishedWorkReview({
   const [pending, setPending] = useState<'ACCEPTED' | 'REJECTED' | null>(null);
   const [runReview] = useMutation<WorkReviewMutationData, WorkReviewMutationVariables>(WORK_REVIEW_MUTATION);
 
-  const reasonField = useRef<HTMLTextAreaElement>(null);
-  const nextButton = useRef<HTMLButtonElement>(null);
-  const focusReason = useRef(false);
-  useEffect(() => {
-    if (!focusReason.current) return;
-    focusReason.current = false;
-    reasonField.current?.focus();
-  });
-  // The button that moves on takes the place of the one just pressed.
+  const { field: reasonField, focusSoon } = useFocusOnce<HTMLTextAreaElement>();
   const decided = outcome !== null;
-  useEffect(() => {
-    if (decided) nextButton.current?.focus({ preventScroll: true });
-  }, [decided]);
-
   const criteria = acceptanceLines(work.acceptance);
   const cannotDecide = readOnly || loading || unread || decided || pending !== null;
-  // Undo takes back the last thing done; once that is something else, this result no longer offers it.
-  const lastDone = useSyncExternalStore(subscribeStatusUndo, getStatusUndoSnapshot).undo.at(-1)?.id;
 
   async function decide(decision: 'ACCEPTED' | 'REJECTED') {
     if (cannotDecide) return;
     setError(null);
     if (decision === 'REJECTED' && !reason.trim()) {
       setNeedsReason(true);
-      focusReason.current = true;
+      focusSoon();
       return;
     }
     // What cannot be undone asks for a second press.
@@ -194,7 +104,18 @@ export function FinishedWorkReview({
       setReason('');
       setUnmet([]);
       setReturning(false);
-      onDecided({ decision, revision: review.issue.revision, reason: said, final: !review.undoStateId, undoId });
+      const final = !review.undoStateId;
+      onDecided({
+        badge: decision === 'ACCEPTED' ? 'attention.item.accepted' : 'attention.item.returned',
+        title: (say) => say(decision === 'ACCEPTED' ? 'review.finished.accepted' : 'review.finished.returned', { identifier: listed.identifier }),
+        detail: (say) => [
+          final ? say('review.finished.final') : '',
+          said ? say('review.finished.yourReason', { reason: onOneLine(said) }) : reader && run?.actor?.id !== viewer?.id ? say('review.finished.told', { who: reader }) : '',
+        ].filter(Boolean).join(' '),
+        revision: review.issue.revision,
+        final,
+        undoId,
+      });
       await refresh();
     } catch (failure) {
       setError({ text: changeErrorMessage(failure, t('review.human.requestFailed')) });
@@ -208,7 +129,7 @@ export function FinishedWorkReview({
     if (cannotDecide) return;
     setArmed(null);
     setReturning(true);
-    focusReason.current = true;
+    focusSoon();
   }
 
   function closeReturn() {
@@ -217,34 +138,13 @@ export function FinishedWorkReview({
     setArmed(null);
   }
 
-  const keys = useRef({ accept: () => {}, openReturn });
-  keys.current = { accept: () => { if (!returning) void decide('ACCEPTED'); }, openReturn };
-  useEffect(() => {
-    const mine = (event: Event) => (event as CustomEvent<{ id?: string }>).detail?.id === listed.id;
-    const onAccept = (event: Event) => { if (mine(event)) keys.current.accept(); };
-    const onReturn = (event: Event) => { if (mine(event)) keys.current.openReturn(); };
-    window.addEventListener(REVIEW_ACCEPT_EVENT, onAccept);
-    window.addEventListener(REVIEW_RETURN_EVENT, onReturn);
-    return () => {
-      window.removeEventListener(REVIEW_ACCEPT_EVENT, onAccept);
-      window.removeEventListener(REVIEW_RETURN_EVENT, onReturn);
-    };
-  }, [listed.id]);
+  useDecisionKeys(item.id, { main: () => { if (!returning) void decide('ACCEPTED'); }, other: openReturn });
 
-  function onKeyDown(event: KeyboardEvent<HTMLElement>) {
-    // Enter on a button or link here presses it; the queue's own Enter opens the work page.
-    if (event.key === 'Enter' && event.target instanceof Element && event.target.closest('button, a, summary, textarea')) event.stopPropagation();
-    if (event.key === 'Escape' && returning && !decided) {
-      event.stopPropagation();
-      closeReturn();
-    }
-  }
-
-  const waiting = moreComments ? null : waitingMention(comments, viewer?.id);
+  const waiting = waitingMention(about, viewer?.id);
   const failedEvidence = evidence.filter((entry) => entry.verifications?.[0]?.status === 'FAILED');
   const warnings: Array<{ key: string; text: ReactNode }> = [
     ...(waiting ? [{ key: 'mention', text: t('review.finished.warn.mention', { who: actorName(waiting.user) ?? t('graph.context.someone') }) }] : []),
-    ...(issue?.openBlockers ?? []).map((blocker) => ({ key: blocker.id, text: <WorkReferenceText text={t('review.finished.warn.blocked', { identifier: blocker.identifier, title: blocker.title })} /> })),
+    ...blockerWarnings(about, t),
     ...pullRequests.filter((pr) => pr.state === 'OPEN').map((pr) => ({ key: pr.url, text: t('review.finished.warn.notMerged', { number: pr.number }) })),
     ...(bundle?.work.pendingContractAmendment ? [{ key: 'amendment', text: t('review.finished.warn.amendment') }] : []),
     ...(run?.contractRevision && bundle?.work.contractDigest && run.contractRevision !== bundle.work.contractDigest ? [{ key: 'contract', text: t('review.finished.warn.contractChanged') }] : []),
@@ -255,29 +155,77 @@ export function FinishedWorkReview({
   const listedPullRequests = pullRequests.filter((pr) => !evidence.some((entry) => entry.url === pr.url));
 
   return (
-    <article className="finished-review" aria-label={t('review.finished.label', { identifier: listed.identifier })} onKeyDown={onKeyDown}>
-      <header>
-        <p className="finished-review__ask">{t('review.finished.ask')}</p>
-        <h2 className="finished-review__title">{work.title}</h2>
-        <p className="finished-review__facts">
-          <span className="mono"><WorkReference reference={listed.identifier} /></span>
-          <span>{t('review.finished.assignee', { who: actorName(listed.assignee) ?? t('review.finished.nobody') })}</span>
-          <span title={formatDateTime(item.since)}>{t('review.page.waiting', { duration: formatWait(item.since) })}</span>
-        </p>
-      </header>
-
-      {warnings.length ? (
-        <ul className="finished-review__warnings" aria-label={t('review.finished.warnLabel')}>
-          {warnings.map((warning) => <li key={warning.key}>{warning.text}</li>)}
-        </ul>
-      ) : null}
-      {failed ? (
-        <div className="finished-review__failed" role="alert">
-          <InlineError role="none">{t('review.finished.loadFailed')}</InlineError>
-          <Btn variant="subtle" onClick={() => void reload().catch(() => undefined)}>{t('common.retry')}</Btn>
-        </div>
-      ) : null}
-
+    <DecisionArticle
+      item={item}
+      about={about}
+      label={t('review.finished.label', { identifier: listed.identifier })}
+      ask={t('review.finished.ask')}
+      warnings={warnings}
+      onEscape={returning && !decided ? closeReturn : undefined}
+      bar={(
+        <DecisionBar
+          label={t('review.human.title')}
+          outcome={outcome}
+          nextLabel={nextLabel}
+          onNext={onNext}
+          readOnly={readOnly}
+          error={error}
+          onShowNewest={() => void reload().then(() => setError(null), () => undefined)}
+          form={returning ? (
+            <div className="finished-review__return">
+              {criteria.length ? (
+                <fieldset className="finished-review__criteria">
+                  <legend>{t('review.finished.whatNotMet')}</legend>
+                  {criteria.map((line) => (
+                    <button key={line} type="button" className="finished-review__criterion" aria-pressed={unmet.includes(line)} onClick={() => setUnmet((current) => (current.includes(line) ? current.filter((entry) => entry !== line) : [...current, line]))}>
+                      {line}
+                    </button>
+                  ))}
+                </fieldset>
+              ) : null}
+              <label className="finished-review__reason">
+                <span>{t('review.finished.whatToChange')}</span>
+                <TextArea
+                  ref={reasonField}
+                  rows={3}
+                  value={reason}
+                  aria-invalid={needsReason && !reason.trim()}
+                  placeholder={t('review.finished.reasonPlaceholder')}
+                  onChange={(event) => { setReason(event.target.value); setNeedsReason(false); setArmed(null); }}
+                  onKeyDown={(event) => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); void decide('REJECTED'); } }}
+                />
+              </label>
+            </div>
+          ) : null}
+          loud={Boolean(armed) || needsReason}
+          say={(
+            <>
+              {folded && !returning ? <strong>{t('review.finished.stillFolded')} </strong> : null}
+              {needsReason ? <strong>{t('review.finished.reasonFirst')}</strong>
+                : armed ? <strong>{t('review.finished.pressAgain')}</strong>
+                : failed && unread ? t('review.finished.sayUnread')
+                : isPackage ? t('review.finished.sayPackage')
+                : t(returning ? 'review.finished.sayReturn' : 'review.finished.sayAccept')}
+            </>
+          )}
+          buttons={returning ? (
+            <>
+              <Btn size="md" variant="ghost" onClick={closeReturn}>{t('common.cancel')}</Btn>
+              <Btn size="md" variant="accent" disabled={cannotDecide} onClick={() => void decide('REJECTED')}>
+                {pending === 'REJECTED' ? t('review.action.returning') : t('review.human.returnToReady')}
+              </Btn>
+            </>
+          ) : (
+            <>
+              <Btn size="md" variant="subtle" kbd="R" disabled={cannotDecide} onClick={openReturn}>{t('review.finished.return')}</Btn>
+              <Btn size="md" variant="accent" kbd="A" disabled={cannotDecide} onClick={() => void decide('ACCEPTED')}>
+                {pending === 'ACCEPTED' ? t('review.action.accepting') : t('review.action.accept')}
+              </Btn>
+            </>
+          )}
+        />
+      )}
+    >
       <div className="finished-review__columns">
         <section className="finished-review__asked" aria-label={t('issue.contract.acceptance')}>
           <h3>{t('issue.contract.acceptance')}</h3>
@@ -334,132 +282,9 @@ export function FinishedWorkReview({
         <p><Link to={`/work/${listed.id}`}>{t('attention.decision.runs')}</Link></p>
       </section>
 
-      <section className="finished-review__section" aria-label={t('review.finished.comments')}>
-        <h3>
-          {t('review.finished.comments')}
-          {comments.length ? <span className="observation-card__meta">{comments.length}</span> : null}
-        </h3>
-        {issue && !comments.length ? <EmptyState size="inline" title={t('review.finished.noComments')} /> : null}
-        {comments.length ? (
-          <ol className="finished-review__comments">
-            {comments.map((comment) => (
-              <li key={comment.id}>
-                <p className="observation-card__meta">
-                  <strong>{actorName(comment.user) ?? t('actor.unknown')}</strong> {formatDateTime(comment.createdAt)}
-                  {waiting?.id === comment.id ? <span className="finished-review__waiting">{t('review.finished.waitsForYou')}</span> : null}
-                </p>
-                <MarkdownRenderer content={comment.body} size="sm" />
-              </li>
-            ))}
-          </ol>
-        ) : null}
-        {issue?.comments.pageInfo?.hasNextPage ? <p className="observation-card__meta">{t('review.finished.moreComments')}</p> : null}
-        {issue && !readOnly ? <CommentBox issueId={listed.id} onPosted={() => around.refetch()} /> : null}
-      </section>
-
-      <footer className="finished-review__bar" role="region" aria-label={t('review.human.title')}>
-        {outcome ? (
-          <div className="finished-review__row" role="status">
-            <span className="finished-review__done" aria-hidden="true"><IcoCheck size={16} /></span>
-            <div className="finished-review__say">
-              <p><strong>{t(outcome.decision === 'ACCEPTED' ? 'review.finished.accepted' : 'review.finished.returned', { identifier: listed.identifier })}</strong></p>
-              <p>
-                {outcome.final ? `${t('review.finished.final')} ` : ''}
-                {outcome.reason ? t('review.finished.yourReason', { reason: outcome.reason.replace(/\s*\n\s*(?:- )?/g, ' ').replace(/：\s+/g, '：') }) : reader && run?.actor?.id !== viewer?.id ? t('review.finished.told', { who: reader }) : ''}
-              </p>
-            </div>
-            <div className="finished-review__buttons">
-              {outcome.final || outcome.undoId !== lastDone ? null : <Btn size="md" variant="subtle" kbd="Z" onClick={() => void undoStatusGesture()}>{t('issue.undo.undo')}</Btn>}
-              <Btn ref={nextButton} size="md" variant="accent" kbd="↵" onClick={onNext}>{nextLabel ? t('review.finished.next', { identifier: nextLabel }) : t('review.finished.finish')}</Btn>
-            </div>
-          </div>
-        ) : readOnly ? (
-          <p className="page-note page-note--wrap" role="note">{readOnlyTeamMessage()}</p>
-        ) : (
-          <>
-            {error ? (
-              <div className="finished-review__row">
-                <InlineError>{failureText(error)}</InlineError>
-                <Btn variant="subtle" onClick={() => void reload().then(() => setError(null), () => undefined)}>{t('review.finished.showNewest')}</Btn>
-              </div>
-            ) : null}
-            {returning ? (
-              <div className="finished-review__return">
-                {criteria.length ? (
-                  <fieldset className="finished-review__criteria">
-                    <legend>{t('review.finished.whatNotMet')}</legend>
-                    {criteria.map((line) => (
-                      <button key={line} type="button" className="finished-review__criterion" aria-pressed={unmet.includes(line)} onClick={() => setUnmet((current) => (current.includes(line) ? current.filter((entry) => entry !== line) : [...current, line]))}>
-                        {line}
-                      </button>
-                    ))}
-                  </fieldset>
-                ) : null}
-                <label className="finished-review__reason">
-                  <span>{t('review.finished.whatToChange')}</span>
-                  <TextArea
-                    ref={reasonField}
-                    rows={3}
-                    value={reason}
-                    aria-invalid={needsReason && !reason.trim()}
-                    placeholder={t('review.finished.reasonPlaceholder')}
-                    onChange={(event) => { setReason(event.target.value); setNeedsReason(false); setArmed(null); }}
-                    onKeyDown={(event) => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); void decide('REJECTED'); } }}
-                  />
-                </label>
-              </div>
-            ) : null}
-            <div className="finished-review__row">
-              <p className="finished-review__say" role={armed || needsReason ? 'status' : undefined}>
-                {folded && !returning ? <strong>{t('review.finished.stillFolded')} </strong> : null}
-                {needsReason ? <strong>{t('review.finished.reasonFirst')}</strong>
-                  : armed ? <strong>{t('review.finished.pressAgain')}</strong>
-                  : failed && unread ? t('review.finished.sayUnread')
-                  : isPackage ? t('review.finished.sayPackage')
-                  : t(returning ? 'review.finished.sayReturn' : 'review.finished.sayAccept')}
-              </p>
-              <div className="finished-review__buttons">
-                {returning ? (
-                  <>
-                    <Btn size="md" variant="ghost" onClick={closeReturn}>{t('common.cancel')}</Btn>
-                    <Btn size="md" variant="accent" disabled={cannotDecide} onClick={() => void decide('REJECTED')}>
-                      {pending === 'REJECTED' ? t('review.action.returning') : t('review.human.returnToReady')}
-                    </Btn>
-                  </>
-                ) : (
-                  <>
-                    <Btn size="md" variant="subtle" kbd="R" disabled={cannotDecide} onClick={openReturn}>{t('review.finished.return')}</Btn>
-                    <Btn size="md" variant="accent" kbd="A" disabled={cannotDecide} onClick={() => void decide('ACCEPTED')}>
-                      {pending === 'ACCEPTED' ? t('review.action.accepting') : t('review.action.accept')}
-                    </Btn>
-                  </>
-                )}
-              </div>
-            </div>
-          </>
-        )}
-      </footer>
-    </article>
+      <DecisionComments about={about} waitingId={waiting?.id ?? null} />
+    </DecisionArticle>
   );
-}
-
-type ReviewComment = NonNullable<FinishedWorkQueryData['issue']>['comments']['nodes'][number];
-
-function withMoreComments(previous: FinishedWorkQueryData, { fetchMoreResult }: { fetchMoreResult?: FinishedWorkQueryData }): FinishedWorkQueryData {
-  if (!previous.issue || !fetchMoreResult?.issue) return previous;
-  const known = new Set(previous.issue.comments.nodes.map((comment) => comment.id));
-  const more = fetchMoreResult.issue.comments;
-  return { ...previous, issue: { ...previous.issue, comments: { ...more, nodes: [...previous.issue.comments.nodes, ...more.nodes.filter((comment) => !known.has(comment.id))] } } };
-}
-
-/** The newest comment that names the viewer and that the viewer has said nothing after. */
-function waitingMention(comments: ReviewComment[], viewerId: string | undefined): ReviewComment | null {
-  if (!viewerId) return null;
-  for (const comment of [...comments].sort((a, b) => b.createdAt.localeCompare(a.createdAt))) {
-    if (comment.user?.id === viewerId) return null;
-    if ((comment.mentions ?? []).some((mention) => mention.actor.id === viewerId)) return comment;
-  }
-  return null;
 }
 
 function EvidenceRow({ entry, by, pullRequest }: { entry: WorkEvidenceSummary; by: string | null; pullRequest: NonNullable<FinishedWorkQueryData['issue']>['pullRequests'][number] | null }) {
@@ -478,48 +303,5 @@ function EvidenceRow({ entry, by, pullRequest }: { entry: WorkEvidenceSummary; b
         <EvidenceVerificationStatus evidence={entry} />
       </div>
     </li>
-  );
-}
-
-/** Asking or answering before deciding; the item stays where it is. */
-function CommentBox({ issueId, onPosted }: { issueId: string; onPosted: () => Promise<unknown> }) {
-  const t = useT();
-  const [body, setBody] = useDraft(`review-comment:${issueId}`, '');
-  const [error, setError] = useState<Failure | null>(null);
-  const [runCreate, { loading }] = useMutation<CommentCreateMutationData, CommentCreateMutationVariables>(COMMENT_CREATE_MUTATION);
-
-  async function post() {
-    const sent = body;
-    const text = sent.trim();
-    if (!text || loading) return;
-    setError(null);
-    try {
-      const result = await runCreate({ variables: { input: { issueId, body: text } } });
-      if (!result.data?.commentCreate.success) {
-        setError(refusal(result.data?.commentCreate.message, 'issue.page.commentFailed'));
-        return;
-      }
-    } catch (failure) {
-      setError({ text: changeErrorMessage(failure, t('issue.page.commentFailed')) });
-      return;
-    }
-    // What was typed while it was sent is the next comment.
-    setBody((current) => (current === sent ? '' : current));
-    await onPosted().catch(() => undefined);
-  }
-
-  return (
-    <div className="finished-review__comment-box">
-      <TextArea
-        rows={2}
-        aria-label={t('review.finished.commentLabel')}
-        placeholder={t('review.finished.commentPlaceholder')}
-        value={body}
-        onChange={(event) => setBody(event.target.value)}
-        onKeyDown={(event) => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); void post(); } }}
-      />
-      <Btn size="md" variant="subtle" disabled={!body.trim() || loading} onClick={() => void post()}>{t('review.finished.comment')}</Btn>
-      {error ? <InlineError>{failureText(error)}</InlineError> : null}
-    </div>
   );
 }

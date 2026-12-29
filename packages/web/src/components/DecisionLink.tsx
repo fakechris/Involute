@@ -6,7 +6,7 @@ import { useT } from '../i18n';
 import { decisionPath, findDecision } from '../work/decision-address';
 import { WAITING_DECISIONS_QUERY } from '../work/queries';
 import type { WaitingDecisionsQueryData } from '../work/types';
-import { useRestOfQueue } from '../work/use-rest-of-queue';
+import { ASK_AGAIN, useRestOfQueue } from '../work/use-rest-of-queue';
 
 /**
  * On a page about one work item: the way to the decision that waits on the
@@ -23,7 +23,7 @@ export function DecisionLink({ workId, version }: { workId: string; version?: st
     void refetch?.()?.catch(() => undefined);
   }, [refetch, version]);
   const first = findDecision(data?.attention?.nodes ?? [], workId);
-  const { rest, failed } = useRestOfQueue({ data, error, networkStatus }, !first, async (after) => (await fetchMore({ variables: { after }, updateQuery: (shown) => shown as WaitingDecisionsQueryData })).data);
+  const { rest, failed } = useRestOfQueue({ data, error, networkStatus }, !first, async (after) => (await fetchMore({ variables: { after }, context: ASK_AGAIN, updateQuery: (shown) => shown as WaitingDecisionsQueryData })).data);
   const waiting = first ?? findDecision(failed ? [] : rest ?? [], workId);
   if (!waiting?.work) return null;
   return (

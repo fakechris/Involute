@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SessionViewer } from '../lib/session';
 import { getStatusUndoSnapshot, recordDecisionGesture, resetStatusUndo } from '../undo/status-undo';
 import type { AttentionItemNode } from '../work/types';
-import { FinishedWorkReview, type ReviewOutcome } from './FinishedWorkReview';
+import type { DecisionOutcome } from './DecisionFrame';
+import { FinishedWorkReview } from './FinishedWorkReview';
 
 const AT = '2026-10-01T09:00:00.000Z';
 const viewer = { id: 'me', name: 'Lin', email: 'lin@test', globalRole: 'ADMIN' } as SessionViewer;
@@ -53,10 +54,11 @@ const onDecided = vi.fn();
 const onNext = vi.fn();
 const refresh = vi.fn().mockResolvedValue(undefined);
 
-function view(outcome: ReviewOutcome | null = null, nextLabel: string | null = 'INV-8') {
+function view(outcome: DecisionOutcome | null = null, nextLabel: string | null = 'INV-8') {
   return <MemoryRouter><FinishedWorkReview item={item} viewer={viewer} outcome={outcome} nextLabel={nextLabel} onDecided={onDecided} onNext={onNext} refresh={refresh} /></MemoryRouter>;
 }
 const bar = () => within(screen.getByRole('region', { name: 'Human review' }));
+const lastOutcome = () => onDecided.mock.lastCall![0] as DecisionOutcome;
 const press = (name: string | RegExp) => fireEvent.click(bar().getByRole('button', { name }));
 
 beforeEach(() => {
@@ -135,7 +137,7 @@ describe('Finished work on one page (INV-1092)', () => {
     fireEvent.keyDown(bar().getByLabelText('What should change?'), { key: 'Enter', ctrlKey: true });
     const reason = 'Not met:\n- Search still works\n\nOld orders are gone.';
     await waitFor(() => expect(runReview).toHaveBeenCalledWith({ variables: { id: 'w-1', input: { decision: 'REJECTED', expectedRevision: 3, reason } } }));
-    await waitFor(() => expect(onDecided).toHaveBeenCalledWith(expect.objectContaining({ decision: 'REJECTED', reason, revision: 4, final: false })));
+    await waitFor(() => expect(onDecided).toHaveBeenCalledWith(expect.objectContaining({ badge: 'attention.item.returned', revision: 4, final: false })));
     expect(getStatusUndoSnapshot().undo).toHaveLength(1);
   });
 
@@ -165,17 +167,21 @@ describe('Finished work on one page (INV-1092)', () => {
     expect(runReview).not.toHaveBeenCalled();
     press(/Accept/);
     await waitFor(() => expect(onDecided).toHaveBeenCalledWith(expect.objectContaining({ final: true, undoId: null })));
+    const outcome = lastOutcome();
     cleanup();
-    render(view({ decision: 'ACCEPTED', revision: 4, reason: '', final: true, undoId: null }));
+    render(view(outcome));
     expect(bar().getByText(/You cannot undo this decision\./)).toBeInTheDocument();
     expect(bar().queryByRole('button', { name: /Undo/ })).toBeNull();
   });
 
   const gesture = (id: string) => recordDecisionGesture([{ issueId: id, identifier: id, decision: 'ACCEPTED', phase: 'decided', revision: 4, reviewStateId: 's-review' }], { quiet: true });
 
-  it('shows the result with Undo and the next item in focus, and Finish on the last one', () => {
-    const outcome: ReviewOutcome = { decision: 'ACCEPTED', revision: 4, reason: '', final: false, undoId: gesture('w-1') };
-    const shown = render(view(outcome));
+  it('shows the result with Undo and the next item in focus, and Finish on the last one', async () => {
+    const shown = render(view());
+    press(/Accept/);
+    await waitFor(() => expect(onDecided).toHaveBeenCalled());
+    const outcome = lastOutcome();
+    shown.rerender(view(outcome));
     expect(bar().getByText('Accepted. INV-7 is Done.')).toBeInTheDocument();
     expect(bar().getByText('Juniper is told.')).toBeInTheDocument();
     expect(bar().getByRole('button', { name: /Undo/ })).toBeInTheDocument();
@@ -185,8 +191,11 @@ describe('Finished work on one page (INV-1092)', () => {
     expect(onNext).toHaveBeenCalledTimes(1);
   });
 
-  it('takes Undo away once something else was done, so it never takes back other work', () => {
-    render(view({ decision: 'ACCEPTED', revision: 4, reason: '', final: false, undoId: gesture('w-1') }));
+  it('takes Undo away once something else was done, so it never takes back other work', async () => {
+    const shown = render(view());
+    press(/Accept/);
+    await waitFor(() => expect(onDecided).toHaveBeenCalled());
+    shown.rerender(view(lastOutcome()));
     expect(bar().getByRole('button', { name: /Undo/ })).toBeInTheDocument();
     act(() => { gesture('w-2'); });
     expect(bar().queryByRole('button', { name: /Undo/ })).toBeNull();
@@ -249,10 +258,10 @@ describe('Finished work on one page (INV-1092)', () => {
   it('decides nothing until the report could be loaded, and offers another try', () => {
     loadError = new Error('offline');
     render(view());
-    expect(screen.getByText('Could not load the report, the evidence and the comments.')).toBeInTheDocument();
+    expect(screen.getByText('Could not load everything on this page.')).toBeInTheDocument();
     expect(bar().getByRole('button', { name: /Accept/ })).toBeDisabled();
     expect(bar().getByRole('button', { name: /Return/ })).toBeDisabled();
-    expect(bar().getByText('You can decide once the report and the comments are loaded.')).toBeInTheDocument();
+    expect(bar().getByText('You can decide once everything is loaded.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Try again|Retry/ }));
     expect(refetch).toHaveBeenCalledTimes(2);
   });

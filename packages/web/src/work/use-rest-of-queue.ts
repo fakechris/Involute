@@ -10,6 +10,12 @@ const FETCH_MORE = 3;
 const READY = 7;
 
 /**
+ * How a page after the first one is asked for. Without this, a request still on
+ * its way from before a refresh would answer for the time after it.
+ */
+export const ASK_AGAIN = { queryDeduplication: false };
+
+/**
  * The queue comes 200 at a time, oldest first, so a decision that is not on
  * the first page may still wait (INV-1092). While `wanted`, this reads the
  * pages after it, and again after every refresh of the first one: a decision

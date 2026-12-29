@@ -1,19 +1,20 @@
 import { useMutation, useQuery } from '@apollo/client/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { MarkdownRenderer } from '../components/MarkdownRenderer';
 
-import { AgentRequestActions } from '../components/AgentRequestActions';
-import { ContractAmendmentPanel, useContractAmendmentDecisions } from '../components/ContractAmendmentPanel';
+import { CandidateDecision } from '../components/CandidateDecision';
+import { useContractAmendmentDecisions } from '../components/ContractAmendmentPanel';
+import { ContractChangeDecision } from '../components/ContractChangeDecision';
+import { sendDecisionKey, type DecisionOutcome } from '../components/DecisionFrame';
 import { DELIVERY_DECIDE_MUTATION, DeliveryChangeQueue } from '../components/DeliveryPanel';
-import { FinishedWorkReview, REVIEW_ACCEPT_EVENT, REVIEW_RETURN_EVENT, type ReviewOutcome } from '../components/FinishedWorkReview';
+import { FinishedWorkReview } from '../components/FinishedWorkReview';
 import { IcoChevL } from '../components/Icons';
 import { PageBody, PageHeader } from '../components/layout';
 import { Btn } from '../components/Primitives';
+import { QuestionDecision } from '../components/QuestionDecision';
 import { ListRow } from '../components/list';
 import { Badge, BulkActionBar, EmptyState, InlineError, LoadingState, QueryErrorState, SegmentedControl, type BadgeTone } from '../components/status';
 import { WorkReferenceText } from '../components/WorkReference';
-import { RespondToAgent } from '../components/RespondToAgent';
 import { useListKeys } from '../components/useListKeys';
 import { Message, formatDateTime, stateLabel, useLocale, useT, type PlainMessageKey, type Translate } from '../i18n';
 import { fetchSessionState, type SessionViewer } from '../lib/session';
@@ -22,7 +23,7 @@ import { recordReviewGesture } from '../undo/review-gesture';
 import { announceGesture, recordCommitGesture, recordFinalDecision, undoStatusGesture, type CommitUndoItem } from '../undo/status-undo';
 import { useUndoRefresh } from '../undo/useUndoRefresh';
 import { NEEDS_YOU_PATH, decisionPath, decisionRef, findDecision, isFirstOnWork } from '../work/decision-address';
-import { ATTENTION_PAGE_QUERY, CONTRACT_AMENDMENT_REOPEN_MUTATION, DECIDED_WORK_QUERY, WORK_COMMIT_MUTATION, WORK_CONTEXT_PAGE_QUERY, WORK_REVIEW_MUTATION, WORK_UNCOMMIT_MUTATION } from '../work/queries';
+import { ATTENTION_PAGE_QUERY, CONTRACT_AMENDMENT_REOPEN_MUTATION, DECIDED_WORK_QUERY, WORK_COMMIT_MUTATION, WORK_REVIEW_MUTATION, WORK_UNCOMMIT_MUTATION } from '../work/queries';
 import { ISSUE_UPDATE_MUTATION } from '../board/queries';
 import { SECTIONS, formatWait, packSummary } from '../work/attention-text';
 import type {
@@ -33,16 +34,14 @@ import type {
   DecidedWorkQueryData,
   WorkCommitMutationData,
   WorkCommitMutationVariables,
-  WorkContextPageQueryData,
-  WorkContextPageQueryVariables,
   WorkReviewMutationData,
   WorkReviewMutationVariables,
   WorkKind,
   WorkUserSummary,
 } from '../work/types';
-import { CandidateCard, COMMIT_CANDIDATE_EVENT, SNOOZE_CANDIDATE_EVENT, commitUndoItem, humanUsers } from './CandidatesPage';
+import { commitUndoItem, humanUsers } from '../components/candidate-form';
 import { splitLeadingReference } from '../work/work-reference';
-import { useRestOfQueue } from '../work/use-rest-of-queue';
+import { ASK_AGAIN, useRestOfQueue } from '../work/use-rest-of-queue';
 
 // The page's tests read these two as the page's own.
 export { formatWait, packSummary };
@@ -178,10 +177,11 @@ function buildSections(items: AttentionItemNode[], t: Translate, heldId: string 
   });
 }
 
-type Armed = { id: string; action: 'accept' } | null;
+/** The kinds with a full view of their own, which owns what the keys do (INV-1092). */
+const DECIDED_ON_ONE_PAGE = new Set<AttentionKind>(['WORK_REVIEW', 'CANDIDATE_COMMIT', 'CONTRACT_AMENDMENT', 'AGENT_REQUEST', 'DECISION_REQUESTED']);
 
-/** Finished work just decided: it keeps its place, with its result, until the person moves on. */
-type Held = { item: AttentionItemNode; outcome: ReviewOutcome } | null;
+/** An item just decided: it keeps its place, with its result, until the person moves on. */
+type Held = { item: AttentionItemNode; outcome: DecisionOutcome } | null;
 
 /** Work decided in one press, undone in one press. */
 interface DecidedTogether {
@@ -224,7 +224,7 @@ export function AttentionPage() {
   const [heldState, setHeld] = useState<Held>(null);
   // An address may name a decision past the first page: then the whole queue is read, and stays read.
   const [wholeQueue, setWholeQueue] = useState(false);
-  const queue = useRestOfQueue({ data, error, networkStatus }, wholeQueue, async (after) => (await fetchMore({ variables: { after }, updateQuery: (shown) => shown as AttentionPageQueryData })).data);
+  const queue = useRestOfQueue({ data, error, networkStatus }, wholeQueue, async (after) => (await fetchMore({ variables: { after }, context: ASK_AGAIN, updateQuery: (shown) => shown as AttentionPageQueryData })).data);
   const loadedItems = useMemo(() => {
     if (!queue.rest?.length) return firstItems;
     const shown = new Set(firstItems.map((item) => item.id));
@@ -280,7 +280,6 @@ export function AttentionPage() {
   );
 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [armed, setArmed] = useState<Armed>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const decisionPane = useRef<HTMLDivElement>(null);
   const [batchResults, setBatchResults] = useState<Array<{ id: string; label: string; message: string | null }>>([]);
@@ -379,35 +378,14 @@ export function AttentionPage() {
     await refresh();
   }
 
-  async function acceptFocused(item: AttentionItemNode) {
-    if (item.kind === 'CANDIDATE_COMMIT') {
-      // The card commits with what it holds; commit is undoable, so no second press.
-      window.dispatchEvent(new CustomEvent(COMMIT_CANDIDATE_EVENT, { detail: { id: item.work?.id } }));
-      return;
+  /** What a key does to the item in focus: its view decides, and says what is missing. */
+  function pressKey(item: AttentionItemNode, key: 'main' | 'other' | 'snooze'): boolean {
+    if (item.work && DECIDED_ON_ONE_PAGE.has(item.kind)) {
+      sendDecisionKey(item.id, key);
+      return true;
     }
-    if (item.kind === 'WORK_REVIEW') {
-      // The review beside the list accepts what it shows; that can be undone, so no second press.
-      window.dispatchEvent(new CustomEvent(REVIEW_ACCEPT_EVENT, { detail: { id: item.work?.id } }));
-      return;
-    }
-    if (item.kind !== 'CONTRACT_AMENDMENT') {
-      setNotice(t('attention.decision.decideOnRight'));
-      return;
-    }
-    // A contract change cannot be undone, so the first press says so.
-    if (!armed || armed.id !== item.id) {
-      setArmed({ action: 'accept', id: item.id });
-      setNotice(t('attention.notice.pressAgain', { identifier: item.work?.identifier ?? t('attention.notice.thisItem') }));
-      return;
-    }
-    setArmed(null);
-    setNotice(null);
-    const refused = await accept(item);
-    if (refused) {
-      setNotice(refused);
-      return;
-    }
-    await refresh();
+    if (key === 'main') setNotice(t('attention.decision.decideOnRight'));
+    return key === 'main';
   }
 
   function toggleSelected(id: string) {
@@ -420,7 +398,7 @@ export function AttentionPage() {
     onSelectAll: () => setSelectedIds(ordered.filter((item) => item.id !== heldId).map((item) => item.id)),
     onClear: () => setSelectedIds([]),
     onOpen: (item) => (listOnly() ? openDecision(item) : navigate(item.work ? `/work/${item.work.id}` : item.kind === 'GITHUB_DISCONNECTED' ? '/settings?tab=github' : '/ops')),
-    onPrimary: (item) => (listOnly() ? openDecision(item) : void acceptFocused(item)),
+    onPrimary: (item) => (listOnly() ? openDecision(item) : void pressKey(item, 'main')),
     onKey: (key, item) => {
       // With only the list on screen, a decision is opened before it is made.
       if (listOnly() && ['a', 'r', 'h'].includes(key)) {
@@ -428,24 +406,15 @@ export function AttentionPage() {
         return true;
       }
       // C is the shell's create-issue key, so A is every item's main decision.
-      if (key === 'a') {
-        void acceptFocused(item);
-        return true;
-      }
-      if (key === 'r' && item.kind === 'WORK_REVIEW') {
-        window.dispatchEvent(new CustomEvent(REVIEW_RETURN_EVENT, { detail: { id: item.work?.id } }));
-        return true;
-      }
+      if (key === 'a') return pressKey(item, 'main');
       if (key === 'r') {
-        // A decline or a return needs words: put the cursor where they go.
+        if (pressKey(item, 'other')) return true;
+        // A decline needs words: put the cursor where they go.
         const field = document.querySelector<HTMLElement>('#attention-decision textarea, #attention-decision input:not([type="checkbox"])');
         field?.focus();
         return Boolean(field);
       }
-      if (key === 'h' && item.kind === 'CANDIDATE_COMMIT') {
-        window.dispatchEvent(new CustomEvent(SNOOZE_CANDIDATE_EVENT, { detail: { id: item.work?.id } }));
-        return true;
-      }
+      if (key === 'h') return pressKey(item, 'snooze');
       if (key === 'z') {
         void undoStatusGesture();
         return true;
@@ -540,7 +509,6 @@ export function AttentionPage() {
   const focused = arriving || gone ? addressed : ordered.find((item) => item.id === focusedId) ?? ordered[0] ?? null;
   useEffect(() => {
     if (decisionPane.current) decisionPane.current.scrollTop = 0;
-    setArmed(null);
     setNotice(null);
   }, [focused?.id]);
 
@@ -644,14 +612,15 @@ export function AttentionPage() {
       <PageBody width="full">
       {loading && !data ? <LoadingState>{t('common.loading')}</LoadingState> : null}
       {gone && !error && allItems.length === 0 ? <DecisionGone address={address!} othersWait={false} /> : null}
-      {error && allItems.length > 0 ? (
+      {(error || (queue.failed && !arriving)) && allItems.length > 0 ? (
         <div className="attention-stale">
           <InlineError>{t('attention.page.refreshFailed')}</InlineError>
-          <Btn variant="subtle" onClick={() => void refetch().catch(() => undefined)}>{t('common.retry')}</Btn>
+          <Btn variant="subtle" onClick={() => void checkAgain().catch(() => undefined)}>{t('common.retry')}</Btn>
         </div>
       ) : null}
       {error && allItems.length === 0 ? <QueryErrorState title={t('attention.page.loadFailed')} onRetry={checkAgain} /> : null}
-      {data && !error && allItems.length === 0 ? (
+      {data && !error && !settled && !gone && allItems.length === 0 ? <LoadingState>{t('common.loading')}</LoadingState> : null}
+      {data && !error && settled && allItems.length === 0 ? (
         <EmptyState
           title={t('attention.page.empty')}
           body={<Message id="attention.page.emptyBody" values={{ activity: <Link to="/inbox">{t('activity.page.title')}</Link> }} />}
@@ -775,7 +744,7 @@ export function AttentionPage() {
                                           <Badge>{t('attention.item.waitingOn', { identifiers: (item.waitingOn ?? []).map((blocker) => blocker.identifier).join(', ') })}</Badge>
                                         ) : null}
                                         {item.id === heldId && held ? (
-                                          <Badge tone="success">{t(held.outcome.decision === 'ACCEPTED' ? 'attention.item.accepted' : 'attention.item.returned')}</Badge>
+                                          <Badge tone="success">{t(held.outcome.badge)}</Badge>
                                         ) : item.overdue ? <Badge tone="danger">{t('attention.item.overdue')}</Badge> : null}
                                         {item.wouldBeAutomatic ? <Badge title={item.wouldBeAutomatic}>{item.wouldBeAutomatic}</Badge> : null}
                                       </>
@@ -805,7 +774,7 @@ export function AttentionPage() {
                 refresh={refresh}
                 outcome={focused.id === heldId ? held?.outcome ?? null : null}
                 nextLabel={nextItem ? nextItem.work?.identifier ?? nextItem.reason : null}
-                onReviewed={(outcome) => {
+                onDecided={(outcome) => {
                   setHeld({ item: focused, outcome });
                   setSelectedIds((current) => current.filter((id) => id !== focused.id));
                 }}
@@ -912,7 +881,7 @@ function AttentionDecision({
   refresh,
   outcome,
   nextLabel,
-  onReviewed,
+  onDecided,
   onNext,
 }: {
   item: AttentionItemNode;
@@ -920,9 +889,9 @@ function AttentionDecision({
   humans: WorkUserSummary[];
   states: Array<{ id: string; name: string; type: string }>;
   refresh: () => Promise<unknown>;
-  outcome: ReviewOutcome | null;
+  outcome: DecisionOutcome | null;
   nextLabel: string | null;
-  onReviewed: (outcome: ReviewOutcome) => void;
+  onDecided: (outcome: DecisionOutcome) => void;
   onNext: () => void;
 }) {
   const t = useT();
@@ -933,38 +902,22 @@ function AttentionDecision({
     </div>
   ) : null;
 
+  const decision = { item, viewer, outcome, nextLabel, onDecided, onNext, refresh };
   switch (item.kind) {
     case 'CANDIDATE_COMMIT':
-      return item.work ? (
-        <CandidateCard
-          candidate={item.work}
-          humans={humans}
-          states={states}
-          otherCandidates={[]}
-          focused
-          onCommitted={() => void refresh()}
-          onRejected={() => void refresh()}
-          onRefresh={() => void refresh()}
-        />
-      ) : null;
+      return item.work ? <CandidateDecision {...decision} humans={humans} states={states} /> : null;
     case 'WORK_REVIEW':
-      return item.work ? (
-        <FinishedWorkReview item={item} viewer={viewer} outcome={outcome} nextLabel={nextLabel} onDecided={onReviewed} onNext={onNext} refresh={refresh} />
-      ) : null;
+      return item.work ? <FinishedWorkReview {...decision} /> : null;
+    case 'CONTRACT_AMENDMENT':
+      return item.work ? <ContractChangeDecision {...decision} /> : null;
+    case 'AGENT_REQUEST':
+    case 'DECISION_REQUESTED':
+      return item.work ? <QuestionDecision {...decision} /> : null;
     case 'DELIVERY_CHANGE':
       return item.work ? (
         <>
           {header}
           <DeliveryChangeQueue workId={item.work.id} heading="delivery.change.title" />
-        </>
-      ) : null;
-    case 'CONTRACT_AMENDMENT':
-    case 'AGENT_REQUEST':
-    case 'DECISION_REQUESTED':
-      return item.work ? (
-        <>
-          {header}
-          <WorkContextDecision item={item} workId={item.work.id} viewer={viewer} refresh={refresh} />
         </>
       ) : null;
     case 'SCHEDULE_MISSED':
@@ -992,56 +945,6 @@ function AttentionDecision({
     default:
       return null;
   }
-}
-
-/** Decisions whose controls need the work's full context: the amendment, the request, the agent that asked. */
-function WorkContextDecision({
-  item,
-  workId,
-  viewer,
-  refresh,
-}: {
-  item: AttentionItemNode;
-  workId: string;
-  viewer: SessionViewer | null;
-  refresh: () => Promise<unknown>;
-}) {
-  const t = useT();
-  const { data, loading, refetch } = useQuery<WorkContextPageQueryData, WorkContextPageQueryVariables>(WORK_CONTEXT_PAGE_QUERY, {
-    variables: { id: workId },
-  });
-  const decisions = useContractAmendmentDecisions(async () => {
-    await refetch();
-    await refresh();
-  });
-  const bundle = data?.workContext ?? null;
-  if (loading && !bundle) return <LoadingState>{t('common.loading')}</LoadingState>;
-  if (!bundle) return null;
-
-  if (item.kind === 'CONTRACT_AMENDMENT') {
-    const amendment = bundle.work.pendingContractAmendment;
-    return amendment ? <ContractAmendmentPanel amendment={amendment} onAccept={decisions.accept} onReject={decisions.reject} /> : null;
-  }
-  if (item.kind === 'AGENT_REQUEST') {
-    const request = (bundle.work.agentRequests ?? []).find((entry) => entry.id === item.subjectId);
-    return request ? (
-      <div className="observation-card">
-        {request.body ? <MarkdownRenderer content={request.body} size="sm" className="observation-card__body" /> : null}
-        <AgentRequestActions request={request} viewer={viewer} />
-      </div>
-    ) : null;
-  }
-  // DECISION_REQUESTED: the reply goes to the agent that ran it most recently, as on the work page.
-  const run = bundle.runs.find((entry) => entry.id === item.subjectId);
-  const agent = run?.actor?.actorKind === 'AGENT' && run.actor.handle
-    ? run.actor
-    : bundle.runs.map((entry) => entry.actor).find((actor) => actor && actor.actorKind === 'AGENT' && actor.handle) ?? null;
-  return (
-    <>
-      {run?.summary ? <MarkdownRenderer content={run.summary} size="sm" className="observation-card__body" /> : null}
-      {agent ? <RespondToAgent workId={workId} agent={agent} /> : <EmptyState size="inline" title={t('attention.decision.noAgent')} />}
-    </>
-  );
 }
 
 /**
