@@ -21,6 +21,7 @@ import { GitHubSettingsTab } from './GitHubSettingsTab';
 import { GitLabSettingsTab } from './GitLabSettingsTab';
 import { SlackSettingsTab } from './SlackSettingsTab';
 import { FeishuSettingsTab } from './FeishuSettingsTab';
+import { DingTalkSettingsTab } from './DingTalkSettingsTab';
 import { LlmSettingsTab } from './LlmSettingsTab';
 
 const sections = {
@@ -31,6 +32,7 @@ const sections = {
   'gitlab': 'settings.tab.gitlab',
   'slack': 'settings.tab.slack',
   'feishu': 'settings.tab.feishu',
+  'dingtalk': 'settings.tab.dingtalk',
   'llm': 'settings.tab.llm',
   'members': 'settings.tab.members',
   'teams': 'settings.tab.teams',
@@ -74,7 +76,7 @@ export function SettingsPage(appearance: Appearance) {
   });
   const groups = [
     group('settings.personal', ['profile', 'preferences', 'extensions']),
-    group('settings.integrations', isAdmin ? ['github', 'gitlab', 'slack', 'feishu', 'llm'] : ['github', 'gitlab', 'slack', 'feishu']),
+    group('settings.integrations', isAdmin ? ['github', 'gitlab', 'slack', 'feishu', 'dingtalk', 'llm'] : ['github', 'gitlab', 'slack', 'feishu', 'dingtalk']),
     ...(isAdmin ? [
       group('settings.administration', ['members', 'teams', 'security']),
       group('settings.workflow', ['fields', 'labels', 'autonomy']),
@@ -99,6 +101,7 @@ export function SettingsPage(appearance: Appearance) {
       {tab === 'gitlab' && <GitLabSettingsTab />}
       {tab === 'slack' && <SlackSettingsTab />}
       {tab === 'feishu' && <FeishuSettingsTab />}
+      {tab === 'dingtalk' && <DingTalkSettingsTab />}
       {tab === 'llm' && <LlmSettingsTab />}
       {tab === 'labels' && <LabelsTab />}
       {tab === 'members' && <AdminMembersTab />}

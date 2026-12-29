@@ -196,6 +196,8 @@ model Team {
   slackChannelRoutes SlackChannelRoute[]
   /// Feishu chats routed to this team (INV-3881).
   feishuChatRoutes   FeishuChatRoute[]
+  /// DingTalk chats routed to this team (INV-3890).
+  dingTalkChatRoutes DingTalkChatRoute[]
   workDeletions   WorkDeletion[]
   importBatches   ImportBatch[]
 
@@ -323,6 +325,8 @@ model User {
   slackUserLinks      SlackUserLink[]      @relation("SlackUserLinks")
   feishuInstallations FeishuInstallation[] @relation("FeishuInstallationInstaller")
   feishuUserLinks     FeishuUserLink[]     @relation("FeishuUserLinks")
+  dingTalkInstallations DingTalkInstallation[] @relation("DingTalkInstallationInstaller")
+  dingTalkUserLinks     DingTalkUserLink[]     @relation("DingTalkUserLinks")
 }
 
 /// A link between a team and one node of an outside organisation.
@@ -557,8 +561,9 @@ model Issue {
   // A schedule that fires rounds of work on this item (INV-1582).
   schedule          WorkSchedule?
   identifierAliases IssueIdentifierAlias[]
-  slackThreadLinks  SlackThreadLink[]
-  feishuThreadLinks FeishuThreadLink[]
+  slackThreadLinks    SlackThreadLink[]
+  feishuThreadLinks   FeishuThreadLink[]
+  dingTalkThreadLinks DingTalkThreadLink[]
 }
 
 /// Semantic search vector of a work item (INV-927): one per item and model,
@@ -2119,5 +2124,110 @@ model FeishuInboundEvent {
   receivedAt DateTime @default(now())
 
   @@index([feishuAppId])
+}
+
+/// Connected DingTalk DWS bridge installation (INV-3890). Bridge HMAC secret is
+/// sealed with INVOLUTE_SECRET_KEY (secret-box.ts). Supports swapping dwsProfile
+/// between a regular/service account and a DEAP digital employee with zero code changes.
+model DingTalkInstallation {
+  id                    String    @id @default(uuid()) @db.Uuid
+  corpId                String    @unique
+  corpName              String
+  botName               String    @default("旺财")
+  /// DWS profile selector (corpId:userId), e.g. service account or DEAP digital employee.
+  dwsProfile            String?
+  botOpenDingTalkId     String?
+  /// DWS_BRIDGE
+  mode                  String    @default("DWS_BRIDGE")
+  bridgeSecretEncrypted String?
+  /// Optional openConversationId allowlist (empty = all chats the DWS profile joins).
+  allowedChatIds        String[]  @default([])
+  /// ACTIVE | DISCONNECTED
+  status                String    @default("ACTIVE")
+  lastHeartbeatAt       DateTime?
+  profileExpiresAt      DateTime?
+  lastError             String?
+  installedById         String?   @db.Uuid
+  installedBy           User?     @relation("DingTalkInstallationInstaller", fields: [installedById], references: [id], onDelete: SetNull)
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  userLinks             DingTalkUserLink[]
+  chatRoutes            DingTalkChatRoute[]
+  threadLinks           DingTalkThreadLink[]
+}
+
+/// Explicit personal link between one DingTalk member (openDingTalkId) and one
+/// Involute user (INV-3890). Never auto-matched by display name.
+model DingTalkUserLink {
+  id              String               @id @default(uuid()) @db.Uuid
+  installationId  String               @db.Uuid
+  installation    DingTalkInstallation @relation(fields: [installationId], references: [id], onDelete: Cascade)
+  corpId          String
+  openDingTalkId  String
+  dingTalkUserId  String?
+  dingTalkUnionId String?
+  userId          String               @db.Uuid
+  user            User                 @relation("DingTalkUserLinks", fields: [userId], references: [id], onDelete: Cascade)
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+
+  @@unique([corpId, openDingTalkId])
+  @@unique([installationId, userId])
+  @@index([userId])
+}
+
+/// Outbound/team routing between an Involute team and a DingTalk chat (INV-3890).
+model DingTalkChatRoute {
+  id                  String               @id @default(uuid()) @db.Uuid
+  installationId      String               @db.Uuid
+  installation        DingTalkInstallation @relation(fields: [installationId], references: [id], onDelete: Cascade)
+  teamId              String               @db.Uuid
+  team                Team                 @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  projectId           String?              @db.Uuid
+  chatId              String
+  chatName            String
+  eventTypes          String[]             @default([])
+  filterQuery         String?
+  allowPrivateSummary Boolean              @default(false)
+  enabled             Boolean              @default(true)
+  createdById         String?              @db.Uuid
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+
+  @@unique([installationId, chatId, teamId])
+  @@index([teamId])
+}
+
+/// Bidirectional link between a DingTalk message/A2UI card thread and an Involute work item (INV-3890).
+model DingTalkThreadLink {
+  id             String               @id @default(uuid()) @db.Uuid
+  installationId String               @db.Uuid
+  installation   DingTalkInstallation @relation(fields: [installationId], references: [id], onDelete: Cascade)
+  chatId         String
+  rootMessageId  String
+  cardBizId      String?
+  cardSurfaceId  String?
+  issueId        String               @db.Uuid
+  issue          Issue                @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  syncComments   Boolean              @default(true)
+  createdById    String?              @db.Uuid
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+
+  @@unique([installationId, chatId, rootMessageId])
+  @@index([issueId])
+  @@index([cardBizId])
+}
+
+/// Inbound DingTalk bridge event deduplication ledger (INV-3890).
+model DingTalkInboundEvent {
+  id         String   @id @default(uuid()) @db.Uuid
+  eventId    String   @unique
+  corpId     String
+  eventType  String
+  receivedAt DateTime @default(now())
+
+  @@index([corpId])
 }
 

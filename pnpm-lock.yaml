@@ -14,15 +14,15 @@ importers:
 
   packages/cli:
     dependencies:
-      '@prisma/client':
-        specifier: ^6.7.0
-        version: 6.19.3(prisma@6.19.3(typescript@5.9.3))(typescript@5.9.3)
       '@lumenopen/involute-server':
         specifier: workspace:*
         version: link:../server
       '@lumenopen/involute-shared':
         specifier: workspace:*
         version: link:../shared
+      '@prisma/client':
+        specifier: ^6.7.0
+        version: 6.19.3(prisma@6.19.3(typescript@5.9.3))(typescript@5.9.3)
       commander:
         specifier: ^14.0.1
         version: 14.0.3
@@ -35,6 +35,18 @@ importers:
       graphql-request:
         specifier: ^7.3.1
         version: 7.4.0(graphql@16.13.2)
+    devDependencies:
+      '@types/node':
+        specifier: ^24.7.2
+        version: 24.12.0
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.0.8
+        version: 4.1.2(@types/node@24.12.0)(jsdom@29.0.1)(vite@7.3.1(@types/node@24.12.0)(jiti@2.6.1)(tsx@4.21.0))
+
+  packages/dingtalk-bridge:
     devDependencies:
       '@types/node':
         specifier: ^24.7.2
@@ -75,12 +87,12 @@ importers:
       '@huggingface/transformers':
         specifier: 4.3.0
         version: 4.3.0(@types/node@24.12.0)
-      '@prisma/client':
-        specifier: ^6.7.0
-        version: 6.19.3(prisma@6.19.3(typescript@5.9.3))(typescript@5.9.3)
       '@lumenopen/involute-shared':
         specifier: workspace:*
         version: link:../shared
+      '@prisma/client':
+        specifier: ^6.7.0
+        version: 6.19.3(prisma@6.19.3(typescript@5.9.3))(typescript@5.9.3)
       dotenv:
         specifier: ^16.6.1
         version: 16.6.1
@@ -142,15 +154,15 @@ importers:
       '@dnd-kit/utilities':
         specifier: ^3.2.2
         version: 3.2.2(react@19.2.4)
+      '@lumenopen/involute-shared':
+        specifier: workspace:*
+        version: link:../shared
       '@testing-library/jest-dom':
         specifier: ^6.9.1
         version: 6.9.1
       '@testing-library/react':
         specifier: ^16.3.2
         version: 16.3.2(@testing-library/dom@10.4.1)(@types/react-dom@19.2.3(@types/react@19.2.14))(@types/react@19.2.14)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
-      '@lumenopen/involute-shared':
-        specifier: workspace:*
-        version: link:../shared
       graphql:
         specifier: ^16.11.0
         version: 16.13.2

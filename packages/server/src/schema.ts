@@ -283,6 +283,17 @@ import {
   removeFeishuUserLink,
   upsertFeishuChatRoute,
 } from './feishu/service.js';
+import {
+  confirmDingTalkUserLink,
+  connectDingTalkInstallation,
+  disconnectDingTalkInstallation,
+  getDingTalkSetup,
+  previewDingTalkLinkToken,
+  removeDingTalkChatRoute,
+  removeDingTalkUserLink,
+  rotateDingTalkBridgeSecret,
+  upsertDingTalkChatRoute,
+} from './dingtalk/bridge-service.js';
 
 const WORK_SCHEDULE_HUMAN_MESSAGE = 'Only a person sets, pauses or removes a schedule; the agent runs its rounds (INV-1582).';
 import { uncommitWork } from './work-uncommit.js';
@@ -580,6 +591,10 @@ const typeDefs = /* GraphQL */ `
     feishuSetup: FeishuSetup!
     """Inspect a signed Feishu personal link token before confirming (INV-3881)."""
     feishuLinkPreview(token: String!): FeishuLinkPreview!
+    """DingTalk DWS bridge integration setup, chat routes, and personal links (INV-3890)."""
+    dingTalkSetup: DingTalkSetup!
+    """Inspect a signed DingTalk personal link token before confirming (INV-3890)."""
+    dingTalkLinkPreview(token: String!): DingTalkLinkPreview!
     "The repositories a team connection can read, live from GitHub (INV-1677)."
     githubConnectionRepositories(connectionId: String!): [GitHubRepository!]!
     users: UserConnection!
@@ -730,6 +745,13 @@ const typeDefs = /* GraphQL */ `
     feishuChatRouteRemove(id: String!): FeishuDeletePayload!
     feishuUserLinkConfirm(token: String!): FeishuUserLinkPayload!
     feishuUserLinkRemove(id: String!): FeishuDeletePayload!
+    dingTalkInstallationConnect(input: DingTalkInstallationConnectInput!): DingTalkInstallationPayload!
+    dingTalkInstallationRotateSecret(id: String!): DingTalkInstallationPayload!
+    dingTalkInstallationDisconnect(id: String!): DingTalkInstallationPayload!
+    dingTalkChatRouteUpsert(input: DingTalkChatRouteInput!): DingTalkChatRoutePayload!
+    dingTalkChatRouteRemove(id: String!): DingTalkDeletePayload!
+    dingTalkUserLinkConfirm(token: String!): DingTalkUserLinkPayload!
+    dingTalkUserLinkRemove(id: String!): DingTalkDeletePayload!
     "Create or change a field definition (INV-1503): Admin for the workspace, team Owner for a team or project. A new version; values stay."
     fieldDefinitionSet(input: FieldDefinitionSetInput!): FieldDefinitionPayload!
     "Deactivate a field definition (INV-1503); values stay on items and return on reactivation."
@@ -3647,6 +3669,107 @@ type FeishuSetup {
     message: String
   }
 
+  type DingTalkSetup {
+    secretKeyConfigured: Boolean!
+    canManageApps: Boolean!
+    bridgeEventsUrl: String!
+    installations: [DingTalkInstallationInfo!]!
+    routes: [DingTalkChatRouteInfo!]!
+    myLinks: [DingTalkUserLinkInfo!]!
+    manageableTeams: [SlackTeamRef!]!
+  }
+
+  type DingTalkInstallationInfo {
+    id: String!
+    corpId: String!
+    corpName: String!
+    botName: String!
+    dwsProfile: String
+    botOpenDingTalkId: String
+    mode: String!
+    allowedChatIds: [String!]!
+    status: String!
+    lastHeartbeatAt: DateTime
+    profileExpiresAt: DateTime
+    lastError: String
+    createdAt: DateTime!
+    updatedAt: DateTime!
+  }
+
+  type DingTalkChatRouteInfo {
+    id: String!
+    installationId: String!
+    corpName: String!
+    teamId: String!
+    teamKey: String!
+    teamName: String!
+    teamIsPrivate: Boolean!
+    chatId: String!
+    chatName: String!
+    eventTypes: [String!]!
+    allowPrivateSummary: Boolean!
+    enabled: Boolean!
+  }
+
+  type DingTalkUserLinkInfo {
+    id: String!
+    installationId: String!
+    corpId: String!
+    corpName: String!
+    openDingTalkId: String!
+    createdAt: DateTime!
+  }
+
+  type DingTalkLinkPreview {
+    corpId: String!
+    corpName: String!
+    botName: String!
+    openDingTalkId: String!
+  }
+
+  input DingTalkInstallationConnectInput {
+    corpId: String!
+    corpName: String
+    botName: String
+    dwsProfile: String
+    botOpenDingTalkId: String
+    allowedChatIds: [String!]
+  }
+
+  input DingTalkChatRouteInput {
+    installationId: String!
+    teamId: String!
+    chatId: String!
+    chatName: String!
+    eventTypes: [String!]!
+    allowPrivateSummary: Boolean
+    enabled: Boolean
+  }
+
+  type DingTalkInstallationPayload {
+    success: Boolean!
+    message: String
+    installation: DingTalkInstallationInfo
+    bridgeSecret: String
+  }
+
+  type DingTalkChatRoutePayload {
+    success: Boolean!
+    message: String
+    route: DingTalkChatRouteInfo
+  }
+
+  type DingTalkUserLinkPayload {
+    success: Boolean!
+    message: String
+    link: DingTalkUserLinkInfo
+  }
+
+  type DingTalkDeletePayload {
+    success: Boolean!
+    message: String
+  }
+
   type SlackSetup {
     configured: Boolean!
     secretKeyConfigured: Boolean!
@@ -4610,6 +4733,62 @@ const resolvers = {
     },
     feishuLinkPreview: async (_parent: unknown, args: { token: string }, context: GraphQLContext) =>
       inspectFeishuLinkToken(context.prisma, context, args.token),
+    dingTalkSetup: async (_parent: unknown, _args: unknown, context: GraphQLContext) => {
+      const appOrigin = await resolveEffectiveOrigin(context.prisma);
+      const setup = await getDingTalkSetup(context.prisma, context, { appOrigin });
+      const viewer = context.viewer;
+      return {
+        secretKeyConfigured: setup.secretKeyConfigured,
+        canManageApps: Boolean(viewer && viewer.actorKind === 'HUMAN' && viewer.globalRole === 'ADMIN'),
+        bridgeEventsUrl: setup.bridgeEventsUrl,
+        installations: setup.installations.map((inst) => ({
+          id: inst.id,
+          corpId: inst.corpId,
+          corpName: inst.corpName,
+          botName: inst.botName,
+          dwsProfile: inst.dwsProfile,
+          botOpenDingTalkId: inst.botOpenDingTalkId,
+          mode: inst.mode,
+          allowedChatIds: inst.allowedChatIds,
+          status: inst.status,
+          lastHeartbeatAt: inst.lastHeartbeatAt,
+          profileExpiresAt: inst.profileExpiresAt,
+          lastError: inst.lastError,
+          createdAt: inst.createdAt,
+          updatedAt: inst.updatedAt,
+        })),
+        routes: setup.chatRoutes.map((route) => ({
+          id: route.id,
+          installationId: route.installationId,
+          corpName: route.installation.corpName,
+          teamId: route.teamId,
+          teamKey: route.team.key,
+          teamName: route.team.name,
+          teamIsPrivate: route.team.visibility === 'PRIVATE',
+          chatId: route.chatId,
+          chatName: route.chatName,
+          eventTypes: route.eventTypes,
+          allowPrivateSummary: route.allowPrivateSummary,
+          enabled: route.enabled,
+        })),
+        myLinks: setup.myLinks.map((link) => ({
+          id: link.id,
+          installationId: link.installationId,
+          corpId: link.corpId,
+          corpName: link.installation.corpName,
+          openDingTalkId: link.openDingTalkId,
+          createdAt: link.createdAt,
+        })),
+        manageableTeams: setup.manageableTeams.map((team) => ({
+          id: team.id,
+          key: team.key,
+          name: team.name,
+          visibility: team.visibility,
+        })),
+      };
+    },
+    dingTalkLinkPreview: async (_parent: unknown, args: { token: string }, context: GraphQLContext) =>
+      previewDingTalkLinkToken(context.prisma, context, args.token),
     slackSetup: async (_parent: unknown, _args: unknown, context: GraphQLContext) => {
       const appOrigin = await resolveEffectiveOrigin(context.prisma);
       const setup = await loadSlackSetup(context.prisma, context, { ...getSlackEnvConfig(), appOrigin });
@@ -7273,6 +7452,167 @@ const resolvers = {
     feishuUserLinkRemove: async (_parent: unknown, args: { id: string }, context: GraphQLContext) =>
       runMutationWithReason(async () => {
         await removeFeishuUserLink(context.prisma, context, args.id);
+        return { success: true as const };
+      }, { success: false as const }),
+    dingTalkInstallationConnect: async (
+      _parent: unknown,
+      args: {
+        input: {
+          corpId: string;
+          corpName?: string | null;
+          botName?: string | null;
+          dwsProfile?: string | null;
+          botOpenDingTalkId?: string | null;
+          allowedChatIds?: string[] | null;
+        };
+      },
+      context: GraphQLContext,
+    ) =>
+      runMutationWithReason(async () => {
+        const { installation: inst, bridgeSecret } = await connectDingTalkInstallation(
+          context.prisma,
+          context,
+          args.input,
+        );
+        return {
+          success: true as const,
+          bridgeSecret,
+          installation: {
+            id: inst.id,
+            corpId: inst.corpId,
+            corpName: inst.corpName,
+            botName: inst.botName,
+            dwsProfile: inst.dwsProfile,
+            botOpenDingTalkId: inst.botOpenDingTalkId,
+            mode: inst.mode,
+            allowedChatIds: inst.allowedChatIds,
+            status: inst.status,
+            lastHeartbeatAt: inst.lastHeartbeatAt,
+            profileExpiresAt: inst.profileExpiresAt,
+            lastError: inst.lastError,
+            createdAt: inst.createdAt,
+            updatedAt: inst.updatedAt,
+          },
+        };
+      }, { success: false as const, installation: null, bridgeSecret: null }),
+    dingTalkInstallationRotateSecret: async (
+      _parent: unknown,
+      args: { id: string },
+      context: GraphQLContext,
+    ) =>
+      runMutationWithReason(async () => {
+        const { installation: inst, bridgeSecret } = await rotateDingTalkBridgeSecret(
+          context.prisma,
+          context,
+          args.id,
+        );
+        return {
+          success: true as const,
+          bridgeSecret,
+          installation: {
+            id: inst.id,
+            corpId: inst.corpId,
+            corpName: inst.corpName,
+            botName: inst.botName,
+            dwsProfile: inst.dwsProfile,
+            botOpenDingTalkId: inst.botOpenDingTalkId,
+            mode: inst.mode,
+            allowedChatIds: inst.allowedChatIds,
+            status: inst.status,
+            lastHeartbeatAt: inst.lastHeartbeatAt,
+            profileExpiresAt: inst.profileExpiresAt,
+            lastError: inst.lastError,
+            createdAt: inst.createdAt,
+            updatedAt: inst.updatedAt,
+          },
+        };
+      }, { success: false as const, installation: null, bridgeSecret: null }),
+    dingTalkInstallationDisconnect: async (_parent: unknown, args: { id: string }, context: GraphQLContext) =>
+      runMutationWithReason(async () => {
+        const inst = await disconnectDingTalkInstallation(context.prisma, context, args.id);
+        return {
+          success: true as const,
+          bridgeSecret: null,
+          installation: {
+            id: inst.id,
+            corpId: inst.corpId,
+            corpName: inst.corpName,
+            botName: inst.botName,
+            dwsProfile: inst.dwsProfile,
+            botOpenDingTalkId: inst.botOpenDingTalkId,
+            mode: inst.mode,
+            allowedChatIds: inst.allowedChatIds,
+            status: inst.status,
+            lastHeartbeatAt: inst.lastHeartbeatAt,
+            profileExpiresAt: inst.profileExpiresAt,
+            lastError: inst.lastError,
+            createdAt: inst.createdAt,
+            updatedAt: inst.updatedAt,
+          },
+        };
+      }, { success: false as const, installation: null, bridgeSecret: null }),
+    dingTalkChatRouteUpsert: async (
+      _parent: unknown,
+      args: {
+        input: {
+          installationId: string;
+          teamId: string;
+          chatId: string;
+          chatName: string;
+          eventTypes: string[];
+          allowPrivateSummary?: boolean | null;
+          enabled?: boolean | null;
+        };
+      },
+      context: GraphQLContext,
+    ) =>
+      runMutationWithReason(async () => {
+        const route = await upsertDingTalkChatRoute(context.prisma, context, args.input);
+        const [team, inst] = await Promise.all([
+          context.prisma.team.findUniqueOrThrow({ where: { id: route.teamId } }),
+          context.prisma.dingTalkInstallation.findUniqueOrThrow({ where: { id: route.installationId } }),
+        ]);
+        return {
+          success: true as const,
+          route: {
+            id: route.id,
+            installationId: route.installationId,
+            corpName: inst.corpName,
+            teamId: route.teamId,
+            teamKey: team.key,
+            teamName: team.name,
+            teamIsPrivate: team.visibility === 'PRIVATE',
+            chatId: route.chatId,
+            chatName: route.chatName,
+            eventTypes: route.eventTypes,
+            allowPrivateSummary: route.allowPrivateSummary,
+            enabled: route.enabled,
+          },
+        };
+      }, { success: false as const, route: null }),
+    dingTalkChatRouteRemove: async (_parent: unknown, args: { id: string }, context: GraphQLContext) =>
+      runMutationWithReason(async () => {
+        await removeDingTalkChatRoute(context.prisma, context, args.id);
+        return { success: true as const };
+      }, { success: false as const }),
+    dingTalkUserLinkConfirm: async (_parent: unknown, args: { token: string }, context: GraphQLContext) =>
+      runMutationWithReason(async () => {
+        const link = await confirmDingTalkUserLink(context.prisma, context, args.token);
+        return {
+          success: true as const,
+          link: {
+            id: link.id,
+            installationId: link.installationId,
+            corpId: link.corpId,
+            corpName: link.installation.corpName,
+            openDingTalkId: link.openDingTalkId,
+            createdAt: link.createdAt,
+          },
+        };
+      }, { success: false as const, link: null }),
+    dingTalkUserLinkRemove: async (_parent: unknown, args: { id: string }, context: GraphQLContext) =>
+      runMutationWithReason(async () => {
+        await removeDingTalkUserLink(context.prisma, context, args.id);
         return { success: true as const };
       }, { success: false as const }),
     slackInstallStart: async (_parent: unknown, _args: unknown, context: GraphQLContext) =>
