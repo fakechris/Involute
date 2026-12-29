@@ -769,7 +769,7 @@ const typeDefs = /* GraphQL */ `
     "Replay a dead inbound GitHub delivery; admins only, audited (INV-796)."
     opsInboundReplay(id: String!, reason: String!, expectedAttempts: Int!): OpsMutationPayload!
     "A person turns rejected work back into a candidate, with a reason (INV-792)."
-    workRestore(id: String!, reason: String!): WorkRestorePayload!
+    workRestore(id: String!, reason: String!, expectedRevision: Int!): WorkRestorePayload!
     teamMembershipUpsert(input: TeamMembershipUpsertInput!): TeamMembershipUpsertPayload!
     teamMembershipRemove(input: TeamMembershipRemoveInput!): TeamMembershipRemovePayload!
     projectCreate(input: ProjectCreateInput!): ProjectCreatePayload! @deprecated(reason: "Use issueCreate with kind: PROJECT instead.")
@@ -6315,7 +6315,8 @@ const resolvers = {
         );
 
         return {
-          issue: await getIssueById(context.prisma, issue.id),
+          // Undo must refer to this decision, even if another person immediately changes it.
+          issue,
           success: true as const,
         };
       }, {
@@ -7170,7 +7171,7 @@ const resolvers = {
       }, { issue: null, success: false as const }),
     workRestore: async (
       _parent: unknown,
-      args: { id: string; reason: string },
+      args: { id: string; reason: string; expectedRevision: number },
       context: GraphQLContext,
     ): Promise<{ issue: IssueParent | null; message?: string | null; success: boolean }> =>
       runMutationWithReason(async () => {
@@ -7178,8 +7179,8 @@ const resolvers = {
         const work = await findWorkByIdOrIdentifier(context.prisma, args.id);
         if (!work) throw createNotFoundError(ISSUE_NOT_FOUND_MESSAGE);
         await assertCanWriteIssue(context.prisma, context, work.id);
-        const restored = await restoreWork(context.prisma, { id: work.id, reason: args.reason }, writeActorFromViewer(context.viewer));
-        return { issue: await getIssueById(context.prisma, restored.id), success: true as const };
+        const restored = await restoreWork(context.prisma, { id: work.id, reason: args.reason, expectedRevision: args.expectedRevision }, writeActorFromViewer(context.viewer));
+        return { issue: restored, success: true as const };
       }, { issue: null, success: false as const }),
     opsSyncDeadLetterClear: async (
       _parent: unknown,
@@ -8511,8 +8512,8 @@ const resolvers = {
     rejectionReason: async (parent: IssueParent, _args: Record<string, never>, context: GraphQLContext) => {
       if (parent.commitmentStatus !== 'REJECTED') return null;
       const audit = await context.prisma.workAudit.findFirst({
-        where: { workId: parent.id, after: { path: ['commitmentStatus'], equals: 'REJECTED' } },
-        orderBy: { createdAt: 'desc' },
+        where: { workId: parent.id, revision: { lte: parent.revision }, after: { path: ['commitmentStatus'], equals: 'REJECTED' } },
+        orderBy: [{ revision: 'desc' }, { createdAt: 'desc' }],
         select: { reason: true },
       });
       return audit?.reason ?? null;

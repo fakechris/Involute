@@ -787,6 +787,23 @@ describe('work graph GraphQL facade', () => {
     expect(
       afterReject.body.data.issues.nodes.map((issue: { identifier: string }) => issue.identifier),
     ).not.toContain(identifier);
+
+    const restore = (expectedRevision: number) => postGraphQL({
+      query: `
+        mutation Restore($id: String!, $expectedRevision: Int!) {
+          workRestore(id: $id, expectedRevision: $expectedRevision, reason: "Reconsider") {
+            success message issue { identifier revision commitmentStatus }
+          }
+        }
+      `,
+      variables: { id: identifier, expectedRevision },
+    });
+    const stale = await restore(revision);
+    expectGraphQLSuccess(stale);
+    expect(stale.body.data.workRestore).toMatchObject({ success: false, issue: null });
+    const current = await restore(reject.body.data.workReject.issue.revision);
+    expectGraphQLSuccess(current);
+    expect(current.body.data.workRestore).toMatchObject({ success: true, issue: { identifier, commitmentStatus: 'CANDIDATE' } });
   });
 });
 

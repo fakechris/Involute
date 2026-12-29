@@ -39,7 +39,7 @@ describe('undo takes back the last decision', () => {
     expect(screen.getByRole('status')).toHaveTextContent('APP-33 declined');
 
     await undo();
-    expect(mutationFor(WORK_RESTORE_MUTATION)).toHaveBeenCalledWith({ variables: { id: 'i-33', reason: 'Decline undone' } });
+    expect(mutationFor(WORK_RESTORE_MUTATION)).toHaveBeenCalledWith({ variables: { id: 'i-33', expectedRevision: 4, reason: 'Decline undone' } });
     expect(undoCommit).not.toHaveBeenCalled();
     expect(screen.getByRole('status')).toHaveTextContent('APP-33 returned to candidates');
 

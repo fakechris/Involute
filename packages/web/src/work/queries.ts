@@ -979,6 +979,7 @@ export const REJECTED_WORK_QUERY = gql`
         kind
         repository
         updatedAt
+        revision
         rejectionReason
       }
     }
@@ -986,8 +987,8 @@ export const REJECTED_WORK_QUERY = gql`
 `;
 
 export const WORK_RESTORE_MUTATION = gql`
-  mutation WorkRestore($id: String!, $reason: String!) {
-    workRestore(id: $id, reason: $reason) {
+  mutation WorkRestore($id: String!, $reason: String!, $expectedRevision: Int!) {
+    workRestore(id: $id, reason: $reason, expectedRevision: $expectedRevision) {
       success
       message
       issue { id revision }

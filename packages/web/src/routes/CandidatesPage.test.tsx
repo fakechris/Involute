@@ -866,7 +866,7 @@ describe('CandidatesPage', () => {
       const originalMutation = vi.mocked(useMutation).getMockImplementation()!;
       vi.mocked(useQuery).mockImplementation(((document: { loc?: { source?: { body?: string } } }, options: unknown) =>
         document.loc?.source?.body?.includes('query RejectedWork')
-          ? { data: { issues: { nodes: [{ id: 'rej-1', identifier: 'INV-77', title: 'Old idea', kind: 'ISSUE', repository: 'acme/app', updatedAt: '2026-09-20T00:00:00.000Z', rejectionReason: 'Not now' }] } }, loading: false, refetch: mockRefetch }
+          ? { data: { issues: { nodes: [{ id: 'rej-1', revision: 7, identifier: 'INV-77', title: 'Old idea', kind: 'ISSUE', repository: 'acme/app', updatedAt: '2026-09-20T00:00:00.000Z', rejectionReason: 'Not now' }] } }, loading: false, refetch: mockRefetch }
           : originalQuery(document as never, options as never)) as never);
       vi.mocked(useMutation).mockImplementation(((document: { loc?: { source?: { body?: string } } }) =>
         document.loc?.source?.body?.includes('mutation WorkRestore') ? [restore, { loading: false }] : [mockRunCommit, { loading: false }]) as never);
@@ -879,7 +879,7 @@ describe('CandidatesPage', () => {
         expect(button).toBeDisabled();
         fireEvent.change(within(row).getByLabelText('Reason to restore INV-77'), { target: { value: 'Rejected by mistake' } });
         fireEvent.click(button);
-        await waitFor(() => expect(restore).toHaveBeenCalledWith({ variables: { id: 'rej-1', reason: 'Rejected by mistake' } }));
+        await waitFor(() => expect(restore).toHaveBeenCalledWith({ variables: { id: 'rej-1', expectedRevision: 7, reason: 'Rejected by mistake' } }));
         await waitFor(() => expect(mockRefetch).toHaveBeenCalled());
       } finally {
         vi.mocked(useQuery).mockImplementation(originalQuery);
