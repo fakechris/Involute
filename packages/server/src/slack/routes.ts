@@ -1,3 +1,4 @@
+import { enqueueMention } from './mention-queue.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import type { PrismaClient } from '@prisma/client';
@@ -171,6 +172,16 @@ export async function handleSlackApiRoute(
 
   if (isEvents) {
     const payload = JSON.parse(rawBody) as Record<string, unknown>;
+    const event = payload.event;
+    if (payload.type === 'event_callback' && event && typeof event === 'object' && 'type' in event && event.type === 'app_mention') {
+      if (typeof payload.event_id !== 'string' || !payload.event_id.trim() || typeof payload.team_id !== 'string' || !payload.team_id.trim()) {
+        sendJson(response, 400, { error: 'Missing event or workspace ID.' });
+        return true;
+      }
+      const receipt = await enqueueMention(options.prisma, payload.event_id, payload.team_id, event);
+      sendJson(response, 200, receipt === 'duplicate' ? { ok: true, duplicate: true } : { ok: true });
+      return true;
+    }
     const result = await handleSlackEventPayload(options.prisma, payload, config, options.fetcher);
     sendJson(response, result.status, result.body);
     return true;

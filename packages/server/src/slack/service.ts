@@ -1146,6 +1146,20 @@ export async function handleSlackEventPayload(
     }
   }
 
+  return processReceivedSlackEvent(prisma, slackTeamId, eventType, event, config, fetcher, llmConfig);
+}
+
+/** Internal dispatcher for events already recorded by the HTTP handler or the mention worker. */
+export async function processReceivedSlackEvent(
+  prisma: PrismaClient,
+  slackTeamId: string,
+  eventType: string,
+  event: Record<string, unknown>,
+  config: SlackEnvConfig,
+  fetcher: SlackFetcher = fetch,
+  llmConfig?: SlackLlmConfig,
+  beforeEffects?: () => Promise<void>,
+): Promise<{ status: number; body: Record<string, unknown> }> {
   if (eventType === 'app_uninstalled' || eventType === 'tokens_revoked') {
     if (slackTeamId) {
       await handleSlackUninstallEvent(prisma, slackTeamId);
@@ -1177,6 +1191,7 @@ export async function handleSlackEventPayload(
     const principal = await resolveBoundSlackContext(prisma, slackTeamId, slackUserId);
     if (!principal) {
       if (config.signingSecret) {
+        await beforeEffects?.();
         const linkUrl = mintSlackLinkUrl({
           appOrigin: config.appOrigin,
           signingSecret: config.signingSecret,
@@ -1191,7 +1206,7 @@ export async function handleSlackEventPayload(
             text: `Connect your Involute account first so @Involute runs with your permissions: ${linkUrl}`,
           },
           fetcher,
-        ).catch(() => undefined);
+        ).catch((error) => { if (beforeEffects) throw error; });
       }
       return { status: 200, body: { ok: true, ignored: 'unbound' } };
     }
@@ -1208,6 +1223,7 @@ export async function handleSlackEventPayload(
 
     const teams = await listWritableTeamsForUser(prisma, principal.user);
     if (teams.length === 0) {
+      await beforeEffects?.();
       await postSlackMessage(
         botToken,
         {
@@ -1216,7 +1232,7 @@ export async function handleSlackEventPayload(
           text: 'You do not have write access to any active Involute team.',
         },
         fetcher,
-      ).catch(() => undefined);
+      ).catch((error) => { if (beforeEffects) throw error; });
       return { status: 200, body: { ok: true, ignored: 'no-writable-team' } };
     }
 
@@ -1280,6 +1296,7 @@ export async function handleSlackEventPayload(
         : Promise.resolve(null),
     ]);
 
+    await beforeEffects?.();
     if (canUseExternalLlm) {
       const effectiveLlmConfig: SlackLlmConfig = {
         provider: resolvedLlm.provider,
@@ -1456,7 +1473,7 @@ export async function handleSlackEventPayload(
           text: `Could not create Involute work item: ${error instanceof Error ? error.message : 'Unknown error'}`,
         },
         fetcher,
-      ).catch(() => undefined);
+      ).catch((error) => { if (beforeEffects) throw error; });
       return { status: 200, body: { ok: true, error: error instanceof Error ? error.message : 'Unknown error' } };
     }
 

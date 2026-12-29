@@ -2029,6 +2029,12 @@ model SlackInboundEvent {
   eventType   String
   receivedAt  DateTime @default(now())
 
+  payloadEncrypted String?
+  phase            String?
+  attempt          Int       @default(0)
+  availableAt      DateTime?
+
+  @@index([availableAt])
   @@index([slackTeamId])
 }
 /// Connected Feishu / Lark self-built bot application (INV-3881). Secrets are

@@ -4,12 +4,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { PrismaClient } from '@prisma/client';
 
 const prisma = new PrismaClient();
 import { sealSecret } from '../secret-box.js';
+import { consumeMention } from './mention-queue.js';
 import { handleSlackApiRoute } from './routes.js';
 import {
   createWorkFromSlack,
@@ -38,15 +39,16 @@ function signBody(body: string, ts = Math.floor(Date.now() / 1000)): Record<stri
   };
 }
 
-async function invokeSlackInteraction(
+async function invokeSlackRoute(
   payloadObj: Record<string, unknown>,
   fetcher: typeof fetch,
+  path = '/api/slack/interactions',
 ): Promise<{ status: number; body: Record<string, unknown> }> {
-  const rawBody = new URLSearchParams({ payload: JSON.stringify(payloadObj) }).toString();
+  const rawBody = path === '/api/slack/events' ? JSON.stringify(payloadObj) : new URLSearchParams({ payload: JSON.stringify(payloadObj) }).toString();
   const headers = signBody(rawBody);
   const req = Readable.from([Buffer.from(rawBody, 'utf8')]) as unknown as IncomingMessage;
   req.method = 'POST';
-  req.url = '/api/slack/interactions';
+  req.url = path;
   req.headers = headers;
 
   let statusCode = 200;
@@ -76,7 +78,6 @@ async function invokeSlackInteraction(
     },
     req,
     res,
-    new URL('https://involute.example.test/api/slack/interactions'),
   );
 
   return { status: statusCode, body: JSON.parse(responseText || '{}') as Record<string, unknown> };
@@ -546,7 +547,7 @@ describe('Slack Phase 1.5 Postgres integration', () => {
     ).toBe(true);
 
     // Authorized editor changes priority in-card from 3 -> 1.
-    await invokeSlackInteraction(
+    await invokeSlackRoute(
       {
         type: 'block_actions',
         team: { id: TEST_SLACK_TEAM },
@@ -566,7 +567,7 @@ describe('Slack Phase 1.5 Postgres integration', () => {
     expect(updatedAfterEditor!.priority).toBe(1);
 
     // Viewer-only user attempts to change priority -> must be refused (stays 1).
-    await invokeSlackInteraction(
+    await invokeSlackRoute(
       {
         type: 'block_actions',
         team: { id: TEST_SLACK_TEAM },
@@ -586,7 +587,7 @@ describe('Slack Phase 1.5 Postgres integration', () => {
     expect(updatedAfterViewer!.priority).toBe(1);
 
     // Viewer-only user cannot cancel via in-card Cancel button.
-    await invokeSlackInteraction(
+    await invokeSlackRoute(
       {
         type: 'block_actions',
         team: { id: TEST_SLACK_TEAM },
@@ -601,7 +602,7 @@ describe('Slack Phase 1.5 Postgres integration', () => {
     expect(afterViewerCancel!.commitmentStatus).toBe('CANDIDATE');
 
     // Authorized editor cancels via in-card Cancel button -> rejects candidate and unlinks thread.
-    await invokeSlackInteraction(
+    await invokeSlackRoute(
       {
         type: 'block_actions',
         team: { id: TEST_SLACK_TEAM },
@@ -716,4 +717,53 @@ describe('Slack Phase 1.5 Postgres integration', () => {
     expect(await prisma.issue.count({ where: { teamId } })).toBe(issuesBefore);
     expect(postedTexts.some((t) => t.includes('INV-9902'))).toBe(true);
   });
+  it('acknowledges encrypted mentions before processing, retries reads and creates only once across workers', async () => {
+    const eventId = 'Ev_queued_mention';
+    const event = { type: 'app_mention', channel: 'C_GENERAL', ts: '1700000900.000100', user: TEST_SLACK_USER_EDITOR, text: 'Add custom report filters' };
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ ok: true, messages: [], ts: '1700000900.000200' })));
+    const deliver = () => invokeSlackRoute({ type: 'event_callback', team_id: TEST_SLACK_TEAM, event_id: eventId, event }, fetcher, '/api/slack/events');
+    const receipt = () => prisma.slackInboundEvent.findUniqueOrThrow({ where: { eventId } });
+    const count = () => prisma.issue.count({ where: { teamId } });
+    const before = await count();
+    expect(await deliver()).toEqual({ status: 200, body: { ok: true } });
+    expect((await deliver()).body.duplicate).toBe(true);
+    expect(fetcher).not.toHaveBeenCalled();
+    const queued = await receipt();
+    expect(queued.phase).toBe('queued');
+    expect(queued.payloadEncrypted).not.toContain(event.text);
+    expect(await count()).toBe(before);
+
+    const read = vi.spyOn(prisma.slackInstallation, 'findUnique').mockRejectedValueOnce(new Error('unavailable'));
+    try {
+      await consumeMention(prisma, slackConfig, fetcher);
+    } finally {
+      read.mockRestore();
+    }
+    expect(await receipt()).toMatchObject({ phase: 'queued', attempt: 1 });
+    expect(await count()).toBe(before);
+    // A replacement worker finds an expired read lease after a restart.
+    await prisma.slackInboundEvent.update({ where: { eventId }, data: { phase: 'reading', availableAt: new Date(0) } });
+    await Promise.all([consumeMention(prisma, slackConfig, fetcher), consumeMention(prisma, slackConfig, fetcher)]);
+    expect(await receipt()).toMatchObject({ phase: 'completed', attempt: 2, payloadEncrypted: null, availableAt: null });
+    expect(await count()).toBe(before + 1);
+    expect((await deliver()).body.duplicate).toBe(true);
+    expect(await consumeMention(prisma, slackConfig, fetcher)).toBe(false);
+  });
+
+  it('does not retry an ambiguous reply or a crashed writer', async () => {
+    const eventId = 'Ev_unknown_reply';
+    const event = { type: 'app_mention', channel: 'C_GENERAL', ts: '1700000999.000100', user: 'unbound', text: 'Hello' };
+    const fetcher = vi.fn(async () => { throw new Error('reply lost'); });
+    await invokeSlackRoute({ type: 'event_callback', team_id: TEST_SLACK_TEAM, event_id: eventId, event }, fetcher, '/api/slack/events');
+    await consumeMention(prisma, slackConfig, fetcher);
+    const receipt = () => prisma.slackInboundEvent.findUniqueOrThrow({ where: { eventId } });
+    expect(await receipt()).toMatchObject({ phase: 'uncertain', availableAt: null, payloadEncrypted: null });
+    const calls = fetcher.mock.calls.length;
+    expect(calls).toBeGreaterThan(0);
+    await prisma.slackInboundEvent.update({ where: { eventId }, data: { phase: 'applying', availableAt: new Date(0) } });
+    await consumeMention(prisma, slackConfig, fetcher);
+    expect(await receipt()).toMatchObject({ phase: 'uncertain', availableAt: null, payloadEncrypted: null });
+    expect(fetcher).toHaveBeenCalledTimes(calls);
+  });
+
 });
