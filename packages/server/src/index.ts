@@ -80,6 +80,8 @@ import {
 import { markConnectionBroken } from './github-connections.js';
 import { githubWebhookSecret, instanceAppTokenSource, loadInstanceApp, onGitHubConfigured as onGitHubAppConfigured } from './github-app.js';
 import { handleGitHubAppRoute } from './github-app-routes.js';
+import { startMentionWorker } from './slack/mention-queue.js';
+import { getSlackEnvConfig } from './slack/service.js';
 import { handleSlackApiRoute, handleSlackAuthRoute } from './slack/routes.js';
 import { handleFeishuApiRoute } from './feishu/routes.js';
 import { handleDingTalkBridgeApiRoute } from './dingtalk/bridge-routes.js';
@@ -1063,6 +1065,10 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
     .then((active) => { if (active) onGitLabConfigured(); })
     .catch(() => undefined);
 
+  const slack = getSlackEnvConfig();
+  const stopMentions = slack.signingSecret
+    ? startMentionWorker(prisma, { ...slack, appOrigin: options.appOrigin ?? environment.appOrigin ?? slack.appOrigin })
+    : null;
   const stopEvidenceVerifier = process.env.EVIDENCE_VERIFIER_ENABLED === 'true' ? startEvidenceVerifier(prisma) : null;
 
   const address = httpServer.address();
@@ -1119,6 +1125,7 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
         });
       });
 
+      await stopMentions?.();
       if (stopGitHubInbound) await stopGitHubInbound();
       if (stopEvidenceVerifier) await stopEvidenceVerifier();
 
