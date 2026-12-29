@@ -105,3 +105,18 @@ it('rechecks account binding after fetching credentials before sharing data', as
   expect(calls).toHaveLength(1);
   expect(calls[0]).toContain('tenant_access_token');
 });
+
+it('allows the same confirmed request after an explicit bot membership refusal', async () => {
+  const { ctx, input } = await fixture();
+  let posts = 0;
+  const fetcher: typeof fetch = async url => {
+    if (String(url).includes('tenant_access_token')) return Response.json({ code: 0, tenant_access_token: 'tenant' });
+    if (++posts === 1) return Response.json({ code: 230002 }, { status: 400 });
+    return Response.json({ code: 0, data: { message_id: 'ok' } });
+  };
+  const send = () => sendThreadReply(ctx, input, fetcher);
+  expect((await send()).status).toBe('failed');
+  expect((await send()).status).toBe('sent');
+  expect((await send()).status).toBe('sent');
+  expect(posts).toBe(2);
+});

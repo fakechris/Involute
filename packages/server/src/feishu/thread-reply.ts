@@ -2,6 +2,7 @@ import { assertCanWriteIssue } from '../access-control.js';
 import { requireAuthentication, type GraphQLContext } from '../auth.js';
 import { createValidationError } from '../errors.js';
 import { hashIdempotencyRequest, isUniqueConstraintError } from '../idempotency.js';
+import { FeishuError } from './client.js';
 import { FeishuBotClient } from './bot-client.js';
 import { openFeishuInstallationSecrets } from './service.js';
 
@@ -108,8 +109,10 @@ export async function sendThreadReply(ctx: GraphQLContext, input: ThreadReply, f
       uuid: id, beforeSend: async () => { await authorize(); started = true; },
     });
     return await db.update({ where, data: { status: reply.messageId ? 'sent' : 'unknown', messageId: reply.messageId } });
-  } catch {
+  } catch (error) {
     // A lost HTTP response is not proof that Feishu did not publish the reply.
-    return db.update({ where, data: { status: started ? 'unknown' : 'failed' } });
+    // Explicit membership and permission refusals are safe to retry.
+    const refused = error instanceof FeishuError && (error.code === 230002 || error.code === 99991672);
+    return db.update({ where, data: { status: started && !refused ? 'unknown' : 'failed' } });
   }
 }

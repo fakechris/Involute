@@ -934,6 +934,19 @@ async function processFeishuMessage(
     return { status: 'unlinked-user' };
   }
 
+  // Existing links predate the group flag. Use the verified incoming event
+  // to classify only the exact installation, chat and original thread.
+  const confirmGroup = async () => {
+    if (existingLink && !existingLink.groupThread && message.chat_type === 'group') {
+      await prisma.feishuThreadLink.updateMany({
+        where: {
+          id: existingLink.id, installationId: installation.id, issueId: existingLink.issue.id,
+          chatId, rootMessageId: existingLink.rootMessageId, groupThread: false,
+        },
+        data: { groupThread: true },
+      });
+    }
+  };
   const parsed = parseFeishuMessageContent(message.message_type, message.content);
 
   // Branch A: Follow-up reply or screenshot inside an already-linked thread (without re-mentioning @Involute).
@@ -955,6 +968,7 @@ async function processFeishuMessage(
       return { status: 'thread-sync-forbidden' };
     }
     await beforeEffects();
+    await confirmGroup();
     try {
       const comment = await createComment(
         prisma,
@@ -1066,6 +1080,7 @@ async function processFeishuMessage(
       : null;
 
   await beforeEffects();
+  await confirmGroup();
   const rateOk =
     principal.user.globalRole !== 'GUEST' &&
     checkLlmExtractRateLimit(principal.user.id, installation.appId).allowed;
