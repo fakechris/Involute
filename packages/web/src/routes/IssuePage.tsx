@@ -1,3 +1,4 @@
+import { FollowMenu } from './PersonalWork';
 import { FeishuThreadReply } from './FeishuThreadReply';
 import { HandoffCard } from '../components/HandoffCard';
 import { WorkSchedulePanel } from '../components/WorkSchedulePanel';
@@ -1070,6 +1071,7 @@ export function IssuePage() {
               )}
             />
 
+            <FollowMenu key={activeIssue.id} issueId={activeIssue.id} />
             {!locked && <FeishuThreadReply key={activeIssue.id} issueId={activeIssue.id} />}
             {/* Comment box */}
             <RichTextEditor

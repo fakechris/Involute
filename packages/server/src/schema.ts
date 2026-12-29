@@ -1,3 +1,4 @@
+import { personalWork, setFollow, type PersonalFilter } from './personal-work.js';
 import { threadOptions, sendThreadReply, type ThreadReply } from './feishu/thread-reply.js';
 import { listDingTalkReceipts } from './dingtalk/receipts.js';
 import { commitBlockers } from './commit-blockers.js';
@@ -589,6 +590,7 @@ const typeDefs = /* GraphQL */ `
     """Inspect a signed Slack personal link token before confirming (INV-3838)."""
     slackLinkPreview(token: String!): SlackLinkPreview!
     """Feishu / Lark native bot integration setup, chat routes, and personal links (INV-3881)."""
+    personalWork(view: String!, team: String, issueId: String, after: String, first: Int): PersonalPage!
     feishuReplyOptions(issueId: String!): FeishuReplyOptions!
     feishuSetup: FeishuSetup!
     """Inspect a signed Feishu personal link token before confirming (INV-3881)."""
@@ -743,6 +745,7 @@ const typeDefs = /* GraphQL */ `
     slackChannelRouteRemove(id: String!): SlackDeletePayload!
     slackUserLinkConfirm(token: String!): SlackUserLinkPayload!
     slackUserLinkRemove(id: String!): SlackDeletePayload!
+    personalFollow(issueId: String!, action: String!): PersonalFollowResult!
     feishuThreadReply(input: FeishuThreadReplyInput!): FeishuReplyResult!
     feishuInstallationConnect(input: FeishuInstallationConnectInput!): FeishuInstallationPayload!
     feishuInstallationDisconnect(id: String!): FeishuInstallationPayload!
@@ -3591,6 +3594,23 @@ const typeDefs = /* GraphQL */ `
     removed: Boolean!
   }
 
+  type PersonalPage { dueCount: Int! nodes: [PersonalItem!]! next: String }
+  type PersonalItem {
+    id: String!
+    title: String!
+    identifier: String!
+    repository: String
+    priority: Int
+    state: WorkflowState!
+    owner: String
+    target: String
+    response: String
+    respondedAt: DateTime
+    following: Boolean!
+    revisitAt: DateTime
+  }
+  type PersonalFollowResult { success: Boolean! message: String following: Boolean revisitAt: DateTime }
+
   type FeishuReplyOptions {
     threads: [FeishuReplyTarget!]!
     receipts: [FeishuReplyReceipt!]!
@@ -4725,6 +4745,7 @@ const resolvers = {
         teams: await githubTeamsFor(context),
       };
     },
+    personalWork: (_: unknown, args: PersonalFilter, ctx: GraphQLContext) => personalWork(ctx, args),
     feishuReplyOptions: (_: unknown, args: { issueId: string }, ctx: GraphQLContext) => threadOptions(ctx, args.issueId),
     feishuSetup: async (_parent: unknown, _args: unknown, context: GraphQLContext) => {
       const appOrigin = await resolveEffectiveOrigin(context.prisma);
@@ -7414,6 +7435,8 @@ const resolvers = {
         await context.prisma.gitHubConnection.delete({ where: { id: connection.id } });
         return { success: true as const, removed: true };
       }, { success: false as const, removed: false }),
+    personalFollow: (_: unknown, args: { issueId: string; action: string }, ctx: GraphQLContext) =>
+      runMutationWithReason(async () => ({ success: true as const, ...await setFollow(ctx, args) }), { success: false as const }),
     feishuThreadReply: (_: unknown, args: { input: ThreadReply }, ctx: GraphQLContext) =>
       runMutationWithReason(async () => {
         const receipt = await sendThreadReply(ctx, args.input);

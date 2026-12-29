@@ -1,3 +1,4 @@
+import { PersonalWork, PersonalTabs } from './PersonalWork';
 import { mergeRows, MoreResults, usePageScope } from '../components/MoreResults';
 import { useQuery } from '@apollo/client/react';
 import { useMemo, useState } from 'react';
@@ -42,11 +43,14 @@ export function MyIssuesPage() {
   const t = useT();
   const locale = useLocale();
   const [filterStateType, setFilterStateType] = useState<WorkflowStateType | ''>('');
-  const [, setParams] = useSearchParams();
+  const [params, setParams] = useSearchParams();
+  const view = params.get('personal') ?? '';
+  const personal = ['delegated', 'waiting', 'following', 'due'].includes(view);
   const [project, setProject] = useProjectParam();
   const workFilters = useWorkFilters();
 
   const { data, loading, error, refetch, fetchMore } = useQuery<BoardPageQueryData, BoardPageQueryVariables>(BOARD_PAGE_QUERY, {
+    skip: personal,
     variables: {
       first: 500,
       // This page searches the bodies, so it asks for them (INV-1470); the
@@ -103,7 +107,9 @@ export function MyIssuesPage() {
 
   return (
     <div className="observation-page">
-      <PageHeader icon={<Avatar user={viewerUser} size={20} />} title={t('projects.myIssues.title')} count={loading || error ? undefined : myIssues.length} />
+      <PageHeader icon={<Avatar user={viewerUser} size={20} />} title={t('projects.myIssues.title')} count={personal || loading || error ? undefined : myIssues.length} />
+      <PersonalTabs team={teamKey} />
+      {personal ? <PersonalWork key={view + ':' + teamKey} view={view} team={teamKey} /> : <>
       <PageToolbar
         aria-label={t('projects.myIssues.filters')}
         projects={
@@ -189,6 +195,7 @@ export function MyIssuesPage() {
           )
         )}
       </PageBody>
+      </>}
     </div>
   );
 }
