@@ -527,7 +527,7 @@ const typeDefs = /* GraphQL */ `
   type DeliveryEnvironmentProof { environment: String! expected: String measured: String observedAt: String mismatch: Boolean! }
   type DeliveryProof { responsible: String repository: String pr: Int head: String merged: String stale: Boolean! environments: [DeliveryEnvironmentProof!]! }
   type AgentActivityRow {
-    workId: ID! identifier: String! title: String! repository: String actorId: ID! actor: String! reason: String!
+    workId: ID! identifier: String! title: String! project: WorkProject actorId: ID! actor: String! reason: String!
     detail: String at: DateTime! acknowledgedAt: DateTime requestId: ID external: Boolean!
   }
   type AgentActivityPage { nodes: [AgentActivityRow!]! next: String }

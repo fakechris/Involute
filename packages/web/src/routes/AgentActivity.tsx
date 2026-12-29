@@ -1,3 +1,4 @@
+import { ProjectBadge } from '../components/ProjectBadge';
 import { gql } from '@apollo/client';
 import { useQuery } from '@apollo/client/react';
 import { useState } from 'react';
@@ -11,12 +12,12 @@ import { formatDateTime, formatNumber, useT, type PlainMessageKey } from '../i18
 export const ACTIVITY = gql`
   query AgentActivity($after: String) {
     agentActivity(after: $after) {
-      next nodes { workId identifier title repository actorId actor reason detail at acknowledgedAt requestId external }
+      next nodes { workId identifier title project { id identifier title repository } actorId actor reason detail at acknowledgedAt requestId external }
     }
   }
 `;
 type Row = {
-  workId: string; identifier: string; title: string; repository: string | null;
+  workId: string; identifier: string; title: string; project: { id: string; identifier: string; title: string; repository: string | null } | null;
   actorId: string; actor: string; reason: string; detail: string | null; at: string;
   acknowledgedAt: string | null; requestId: string | null; external: boolean;
 };
@@ -40,8 +41,8 @@ export function AgentActivity() {
   const groups = new Map<string, { title: string; rows: Row[] }>();
   const status = (row: Row) => t(reasons[row.reason] ?? 'admin.activity.unconfirmed');
   for (const row of page.nodes) {
-    const key = group === 'actor' ? row.actorId : group === 'project' ? row.repository ?? '' : row.reason;
-    const title = group === 'actor' ? row.actor : group === 'project' ? row.repository ?? t('admin.activity.noProject') : status(row);
+    const key = group === 'actor' ? row.actorId : group === 'project' ? row.project?.id ?? '' : row.reason;
+    const title = group === 'actor' ? row.actor : group === 'project' ? row.project?.title ?? t('admin.activity.noProject') : status(row);
     if (!groups.has(key)) groups.set(key, { title, rows: [] });
     groups.get(key)!.rows.push(row);
   }
@@ -59,7 +60,7 @@ export function AgentActivity() {
       <h3>{bucket.title} ({formatNumber(bucket.rows.length)})</h3>
       {bucket.rows.map(row => <article className="observation-card" key={row.requestId ?? row.workId}>
         <Link to={`/work/${row.workId}`}>{row.identifier} {row.title}</Link>
-        <p>{row.actor} · {row.repository ?? t('admin.activity.noProject')} · {status(row)} · {formatDateTime(row.at)}</p>
+        <p>{row.actor} · <ProjectBadge repository={row.project?.repository} projectKey={row.project?.identifier} name={row.project?.title} emptyLabel={t('admin.activity.noProject')} /> · {status(row)} · {formatDateTime(row.at)}</p>
         {row.detail && <p><WorkReferenceText text={row.detail} /></p>}
         {row.acknowledgedAt && <p>{t('admin.activity.ack', { time: formatDateTime(row.acknowledgedAt) })}</p>}
         {row.requestId

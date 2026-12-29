@@ -1,3 +1,4 @@
+import { agentActivity } from './agent-activity.js';
 import type { Issue, Team, User } from '@prisma/client';
 import { PrismaClient } from '@prisma/client';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
@@ -59,6 +60,20 @@ describe('a person releases an agent claim (INV-789)', () => {
     await expect(reportRun(prisma, { workId: work.id, status: 'running', summary: 'new run' }, asAgent())).rejects.toThrow(/claim/i);
     // The work can be claimed again.
     await expect(claimWork(prisma, work.id, {}, asAgent())).resolves.toBeTruthy();
+  });
+
+  it('shows the new holder after handoff and rejects late activity under the old token', async () => {
+    const first = await claimWork(prisma, work.id, {}, asAgent());
+    await reportRun(prisma, { workId: work.id, status: 'running', summary: 'before', claimToken: first.claimToken }, asAgent());
+    await releaseClaim(prisma, { workId: work.id, reason: 'Transfer' }, asHuman());
+    const next = await prisma.user.create({ data: { email: 'next@example.test', name: 'Next', actorKind: 'AGENT', ownerId: admin.id } });
+    await prisma.teamMembership.create({ data: { teamId: team.id, userId: next.id, role: 'EDITOR' } });
+    const actor = { ...asAgent(), actorId: next.id };
+    const second = await claimWork(prisma, work.id, {}, actor);
+    await reportRun(prisma, { workId: work.id, status: 'running', summary: 'after', claimToken: second.claimToken }, actor);
+    await expect(reportRun(prisma, { workId: work.id, status: 'running', summary: 'late', claimToken: first.claimToken }, asAgent())).rejects.toThrow();
+    const page = await agentActivity({ prisma, authMode: 'session', viewer: admin });
+    expect(page.nodes.filter(n => n.workId === work.id)).toMatchObject([{ actor: 'Next', detail: 'after' }]);
   });
 
   it('requires an execution credential for agents and a reason for everyone', async () => {

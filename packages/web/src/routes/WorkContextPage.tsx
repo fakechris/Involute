@@ -271,6 +271,11 @@ export function WorkContextPage() {
           <h2>{t('issue.section.claim')}</h2>
           <fieldset className="observation-fieldset" disabled={readOnly}>
             <ClaimControl workId={bundle.work.id} claim={bundle.claim} />
+            {hash === '#claim' && !readOnly && <p>
+              {bundle.claim ? t('admin.activity.release') : work.deliveryRootId
+                ? <Link to={`/work/${work.deliveryRootId}#execution`}>{t('admin.activity.changeExecutor')}</Link>
+                : <Link to={`/issue/${work.id}#successor`}>{t('admin.activity.choose')}</Link>}
+            </p>}
           </fieldset>
         </section>
         {work.deliveryRootId ? <Link to={`/work/${work.deliveryRootId}`}>{t('graph.context.reviewDelivery')}</Link> : null}

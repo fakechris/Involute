@@ -1,3 +1,4 @@
+import { loadWorkProjects, type WorkProject } from './work-project.js';
 import { buildReadableIssueWhere, buildVisibleUsersWhere } from './access-control.js';
 import { requireAuthentication, type GraphQLContext } from './auth.js';
 import { createValidationError } from './errors.js';
@@ -6,7 +7,7 @@ import { runPresence } from './run-staleness.js';
 import { assertDeliveryExecution } from './delivery-grant.js';
 
 type Activity = {
-  workId: string; identifier: string; title: string; repository: string | null;
+  workId: string; identifier: string; title: string; project: WorkProject | null;
   actorId: string; actor: string; reason: string; detail: string | null; at: Date;
   acknowledgedAt: Date | null; requestId: string | null; external: boolean;
 };
@@ -26,7 +27,7 @@ export async function agentActivity(ctx: GraphQLContext, after?: string | null) 
     }] },
     orderBy: { id: 'asc' }, take: 101,
     select: {
-      id: true, identifier: true, title: true, repository: true, deliveryRootId: true, deliveryGrantRevision: true,
+      id: true, identifier: true, title: true, kind: true, parentId: true, deliveryRootId: true, deliveryGrantRevision: true,
       claim: { select: { id: true, actorId: true, leaseUntil: true } },
       runs: { orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1, select: {
         id: true, status: true, lastActivityAt: true, actorId: true, summary: true, phase: true, claimId: true, executionRevokedAt: true,
@@ -35,7 +36,11 @@ export async function agentActivity(ctx: GraphQLContext, after?: string | null) 
     },
   });
   const works = page.slice(0, 100);
-  const dispatches = await db.executorDispatch.findMany({ where: { workId: { in: works.map(w => w.id) } } });
+  const projects = await loadWorkProjects(db, works, buildReadableIssueWhere(ctx));
+  const dispatches = await db.executorDispatch.findMany({
+    where: { workId: { in: works.map(w => w.id) } },
+    include: { effects: { where: { state: 'STARTED' }, select: { generation: true } } },
+  });
   const ids = new Set(dispatches.map(d => d.executorActorId));
   for (const w of works) {
     if (w.runs[0]?.actorId) ids.add(w.runs[0].actorId);
@@ -48,7 +53,7 @@ export async function agentActivity(ctx: GraphQLContext, after?: string | null) 
   const nodes: Activity[] = [];
   const now = new Date();
   for (const w of works) {
-    const base = { workId: w.id, identifier: w.identifier, title: w.title, repository: w.repository };
+    const base = { workId: w.id, identifier: w.identifier, title: w.title, project: projects.get(w.id) ?? null };
     for (const r of w.agentRequests) {
       const actor = names.get(r.targetActorId);
       if (actor) nodes.push({ ...base, actorId: r.targetActorId, actor, reason: 'input', requestId: r.id,
@@ -72,7 +77,7 @@ export async function agentActivity(ctx: GraphQLContext, after?: string | null) 
     const ack = d && d.stopAcknowledgedGeneration === d.generation ? d.stopAcknowledgedAt : null;
     let reason: string;
     if (d?.state === 'DELIVERED') continue;
-    if (ack) reason = d?.state === 'STOPPED' ? 'stopped' : 'uncertain';
+    if (ack) reason = d?.effects.some(e => e.generation === d.generation) ? 'uncertain' : 'stopped';
     else if (d?.state === 'STOP_REQUESTED') reason = 'stopping';
     else if (d?.state === 'STOPPED') reason = d.runId ? 'unconfirmed' : 'canceled';
     else if (d?.state === 'QUEUED') reason = 'queued';

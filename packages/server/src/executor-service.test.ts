@@ -123,13 +123,14 @@ describe('external executor authority and receipts', () => {
     await f.update('start_effect', { effectId: effect.id });
     await f.update('stop', {}, f.humanContext);
     await f.update('stop_ack');
+    expect((await activity(f)).nodes.find(n => n.workId === f.work.id)?.reason).toBe('uncertain');
     const resolution = { outcome: 'FAILED' as const, reason: 'External audit confirms operation did not complete', evidenceUrl: 'https://example.test/external-audit' };
     await expect(f.update('reconcile', { effectId: effect.id, resolution })).rejects.toThrow(/Only a person/);
     await expect(f.update('reconcile', { effectId: effect.id, resolution }, f.humanContext)).rejects.toThrow(/Release the active/);
     await prisma.workClaim.update({ where: { id: f.claim.claim.id }, data: { leaseUntil: new Date(0) } });
     await f.update('reconcile', { effectId: effect.id, resolution }, f.humanContext);
     expect((await prisma.executorEffect.findUniqueOrThrow({ where: { id: effect.id } })).state).toBe('RECONCILED_FAILED');
-    expect((await activity(f)).nodes.find(n => n.workId === f.work.id)?.reason).toBe('uncertain');
+    expect((await activity(f)).nodes.find(n => n.workId === f.work.id)?.reason).toBe('stopped');
     await f.update('recover', {}, f.humanContext);
     expect((await activity(f)).nodes.find(n => n.workId === f.work.id)).toMatchObject({ reason: 'queued', acknowledgedAt: null, detail: null });
     await expect(f.update('stop_ack', { generation: 1 })).rejects.toThrow();
