@@ -11,7 +11,16 @@ type Result = { feishuThreadReply: { success: boolean; message: string | null; r
 
 export function FeishuThreadReply({ issueId }: { issueId: string }) {
   const t = useT();
-  const [open, setOpen] = useState(false);
+  const [opened, setOpened] = useState(false);
+  if (!opened) {
+    return <Btn type="button" aria-expanded={false} onClick={() => setOpened(true)}>{t('issue.feishu.open')}</Btn>;
+  }
+  return <ReplyEditor issueId={issueId} />;
+}
+
+function ReplyEditor({ issueId }: { issueId: string }) {
+  const t = useT();
+  const [open, setOpen] = useState(true);
   const [targetId, setTargetId] = useState('');
   const [text, setText] = useState('');
   const [image, setImage] = useState<string | null>(null);
@@ -70,10 +79,10 @@ export function FeishuThreadReply({ issueId }: { issueId: string }) {
 
   return (
     <div className="issue-panel__section">
-      <Btn type="button" aria-expanded={open} onClick={() => { setOpen(!open); if (open) setImage(null); }} disabled={state.loading || reading}>
+      <Btn type="button" aria-expanded={open} onClick={() => setOpen(!open)} disabled={state.loading || reading}>
         {t('issue.feishu.open')}
       </Btn>
-      {open && <>
+      <div hidden={!open}>
         <p>{t('issue.feishu.hint')}</p>
         {loading && <p role="status">{t('common.loading')}</p>}
         {error && <p role="alert">{error.message}</p>}
@@ -104,7 +113,7 @@ export function FeishuThreadReply({ issueId }: { issueId: string }) {
             {new Date(row.updatedAt).toLocaleString()} · {options.threads.find(item => item.id === row.threadId)?.label} · {status(row.status)} · {row.messageId ?? row.id}
           </p>)}
         </>}
-      </>}
+      </div>
     </div>
   );
 }
