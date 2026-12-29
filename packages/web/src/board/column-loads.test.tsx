@@ -53,6 +53,25 @@ describe('opened columns refresh on changed items, not on a new result object (I
   });
 });
 
+describe('rows of the filter before (INV-1385)', () => {
+  const row = { id: 'low' } as IssueSummary;
+  const loads = { 'state-started': 8 };
+  const filtered = (query?: string) => ({ first: 200, filter: {}, ...(query ? { query } : {}) }) as BoardPageQueryVariables;
+
+  it.each([[true, []], [false, ['low']]])('with currentOnly %s, a new filter whose answer fails shows %j', async (currentOnly, shown) => {
+    const query = vi.fn()
+      .mockResolvedValueOnce({ data: { issues: { nodes: [row], pageInfo: { hasNextPage: false, endCursor: null } } } })
+      .mockRejectedValue(new Error('offline'));
+    const wrapper = ({ children }: { children: ReactNode }) => <ApolloProvider client={{ query } as unknown as ApolloClient}>{children}</ApolloProvider>;
+    const { result, rerender } = renderHook(({ board }) => useColumnIssues(loads, board, 'k', true, currentOnly), { wrapper, initialProps: { board: filtered() } });
+    await waitFor(() => expect(result.current.issues).toHaveLength(1));
+    rerender({ board: filtered('priority:1') });
+    await waitFor(() => expect(query).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(result.current.loading.size).toBe(0));
+    expect(result.current.issues.map((issue) => issue.id)).toEqual(shown);
+  });
+});
+
 // INV-2809: dragging a card from In Review to Done left both column totals as
 // they were. The cache moved the card at once; the server's count did not move
 // until the next answer, so "not loaded" absorbed the change.

@@ -33,7 +33,7 @@ async function seed(request: APIRequestContext) {
 }
 
 const status = (page: Page, name: RegExp) => page.getByRole('group', { name: 'Status' }).getByRole('button', { name });
-const titles = (page: Page) => page.getByRole('list', { name: /^(Backlog|Ready|In Progress)$/ }).getByRole('button', { name: /receipt|Refund/ });
+const titles = (page: Page) => page.getByRole('list', { name: /^(Backlog|Ready|In Progress)$/ }).getByRole('link', { name: /receipt|Refund/ });
 
 // INV-1385: a phone's Work page, from picking a project to undoing a change of status.
 test('works through one project on a phone, one status at a time', async ({ page, request }) => {

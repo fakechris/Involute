@@ -55,6 +55,17 @@ describe('DialogShell (INV-1313)', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
+  it('opens a sheet on itself, not in a field, and keeps Tab inside it both ways (INV-1385)', () => {
+    render(<DialogShell variant="sheet" title="Project" onClose={() => undefined}><input aria-label="Search" /></DialogShell>);
+    const sheet = screen.getByRole('dialog', { name: 'Project' });
+    const frame = sheet.querySelector('.dialog-shell__frame')!;
+    expect(frame).toHaveFocus();
+    fireEvent.keyDown(frame, { key: 'Tab', shiftKey: true });
+    expect(screen.getByRole('textbox', { name: 'Search' })).toHaveFocus();
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Search' }), { key: 'Tab' });
+    expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus();
+  });
+
   it('submits the body and footer as one form', () => {
     const onSubmit = vi.fn();
     render(<Harness onSubmit={onSubmit} />);

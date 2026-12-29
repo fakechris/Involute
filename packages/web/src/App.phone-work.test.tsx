@@ -66,13 +66,28 @@ describe('the Work page of a phone (INV-1385)', () => {
     expect(statusButton('In Progress 3')).toHaveAttribute('aria-pressed', 'true');
     expect(rows()).toEqual(['INV-33', 'INV-32', 'INV-31']);
     expect(screen.queryByRole('region', { name: /column/ })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Item 3/ })).toHaveTextContent('Bug SEV1');
-    expect(screen.getByRole('button', { name: /Item 2/ })).toHaveTextContent('shop');
+    expect(screen.getByRole('link', { name: /Item 3/ })).toHaveTextContent('Bug SEV1 Critical');
+    expect(screen.getByRole('link', { name: /Item 2/ })).toHaveTextContent('shop');
 
     fireEvent.click(statusButton('Ready 1'));
     expect(rows()).toEqual(['INV-2']);
     fireEvent.click(statusButton('Done 0'));
     expect(screen.getByText('No issues here')).toBeInTheDocument();
+  });
+
+  it('opens an issue here, and leaves its link to the browser', async () => {
+    await open();
+    const link = screen.getByRole('link', { name: /Item 3/ });
+    expect(link).toHaveAttribute('href', '/issue/INV-33');
+    expect(fireEvent.click(link)).toBe(false);
+    expect(await screen.findByRole('dialog', { name: 'Issue detail drawer' })).toBeInTheDocument();
+  });
+
+  it('comes back to the status a link named', async () => {
+    await open('/?status=state-done');
+    cleanup();
+    await open();
+    expect(statusButton('Done 0')).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('comes back to the status looked at last', async () => {

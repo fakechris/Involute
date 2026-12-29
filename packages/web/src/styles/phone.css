@@ -870,6 +870,7 @@
     background: none;
     color: var(--fg);
     text-align: left;
+    text-decoration: none;
     touch-action: manipulation;
   }
 
@@ -904,6 +905,17 @@
     gap: 2px 10px;
     color: var(--fg-dim);
     font-size: 14px;
+  }
+
+  /* Its name on a line of plain text; the box would crowd it. */
+  .phone-work__meta > .project-badge.phone-work__project-name {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font-family: inherit;
+    font-size: inherit;
+    font-weight: inherit;
   }
 
   .phone-work__priority {

@@ -1,15 +1,18 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 
 import type { IssueSummary, UserSummary, WorkflowStateSummary } from '../board/types';
+import { severityLabel } from '../board/severity';
 import { readStoredTeamKey } from '../board/utils';
-import { kindLabel, priorityLabel, stateLabel, useT, workTypeLabel } from '../i18n';
+import { formatNumber, kindLabel, priorityLabel, stateLabel, useT, workTypeLabel } from '../i18n';
 import { PRIORITY_LEVELS } from '../work/work-filters';
 import { TextInput } from './controls';
 import { DialogShell } from './DialogShell';
 import { IcoCheck, IcoChevD, IcoFilter, IcoProject } from './Icons';
 import { PageBody, PageHeader } from './layout';
+import { useIssueHref } from './list';
 import { Avatar, Btn, PriorityIcon } from './Primitives';
-import { projectShortName } from './ProjectBadge';
+import { ProjectBadge, projectShortName } from './ProjectBadge';
 import type { AvailableProject } from './ProjectFilterCombobox';
 import { pickPinnedProjects, projectMatches, readProjectRecents, recordProjectRecent } from './project-recents';
 import { EmptyState, LoadingState } from './status';
@@ -107,7 +110,8 @@ export function PhoneWork(props: PhoneWorkProps) {
   const projectName = (key: string) => {
     if (key === '__none__') return t('common.empty.noRepository');
     const project = projects.find((candidate) => projectMatches(candidate, key));
-    return projectShortName(project?.name ?? key);
+    // Only a repository has an owner to leave out; a project without one goes by its title.
+    return project && project.name !== project.key ? project.name : projectShortName(key);
   };
   const chosenFilters = priorities.length + (mine ? 0 : assignees.length);
   const total = statuses.reduce((sum, status) => sum + status.count, 0);
@@ -156,7 +160,7 @@ export function PhoneWork(props: PhoneWorkProps) {
                     data-state-id={state.id}
                     onClick={() => props.onStatus(state.id)}
                   >
-                    {stateLabel(state)} <span className="phone-work__count">{count}</span>
+                    {stateLabel(state)} <span className="phone-work__count">{formatNumber(count)}</span>
                   </button>
                 ))}
               </div>
@@ -251,7 +255,13 @@ export function PhoneWork(props: PhoneWorkProps) {
 function PhoneWorkRow({ issue, showProject, onOpen, onStatus }: { issue: IssueSummary; showProject: boolean; onOpen: () => void; onStatus?: (() => void) | undefined }) {
   const t = useT();
   const status = <StatusIcon stateName={issue.state.name} stateType={issue.state.type} size={20} />;
-  const project = issue.repository ? projectShortName(issue.repository) : issue.workProject?.title;
+  const issueHref = useIssueHref();
+  // A plain tap opens the drawer; a new tab and the browser's own menu get the issue's page.
+  const open = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    onOpen();
+  };
   const isBug = issue.labels.nodes.some((label) => label.name.toLowerCase() === 'bug');
   const blockers = issue.openBlockers ?? [];
   return (
@@ -267,7 +277,7 @@ function PhoneWorkRow({ issue, showProject, onOpen, onStatus }: { issue: IssueSu
           {status}
         </button>
       ) : <span className="phone-work__status">{status}</span>}
-      <button type="button" className="phone-work__open" onClick={onOpen}>
+      <Link className="phone-work__open" to={issueHref(issue, 'page')} onClick={open}>
         <span className="phone-work__text">
           <span className="phone-work__title">{issue.title}</span>
           <span className="phone-work__meta">
@@ -276,15 +286,15 @@ function PhoneWorkRow({ issue, showProject, onOpen, onStatus }: { issue: IssueSu
             ) : null}
             <span className="mono">{issue.identifier}</span>
             {issue.kind && issue.kind !== 'ISSUE' ? <span>{kindLabel(issue.kind)}</span> : null}
-            {showProject && project ? <span>{project}</span> : null}
-            {isBug ? <span className="phone-work__alert">{workTypeLabel('bug')}{issue.severity ? ` ${issue.severity}` : ''}</span> : null}
+            {showProject ? <ProjectBadge repository={issue.repository} name={issue.workProject?.title} className="phone-work__project-name" /> : null}
+            {isBug ? <span className="phone-work__alert">{workTypeLabel('bug')}{issue.severity ? ` ${severityLabel(issue.severity)}` : ''}</span> : null}
             {blockers.length > 0 ? <span className="phone-work__alert">{t('board.card.blocked')}</span> : null}
           </span>
         </span>
         {issue.assignee ? (
           <span role="img" aria-label={issue.assignee.name ?? issue.assignee.email ?? undefined}><Avatar user={{ name: issue.assignee.name ?? issue.assignee.email ?? undefined }} size={32} /></span>
         ) : null}
-      </button>
+      </Link>
     </li>
   );
 }
@@ -341,7 +351,7 @@ function SheetOption({ icon, chosen, count, onClick, children }: { icon?: ReactN
     <button type="button" className="phone-sheet__option" aria-pressed={chosen} onClick={onClick}>
       {icon}
       <span className="phone-sheet__name">{children}</span>
-      {count === undefined ? null : <span className="phone-sheet__count">{count}</span>}
+      {count === undefined ? null : <span className="phone-sheet__count">{formatNumber(count)}</span>}
       {chosen ? <IcoCheck size={18} /> : null}
     </button>
   );

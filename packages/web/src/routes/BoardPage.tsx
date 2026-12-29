@@ -482,7 +482,7 @@ export function BoardPage() {
     () => (!isPhone ? columnLoads : phoneStatusId && columnLoads[phoneStatusId] ? { [phoneStatusId]: columnLoads[phoneStatusId] } : {}),
     [columnLoads, isPhone, phoneStatusId],
   );
-  const columnIssues = useColumnIssues(shownColumnLoads, boardQueryVariables, columnRefreshKey, Boolean(data) && !(pendingTeamKey && pendingTeamKey !== activeTeamKey));
+  const columnIssues = useColumnIssues(shownColumnLoads, boardQueryVariables, columnRefreshKey, Boolean(data) && !(pendingTeamKey && pendingTeamKey !== activeTeamKey), isPhone && Boolean(data));
   const baseIssues = useMemo(
     () => withColumnIssues(queryData?.issues.nodes ?? EMPTY_ISSUES, columnIssues.issues),
     [queryData, columnIssues.issues],
@@ -1589,8 +1589,13 @@ export function BoardPage() {
     setColumnLoads((current) => ((current[phoneStatusId] ?? 0) >= wanted ? current : { ...current, [phoneStatusId]: wanted }));
   }, [phoneStatusId, phoneStatusPages, phoneStatusUnloaded]);
 
+  // The status in the address, picked here or named by a link, is the one the tab comes back to.
+  const phoneTeamKey = isTeamSwitching ? null : phoneTeam?.key ?? null;
+  useEffect(() => {
+    if (urlStatus && phoneTeamKey && phoneStatusId) storePhoneStatus(phoneTeamKey, phoneStatusId);
+  }, [phoneStatusId, phoneTeamKey, urlStatus]);
+
   function pickPhoneStatus(stateId: string) {
-    if (selectedTeam) storePhoneStatus(selectedTeam.key, stateId);
     setSearchParams(
       (prev) => {
         const next = new URLSearchParams(prev);
