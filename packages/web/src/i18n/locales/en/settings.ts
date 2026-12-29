@@ -18,6 +18,7 @@ export const settings = {
   'settings.tab.gitlab': 'GitLab',
   'settings.tab.slack': 'Slack',
   'settings.tab.feishu': 'Feishu',
+  'settings.tab.dingtalk': 'DingTalk',
   'settings.tab.llm': 'AI & LLM',
   'settings.tab.members': 'Members',
   'settings.tab.teams': 'Teams',
