@@ -849,75 +849,282 @@ export async function testLlmProviderConnection(
     };
   }
 
-  const headers: Record<string, string> = {
-    'content-type': 'application/json',
-    ...(auth === 'x-api-key'
-      ? { 'x-api-key': apiKey }
-      : { authorization: `Bearer ${apiKey}` }),
-  };
-
   const started = Date.now();
-  try {
-    const response =
-      wire === 'anthropic'
-        ? await fetcher(
-            baseUrl.endsWith('/v1/messages')
-              ? baseUrl
-              : baseUrl.endsWith('/v1')
-                ? `${baseUrl}/messages`
-                : `${baseUrl}/v1/messages`,
-            {
-              method: 'POST',
-              headers: { ...headers, 'anthropic-version': '2023-06-01' },
-              body: JSON.stringify({
-                model,
-                max_tokens: 16,
-                messages: [{ role: 'user', content: 'Reply with the single word: ok' }],
-              }),
-              signal: AbortSignal.timeout(20_000),
-            },
-          )
-        : await fetcher(
-            baseUrl.endsWith('/chat/completions') ? baseUrl : `${baseUrl}/chat/completions`,
-            {
-              method: 'POST',
-              headers,
-              body: JSON.stringify({
-                model,
-                max_tokens: 16,
-                temperature: 0,
-                messages: [{ role: 'user', content: 'Reply with the single word: ok' }],
-              }),
-              signal: AbortSignal.timeout(20_000),
-            },
-          );
+  const res = await sendLlmTextRequest({
+    baseUrl,
+    apiKey,
+    model,
+    wire,
+    auth,
+    userContent: 'Reply with the single word: ok',
+    maxTokens: 16,
+    timeoutMs: 20_000,
+    fetcher,
+  });
+  const latencyMs = Date.now() - started;
+  if (!res.ok) {
+    return {
+      ok: false,
+      latencyMs,
+      model,
+      message: res.errorMessage,
+    };
+  }
+  return {
+    ok: true,
+    latencyMs,
+    model: res.model,
+    message: `Connected to ${res.model} in ${latencyMs} ms.`,
+  };
+}
 
-    const latencyMs = Date.now() - started;
-    if (!response.ok) {
-      const text = await response.text().catch(() => '');
-      const snippet = text.replace(/\s+/g, ' ').trim().slice(0, 180);
-      return {
-        ok: false,
-        latencyMs,
-        model,
-        message: snippet ? `Provider returned HTTP ${response.status}: ${snippet}` : `Provider returned HTTP ${response.status}.`,
+export interface LlmTextRequestOptions {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  wire: LlmWire;
+  auth: LlmAuth;
+  systemPrompt?: string;
+  userContent: string;
+  maxTokens: number;
+  jsonMode?: boolean;
+  timeoutMs?: number;
+  fetcher?: LlmFetcher;
+}
+
+export type LlmTextRequestResult =
+  | { ok: true; text: string; model: string }
+  | { ok: false; status: number | null; errorMessage: string };
+
+function prefersMaxCompletionTokens(baseUrl: string, model: string): boolean {
+  const lower = model.trim().toLowerCase();
+  if (/^(?:openai\/)?(?:gpt-[5-9]|o[1-9])/.test(lower)) return true;
+  try {
+    return new URL(baseUrl).hostname.toLowerCase() === 'api.openai.com';
+  } catch {
+    return false;
+  }
+}
+
+function buildResponsesEndpointUrl(baseUrl: string): string {
+  const trimmed = baseUrl.replace(/\/$/, '');
+  if (trimmed.endsWith('/responses')) return trimmed;
+  if (trimmed.endsWith('/chat/completions')) {
+    return `${trimmed.slice(0, -'/chat/completions'.length)}/responses`;
+  }
+  return `${trimmed}/responses`;
+}
+
+function extractResponsesApiText(body: {
+  output_text?: unknown;
+  output?: Array<{ type?: string; content?: Array<{ type?: string; text?: string }> }>;
+}): string {
+  if (typeof body.output_text === 'string' && body.output_text.trim()) {
+    return body.output_text.trim();
+  }
+  return (body.output ?? [])
+    .filter((item) => item.type === 'message')
+    .flatMap((item) => item.content ?? [])
+    .map((part) => (typeof part.text === 'string' ? part.text : ''))
+    .join('\n')
+    .trim();
+}
+
+/**
+ * Shared single-turn LLM call used by both `testLlmProviderConnection` and Slack extraction.
+ * Mirrors LumenBox's wire handling:
+ * - Anthropic Messages API (`/v1/messages`, `anthropic-version: 2023-06-01`, `x-api-key` or `Bearer`).
+ * - OpenAI Chat Completions (`/chat/completions`) with automatic `max_completion_tokens`
+ *   support for GPT-5+/6+/o-series models and self-healing retry on 400 parameter mismatch.
+ * - Automatic fallback to OpenAI Responses API (`/v1/responses`, matching LumenBox's
+ *   `src/supervisor/openai.ts`) for models that only serve `/responses`.
+ */
+export async function sendLlmTextRequest(opts: LlmTextRequestOptions): Promise<LlmTextRequestResult> {
+  const fetcher = opts.fetcher ?? fetch;
+  const timeoutMs = opts.timeoutMs ?? 20_000;
+  const baseUrl = opts.baseUrl.replace(/\/$/, '');
+  const authHeaders: Record<string, string> =
+    opts.auth === 'x-api-key'
+      ? { 'x-api-key': opts.apiKey }
+      : { authorization: `Bearer ${opts.apiKey}` };
+
+  try {
+    if (opts.wire === 'anthropic') {
+      const endpoint = baseUrl.endsWith('/v1/messages')
+        ? baseUrl
+        : baseUrl.endsWith('/v1')
+          ? `${baseUrl}/messages`
+          : `${baseUrl}/v1/messages`;
+      const response = await fetcher(endpoint, {
+        method: 'POST',
+        headers: {
+          ...authHeaders,
+          'anthropic-version': '2023-06-01',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: opts.model,
+          max_tokens: opts.maxTokens,
+          ...(opts.systemPrompt ? { system: opts.systemPrompt } : {}),
+          messages: [{ role: 'user', content: opts.userContent }],
+        }),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (!response.ok) {
+        const raw = await response.text().catch(() => '');
+        const snippet = raw.replace(/\s+/g, ' ').trim().slice(0, 220);
+        return {
+          ok: false,
+          status: response.status,
+          errorMessage: snippet
+            ? `Provider returned HTTP ${response.status}: ${snippet}`
+            : `Provider returned HTTP ${response.status}.`,
+        };
+      }
+      const data = (await response.json().catch(() => ({}))) as {
+        model?: string;
+        content?: Array<{ type?: string; text?: string }>;
       };
+      const text = (data.content ?? [])
+        .filter((b) => b.type === 'text' && typeof b.text === 'string')
+        .map((b) => b.text ?? '')
+        .join('\n')
+        .trim();
+      const returnedModel = typeof data.model === 'string' && data.model.trim() ? data.model.trim() : opts.model;
+      return { ok: true, text, model: returnedModel };
     }
 
-    const body = (await response.json().catch(() => ({}))) as { model?: string };
-    const returnedModel = typeof body.model === 'string' && body.model.trim() ? body.model.trim() : model;
-    return {
-      ok: true,
-      latencyMs,
-      model: returnedModel,
-      message: `Connected to ${returnedModel} in ${latencyMs} ms.`,
+    // OpenAI wire: Chat Completions first, with max_completion_tokens + Responses API fallback.
+    const chatEndpoint = baseUrl.endsWith('/chat/completions') ? baseUrl : `${baseUrl}/chat/completions`;
+    const messages = [
+      ...(opts.systemPrompt ? [{ role: 'system', content: opts.systemPrompt }] : []),
+      { role: 'user', content: opts.userContent },
+    ];
+
+    const callChat = async (useCompletionTokens: boolean, includeJsonMode: boolean) => {
+      const payload: Record<string, unknown> = {
+        model: opts.model,
+        ...(useCompletionTokens
+          ? { max_completion_tokens: opts.maxTokens }
+          : { max_tokens: opts.maxTokens }),
+        ...(includeJsonMode ? { response_format: { type: 'json_object' } } : {}),
+        messages,
+      };
+      return fetcher(chatEndpoint, {
+        method: 'POST',
+        headers: { ...authHeaders, 'content-type': 'application/json' },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
     };
+
+    const callResponses = async (): Promise<LlmTextRequestResult> => {
+      const responsesEndpoint = buildResponsesEndpointUrl(baseUrl);
+      const response = await fetcher(responsesEndpoint, {
+        method: 'POST',
+        headers: { ...authHeaders, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          model: opts.model,
+          ...(opts.systemPrompt ? { instructions: opts.systemPrompt } : {}),
+          input: [{ role: 'user', content: opts.userContent }],
+          max_output_tokens: opts.maxTokens,
+        }),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (!response.ok) {
+        const raw = await response.text().catch(() => '');
+        const snippet = raw.replace(/\s+/g, ' ').trim().slice(0, 220);
+        return {
+          ok: false,
+          status: response.status,
+          errorMessage: snippet
+            ? `Provider returned HTTP ${response.status}: ${snippet}`
+            : `Provider returned HTTP ${response.status}.`,
+        };
+      }
+      const data = (await response.json().catch(() => ({}))) as {
+        model?: string;
+        output_text?: string;
+        output?: Array<{ type?: string; content?: Array<{ type?: string; text?: string }> }>;
+      };
+      const returnedModel = typeof data.model === 'string' && data.model.trim() ? data.model.trim() : opts.model;
+      return { ok: true, text: extractResponsesApiText(data), model: returnedModel };
+    };
+
+    let useCompletionTokens = prefersMaxCompletionTokens(baseUrl, opts.model);
+    let includeJsonMode = Boolean(opts.jsonMode);
+    let response = await callChat(useCompletionTokens, includeJsonMode);
+
+    if (!response.ok) {
+      const firstBody = await response.text().catch(() => '');
+      const lower = firstBody.toLowerCase();
+
+      // Models served exclusively on OpenAI's Responses API (e.g. gpt-6.x / codex / pro).
+      if (
+        (response.status === 400 || response.status === 404) &&
+        (lower.includes('v1/responses') || lower.includes('not a chat model') || lower.includes('responses api'))
+      ) {
+        return callResponses();
+      }
+
+      // Self-heal max_tokens <-> max_completion_tokens or unsupported response_format.
+      let retried = false;
+      if (response.status === 400 && !useCompletionTokens && lower.includes('max_completion_tokens')) {
+        useCompletionTokens = true;
+        retried = true;
+      } else if (response.status === 400 && useCompletionTokens && lower.includes('max_completion_tokens') && lower.includes('max_tokens')) {
+        useCompletionTokens = false;
+        retried = true;
+      }
+      if (response.status === 400 && includeJsonMode && lower.includes('response_format')) {
+        includeJsonMode = false;
+        retried = true;
+      }
+
+      if (retried) {
+        response = await callChat(useCompletionTokens, includeJsonMode);
+        if (!response.ok) {
+          const retryBody = await response.text().catch(() => '');
+          const retryLower = retryBody.toLowerCase();
+          if (
+            (response.status === 400 || response.status === 404) &&
+            (retryLower.includes('v1/responses') || retryLower.includes('not a chat model') || retryLower.includes('responses api'))
+          ) {
+            return callResponses();
+          }
+          const snippet = retryBody.replace(/\s+/g, ' ').trim().slice(0, 220);
+          return {
+            ok: false,
+            status: response.status,
+            errorMessage: snippet
+              ? `Provider returned HTTP ${response.status}: ${snippet}`
+              : `Provider returned HTTP ${response.status}.`,
+          };
+        }
+      } else {
+        const snippet = firstBody.replace(/\s+/g, ' ').trim().slice(0, 220);
+        return {
+          ok: false,
+          status: response.status,
+          errorMessage: snippet
+            ? `Provider returned HTTP ${response.status}: ${snippet}`
+            : `Provider returned HTTP ${response.status}.`,
+        };
+      }
+    }
+
+    const data = (await response.json().catch(() => ({}))) as {
+      model?: string;
+      choices?: Array<{ message?: { content?: string | null } }>;
+    };
+    const text = data.choices?.[0]?.message?.content?.trim() ?? '';
+    const returnedModel = typeof data.model === 'string' && data.model.trim() ? data.model.trim() : opts.model;
+    return { ok: true, text, model: returnedModel };
   } catch (error) {
     return {
       ok: false,
-      latencyMs: Date.now() - started,
-      model,
-      message: error instanceof Error ? error.message : 'Connection test failed.',
+      status: null,
+      errorMessage: error instanceof Error ? error.message : 'LLM request failed.',
     };
   }
 }
