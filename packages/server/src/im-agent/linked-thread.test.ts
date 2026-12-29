@@ -3,7 +3,8 @@ import { PrismaClient } from '@prisma/client';
 import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { loadProjectEnvironment } from '../../prisma/env.js';
 import { DEFAULT_ADMIN_EMAIL, DEFAULT_TEAM_KEY, resetAndSeed } from '../../prisma/seed-helpers.js';
-import { handleDingTalkBridgeMessage } from '../dingtalk/bridge-service.js';
+import { listDingTalkReceipts, receiveDingTalkMessage } from '../dingtalk/receipts.js';
+import { createDingTalkDelegatedContext } from '../dingtalk/bridge-context.js';
 import { consumeFeishuMessage, receiveFeishuMessage } from '../feishu/service.js';
 import * as settings from '../llm-settings.js';
 import { sealSecret } from '../secret-box.js';
@@ -45,10 +46,22 @@ it.each(['disabled', 'limited', 'unlinked'])('protects existing links during fal
     await prisma.dingTalkThreadLink.create({ data: { ...thread, installationId: ding.id } });
     await prisma.feishuThreadLink.create({ data: { ...thread, installationId: feishu.id } });
   }
-  const dingReply = await handleDingTalkBridgeMessage(prisma, ding, {
+  const deliver = () => receiveDingTalkMessage(prisma, ding, {
     kind: 'message', eventId: id, chatType: 'group', chatId, messageId: 'followup', quotedMessage: { messageId: rootMessageId },
     mentionsBot: true, senderOpenDingTalkId: sender, text,
-  });
+  }, {});
+  const dingReply = await deliver();
+  const where = { installationId: ding.id, eventId: id };
+  const receipt = await prisma.dingTalkReceipt.findFirstOrThrow({ where });
+  expect(receipt.phase).toBe('awaiting');
+  if (!linked) {
+    // Simulate exit immediately after commit, before any follow-up receipt write.
+    await prisma.dingTalkReceipt.updateMany({ where, data: { workIds: [], phase: 'uncertain', availableAt: null } });
+    const rows = await listDingTalkReceipts(await createDingTalkDelegatedContext(prisma, user));
+    expect(rows.find(row => row.id === receipt.id)?.identifiers).toEqual(dingReply.createdIdentifiers);
+    expect((await deliver()).status).toBe('duplicate');
+  }
+  await prisma.dingTalkReceipt.deleteMany({ where });
   const answers: string[] = [];
   const fetcher: typeof fetch = async (url, options) => {
     if (String(url).includes('tenant_access_token')) return Response.json({ code: 0, tenant_access_token: 'tenant' });

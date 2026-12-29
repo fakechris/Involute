@@ -1,3 +1,4 @@
+import { listDingTalkReceipts } from './dingtalk/receipts.js';
 import { commitBlockers } from './commit-blockers.js';
 import { rollbackImportBatch } from './bundle-import.js';
 import { loadPreviousIdentifiers, normalizeIdentifierKey } from './identifier-alias.js';
@@ -591,7 +592,7 @@ const typeDefs = /* GraphQL */ `
     """Inspect a signed Feishu personal link token before confirming (INV-3881)."""
     feishuLinkPreview(token: String!): FeishuLinkPreview!
     """DingTalk DWS bridge integration setup, chat routes, and personal links (INV-3890)."""
-    dingTalkSetup: DingTalkSetup!
+    dingTalkSetup(receiptAfter: String): DingTalkSetup!
     """Inspect a signed DingTalk personal link token before confirming (INV-3890)."""
     dingTalkLinkPreview(token: String!): DingTalkLinkPreview!
     "The repositories a team connection can read, live from GitHub (INV-1677)."
@@ -3682,7 +3683,17 @@ type FeishuSetup {
     message: String
   }
 
+  type DingTalkReceiptInfo {
+    id: String!
+    installationId: String!
+    eventId: String!
+    phase: String!
+    receivedAt: DateTime!
+    identifiers: [String!]!
+  }
+
   type DingTalkSetup {
+    receipts: [DingTalkReceiptInfo!]!
     secretKeyConfigured: Boolean!
     canManageApps: Boolean!
     bridgeEventsUrl: String!
@@ -4748,13 +4759,14 @@ const resolvers = {
     },
     feishuLinkPreview: async (_parent: unknown, args: { token: string }, context: GraphQLContext) =>
       inspectFeishuLinkToken(context.prisma, context, args.token),
-    dingTalkSetup: async (_parent: unknown, _args: unknown, context: GraphQLContext) => {
+    dingTalkSetup: async (_parent: unknown, args: { receiptAfter?: string | null }, context: GraphQLContext) => {
       const appOrigin = await resolveEffectiveOrigin(context.prisma);
       const setup = await getDingTalkSetup(context.prisma, context, { appOrigin });
       const viewer = context.viewer;
       return {
         secretKeyConfigured: setup.secretKeyConfigured,
         canManageApps: Boolean(viewer && viewer.actorKind === 'HUMAN' && viewer.globalRole === 'ADMIN'),
+        receipts: await listDingTalkReceipts(context, args.receiptAfter),
         bridgeEventsUrl: setup.bridgeEventsUrl,
         installations: setup.installations.map((inst) => ({
           id: inst.id,

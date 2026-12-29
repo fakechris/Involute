@@ -85,6 +85,8 @@ export interface ImAgentCreateWorkArgs {
 }
 
 export interface RunImAgentInput {
+  sourceMessageId?: string | undefined;
+  recordWork?: ((id: string) => Promise<void>) | undefined;
   channel?: ImAgentChannel;
   prisma: PrismaClient;
   principal: {
@@ -362,6 +364,7 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
   }
 
   const actor = writeActorFromViewer(input.principal.user, channel);
+  if (input.sourceMessageId) actor.sourceMessageId = input.sourceMessageId;
 
   // The model may point to a decision. Only the authenticated web UI submits it.
   function handoff(path: string, identifier?: string, message?: string) {
@@ -1084,6 +1087,7 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
             }
             try {
               await assertCanWriteIssue(input.prisma, input.principal.context, blocker.id);
+              await input.recordWork?.(blocker.id);
               await createWorkLink(input.prisma, {
                 fromId: blocker.id,
                 toId: created.issue.id,
@@ -1105,6 +1109,7 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
             }
             try {
               await assertCanWriteIssue(input.prisma, input.principal.context, target.id);
+              await input.recordWork?.(target.id);
               await createWorkLink(input.prisma, {
                 fromId: created.issue.id,
                 toId: target.id,
@@ -1259,6 +1264,7 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
         }
 
         pendingWrite = issue.identifier + (zh ? ' 更新' : ' update');
+        await input.recordWork?.(issue.id);
         const updated = await updateIssue(input.prisma, issue.id, patch, actor);
         confirmations.push((zh ? '已更新 ' : 'Updated ') + updated.identifier);
         pendingWrite = '';
@@ -1313,6 +1319,8 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
         await assertCanWriteIssue(input.prisma, input.principal.context, toIssue.id);
 
         if (action === 'link' && type === 'DUPLICATE_OF') return handoff('/issue/' + fromIssue.id);
+        await input.recordWork?.(fromIssue.id);
+        await input.recordWork?.(toIssue.id);
         if (action === 'link') {
           pendingWrite = zh ? '建立关联' : 'Adding a relation';
           const link = await createWorkLink(input.prisma, {

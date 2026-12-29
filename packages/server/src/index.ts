@@ -1,3 +1,4 @@
+import { consumeDingTalkReceipt } from './dingtalk/receipts.js';
 import { consumeFeishuMessage } from './feishu/service.js';
 import { startReceiptWorker } from './im-agent/receipt-queue.js';
 import { createLocalEmbedder, readEmbeddingSettings } from './embeddings/embedder.js';
@@ -1067,6 +1068,9 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
     .then((active) => { if (active) onGitLabConfigured(); })
     .catch(() => undefined);
 
+  const stopDingTalk = startReceiptWorker('dingtalk', () =>
+    consumeDingTalkReceipt(prisma, { appOrigin: options.appOrigin ?? environment.appOrigin }),
+  );
   const stopFeishu = startReceiptWorker('feishu', () =>
     consumeFeishuMessage(prisma, { appOrigin: options.appOrigin ?? environment.appOrigin }),
   );
@@ -1130,6 +1134,7 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
         });
       });
 
+      await stopDingTalk();
       await stopFeishu();
       await stopMentions?.();
       if (stopGitHubInbound) await stopGitHubInbound();
