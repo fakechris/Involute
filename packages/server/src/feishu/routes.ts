@@ -205,6 +205,18 @@ export async function handleFeishuApiRoute(
     installationId,
     cardOpts,
   );
-  sendJson(res, 200, cardResult);
+  sendJson(res, 200, formatFeishuCardResponse(decoded as FeishuCardActionPayload, cardResult));
   return true;
+}
+
+// Only the v2 callback wraps a replacement card. Message creation still uses the raw card.
+export function formatFeishuCardResponse(
+  payload: FeishuCardActionPayload,
+  result: Awaited<ReturnType<typeof handleFeishuCardAction>>,
+) {
+  if (!result.card) return result;
+  if (payload.schema === '2.0' || payload.event) {
+    return { ...result, card: { type: 'raw', data: result.card } };
+  }
+  return result.card;
 }

@@ -18,7 +18,7 @@ import {
   verifyFeishuToken,
   verifyFeishuVerificationToken,
 } from './crypto.js';
-import { handleFeishuApiRoute } from './routes.js';
+import { formatFeishuCardResponse, handleFeishuApiRoute } from './routes.js';
 import { consumeFeishuMessage, parseFeishuMessageContent, stripFeishuMentionPlaceholders } from './service.js';
 
 afterEach(() => { vi.unstubAllEnvs(); });
@@ -214,6 +214,17 @@ describe('FeishuBotClient & routes', () => {
     expect(reply).toEqual({ messageId: 'om_reply_1' });
     // Token cached across both calls: 1 token call + 2 API calls = 3 fetches total.
     expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('wraps replacement card data only for v2 callbacks and preserves toast-only errors', () => {
+    const card = { elements: [{ value: { expectedRevision: 8 } }] };
+    const toast = { type: 'success' as const, content: 'updated' };
+    expect(formatFeishuCardResponse({ schema: '2.0', event: {} }, { toast, card })).toEqual({
+      toast, card: { type: 'raw', data: card },
+    });
+    expect(formatFeishuCardResponse({ open_id: 'reporter' }, { toast, card })).toEqual(card);
+    const error = { toast: { type: 'error' as const, content: 'stale' } };
+    expect(formatFeishuCardResponse({ schema: '2.0' }, error)).toEqual(error);
   });
 
   it('requires card verification for the same application before resolving the operator', async () => {
