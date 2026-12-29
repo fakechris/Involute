@@ -139,7 +139,7 @@ describe('Workspace LLM provider settings & security', () => {
 
     const openaiResult = await testLlmProviderConnection(
       prisma,
-      { provider: 'openai', model: 'gpt-4o-mini', apiKey: 'sk-draft-openai' },
+      { provider: 'openai', model: 'gpt-5.1', apiKey: 'sk-draft-openai' },
       'admin-probe-1',
       TEST_ENV,
       fakeFetch,
@@ -147,6 +147,67 @@ describe('Workspace LLM provider settings & security', () => {
     expect(openaiResult.ok).toBe(true);
     expect(calls[1]?.url).toBe('https://api.openai.com/v1/chat/completions');
     expect(calls[1]?.headers.authorization).toBe('Bearer sk-draft-openai');
+    expect(calls[1]?.body.max_completion_tokens).toBe(16);
+    expect(calls[1]?.body.max_tokens).toBeUndefined();
+    expect(calls[1]?.body.temperature).toBeUndefined();
+
+    // Auto-retry max_tokens -> max_completion_tokens on custom OpenAI-compatible relay
+    const retryCalls: Array<{ url: string; body: Record<string, unknown> }> = [];
+    const retryFetch = vi.fn(async (url: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      retryCalls.push({ url, body });
+      if ('max_tokens' in body) {
+        return new Response(
+          JSON.stringify({
+            error: { message: "Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead." },
+          }),
+          { status: 400, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      return new Response(JSON.stringify({ model: 'custom-reasoning-1', choices: [{ message: { content: 'ok' } }] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    });
+    const retryRes = await testLlmProviderConnection(
+      prisma,
+      { provider: 'custom', baseUrl: 'https://relay.example.com/v1', wire: 'openai', auth: 'bearer', model: 'custom-reasoning-1', apiKey: 'sk-relay' },
+      'admin-probe-retry',
+      TEST_ENV,
+      retryFetch,
+    );
+    expect(retryRes.ok).toBe(true);
+    expect(retryCalls).toHaveLength(2);
+    expect(retryCalls[0]?.body.max_tokens).toBe(16);
+    expect(retryCalls[1]?.body.max_completion_tokens).toBe(16);
+
+    // Auto-fallback to OpenAI Responses API (/v1/responses) for Responses-only models
+    const responsesCalls: Array<{ url: string; body: Record<string, unknown> }> = [];
+    const responsesFetch = vi.fn(async (url: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      responsesCalls.push({ url, body });
+      if (url.endsWith('/chat/completions')) {
+        return new Response(
+          JSON.stringify({ error: { message: 'This model is only supported in v1/responses and not in v1/chat/completions.' } }),
+          { status: 400, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      return new Response(
+        JSON.stringify({ model: 'gpt-6.3-astra', output: [{ type: 'message', content: [{ type: 'output_text', text: 'ok' }] }] }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    });
+    const responsesRes = await testLlmProviderConnection(
+      prisma,
+      { provider: 'openai', model: 'gpt-6.3-astra', apiKey: 'sk-openai-6' },
+      'admin-probe-responses',
+      TEST_ENV,
+      responsesFetch,
+    );
+    expect(responsesRes.ok).toBe(true);
+    expect(responsesRes.model).toBe('gpt-6.3-astra');
+    expect(responsesCalls[1]?.url).toBe('https://api.openai.com/v1/responses');
+    expect(responsesCalls[1]?.body.max_output_tokens).toBe(16);
   });
 
   it('rate-limits repeated connection tests and extraction calls to prevent API abuse', async () => {
