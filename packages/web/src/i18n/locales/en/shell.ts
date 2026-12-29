@@ -68,6 +68,7 @@ export const shell = {
   'shell.phone.create': 'Create',
   'shell.phone.more': 'More',
   'shell.phone.back': 'Back',
+  'shell.phone.followUps': 'Delegated and following',
   'shell.phone.teamSettings': 'Team settings',
   'shell.phone.largeScreen': 'Easier on a computer',
 

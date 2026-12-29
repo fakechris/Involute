@@ -55,7 +55,7 @@ describe('bottom tabs on a phone (INV-1385)', () => {
     open('/');
     fireEvent.click(within(await tabs()).getByRole('link', { name: 'More' }));
     const more = await screen.findByRole('main', { name: 'More' });
-    for (const name of ['My Issues', 'Backlog', 'Candidates', 'In Review', 'Projects', 'Milestones', 'Views', 'Bugs', 'Incidents', 'Work health', 'Members', 'Agents', 'Workspace settings', 'Graph', 'Delivery latency']) {
+    for (const name of ['My Issues', 'Delegated and following', 'Candidates', 'In Review', 'Projects', 'Milestones', 'Views', 'Bugs', 'Incidents', 'Report bug', 'Report incident', 'Work health', 'Members', 'Agents', 'Workspace settings', 'Graph', 'Delivery latency']) {
       expect(within(more).getByRole('link', { name }), name).toBeInTheDocument();
     }
     expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument();
@@ -63,6 +63,12 @@ describe('bottom tabs on a phone (INV-1385)', () => {
     fireEvent.click(within(more).getByRole('link', { name: 'Candidates' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Back' }));
     expect(await screen.findByRole('main', { name: 'More' })).toBeInTheDocument();
+  });
+
+  it('report an incident from More, which no other page of a phone does', async () => {
+    open('/more');
+    fireEvent.click(within(await screen.findByRole('main', { name: 'More' })).getByRole('link', { name: 'Report incident' }));
+    expect(await screen.findByRole('dialog', { name: /Report incident/ })).toBeInTheDocument();
   });
 
   it('create an issue from any page', async () => {

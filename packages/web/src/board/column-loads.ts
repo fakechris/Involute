@@ -101,15 +101,20 @@ export function boardRefreshKey(
  * The items of every opened column. Asked again whenever `refreshKey` changes
  * (pass `boardRefreshKey` of the board's items), so the opened columns follow
  * the same data instead of keeping what they first saw.
+ *
+ * After a filter changes, the rows of the last one stay until the new ones are
+ * here. `currentOnly` leaves them out: a phone fills its list from here without
+ * being asked, and must not show what the filter no longer lets through.
  */
 export function useColumnIssues(
   loads: ColumnLoads,
   board: BoardPageQueryVariables,
   refreshKey: string | null,
   enabled: boolean,
+  currentOnly = false,
 ): { issues: IssueSummary[]; loading: ReadonlySet<string> } {
   const client = useApolloClient();
-  const [byState, setByState] = useState<Record<string, IssueSummary[]>>({});
+  const [byState, setByState] = useState<Record<string, { board: string; nodes: IssueSummary[] }>>({});
   const [loading, setLoading] = useState<ReadonlySet<string>>(new Set());
   const loadsKey = JSON.stringify(loads);
   const boardKey = JSON.stringify(board);
@@ -143,7 +148,7 @@ export function useColumnIssues(
       loadColumn(stateId, wanted)
         .then((nodes) => {
           if (cancelled) return;
-          setByState((current) => ({ ...current, [stateId]: nodes }));
+          setByState((current) => ({ ...current, [stateId]: { board: boardKey, nodes } }));
         })
         .catch(() => undefined)
         .finally(() => {
@@ -165,7 +170,10 @@ export function useColumnIssues(
     };
   }, [client, loadsKey, boardKey, refreshKey, enabled]);
 
-  const issues = useMemo(() => Object.values(byState).flat(), [byState]);
+  const issues = useMemo(
+    () => Object.values(byState).filter((column) => !currentOnly || column.board === boardKey).flatMap((column) => column.nodes),
+    [boardKey, byState, currentOnly],
+  );
   return { issues, loading };
 }
 

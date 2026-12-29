@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 
 import { Avatar } from '../components/Primitives';
 import {
-  IcoBell, IcoBug, IcoCheck, IcoChevR, IcoCycle, IcoFilter, IcoGraph, IcoHistory, IcoIssues, IcoList, IcoProject, IcoSettings, IcoTeam, IcoViews,
+  IcoBell, IcoBug, IcoCheck, IcoChevR, IcoCycle, IcoFilter, IcoGraph, IcoHistory, IcoIssues, IcoList, IcoPlus, IcoProject, IcoSettings, IcoTeam, IcoViews,
 } from '../components/Icons';
 import { PageBody, PageHeader } from '../components/layout';
 import { useT, type PlainMessageKey } from '../i18n';
@@ -48,7 +48,7 @@ export function MorePage({ session, role, sessionError, teams, activeTeamKey, on
 
         <Section title={t('shell.nav.work')}>
           <Row to="/my-issues" icon={<IcoIssues size={18} />} name="shell.nav.myIssues" />
-          <Row to={ofTeam('/backlog')} icon={<IcoList size={18} />} name="shell.nav.backlog" />
+          <Row to="/my-issues?personal=following" icon={<IcoList size={18} />} name="shell.phone.followUps" />
           <Row to="/candidates" icon={<IcoCheck size={18} />} name="shell.nav.candidates" />
           <Row to="/in-review" icon={<IcoFilter size={18} />} name="shell.nav.inReview" />
           <Row to={ofTeam('/projects')} icon={<IcoProject size={18} />} name="shell.nav.projects" />
@@ -79,6 +79,8 @@ export function MorePage({ session, role, sessionError, teams, activeTeamKey, on
         <Section title={t('shell.nav.quality')}>
           <Row to="/bugs" icon={<IcoBug size={18} />} name="shell.nav.bugs" />
           <Row to="/incidents" icon={<IcoBell size={18} />} name="shell.nav.incidents" />
+          <Row to="/" state={{ openReport: 'bug' }} icon={<IcoPlus size={18} />} name="board.page.reportBug" />
+          <Row to="/" state={{ openReport: 'incident' }} icon={<IcoPlus size={18} />} name="board.page.reportIncident" />
           <Row to="/hygiene" icon={<IcoCheck size={18} />} name="shell.nav.hygiene" />
         </Section>
 
@@ -124,11 +126,11 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function Row({ to, icon, name }: { to: string; icon: ReactNode; name: PlainMessageKey }) {
+function Row({ to, state, icon, name }: { to: string; state?: unknown; icon: ReactNode; name: PlainMessageKey }) {
   const t = useT();
   return (
     <li>
-      <Link to={to} className="more-page__row">
+      <Link to={to} state={state} className="more-page__row">
         <span className="more-page__icon">{icon}</span>
         <span className="more-page__name">{t(name)}</span>
         <IcoChevR size={18} />

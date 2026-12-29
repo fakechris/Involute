@@ -2,6 +2,7 @@ import { useSearchParams } from 'react-router-dom';
 
 import type { AvailableProject, ProjectFilterExtraOption } from '../components/ProjectFilterCombobox';
 import type { WorkFilters } from '../components/WorkFilterBar';
+import { priorityLevels } from '../work/work-filters';
 
 /**
  * Client-side counterparts of the WorkFilterBar / project filter (INV-1314),
@@ -40,7 +41,7 @@ export function matchesWorkFilters(item: FilterableWork, filters: WorkFilters, v
     if (filters.type === 'untyped' ? labels.some((name) => TYPES.includes(name)) : !labels.includes(filters.type)) return false;
   }
   if (filters.kind && (item.kind ?? 'ISSUE') !== filters.kind) return false;
-  if (filters.priority && item.priority !== undefined && item.priority !== Number(filters.priority)) return false;
+  if (filters.priority && item.priority !== undefined && !priorityLevels(filters.priority).includes(item.priority)) return false;
   if (filters.owner && item.assigneeId !== undefined) {
     if (filters.owner === 'none' && item.assigneeId !== null) return false;
     if (filters.owner === 'me' && (item.assigneeId === null || (viewerId !== null && item.assigneeId !== viewerId))) return false;

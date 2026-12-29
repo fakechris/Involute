@@ -6,7 +6,8 @@
 export interface WorkFilters {
   type: '' | 'bug' | 'feature' | 'improvement' | 'research' | 'untyped';
   kind: '' | 'ISSUE' | 'MILESTONE' | 'EPIC' | 'DECISION' | 'PROJECT';
-  priority: '' | '1' | '2' | '3' | '4' | '0';
+  /** One level (`1`), or on a phone several (`1,2`): any of them. */
+  priority: string;
   owner: '' | 'me' | 'none';
   q: string;
 }
@@ -16,10 +17,18 @@ export const WORK_FILTER_TYPES = ['bug', 'feature', 'improvement', 'research'];
 
 export const NO_WORK_FILTERS: WorkFilters = { type: '', kind: '', priority: '', owner: '', q: '' };
 
-const ALLOWED: Record<Exclude<keyof WorkFilters, 'q'>, readonly string[]> = {
+/** Priorities in the order a person reads them: Urgent first, none last. */
+export const PRIORITY_LEVELS = [1, 2, 3, 4, 0] as const;
+
+/** The levels a priority filter names, in reading order; anything else in it is dropped. */
+export function priorityLevels(value: string | undefined): number[] {
+  const named = (value ?? '').split(',').map((level) => level.trim());
+  return PRIORITY_LEVELS.filter((level) => named.includes(String(level)));
+}
+
+const ALLOWED: Record<Exclude<keyof WorkFilters, 'q' | 'priority'>, readonly string[]> = {
   type: [...WORK_FILTER_TYPES, 'untyped'],
   kind: ['ISSUE', 'MILESTONE', 'EPIC', 'DECISION', 'PROJECT'],
-  priority: ['0', '1', '2', '3', '4'],
   owner: ['me', 'none'],
 };
 
@@ -29,7 +38,7 @@ function pickFilters(read: (key: keyof WorkFilters) => unknown): WorkFilters {
     return typeof value === 'string' ? value.trim() : '';
   };
   const pick = (key: keyof typeof ALLOWED) => (ALLOWED[key].includes(text(key)) ? text(key) : '');
-  return { type: pick('type'), kind: pick('kind'), priority: pick('priority'), owner: pick('owner'), q: text('q') } as WorkFilters;
+  return { type: pick('type'), kind: pick('kind'), priority: priorityLevels(text('priority')).join(','), owner: pick('owner'), q: text('q') } as WorkFilters;
 }
 
 export function readWorkFilters(params: URLSearchParams): WorkFilters {

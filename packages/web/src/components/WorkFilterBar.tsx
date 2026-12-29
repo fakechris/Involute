@@ -1,7 +1,7 @@
 import { useSearchParams } from 'react-router-dom';
 import type { WorkKind } from '../work/types';
 import { kindLabel, priorityLabel, useT, workTypeLabel } from '../i18n';
-import { NO_WORK_FILTERS, readWorkFilters, WORK_FILTER_KEYS, WORK_FILTER_TYPES, writeWorkFilters, type WorkFilters } from '../work/work-filters';
+import { NO_WORK_FILTERS, PRIORITY_LEVELS, priorityLevels, readWorkFilters, WORK_FILTER_KEYS, WORK_FILTER_TYPES, writeWorkFilters, type WorkFilters } from '../work/work-filters';
 import { Select, TextInput } from './controls';
 
 export { normalizeWorkFilters, readWorkFilters, WORK_FILTER_KEYS, type WorkFilters } from '../work/work-filters';
@@ -20,7 +20,10 @@ export function filtersToIql(filters: WorkFilters): string {
   if (filters.type === 'untyped') terms.push(`-label:${TYPES.join(',')}`);
   else if (filters.type) terms.push(`label:${filters.type}`);
   if (filters.kind) terms.push(`kind:${filters.kind}`);
-  if (filters.priority) terms.push(`priority:${filters.priority}`);
+  const levels = priorityLevels(filters.priority);
+  if (levels.length === 1) terms.push(`priority:${levels[0]}`);
+  // IQL names one priority a term and has no "or": several levels are the others left out.
+  else if (levels.length > 1) terms.push(...PRIORITY_LEVELS.filter((level) => !levels.includes(level)).map((level) => `-priority:${level}`));
   if (filters.owner) terms.push(`assignee:${filters.owner}`);
   if (filters.q) terms.push(`"${filters.q.replace(/"/g, '')}"`);
   return terms.join(' ');
@@ -66,6 +69,7 @@ const KINDS: WorkKind[] = ['ISSUE', 'EPIC', 'MILESTONE', 'DECISION', 'PROJECT'];
 export function WorkFilterBar({ filters, setFilter, clearFilters, hide = [] }: WorkFilterBarProps) {
   const t = useT();
   const shows = (field: WorkFilterField) => !hide.includes(field);
+  const levels = priorityLevels(filters.priority);
   return (
     <div className="work-filter-bar" role="group" aria-label={t('board.workFilter.group')}>
       {shows('type') ? (
@@ -82,9 +86,11 @@ export function WorkFilterBar({ filters, setFilter, clearFilters, hide = [] }: W
         </Select>
       ) : null}
       {shows('priority') ? (
-        <Select size="sm" aria-label={t('board.workFilter.priority')} value={filters.priority} onChange={(event) => setFilter('priority', event.target.value as WorkFilters['priority'])}>
+        <Select size="sm" aria-label={t('board.workFilter.priority')} value={filters.priority} onChange={(event) => setFilter('priority', event.target.value)}>
           <option value="">{t('board.workFilter.anyPriority')}</option>
-          {[1, 2, 3, 4, 0].map((priority) => <option key={priority} value={String(priority)}>{priorityLabel(priority)}</option>)}
+          {PRIORITY_LEVELS.map((priority) => <option key={priority} value={String(priority)}>{priorityLabel(priority)}</option>)}
+          {/* Several levels, chosen on a phone and opened here by its address. */}
+          {levels.length > 1 ? <option value={filters.priority}>{levels.map((level) => priorityLabel(level)).join(', ')}</option> : null}
         </Select>
       ) : null}
       {shows('owner') ? (
