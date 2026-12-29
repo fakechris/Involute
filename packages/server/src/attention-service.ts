@@ -67,6 +67,9 @@ export interface AttentionItem {
   reversibleReviewRevision?: number | null;
 }
 
+// Keep multi-page conversations on the individual review screen until the last page loads.
+export const MAX_COMMENTS_CONNECTION_FIRST = 100;
+
 const HOUR = 60 * 60_000;
 /** How long each kind may wait before it is marked overdue and leads the digest (INV-1094). */
 export const ATTENTION_OVERDUE_MS: Record<AttentionKind, number> = {
@@ -309,7 +312,7 @@ async function reviews(prisma: DatabaseClient, scope: Scope): Promise<AttentionI
       { deliveryRootId: null },
       scope.responsible,
     ),
-    select: { id: true, revision: true, deliveryPackage: { select: { workId: true } } },
+    select: { id: true, revision: true, deliveryPackage: { select: { workId: true } }, _count: { select: { comments: true } } },
     take: KIND_LIMIT,
   });
   const waits = await loadReviewWaits(prisma, rows.map((row) => row.id), scope.now);
@@ -318,7 +321,7 @@ async function reviews(prisma: DatabaseClient, scope: Scope): Promise<AttentionI
     if (!wait) return [];
     const review = item('WORK_REVIEW', row.id, row.id, wait.since, serverTranslate(scope.locale, wait.overdue ? 'attention.reviewOverdue' : 'attention.review'), ['ACCEPT', 'RETURN']);
     // Match reviewWork's undoStateId rule, including previously revoked packages.
-    review.reversibleReviewRevision = row.deliveryPackage === null ? row.revision : null;
+    review.reversibleReviewRevision = row.deliveryPackage === null && row._count.comments <= MAX_COMMENTS_CONNECTION_FIRST ? row.revision : null;
     return [review];
   });
 }

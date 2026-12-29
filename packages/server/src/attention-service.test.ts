@@ -84,6 +84,24 @@ describe('attention: what a person is waiting to decide (INV-1091)', () => {
     ]));
   });
 
+  it('requires individual review once comments span more than one page', async () => {
+    const f = await fixture();
+    const work = await committed(f, { assigneeId: f.admin.id, stateId: f.review.id, title: 'Long discussion' });
+    const comment = { body: 'Update', issueId: work.id, userId: f.member.id };
+    await prisma.comment.createMany({ data: Array.from({ length: 100 }, () => comment) });
+    const review = async () => (await loadAttention(prisma, f.admin, undefined)).find((item) => item.workId === work.id);
+    expect((await review())?.reversibleReviewRevision).toBe(work.revision);
+    await prisma.comment.create({ data: comment });
+    expect((await review())?.reversibleReviewRevision).toBeNull();
+    await expect(reviewWork(prisma, work.id, {
+      decision: 'ACCEPTED', expectedRevision: work.revision, maxComments: 100,
+    }, asPerson(f.admin))).rejects.toThrow(/revision/);
+    const accepted = await reviewWork(prisma, work.id, {
+      decision: 'ACCEPTED', expectedRevision: work.revision, maxComments: 101,
+    }, asPerson(f.admin));
+    expect(accepted.decision.decision).toBe('ACCEPTED');
+  });
+
   it('finished work waits for its human assignee and leaves the list once reviewed', async () => {
     const f = await fixture();
     const work = await committed(f, { assigneeId: f.admin.id, stateId: f.review.id, title: 'Finished' });

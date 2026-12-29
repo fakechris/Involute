@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SessionViewer } from '../lib/session';
 import { getStatusUndoSnapshot, recordDecisionGesture, resetStatusUndo } from '../undo/status-undo';
 import type { AttentionItemNode } from '../work/types';
-import type { DecisionOutcome } from './DecisionFrame';
+import { sendDecisionKey, type DecisionOutcome } from './DecisionFrame';
 import { FinishedWorkReview } from './FinishedWorkReview';
 
 const AT = '2026-10-01T09:00:00.000Z';
@@ -136,7 +136,7 @@ describe('Finished work on one page (INV-1092)', () => {
     fireEvent.change(bar().getByLabelText('What should change?'), { target: { value: 'Old orders are gone.' } });
     fireEvent.keyDown(bar().getByLabelText('What should change?'), { key: 'Enter', ctrlKey: true });
     const reason = 'Not met:\n- Search still works\n\nOld orders are gone.';
-    await waitFor(() => expect(runReview).toHaveBeenCalledWith({ variables: { id: 'w-1', input: { decision: 'REJECTED', expectedRevision: 3, reason } } }));
+    await waitFor(() => expect(runReview).toHaveBeenCalledWith({ variables: { id: 'w-1', input: { decision: 'REJECTED', expectedRevision: 3, maxComments: 0, reason } } }));
     await waitFor(() => expect(onDecided).toHaveBeenCalledWith(expect.objectContaining({ badge: 'attention.item.returned', revision: 4, final: false })));
     expect(getStatusUndoSnapshot().undo).toHaveLength(1);
   });
@@ -211,6 +211,40 @@ describe('Finished work on one page (INV-1092)', () => {
     fireEvent.change(box, { target: { value: 'Second' } });
     await act(async () => done({ data: { commentCreate: { success: true, message: null } } }));
     expect(box).toHaveValue('Second');
+  });
+
+  it('blocks both decisions through a failed page and reveals the unanswered 101st comment after retry', async () => {
+    const user = { id: 'dana', name: 'Dana', email: null };
+    const nodes = Array.from({ length: 100 }, (_, n) => ({ id: String(n), body: 'Progress', createdAt: AT, user, mentions: [] }));
+    issue.comments = { nodes, pageInfo: { hasNextPage: true, endCursor: 'page-one' } };
+    fetchMore.mockRejectedValueOnce(new Error('offline'));
+    const shown = render(view());
+    expect(bar().getByRole('button', { name: /Accept/ })).toBeDisabled();
+    expect(bar().getByRole('button', { name: /Return…/ })).toBeDisabled();
+    act(() => sendDecisionKey(item.id, 'main'));
+    expect(await screen.findByText('Could not load everything on this page.')).toBeInTheDocument();
+    press(/Accept/);
+    act(() => sendDecisionKey(item.id, 'other'));
+    expect(runReview).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(fetchMore).toHaveBeenCalledTimes(2));
+    expect(bar().getByRole('button', { name: /Accept/ })).toBeDisabled();
+    const last = { id: '101', body: '@Lin check the report', createdAt: '2026-10-01T10:00:00.000Z', user, mentions: [{ id: 'm', actor: { id: 'me' } }] };
+    issue = fetchMore.mock.calls[1]![0].updateQuery({ issue }, {
+      fetchMoreResult: { issue: { ...issue, comments: { nodes: [last], pageInfo: { hasNextPage: false, endCursor: null } } } },
+    }).issue;
+    shown.rerender(view());
+    expect(screen.getByText(/Dana mentioned you/)).toBeInTheDocument();
+    press(/Accept/);
+    await waitFor(() => expect(runReview).toHaveBeenCalledTimes(1));
+  });
+
+  it('offers a retry instead of deciding when the next comment cursor is missing', async () => {
+    issue.comments = { nodes: [], pageInfo: { hasNextPage: true, endCursor: null } };
+    render(view());
+    expect(bar().getByRole('button', { name: /Accept/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    expect(fetchMore).not.toHaveBeenCalled();
   });
 
   it('reads every page of comments before saying that someone waits for an answer', () => {

@@ -109,18 +109,27 @@ export function useDecisionWork(item: AttentionItemNode, refresh: () => Promise<
 
   const loaded = context.data?.workContext ?? null;
   const bundle = loaded?.work.id === listed.id ? loaded : null;
-  const issue = around.data?.issue ?? null;
+  const issue = around.data?.issue?.id === listed.id ? around.data.issue : null;
   // The server hands out comments oldest first, a page at a time; who still waits for an answer shows in the newest.
-  const moreComments = issue?.comments.pageInfo?.hasNextPage ? issue.comments.pageInfo.endCursor : null;
+  const hasMoreComments = issue?.comments.pageInfo?.hasNextPage === true;
+  const moreComments = hasMoreComments ? issue?.comments.pageInfo?.endCursor : null;
   const { fetchMore } = around;
   const [commentsFailed, setCommentsFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!moreComments) return;
     let current = true;
-    fetchMore({ variables: { after: moreComments }, updateQuery: withMoreComments }).catch(() => { if (current) setCommentsFailed(true); });
+    fetchMore({ variables: { after: moreComments }, updateQuery: withMoreComments })
+      .then((page) => {
+        const next = page?.data?.issue;
+        if (current && page && (page.error || next?.id !== listed.id || !next.comments.pageInfo ||
+          (next.comments.pageInfo.hasNextPage && next.comments.pageInfo.endCursor === moreComments))) {
+          setCommentsFailed(true);
+        }
+      })
+      .catch(() => { if (current) setCommentsFailed(true); });
     return () => { current = false; };
-  }, [fetchMore, moreComments, attempt]);
+  }, [fetchMore, listed.id, moreComments, attempt]);
   const loading = (withRuns && context.loading && !context.data) || (around.loading && !around.data);
   // Without the details nobody knows what is decided, nor whether it can be undone.
   const unread = (withRuns && !bundle) || !issue;
@@ -131,13 +140,13 @@ export function useDecisionWork(item: AttentionItemNode, refresh: () => Promise<
     issue,
     work: bundle?.work ?? listed,
     comments: issue?.comments.nodes ?? [],
-    allComments: !moreComments,
+    allComments: !hasMoreComments && !commentsFailed,
     pullRequests: issue?.pullRequests ?? [],
     isPackage: Boolean(around.data?.deliveryContext?.grant),
     readOnly: (issue?.viewerCanWrite ?? listed.viewerCanWrite) === false,
     loading,
     unread,
-    failed: !loading && (unread || commentsFailed || Boolean(context.error ?? around.error)),
+    failed: !loading && (unread || commentsFailed || (hasMoreComments && !moreComments) || Boolean(context.error ?? around.error)),
     reload,
     reloadComments: () => around.refetch(),
   };
@@ -316,7 +325,7 @@ export function useFocusOnce<T extends HTMLElement>() {
 type DecisionComment = NonNullable<FinishedWorkQueryData['issue']>['comments']['nodes'][number];
 
 function withMoreComments(previous: FinishedWorkQueryData, { fetchMoreResult }: { fetchMoreResult?: FinishedWorkQueryData }): FinishedWorkQueryData {
-  if (!previous.issue || !fetchMoreResult?.issue) return previous;
+  if (!previous.issue || fetchMoreResult?.issue?.id !== previous.issue.id || !fetchMoreResult.issue.comments.pageInfo) return previous;
   const known = new Set(previous.issue.comments.nodes.map((comment) => comment.id));
   const more = fetchMoreResult.issue.comments;
   return { ...previous, issue: { ...previous.issue, comments: { ...more, nodes: [...previous.issue.comments.nodes, ...more.nodes.filter((comment) => !known.has(comment.id))] } } };
