@@ -4604,7 +4604,7 @@ const resolvers = {
           id: team.id,
           key: team.key,
           name: team.name,
-          isPrivate: team.visibility === 'PRIVATE',
+          visibility: team.visibility,
         })),
       };
     },

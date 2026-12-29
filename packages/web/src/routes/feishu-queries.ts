@@ -44,7 +44,7 @@ export interface FeishuSetup {
   installations: FeishuInstallationInfo[];
   routes: FeishuChatRouteInfo[];
   myLinks: FeishuUserLinkInfo[];
-  manageableTeams: Array<{ id: string; key: string; name: string; isPrivate: boolean }>;
+  manageableTeams: Array<{ id: string; key: string; name: string; visibility: string }>;
 }
 
 export const FEISHU_SETUP_QUERY = gql`
@@ -91,7 +91,7 @@ export const FEISHU_SETUP_QUERY = gql`
         id
         key
         name
-        isPrivate
+        visibility
       }
     }
   }

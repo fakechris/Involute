@@ -59,7 +59,7 @@ const baseSetup = {
     },
   ],
   manageableTeams: [
-    { id: 'team-1', key: 'INV', name: 'Involute', isPrivate: false },
+    { id: 'team-1', key: 'INV', name: 'Involute', visibility: 'PUBLIC' },
   ],
 };
 

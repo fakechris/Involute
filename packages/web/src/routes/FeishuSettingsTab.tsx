@@ -314,7 +314,7 @@ export function FeishuSettingsTab() {
                 onChange={(e) => setEventTypesText(e.target.value)}
               />
             </Field>
-            {effectiveTeam?.isPrivate && (
+            {effectiveTeam?.visibility === 'PRIVATE' && (
               <Checkbox
                 checked={allowPrivateSummary}
                 onChange={(e) => setAllowPrivateSummary(e.target.checked)}
