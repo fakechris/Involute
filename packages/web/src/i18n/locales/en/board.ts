@@ -96,6 +96,17 @@ export const board = {
   'board.workFilter.searchPlaceholder': 'Search title or description',
   'board.workFilter.clear': 'Clear filters',
 
+  // The Work page of a phone (PhoneWork.tsx, INV-1385).
+  'board.phone.pickProject': 'Project',
+  'board.phone.filterOn': 'Filter, {{count}} chosen',
+  'board.phone.mine': 'Assigned to me',
+  'board.phone.bugs': 'Bugs',
+  'board.phone.removeFilter': 'Remove filter: {{name}}',
+  'board.phone.show': { one: 'Show {{count}} issue', other: 'Show {{count}} issues' },
+  'board.phone.changeStatus': 'Change status: {{status}}, {{identifier}}',
+  'board.phone.emptyTitle': 'No issues here',
+  'board.phone.emptyFiltered': 'Nothing in this status matches the filter.',
+
   // The create dialog (BoardCreateIssueDialog.tsx).
   'board.create.title': 'Create issue',
   'board.create.drawerLabel': 'Create issue drawer',

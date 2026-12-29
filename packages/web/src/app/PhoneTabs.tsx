@@ -4,6 +4,7 @@ import { IcoBell, IcoDecide, IcoList, IcoMore, IcoPlus } from '../components/Ico
 import { useNeedsYouCount, useUnreadCount } from '../components/useShellCounts';
 import { useT } from '../i18n';
 import { phoneTabOf } from './phone-tab';
+import { phoneWorkTabPath } from './phone-work';
 
 /**
  * The five tabs at the bottom of a phone (INV-1385), in place of the menu. The
@@ -11,7 +12,7 @@ import { phoneTabOf } from './phone-tab';
  */
 export function PhoneTabs({ authenticated, onCreate }: { authenticated: boolean; onCreate: () => void }) {
   const t = useT();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const current = phoneTabOf(pathname);
   const needsYou = useNeedsYouCount(authenticated);
   const unread = useUnreadCount(authenticated);
@@ -25,7 +26,7 @@ export function PhoneTabs({ authenticated, onCreate }: { authenticated: boolean;
           <span className="phone-tabs__count" aria-label={t.plural('shell.nav.needsYou.waiting', needsYou)}>{needsYou > 99 ? '99+' : needsYou}</span>
         ) : null}
       </Link>
-      <Link to="/" className="phone-tabs__tab" aria-current={mark('work')}>
+      <Link to={phoneWorkTabPath(pathname, search)} className="phone-tabs__tab" aria-current={mark('work')}>
         <span className="phone-tabs__icon"><IcoList size={22} /></span>
         <span>{t('shell.nav.work')}</span>
       </Link>

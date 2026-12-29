@@ -34,7 +34,7 @@ import { RouteIssueDrawer } from '../components/RouteIssueDrawer';
 import { isEditableTarget } from '../components/IssueDrawerHost';
 
 import { looksLikeIql, neighbourhoodIdentifierOf, withoutNeighbourhoodTerm } from '../board/iql-eval';
-import { Message, kindLabel, priorityLabel, stateLabel, useLocale, useT, type PlainMessageKey } from '../i18n';
+import { Message, kindLabel, priorityLabel, stateLabel, useLocale, useT, workTypeLabel, type PlainMessageKey } from '../i18n';
 import {
   BOARD_FIELDS_QUERY,
   BOARD_PAGE_QUERY,
@@ -127,6 +127,7 @@ import {
   BOARD_SAVED_VIEWS_EVENT,
   type SavedBoardViewsEventDetail,
 } from '../board/views';
+import { PHONE_STATUS_PARAM, phoneStatusOf, rememberPhoneFilters, storePhoneStatus } from '../app/phone-work';
 import { BootstrapErrorNotice } from '../components/BootstrapErrorNotice';
 import { SessionEndedContext } from '../components/SessionEndedNotice';
 import type { ContractValues } from '../components/ContractSection';
@@ -159,6 +160,7 @@ import { IssueCard } from '../components/IssueCard';
 import { IssueDetailDrawer } from '../components/IssueDetailDrawer';
 import { KanbanView } from '../components/KanbanView';
 import { ProjectFilterCombobox } from '../components/ProjectFilterCombobox';
+import { byPriority, PhoneWork } from '../components/PhoneWork';
 import { ReportBugDialog } from '../components/ReportBugDialog';
 import { ReportIncidentDialog } from '../components/ReportIncidentDialog';
 import { BacklogPage } from './BacklogPage';
@@ -171,11 +173,11 @@ import { FilterChip, FilterMenu, FilterSearch, SavedViewControl, SortControl } f
 import { BulkActionBar, EmptyState, InlineError, LoadingState, SegmentedControl } from '../components/status';
 import { WORK_FILTER_KEYS, WorkFilterBar, filtersToIql, hasWorkFilters, joinIql, useWorkFilters } from '../components/WorkFilterBar';
 import { toggleLabelId } from '../work/labels';
-import { writeWorkFilters, type WorkFilters } from '../work/work-filters';
+import { priorityLevels, readWorkFilters, writeWorkFilters, type WorkFilters } from '../work/work-filters';
 import { isWorkIdentifier } from '../work/work-reference';
 import { projectsFromSummary } from './work-filter-match';
 import { RefusalNotice, nextFor, type ShownRefusal } from '../components/RefusalNotice';
-import { boardRefreshKey, nextColumnLoad, readColumnLoads, useColumnIssues, useUnloadedByState, withColumnIssues, writeColumnLoads, type ColumnLoads } from '../board/column-loads';
+import { boardRefreshKey, COLUMN_PAGE_SIZE, nextColumnLoad, readColumnLoads, useColumnIssues, useUnloadedByState, withColumnIssues, writeColumnLoads, type ColumnLoads } from '../board/column-loads';
 import { APPLY_BACKLOG_VIEW_EVENT, type ApplyBacklogViewDetail } from '../backlog/views';
 
 const ISSUE_PAGE_SIZE = 200;
@@ -199,6 +201,7 @@ class MousePointerSensor extends PointerSensor {
 }
 const EMPTY_LABELS: BoardPageQueryData['issueLabels']['nodes'] = [];
 const EMPTY_ISSUES: IssueSummary[] = [];
+const EMPTY_IDS: string[] = [];
 const EMPTY_TEAMS: BoardPageQueryData['teams']['nodes'] = [];
 const EMPTY_USERS: BoardPageQueryData['users']['nodes'] = [];
 
@@ -363,6 +366,9 @@ export function BoardPage() {
   useEffect(() => {
     if (boardQueryTyped && effectiveBoardQuery === typedBoardQuery) setBoardQueryTyped(false);
   }, [boardQueryTyped, effectiveBoardQuery, typedBoardQuery]);
+  // On a phone an owner in the address takes the place of the people picked before (INV-1385).
+  const phoneOwner = isPhone ? workFilterState.filters.owner : '';
+  const pickedPeople = phoneOwner ? EMPTY_IDS : boardViewState.assigneeIds;
   const boardQueryVariables = useMemo<BoardPageQueryVariables>(
     () => ({
       first: ISSUE_PAGE_SIZE,
@@ -373,11 +379,11 @@ export function BoardPage() {
         ...buildCommittedIssueFilter(queryTeamKey, repositoryFilter, underFilter),
         ...(effectiveBoardQuery && !looksLikeIql(effectiveBoardQuery) ? { text: effectiveBoardQuery } : {}),
         ...(boardViewState.stateIds.length ? { stateIds: boardViewState.stateIds } : {}),
-        ...(boardViewState.assigneeIds.length ? { assigneeIds: boardViewState.assigneeIds } : {}),
+        ...(pickedPeople.length ? { assigneeIds: pickedPeople } : {}),
         ...(boardViewState.labelIds.length ? { labelIds: boardViewState.labelIds } : {}),
       },
     }),
-    [queryTeamKey, repositoryFilter, underFilter, effectiveBoardQuery, boardViewState.stateIds, boardViewState.assigneeIds, boardViewState.labelIds],
+    [queryTeamKey, repositoryFilter, underFilter, effectiveBoardQuery, boardViewState.stateIds, pickedPeople, boardViewState.labelIds],
   );
   const location = useLocation();
   const isBacklogView = location.pathname === '/backlog';
@@ -465,7 +471,18 @@ export function BoardPage() {
   // A column's own Load more (INV-1539): opened columns add their items to the board's page.
   const [columnLoads, setColumnLoads] = useState<ColumnLoads>(readColumnLoads);
   const columnRefreshKey = useMemo(() => boardRefreshKey(data?.issues.nodes, data?.issueStateCounts), [data]);
-  const columnIssues = useColumnIssues(columnLoads, boardQueryVariables, columnRefreshKey, Boolean(data) && !(pendingTeamKey && pendingTeamKey !== activeTeamKey));
+  // A phone shows one status, and asks for the rest of that one only (INV-1385).
+  const phoneTeam = isPhone ? teams.find((team) => team.key === activeTeamKey) ?? teams[0] ?? null : null;
+  const urlStatus = searchParams.get(PHONE_STATUS_PARAM);
+  const phoneStatusId = useMemo(
+    () => (phoneTeam ? phoneStatusOf(phoneTeam.states.nodes, phoneTeam.key, urlStatus, boardViewState.stateIds) : null),
+    [phoneTeam, urlStatus, boardViewState.stateIds],
+  );
+  const shownColumnLoads = useMemo<ColumnLoads>(
+    () => (!isPhone ? columnLoads : phoneStatusId && columnLoads[phoneStatusId] ? { [phoneStatusId]: columnLoads[phoneStatusId] } : {}),
+    [columnLoads, isPhone, phoneStatusId],
+  );
+  const columnIssues = useColumnIssues(shownColumnLoads, boardQueryVariables, columnRefreshKey, Boolean(data) && !(pendingTeamKey && pendingTeamKey !== activeTeamKey));
   const baseIssues = useMemo(
     () => withColumnIssues(queryData?.issues.nodes ?? EMPTY_ISSUES, columnIssues.issues),
     [queryData, columnIssues.issues],
@@ -1053,6 +1070,16 @@ export function BoardPage() {
     setLinkedIssueRef(normalizeIssueRef(urlIssue));
   }, [urlIssue, allIssues]);
 
+  // On a phone the drawer covers the page, and Back is how a person leaves it (INV-1385).
+  useEffect(() => {
+    if (!isPhone) return;
+    function closeOnBack() {
+      if (!new URLSearchParams(window.location.search).has('issue')) setSelectedIssueId(null);
+    }
+    window.addEventListener('popstate', closeOnBack);
+    return () => window.removeEventListener('popstate', closeOnBack);
+  }, [isPhone]);
+
   // Closing the drawer a link opened takes only ?issue= away; the board's own
   // filters and the rest of the URL stay as they are (INV-1387).
   const closeLinkedIssue = useCallback(() => {
@@ -1090,16 +1117,18 @@ export function BoardPage() {
 
   const serverFilteredIssues = useMemo(
     () => {
-      if (!looksLikeIql(boardViewState.query)) return visibleIssues;
+      // On a phone also under the chips (INV-1385): an issue moved a moment ago is
+      // counted only where the filter still lets it through.
+      if (!looksLikeIql(isPhone ? effectiveBoardQuery : boardViewState.query)) return visibleIssues;
       const matchingIds = new Set(baseIssues.map((issue) => issue.id));
       return visibleIssues.filter((issue) => matchingIds.has(issue.id));
     },
-    [baseIssues, boardViewState.query, visibleIssues],
+    [baseIssues, boardViewState.query, effectiveBoardQuery, isPhone, visibleIssues],
   );
   const [backlogVisibleIssues, setBacklogVisibleIssues] = useState<IssueSummary[]>([]);
   const boardVisibleIssues = useMemo(
-    () => isBacklogView ? backlogVisibleIssues : applyBoardViewState(serverFilteredIssues, looksLikeIql(boardViewState.query) ? { ...boardViewState, query: '' } : boardViewState, users),
-    [isBacklogView, backlogVisibleIssues, serverFilteredIssues, boardViewState, users],
+    () => isBacklogView ? backlogVisibleIssues : applyBoardViewState(serverFilteredIssues, { ...boardViewState, assigneeIds: pickedPeople, ...(looksLikeIql(boardViewState.query) ? { query: '' } : {}) }, users),
+    [isBacklogView, backlogVisibleIssues, serverFilteredIssues, boardViewState, pickedPeople, users],
   );
   const boardViewTokens = useMemo(
     () => buildBoardViewSummary(boardViewState, selectedTeam, users, labels),
@@ -1320,6 +1349,20 @@ export function BoardPage() {
     setMutationError(null);
   }, [isTeamSwitching]);
 
+  // Report bug and Report incident have no button on a phone's Work page: they are on More.
+  const canReport = selectedTeam?.viewerCanWrite;
+  useEffect(() => {
+    const report = (location.state as { openReport?: unknown } | null)?.openReport;
+    if (!report || canReport === undefined) return;
+    if (canReport) {
+      if (report === 'bug') setIsReportBugOpen(true);
+      if (report === 'incident') setIsReportIncidentOpen(true);
+    } else {
+      refuseReadOnlyRef.current();
+    }
+    navigate({ pathname: location.pathname, search: location.search }, { replace: true, state: {} });
+  }, [canReport, location.pathname, location.search, location.state, navigate]);
+
   useEffect(() => {
     function handleOpenCreateIssue(event: Event) {
       event.preventDefault();
@@ -1500,14 +1543,20 @@ export function BoardPage() {
     () => visibleIssues.find((issue) => issue.id === selectedIssueId) ?? null,
     [selectedIssueId, visibleIssues],
   );
+  const phoneIssues = useMemo(
+    () => (phoneStatusId ? [...(issuesByState[phoneStatusId] ?? EMPTY_ISSUES)].sort(byPriority) : EMPTY_ISSUES),
+    [issuesByState, phoneStatusId],
+  );
+  // Previous and next in the drawer follow the list the person sees.
+  const steppedIssues = isPhone ? phoneIssues : boardVisibleIssues;
   const selectedBoardIssueIndex = useMemo(
-    () => boardVisibleIssues.findIndex((issue) => issue.id === selectedIssueId),
-    [boardVisibleIssues, selectedIssueId],
+    () => steppedIssues.findIndex((issue) => issue.id === selectedIssueId),
+    [steppedIssues, selectedIssueId],
   );
   const previousBoardIssue =
-    selectedBoardIssueIndex > 0 ? boardVisibleIssues[selectedBoardIssueIndex - 1] ?? null : null;
+    selectedBoardIssueIndex > 0 ? steppedIssues[selectedBoardIssueIndex - 1] ?? null : null;
   const nextBoardIssue =
-    selectedBoardIssueIndex >= 0 ? boardVisibleIssues[selectedBoardIssueIndex + 1] ?? null : null;
+    selectedBoardIssueIndex >= 0 ? steppedIssues[selectedBoardIssueIndex + 1] ?? null : null;
   const hasMoreIssues = !isTeamSwitching && (queryData?.issues.pageInfo.hasNextPage ?? false);
 
   // A column only holds what the board has loaded (200 at a time). The board
@@ -1527,6 +1576,63 @@ export function BoardPage() {
       writeColumnLoads(next);
       return next;
     });
+  }
+
+  // The phone's list is in order of priority, so it needs the whole status, not only
+  // what changed lately: open work loads by itself up to a few pages, finished work one.
+  const phoneStatusUnloaded = !isPhone || isTeamSwitching || !phoneStatusId ? 0 : unloadedByState[phoneStatusId] ?? 0;
+  const phoneStatusType = phoneTeam?.states.nodes.find((state) => state.id === phoneStatusId)?.type;
+  const phoneStatusPages = phoneStatusType === 'COMPLETED' || phoneStatusType === 'CANCELED' ? 1 : 3;
+  useEffect(() => {
+    if (!phoneStatusId || phoneStatusUnloaded === 0) return;
+    const wanted = phoneStatusPages * COLUMN_PAGE_SIZE;
+    setColumnLoads((current) => ((current[phoneStatusId] ?? 0) >= wanted ? current : { ...current, [phoneStatusId]: wanted }));
+  }, [phoneStatusId, phoneStatusPages, phoneStatusUnloaded]);
+
+  function pickPhoneStatus(stateId: string) {
+    if (selectedTeam) storePhoneStatus(selectedTeam.key, stateId);
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.set(PHONE_STATUS_PARAM, stateId);
+        return next;
+      },
+      { replace: true },
+    );
+  }
+
+  const filterSearch = location.search;
+  useEffect(() => {
+    if (isPhone) rememberPhoneFilters(filterSearch);
+  }, [isPhone, filterSearch]);
+
+  // "Assigned to me" and the people in the filter sheet are one choice on a phone:
+  // the address's owner (a link to one's own work) or people picked before, never both.
+  const onlyMe = phoneOwner === 'me' || (viewerId !== null && pickedPeople.length === 1 && pickedPeople[0] === viewerId);
+  const phoneAssignees = phoneOwner === 'none' ? ['unassigned'] : onlyMe && viewerId ? [viewerId] : pickedPeople;
+
+  function setPhoneFilters(patch: Partial<WorkFilters>) {
+    setActiveSavedBoardViewId('');
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        writeWorkFilters(next, { ...readWorkFilters(prev), ...patch });
+        return next;
+      },
+      { replace: true },
+    );
+  }
+
+  /** The people chosen, and whatever else changes with them: the address takes one update at a time. */
+  function setPhoneAssignees(ids: string[], patch: Partial<WorkFilters> = {}) {
+    const mine = viewerId !== null && ids.length === 1 && ids[0] === viewerId;
+    setBoardViewState((current) => ({ ...current, assigneeIds: mine ? [] : ids }));
+    setPhoneFilters({ ...patch, owner: mine ? 'me' : '' });
+  }
+
+  async function changePhoneStatus(issue: IssueSummary, stateId: string) {
+    // As it stands now: a change may have arrived while the sheet was open.
+    await persistStateChange(visibleIssuesRef.current.find((candidate) => candidate.id === issue.id) ?? issue, stateId).catch(() => undefined);
   }
 
   useEffect(() => {
@@ -2675,6 +2781,7 @@ export function BoardPage() {
         ...currentIssues.filter((issue) => issue.id !== result.data!.issueCreate.issue!.id),
       ]);
       setFocusedIssueId(result.data.issueCreate.issue.id);
+      if (isPhone) pickPhoneStatus(result.data.issueCreate.issue.state.id);
       recordDeleteGesture([{ issueId: result.data.issueCreate.issue.id, identifier: result.data.issueCreate.issue.identifier, phase: 'restored', origin: 'created' }]);
       setCreateDraft({ ...EMPTY_CREATE_DRAFT, kind: createKind, description: createKind === 'DECISION' ? DECISION_TEMPLATE : '' });
       setCreateRestored(false);
@@ -3195,10 +3302,13 @@ export function BoardPage() {
   // A bad neighbourhood id is an IQL error. Keep the filter bar so it can be
   // edited or cleared, instead of replacing the board with "Board unavailable".
   const iqlError = iqlParseMessage(error);
-  if (error && !iqlError && !retainedBoardData) {
+  // A phone loses its connection more often: a filter that could not be asked for
+  // leaves the last list and its controls in place, with Retry (INV-1385).
+  const phoneKeepsList = isPhone && Boolean(queryData) && !authenticationError;
+  if (error && !iqlError && !retainedBoardData && !phoneKeepsList) {
     return (
       <main className="board-page board-page--state">
-        <PageHeader title={t('shell.nav.board')} />
+        <PageHeader title={t(isPhone ? 'shell.nav.work' : 'shell.nav.board')} />
         {authenticationError && sessionEndedSignInUrl !== undefined ? (
           <InlineError variant="block" role="none">
             {sessionEndedSignInUrl ? t('board.page.sessionEndedSignIn') : t('board.page.sessionEnded')}
@@ -3308,6 +3418,49 @@ export function BoardPage() {
     || boardViewState.stateIds.length > 0 || boardViewState.labelIds.length > 0 || hasWorkFilters(workFilterState.filters),
   );
 
+  const neighbourhoodChip = neighbourhoodId ? (
+    <FilterChip
+      removeLabel={t('board.page.removeNeighbourhood', { identifier: neighbourhoodId })}
+      onRemove={() => writeBoardQuery(withoutNeighbourhoodTerm(boardViewState.query))}
+    >
+      {t('board.page.neighbourhood', { identifier: neighbourhoodId })}
+    </FilterChip>
+  ) : null;
+  const stateChips = boardViewState.stateIds.map((stateId) => {
+    const chipState = teamStates.find((state) => state.id === stateId);
+    const stateName = chipState ? stateLabel(chipState) : stateId;
+    return (
+      <FilterChip key={stateId} removeLabel={t('board.page.removeState', { name: stateName })} onRemove={() => toggleBoardFilterValue('stateIds', stateId)}>
+        {t('board.summary.state', { name: stateName })}
+      </FilterChip>
+    );
+  });
+  const labelChips = boardViewState.labelIds.map((labelId) => {
+    const labelName = labels.find((label) => label.id === labelId)?.name ?? labelId;
+    return (
+      <FilterChip key={labelId} removeLabel={t('board.page.removeLabel', { name: labelName })} onRemove={() => toggleBoardFilterValue('labelIds', labelId)}>
+        {t('board.summary.label', { name: labelName })}
+      </FilterChip>
+    );
+  });
+  // Saved filters must never act unseen (INV-1086): on a phone those without a control of
+  // their own (a link's query, a kind or label chosen on a computer) show beside the chips.
+  const { type, kind, q } = workFilterState.filters;
+  const typedQuery = withoutNeighbourhoodTerm(boardViewState.query).trim();
+  const phoneFilterChips = isPhone ? (
+    <>
+      {[
+        type && type !== 'bug' ? { key: 'type', label: type === 'untyped' ? t('board.workFilter.noType') : workTypeLabel(type), clear: () => setPhoneFilters({ type: '' }) } : null,
+        kind ? { key: 'kind', label: kindLabel(kind), clear: () => setPhoneFilters({ kind: '' }) } : null,
+        q ? { key: 'q', label: q, clear: () => setPhoneFilters({ q: '' }) } : null,
+        typedQuery ? { key: 'query', label: typedQuery, clear: () => writeBoardQuery(neighbourhoodId ? `neighbourhood:${neighbourhoodId}` : '') } : null,
+      ].map((chip) => (chip ? <FilterChip key={chip.key} removeLabel={t('board.phone.removeFilter', { name: chip.label })} onRemove={chip.clear}>{chip.label}</FilterChip> : null))}
+      {neighbourhoodChip}
+      {stateChips}
+      {labelChips}
+    </>
+  ) : null;
+
   const boardFilters = filterBarVisible ? (
     <>
       {iqlError ? <InlineError>{iqlError}</InlineError> : null}
@@ -3351,42 +3504,20 @@ export function BoardPage() {
         selected={boardViewState.assigneeIds}
         onToggle={(assigneeId) => toggleBoardFilterValue('assigneeIds', assigneeId)}
       />
-      {neighbourhoodId ? (
-        <FilterChip
-          removeLabel={t('board.page.removeNeighbourhood', { identifier: neighbourhoodId })}
-          onRemove={() => writeBoardQuery(withoutNeighbourhoodTerm(boardViewState.query))}
-        >
-          {t('board.page.neighbourhood', { identifier: neighbourhoodId })}
-        </FilterChip>
-      ) : null}
+      {neighbourhoodChip}
       {neighbourhoodId ? <NeighbourhoodTruncationHint identifier={neighbourhoodId} /> : null}
       {boardViewState.projectKey ? (
         <FilterChip removeLabel={t('board.page.removeProject', { value: activeProject?.name ?? boardViewState.projectKey })} onRemove={() => handleSelectProject(null)}>
           {t('board.summary.project', { value: activeProject?.name ?? boardViewState.projectKey })}
         </FilterChip>
       ) : null}
-      {boardViewState.stateIds.map((stateId) => {
-        const chipState = teamStates.find((state) => state.id === stateId);
-        const stateName = chipState ? stateLabel(chipState) : stateId;
-        return (
-          <FilterChip key={stateId} removeLabel={t('board.page.removeState', { name: stateName })} onRemove={() => toggleBoardFilterValue('stateIds', stateId)}>
-            {t('board.summary.state', { name: stateName })}
-          </FilterChip>
-        );
-      })}
+      {stateChips}
       {boardViewState.assigneeIds.map((assigneeId) => (
         <FilterChip key={assigneeId} removeLabel={t('board.page.removeAssignee', { name: userName(assigneeId) })} onRemove={() => toggleBoardFilterValue('assigneeIds', assigneeId)}>
           {t('board.summary.assignee', { name: userName(assigneeId) })}
         </FilterChip>
       ))}
-      {boardViewState.labelIds.map((labelId) => {
-        const labelName = labels.find((label) => label.id === labelId)?.name ?? labelId;
-        return (
-          <FilterChip key={labelId} removeLabel={t('board.page.removeLabel', { name: labelName })} onRemove={() => toggleBoardFilterValue('labelIds', labelId)}>
-            {t('board.summary.label', { name: labelName })}
-          </FilterChip>
-        );
-      })}
+      {labelChips}
       {hasBoardFilters ? (
         <button type="button" className="filter-clear" title={t('board.page.clearAllFiltersShortcut')} onClick={() => clearAllFiltersRef.current()}>{t('board.page.clearAll')}</button>
       ) : null}
@@ -3497,10 +3628,10 @@ export function BoardPage() {
     </>
   );
 
-  const notices = (
+  const alerts = (
     <>
       {readOnlyTeam ? <p className="page-note page-note--wrap page-note--panel" role="note">{readOnlyTeamMessage()}</p> : null}
-      {error && retainedBoardData && !authenticationError && !iqlError ? (
+      {error && (retainedBoardData || phoneKeepsList) && !authenticationError && !iqlError ? (
         <InlineError>
           {t('board.page.staleData')}{' '}
           <Btn variant="subtle" onClick={() => void refetch().catch(() => undefined)}>{t('common.retry')}</Btn>
@@ -3515,6 +3646,11 @@ export function BoardPage() {
           onDismiss={() => setMutationError(null)}
         />
       ) : null}
+    </>
+  );
+  const notices = (
+    <>
+      {alerts}
       <BoardLoadMoreNotice
         errorMessage={loadMoreIssuesError}
         hasMoreIssues={hasMoreIssues}
@@ -3534,6 +3670,55 @@ export function BoardPage() {
       />
     </>
   );
+
+  const phonePage = isPhone ? (
+    <PhoneWork
+      teamKey={teams.length > 1 ? selectedTeam?.key : undefined}
+      loading={loading && !queryData}
+      busy={isTeamSwitching || (loading && !data)}
+      empty={noTeamYet ? <EmptyState title={t('board.page.noTeamTitle')} body={t('board.page.noTeam')} /> : undefined}
+      notices={(
+        <>
+          {iqlError ? <InlineError>{iqlError}</InlineError> : null}
+          {neighbourhoodId ? <NeighbourhoodTruncationHint identifier={neighbourhoodId} /> : null}
+          {/* A server that does not count each status can only be asked for the board's next page. */}
+          {queryData?.issueStateCounts ? alerts : notices}
+        </>
+      )}
+      projects={availableProjects}
+      projectKey={rawProjectKey}
+      projectTotal={queryData?.projectSummary?.totalCount ?? visibleIssues.length}
+      onProject={handleSelectProject}
+      mine={onlyMe}
+      onMine={() => {
+        setBoardViewState((current) => ({ ...current, assigneeIds: [] }));
+        setPhoneFilters({ owner: onlyMe ? '' : 'me' });
+      }}
+      bugs={type === 'bug'}
+      onBugs={() => setPhoneFilters({ type: type === 'bug' ? '' : 'bug' })}
+      priorities={priorityLevels(workFilterState.filters.priority)}
+      onPriorities={(levels) => setPhoneFilters({ priority: priorityLevels(levels.join(',')).join(',') })}
+      assignees={phoneAssignees}
+      onAssignees={(ids) => setPhoneAssignees(ids)}
+      onClearChosen={() => setPhoneAssignees(onlyMe ? phoneAssignees : [], { priority: '' })}
+      users={users}
+      otherFilters={phoneFilterChips}
+      filtered={hasBoardFilters}
+      onClear={() => clearAllFiltersRef.current()}
+      statuses={columns.flatMap((column) => {
+        const state = teamStates.find((candidate) => candidate.id === column.stateId);
+        return state ? [{ state, count: (issuesByState[state.id]?.length ?? 0) + (isTeamSwitching ? 0 : unloadedByState[state.id] ?? 0) }] : [];
+      })}
+      statusId={phoneStatusId}
+      onStatus={pickPhoneStatus}
+      issues={phoneIssues}
+      unloaded={phoneStatusUnloaded}
+      loadingMore={phoneStatusId !== null && columnIssues.loading.has(phoneStatusId)}
+      onLoadMore={() => { if (phoneStatusId) loadColumn(phoneStatusId); }}
+      onOpen={openIssue}
+      onChangeStatus={canWriteTeam ? (issue, stateId) => void changePhoneStatus(issue, stateId) : undefined}
+    />
+  ) : null;
 
   const bulkActionBar = (
     <BulkActionBar count={selectedIssueIds.length} onSelectAll={selectAllVisibleIssues} onClear={() => setSelectedIssueIds([])}>
@@ -3725,34 +3910,37 @@ export function BoardPage() {
           onClose={() => setPeekIssueId(null)}
         />
       ) : null}
-      <PageHeader
-        crumbs={(
-          <>
-            {selectedTeam ? (
-              <Link to={`/?team=${encodeURIComponent(selectedTeam.key)}`} className="mono page-header__crumb-key">
-                {selectedTeam.key}
-              </Link>
-            ) : null}
-            <span className="page-header__crumb">{selectedTeam?.name ?? t('common.appName')}</span>
-            <span className="page-header__crumb-sep" aria-hidden="true"><IcoChevR size={12} /></span>
-          </>
-        )}
-        title={activeProject ? activeProject.name : isBacklogView ? t('shell.nav.backlog') : t('board.group.all')}
-        count={activeProject
-          ? activeProject.issueCount
-          : (queryData?.projectSummary?.totalCount ?? boardVisibleIssues.length)}
-        hint={isBacklogView ? (
-          <>
-            <span>{t('board.page.backlogHint', { team: selectedTeam?.name ?? t('board.page.yourWorkspace') })}</span>{' '}
-            <span><Message id="board.page.proposalsHint" values={{ link: <Link to="/candidates">{t('shell.nav.candidates')}</Link> }} /></span>
-          </>
-        ) : (
-          <span>{t('board.page.overviewHint', { team: selectedTeam?.name ?? t('board.page.yourWorkspace') })}</span>
-        )}
-        actions={headerActions}
-      />
+      {phonePage}
+      {phonePage ? null : (
+        <PageHeader
+          crumbs={(
+            <>
+              {selectedTeam ? (
+                <Link to={`/?team=${encodeURIComponent(selectedTeam.key)}`} className="mono page-header__crumb-key">
+                  {selectedTeam.key}
+                </Link>
+              ) : null}
+              <span className="page-header__crumb">{selectedTeam?.name ?? t('common.appName')}</span>
+              <span className="page-header__crumb-sep" aria-hidden="true"><IcoChevR size={12} /></span>
+            </>
+          )}
+          title={activeProject ? activeProject.name : isBacklogView ? t('shell.nav.backlog') : t('board.group.all')}
+          count={activeProject
+            ? activeProject.issueCount
+            : (queryData?.projectSummary?.totalCount ?? boardVisibleIssues.length)}
+          hint={isBacklogView ? (
+            <>
+              <span>{t('board.page.backlogHint', { team: selectedTeam?.name ?? t('board.page.yourWorkspace') })}</span>{' '}
+              <span><Message id="board.page.proposalsHint" values={{ link: <Link to="/candidates">{t('shell.nav.candidates')}</Link> }} /></span>
+            </>
+          ) : (
+            <span>{t('board.page.overviewHint', { team: selectedTeam?.name ?? t('board.page.yourWorkspace') })}</span>
+          )}
+          actions={headerActions}
+        />
+      )}
 
-      {isBacklogView ? (
+      {phonePage ? null : isBacklogView ? (
         <BacklogPage
           issues={serverFilteredIssues}
           labels={labels}
@@ -3779,7 +3967,7 @@ export function BoardPage() {
         </>
       )}
 
-      {isBacklogView ? null : loading && !queryData ? (
+      {phonePage || isBacklogView ? null : loading && !queryData ? (
         <PageBody>
           <LoadingState>{t('board.page.loading')}</LoadingState>
         </PageBody>

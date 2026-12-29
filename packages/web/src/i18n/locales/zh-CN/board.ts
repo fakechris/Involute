@@ -98,6 +98,17 @@ export const board: Record<keyof typeof english, MessageTemplate> = {
   'board.workFilter.searchPlaceholder': '搜索标题或描述',
   'board.workFilter.clear': '清除筛选',
 
+  // The Work page of a phone (PhoneWork.tsx, INV-1385).
+  'board.phone.pickProject': '项目',
+  'board.phone.filterOn': '筛选，已选 {{count}} 项',
+  'board.phone.mine': '分配给我',
+  'board.phone.bugs': '缺陷',
+  'board.phone.removeFilter': '移除筛选：{{name}}',
+  'board.phone.show': { other: '显示 {{count}} 个工单' },
+  'board.phone.changeStatus': '更改状态：{{status}}，{{identifier}}',
+  'board.phone.emptyTitle': '这里没有工单',
+  'board.phone.emptyFiltered': '这个状态下没有符合筛选条件的工单。',
+
   // The create dialog (BoardCreateIssueDialog.tsx).
   'board.create.title': '新建工单',
   'board.create.drawerLabel': '新建工单抽屉',

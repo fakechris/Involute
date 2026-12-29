@@ -69,6 +69,7 @@ export const shell: Record<keyof typeof english, MessageTemplate> = {
   'shell.phone.create': '新建',
   'shell.phone.more': '更多',
   'shell.phone.back': '返回',
+  'shell.phone.followUps': '委派与关注',
   'shell.phone.teamSettings': '团队设置',
   'shell.phone.largeScreen': '更适合在电脑上用',
 

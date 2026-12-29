@@ -7,6 +7,7 @@ import { IcoInbox, IcoIssues, IcoViews, IcoProject, IcoTeam, IcoSettings, IcoSea
 import { CommandPalette, type PaletteAction } from './app/CommandPalette';
 import { TweaksPanel } from './app/TweaksPanel';
 import { PhoneTabs } from './app/PhoneTabs';
+import { PhoneWorkRoute } from './app/PhoneWorkRoute';
 import { PHONE_TAB_PATHS, phoneTabOf } from './app/phone-tab';
 import { KeyboardShortcutsDialog } from './app/KeyboardShortcutsDialog';
 import { openCreateIssueSurface } from './app/shellStorage';
@@ -1043,7 +1044,7 @@ export function App() {
       goBack: location.pathname === home ? null : () => {
         // The first page of a visit (a link, a bookmark) has nothing behind it.
         if ((window.history.state as { idx?: number } | null)?.idx) navigate(-1);
-        else navigate(location.pathname === '/backlog' || location.pathname === '/my-issues' ? '/more' : home);
+        else navigate(location.pathname === '/my-issues' ? '/more' : home);
       },
       openSearch: () => setIsPaletteOpen(true),
     };
@@ -1519,7 +1520,7 @@ export function App() {
           >
             <Routes>
               <Route path="/" element={<BoardPage />} />
-              <Route path="/backlog" element={<BoardPage />} />
+              <Route path="/backlog" element={<PhoneWorkRoute><BoardPage /></PhoneWorkRoute>} />
               <Route path="/candidates" element={<CandidatesPage />} />
               <Route path="/in-review" element={<InReviewPage />} />
               <Route path="/bugs" element={<BugsPage />} />
@@ -1537,7 +1538,7 @@ export function App() {
               <Route path="/dingtalk/link" element={<DingTalkLinkPage />} />
               <Route path="/onboarding" element={<OnboardingPage />} />
               <Route path="/inbox" element={<InboxPage />} />
-              <Route path="/my-issues" element={<MyIssuesPage />} />
+              <Route path="/my-issues" element={<PhoneWorkRoute><MyIssuesPage /></PhoneWorkRoute>} />
               <Route path="/views" element={<ViewsPage />} />
               <Route path="/projects" element={<ProjectsPage />} />
               <Route path="/more" element={isPhone ? (

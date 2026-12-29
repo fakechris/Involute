@@ -16,8 +16,11 @@ const FOCUSABLE = [
 ].join(',');
 
 export interface DialogShellProps {
-  /** `side`: a drawer from the right (long forms). `modal`: centred, max 520px (short forms). */
-  variant: 'side' | 'modal';
+  /**
+   * `side`: a drawer from the right (long forms). `modal`: centred, max 520px (short forms).
+   * `sheet`: from the bottom of a phone's screen, for a choice (INV-1385).
+   */
+  variant: 'side' | 'modal' | 'sheet';
   title: ReactNode;
   eyebrow?: ReactNode | undefined;
   /** The dialog's accessible name; defaults to the title when it is a string. */
@@ -67,7 +70,8 @@ export function DialogShell({
   useEffect(() => {
     const frame = frameRef.current;
     if (frame && !frame.contains(document.activeElement)) {
-      const first = frame.querySelector<HTMLElement>(FOCUSABLE.split(',').map((selector) => `.dialog-shell__body ${selector}`).join(',')) ?? frame;
+      // On a phone a focused field opens the keyboard over the choices.
+      const first = variant === 'sheet' ? frame : frame.querySelector<HTMLElement>(FOCUSABLE.split(',').map((selector) => `.dialog-shell__body ${selector}`).join(',')) ?? frame;
       first.focus();
     }
     return () => {
@@ -75,7 +79,7 @@ export function DialogShell({
         returnFocusTo.focus({ preventScroll: true });
       }
     };
-  }, [returnFocusTo]);
+  }, [returnFocusTo, variant]);
 
   function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (event.key === 'Escape') {

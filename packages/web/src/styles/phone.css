@@ -326,6 +326,11 @@
     padding-block: 8px;
   }
 
+  /* As wide as its text, up to the screen: half a screen folds a sentence into five lines. */
+  .page-notice--floating {
+    width: max-content;
+  }
+
   /* ---------- Lists and cards ---------- */
 
   .issue-card__title,
@@ -554,6 +559,370 @@
     min-width: 0;
     overflow-wrap: anywhere;
   }
+
+  /* ---------- Sheets ---------- */
+
+  /* A choice that opens from the bottom, within reach of the thumb. */
+  .dialog-shell--sheet {
+    flex-direction: column;
+    justify-content: flex-end;
+  }
+
+  .dialog-shell--sheet .dialog-shell__frame {
+    max-height: 86dvh;
+    border-top: 1px solid var(--border-strong);
+    border-radius: var(--r-6) var(--r-6) 0 0;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    overflow: hidden;
+  }
+
+  .dialog-shell--sheet .dialog-shell__header {
+    border-bottom: 0;
+    padding-block: 8px 0;
+  }
+
+  .dialog-shell--sheet .dialog-shell__eyebrow {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    font-size: 14px;
+  }
+
+  .dialog-shell--sheet .dialog-shell__title {
+    font-size: 18px;
+  }
+
+  .dialog-shell--sheet .dialog-shell__body {
+    flex: 0 1 auto;
+    overscroll-behavior: contain;
+    padding-top: 8px;
+  }
+
+  .dialog-shell--sheet .dialog-shell__footer > .ui-action {
+    flex: 1;
+    justify-content: center;
+  }
+
+  /* What a sheet offers is not covered by the last change's Undo or notice. */
+  body:has(.dialog-shell--sheet) :is(.status-undo-toast, .page-notice--floating) {
+    visibility: hidden;
+  }
+
+  .phone-sheet__options {
+    margin: 0 calc(-1 * var(--content-gutter));
+    padding: 0;
+    list-style: none;
+  }
+
+  .phone-sheet__option {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 52px;
+    padding: 6px var(--content-gutter);
+    border: 0;
+    background: none;
+    color: var(--fg);
+    font-size: 16px;
+    text-align: left;
+    touch-action: manipulation;
+  }
+
+  .phone-sheet__option:active {
+    background: var(--bg-active);
+  }
+
+  .phone-sheet__option:focus-visible {
+    outline-offset: -3px;
+  }
+
+  .phone-sheet__option[aria-pressed="true"] {
+    font-weight: 600;
+  }
+
+  .phone-sheet__option > svg {
+    flex: none;
+    color: var(--fg-dim);
+  }
+
+  .phone-sheet__option[aria-pressed="true"] > svg:last-child {
+    color: var(--accent);
+  }
+
+  .phone-sheet__name {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .phone-sheet__count,
+  .phone-sheet__none {
+    color: var(--fg-dim);
+    font-size: 14px;
+    font-weight: 400;
+  }
+
+  .phone-sheet__none {
+    padding: 14px var(--content-gutter);
+  }
+
+  .phone-sheet__group > h3 {
+    margin: 0 0 8px;
+    color: var(--fg-muted);
+    font-size: 15px;
+    font-weight: 600;
+  }
+
+  .phone-sheet__chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  /* ---------- Chips ---------- */
+
+  .phone-chip,
+  .phone-work__chips > .filter-chip {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 7px;
+    max-width: 100%;
+    min-height: var(--tap);
+    padding: 0 14px;
+    border: 1px solid var(--border-control);
+    border-radius: 999px;
+    background: var(--bg-raised);
+    color: var(--fg);
+    font-size: 15px;
+    font-weight: 400;
+    white-space: nowrap;
+    touch-action: manipulation;
+  }
+
+  .phone-chip:active {
+    background: var(--bg-active);
+  }
+
+  .phone-chip--on,
+  .phone-chip[aria-pressed="true"],
+  .phone-work__chips > .filter-chip {
+    border-color: var(--accent);
+    background: var(--accent-weak);
+    color: var(--accent);
+    font-weight: 600;
+  }
+
+  .phone-chip--plain {
+    border-color: transparent;
+    background: none;
+  }
+
+  /* ---------- Work ---------- */
+
+  /* A notice over the list: its text on the page's gutter, its button beside it. */
+  .board-page > .inline-error {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 6px var(--pad-x);
+    font-size: 14px;
+  }
+
+  .page-header > .page-header__title:has(> .phone-work__project) {
+    flex: 0 1 auto;
+    overflow: hidden;
+  }
+
+  .phone-work__project {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+    min-height: var(--tap);
+    padding: 0 6px 0 0;
+    border: 0;
+    background: none;
+    color: var(--fg);
+    font: inherit;
+    font-size: 20px;
+    touch-action: manipulation;
+  }
+
+  .phone-work__project > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .phone-work__project > svg {
+    flex: none;
+    color: var(--fg-dim);
+  }
+
+  .phone-work__project:focus-visible,
+  .phone-work__tab:focus-visible,
+  .phone-work__status:focus-visible,
+  .phone-work__open:focus-visible,
+  .phone-work__list:focus-visible {
+    outline-offset: -3px;
+  }
+
+  /* As tall as the list, or the bar below would leave with the first screen of it. */
+  .page-body--flush > .page-body__inner:has(> .phone-work__bar) {
+    flex: 1 0 auto;
+  }
+
+  .phone-work__bar {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    border-bottom: 1px solid var(--border-strong);
+    background: var(--bg);
+  }
+
+  .phone-work__chips,
+  .phone-work__statuses {
+    display: flex;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .phone-work__chips {
+    gap: 8px;
+    padding: 10px var(--pad-x) 6px;
+  }
+
+  .phone-work__statuses {
+    padding: 0 8px;
+  }
+
+  .phone-work__tab {
+    flex: none;
+    min-height: 48px;
+    padding: 0 9px;
+    border: 0;
+    border-bottom: 3px solid transparent;
+    background: none;
+    color: var(--fg-dim);
+    font-size: 15px;
+    white-space: nowrap;
+    touch-action: manipulation;
+  }
+
+  .phone-work__tab[aria-pressed="true"] {
+    border-bottom-color: var(--accent);
+    color: var(--fg);
+    font-weight: 600;
+  }
+
+  .phone-work__count {
+    font-size: 14px;
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .phone-work__list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    outline: none;
+  }
+
+  /* The last row can be scrolled out from under Undo. */
+  body:has(.status-undo-toast) .phone-work__list {
+    padding-bottom: 88px;
+  }
+
+  .phone-work__list[aria-busy="true"] {
+    opacity: 0.6;
+  }
+
+  .phone-work__row {
+    display: flex;
+    align-items: stretch;
+    border-bottom: 1px solid var(--border-strong);
+  }
+
+  .phone-work__status {
+    display: flex;
+    flex: none;
+    justify-content: center;
+    width: 48px;
+    min-height: 48px;
+    padding: 14px 0 0;
+    border: 0;
+    background: none;
+    touch-action: manipulation;
+  }
+
+  .phone-work__open {
+    display: flex;
+    flex: 1;
+    align-items: flex-start;
+    gap: 10px;
+    min-width: 0;
+    padding: 12px 12px 13px 0;
+    border: 0;
+    background: none;
+    color: var(--fg);
+    text-align: left;
+    touch-action: manipulation;
+  }
+
+  .phone-work__status:active,
+  .phone-work__open:active {
+    background: var(--bg-active);
+  }
+
+  .phone-work__text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .phone-work__title {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    font-size: 16px;
+    font-weight: 500;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+
+  .phone-work__meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 10px;
+    color: var(--fg-dim);
+    font-size: 14px;
+  }
+
+  .phone-work__priority {
+    display: inline-flex;
+  }
+
+  .phone-work__alert {
+    color: var(--danger);
+  }
+
+  .phone-work__more {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px var(--pad-x) 20px;
+    color: var(--fg-dim);
+    font-size: 14px;
+  }
 }
 
 /* On its side a phone has little height, and room for a tab's icon and name on one line.
@@ -566,6 +935,11 @@
   .phone-tabs__tab {
     flex-direction: row;
     gap: 8px;
+  }
+
+  /* The chips scroll away with the list; the statuses stay. */
+  .phone-work__bar {
+    top: -60px;
   }
 
   .phone-tabs__count,
