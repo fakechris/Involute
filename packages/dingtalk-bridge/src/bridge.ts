@@ -51,6 +51,7 @@ export interface IncomingDwsEvent {
 }
 
 export interface ServerBridgeReply {
+  receiptId?: string;
   status: string;
   action: 'noop' | 'reply_text' | 'reply_a2ui' | 'update_a2ui';
   text?: string;
@@ -292,6 +293,10 @@ export async function processIncomingDwsMessage(
     await dws.sendText({ ...target, text: reply.text });
   }
 
+  if (reply.receiptId && (reply.action === 'reply_text' || reply.action === 'reply_a2ui')) {
+    await postBridgeEvent(config, { kind: 'delivered', receiptId: reply.receiptId })
+      .catch(() => logger.warn('[dingtalk-bridge] Delivery confirmation pending'));
+  }
   return reply;
 }
 

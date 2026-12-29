@@ -782,6 +782,8 @@ export async function createWorkFromDingTalk(
   prisma: PrismaClient,
   principal: DingTalkPrincipal,
   args: {
+    sourceMessageId?: string | undefined;
+    recordWork?: ((id: string) => Promise<void>) | undefined;
     onCreated?: (identifier: string) => void;
     teamId: string;
     title: string;
@@ -806,7 +808,8 @@ export async function createWorkFromDingTalk(
   },
 ): Promise<ImAgentCreatedWork> {
   await assertCanWriteTeam(prisma, principal.context, args.teamId);
-  const actor = writeActorFromViewer(principal.user);
+  const actor = writeActorFromViewer(principal.user, 'dingtalk');
+  if (args.sourceMessageId) actor.sourceMessageId = args.sourceMessageId;
 
   let effectiveParentId = args.parentId;
   if (!effectiveParentId && !args.isIncident) {
@@ -894,6 +897,7 @@ export async function createWorkFromDingTalk(
   }
 
   if (!replayed) args.onCreated?.(issue.identifier);
+  await args.recordWork?.(issue.id);
   const { uploaded, skipped } = await storeBridgeAttachments(prisma, principal, {
     issueId: issue.id,
     teamId: args.teamId,
@@ -1032,6 +1036,9 @@ export async function handleDingTalkBridgeMessage(
     appOrigin?: string | undefined;
     env?: NodeJS.ProcessEnv | undefined;
     fetcher?: typeof fetch | undefined;
+    sourceMessageId?: string;
+    beforeWrite?: () => Promise<void>;
+    recordWork?: ((id: string) => Promise<void>) | undefined;
   } = {},
 ): Promise<DingTalkBridgeReply> {
   const env = options.env ?? process.env;
@@ -1054,6 +1061,11 @@ export async function handleDingTalkBridgeMessage(
   const duplicate: DingTalkBridgeReply = { status: 'duplicate', action: 'noop' };
   let admitted = false;
   async function reserve() {
+    if (options.beforeWrite) {
+      await options.beforeWrite();
+      admitted = true;
+      return true;
+    }
     const receipt = await recordInboundEvent(prisma.dingTalkInboundEvent.create({
       data: { eventId, corpId: installation.corpId, eventType: 'bridge.message' },
     }));
@@ -1064,7 +1076,7 @@ export async function handleDingTalkBridgeMessage(
   try {
     // Avoid repeated reads on redelivery. The unique insert below arbitrates concurrent callers.
     if (await prisma.dingTalkInboundEvent.findUnique({ where: { eventId }, select: { id: true } })) return duplicate;
-    const reply = await prepareDingTalkReply(prisma, installation, payload, appOrigin, env, fetcher, reserve);
+    const reply = await prepareDingTalkReply(prisma, installation, payload, appOrigin, env, fetcher, reserve, options.recordWork, options.sourceMessageId);
     if (reply.status === 'duplicate' || admitted) return reply;
     // Read-only replies also need a single winner before the bridge sends a card.
     return await reserve() ? reply : duplicate;
@@ -1082,6 +1094,8 @@ async function prepareDingTalkReply(
   env: NodeJS.ProcessEnv,
   fetcher: typeof fetch,
   reserve: () => Promise<boolean>,
+  recordWork?: (id: string) => Promise<void>,
+  sourceMessageId?: string,
 ): Promise<DingTalkBridgeReply> {
   const chatId = payload.chatId.trim();
   const messageId = payload.messageId.trim();
@@ -1156,6 +1170,7 @@ async function prepareDingTalkReply(
     }
 
     if (!await reserve()) return { status: 'duplicate', action: 'noop' };
+    await recordWork?.(existingLink.issue.id);
     const comment = await createComment(
       prisma,
       {
@@ -1239,6 +1254,8 @@ async function prepareDingTalkReply(
 
     const agentResult = await runImAgent({
       channel: 'dingtalk',
+      recordWork,
+      sourceMessageId,
       prisma,
       principal: { user: principal.user, context: principal.context },
       appOrigin,
@@ -1254,6 +1271,8 @@ async function prepareDingTalkReply(
       createWork: (args) =>
         createWorkFromDingTalk(prisma, principal, {
           ...args,
+          recordWork,
+          sourceMessageId,
           chatId,
           rootMessageId: messageId,
           attachments,
@@ -1320,6 +1339,8 @@ async function prepareDingTalkReply(
     labels,
   });
   const created = await createWorkFromDingTalk(prisma, principal, {
+    recordWork,
+    sourceMessageId,
     teamId: heuristic.teamId ?? teams[0]!.id,
     title: heuristic.title,
     description: heuristic.description,

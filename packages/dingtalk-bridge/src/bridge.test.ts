@@ -74,7 +74,7 @@ describe('dingtalk bridge event parsing & processing', () => {
         return new Response(
           JSON.stringify({
             status: 'agent-created',
-            action: 'reply_a2ui',
+            action: 'reply_a2ui', receiptId: 'receipt',
             cards: [
               {
                 surfaceId: 'inv-3890',
@@ -145,7 +145,8 @@ describe('dingtalk bridge event parsing & processing', () => {
     expect(reply.action).toBe('reply_a2ui');
     expect(dws.fetchGroupMessages).toHaveBeenCalledWith('cid-test', 15);
     expect(dws.sendA2uiCard).toHaveBeenCalledTimes(1);
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(3);
+    expect(calls[2]!.body).toEqual({ kind: 'delivered', receiptId: 'receipt' });
     expect(calls[0]!.body.kind).toBe('message');
     expect(calls[0]!.body.quotedMessage).toEqual({ messageId: quoteId ?? 'history-quote' });
     expect(Array.isArray(calls[0]!.body.recentMessages)).toBe(true);
