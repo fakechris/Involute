@@ -3,7 +3,7 @@ import { CoverageHints } from '../components/CoverageHints';
 import { DeliverySection } from '../components/DeliveryPanel';
 import { useQuery } from '@apollo/client/react';
 import { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { MarkdownRenderer } from '../components/MarkdownRenderer';
 
 import { IcoChevL } from '../components/Icons';
@@ -137,6 +137,10 @@ export function WorkContextPage() {
   const keepAfterSignOut = isAuthenticationError(error) && Boolean(keptWork) && (keptWork?.id === id || keptWork?.identifier === id);
   const data = liveData ?? (keepAfterSignOut ? previousData : undefined);
   const bundle = data?.workContext ?? null;
+  const { hash } = useLocation();
+  useEffect(() => {
+    if (bundle && /^#(claim|execution|request-[a-f0-9-]+)$/i.test(hash)) document.getElementById(hash.slice(1))?.scrollIntoView?.();
+  }, [hash, bundle?.work.id]);
   useUndoRefresh(refetch);
   const amendmentDecisions = useContractAmendmentDecisions(() => refetch());
   // The agent that ran it most recently: who a decision it asked for goes back to (INV-794).
@@ -219,7 +223,7 @@ export function WorkContextPage() {
       />
       <PageBody width="default" className="work-context">
         {readOnly ? <p className="page-note page-note--wrap" role="note">{readOnlyTeamMessage()}</p> : null}
-        <DeliverySection workId={work.id} />
+        <div id="execution"><DeliverySection workId={work.id} /></div>
         {work.commitmentStatus === 'CANDIDATE' ? (
           <section className="work-context__section">
             <h2>{t('issue.relations.candidate')}</h2>
@@ -263,10 +267,15 @@ export function WorkContextPage() {
         <RelatedList label={t('graph.context.parents')} items={bundle.ancestors} onOpen={(workId) => navigate(`/work/${workId}`)} />
         <RelatedList label={t('relation.blockedBy')} items={bundle.blockedBy} onOpen={(workId) => navigate(`/work/${workId}`)} />
         <RelatedList label={t('graph.context.blocks')} items={bundle.blocks} onOpen={(workId) => navigate(`/work/${workId}`)} />
-        <section className="work-context__section">
+        <section id="claim" className="work-context__section">
           <h2>{t('issue.section.claim')}</h2>
           <fieldset className="observation-fieldset" disabled={readOnly}>
             <ClaimControl workId={bundle.work.id} claim={bundle.claim} />
+            {hash === '#claim' && !readOnly && <p>
+              {bundle.claim ? t('admin.activity.release') : work.deliveryRootId
+                ? <Link to={`/work/${work.deliveryRootId}#execution`}>{t('admin.activity.changeExecutor')}</Link>
+                : <Link to={`/issue/${work.id}#successor`}>{t('admin.activity.choose')}</Link>}
+            </p>}
           </fieldset>
         </section>
         {work.deliveryRootId ? <Link to={`/work/${work.deliveryRootId}`}>{t('graph.context.reviewDelivery')}</Link> : null}

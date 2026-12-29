@@ -128,7 +128,7 @@ export async function executorUpdate(context: GraphQLContext, input: ExecutorInp
     if (input.operation === 'stop_ack') {
       if (!['STOP_REQUESTED', 'STOPPED'].includes(row.state)) return refuse('No stop was requested for this execution.');
       const uncertain = await tx.executorEffect.count({ where: { dispatchId: row.id, generation: row.generation, state: 'STARTED' } });
-      const updated = await tx.executorDispatch.update({ where: { id: row.id }, data: { state: uncertain ? 'UNKNOWN' : 'STOPPED', leaseUntil: null, ...(uncertain ? { checkpoint: 'Runtime stop acknowledged; external effect outcome remains unknown.' } : {}), revision: { increment: 1 } } });
+      const updated = await tx.executorDispatch.update({ where: { id: row.id }, data: { stopAcknowledgedGeneration: row.generation, stopAcknowledgedAt: new Date(), state: uncertain ? 'UNKNOWN' : 'STOPPED', leaseUntil: null, ...(uncertain ? { checkpoint: 'Runtime stop acknowledged; external effect outcome remains unknown.' } : {}), revision: { increment: 1 } } });
       await event(tx, work, row.id, row.generation, fresh.viewer.id, 'executor.stopped');
       return updated;
     }

@@ -1647,6 +1647,8 @@ model WorkSearchCursor {
 
 /// Versioned external runtime dispatch. Never contains an executable shell command or credential.
 model ExecutorDispatch {
+  stopAcknowledgedGeneration Int?
+  stopAcknowledgedAt DateTime?
   id String @id @default(uuid()) @db.Uuid
   workId String @db.Uuid
   rootId String @db.Uuid

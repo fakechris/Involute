@@ -78,6 +78,7 @@ export const QUERY_EXEMPTIONS: Record<string, { reason: string; decision: string
   gitlabSetup: { reason: 'How teams connect GitLab instances, for the Settings → GitLab page.', decision: 'INV-3494' },
   slackSetup: { reason: 'Multi-workspace Slack integration setup, channel routes, and personal links for Settings → Slack (INV-3838).', decision: 'INV-3838' },
   slackLinkPreview: { reason: 'Preview of a signed Slack personal link token for the browser confirmation screen (INV-3838).', decision: 'INV-3838' },
+  agentActivity: { reason: 'Human operator oversight across agents and live leases (INV-3943).', decision: 'INV-3943' },
   personalWork: { reason: 'A person reads their private follow-ups and requests (INV-3941).', decision: 'INV-3941' },
   feishuReplyOptions: { reason: 'A signed-in person checks linked group targets before sending (INV-3940).', decision: 'INV-3940' },
   feishuSetup: { reason: 'Feishu / Lark bot integration setup, chat routes, and personal links for Settings → Feishu (INV-3881).', decision: 'INV-3881' },

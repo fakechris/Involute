@@ -1,3 +1,4 @@
+import { agentActivity } from './agent-activity.js';
 import { PrismaClient } from '@prisma/client';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { resetAndSeed, DEFAULT_ADMIN_EMAIL, DEFAULT_TEAM_KEY } from '../prisma/seed-helpers.js';
@@ -122,13 +123,18 @@ describe('external executor authority and receipts', () => {
     await f.update('start_effect', { effectId: effect.id });
     await f.update('stop', {}, f.humanContext);
     await f.update('stop_ack');
+    expect((await activity(f)).nodes.find(n => n.workId === f.work.id)?.reason).toBe('uncertain');
     const resolution = { outcome: 'FAILED' as const, reason: 'External audit confirms operation did not complete', evidenceUrl: 'https://example.test/external-audit' };
     await expect(f.update('reconcile', { effectId: effect.id, resolution })).rejects.toThrow(/Only a person/);
     await expect(f.update('reconcile', { effectId: effect.id, resolution }, f.humanContext)).rejects.toThrow(/Release the active/);
     await prisma.workClaim.update({ where: { id: f.claim.claim.id }, data: { leaseUntil: new Date(0) } });
     await f.update('reconcile', { effectId: effect.id, resolution }, f.humanContext);
     expect((await prisma.executorEffect.findUniqueOrThrow({ where: { id: effect.id } })).state).toBe('RECONCILED_FAILED');
+    expect((await activity(f)).nodes.find(n => n.workId === f.work.id)?.reason).toBe('stopped');
     await f.update('recover', {}, f.humanContext);
+    expect((await activity(f)).nodes.find(n => n.workId === f.work.id)).toMatchObject({ reason: 'queued', acknowledgedAt: null, detail: null });
+    await expect(f.update('stop_ack', { generation: 1 })).rejects.toThrow();
+    expect((await activity(f)).nodes.find(n => n.workId === f.work.id)?.reason).toBe('queued');
     expect((await f.current()).generation).toBe(2);
   });
   it('rechecks a merge head after intent preparation', async () => {
@@ -217,4 +223,33 @@ describe('external executor authority and receipts', () => {
     await prisma.workClaim.update({ where: { id: f.claim.claim.id }, data: { leaseUntil: new Date(0) } });
     await expect(claimWork(prisma, f.work.id, {}, writeActorFromViewer(f.humanContext.viewer))).rejects.toThrow(/approved executor/);
   });
+});
+
+function activity(f: Awaited<ReturnType<typeof fixture>>) {
+  return agentActivity({ ...f.humanContext, authMode: 'session' });
+}
+
+it('separates quiet runs, missing leases and acknowledged stops across agents, respecting membership loss', async () => {
+  const f = await fixture();
+  const teamId = f.work.teamId;
+  const agent = await prisma.user.create({ data: { name: 'Second', email: 'second@example.test', actorKind: 'AGENT' } });
+  const other = await testParentId(prisma, teamId, 'test/second');
+  const claim = await prisma.workClaim.create({ data: { workId: other, actorId: agent.id, leaseUntil: new Date(Date.now() + 60000) } });
+  await prisma.workRun.create({ data: { workId: other, actorId: agent.id, publicId: 'RUN-998712', claimId: claim.id, lastActivityAt: new Date(0) } });
+  const read = async () => (await activity(f)).nodes;
+  expect((await read()).find(n => n.workId === other)?.reason).toBe('stale');
+  expect((await read()).find(n => n.workId === f.work.id)?.reason).toBe('live');
+  await prisma.workClaim.update({ where: { id: claim.id }, data: { leaseUntil: new Date(0) } });
+  await f.update('stop', {}, f.humanContext);
+  expect((await read()).find(n => n.workId === other)?.reason).toBe('lost');
+  expect((await read()).find(n => n.workId === f.work.id)).toMatchObject({ reason: 'stopping', acknowledgedAt: null });
+  await f.update('stop_ack');
+  expect((await read()).find(n => n.workId === f.work.id)).toMatchObject({ reason: 'stopped', acknowledgedAt: expect.any(Date) });
+  const viewer = await prisma.user.create({ data: { name: 'Visitor', email: 'visitor@example.test', globalRole: 'GUEST' } });
+  const membership = await prisma.teamMembership.create({ data: { userId: viewer.id, teamId, role: 'VIEWER' } });
+  await prisma.teamMembership.create({ data: { userId: agent.id, teamId, role: 'EDITOR' } });
+  const guest = { prisma, viewer, authMode: 'session' as const };
+  expect((await agentActivity(guest)).nodes.some(n => n.workId === other)).toBe(true);
+  await prisma.teamMembership.delete({ where: { id: membership.id } });
+  expect((await agentActivity(guest)).nodes).toHaveLength(0);
 });

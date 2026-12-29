@@ -1,3 +1,4 @@
+import { AgentActivity } from './AgentActivity';
 import { CombinedGraphQLErrors, ServerError } from '@apollo/client/errors';
 import { useMutation, useQuery } from '@apollo/client/react';
 import { AgentTrustPanel, type AgentTrustView } from '../components/AgentTrustPanel';
@@ -80,6 +81,7 @@ export function AgentsPage() {
 function AgentList() {
   const t = useT();
   const navigate = useNavigate();
+  const [activity, setActivity] = useState(false);
   const [showDeactivated, setShowDeactivated] = useState(false);
   const { data, loading, error, refetch } = useQuery<{ agents: UserSummary[] }>(AGENTS_QUERY, {
     variables: { teamKey: null, includeDeactivated: showDeactivated },
@@ -113,6 +115,8 @@ function AgentList() {
         }
       />
       <PageBody>
+        <Btn aria-expanded={activity} onClick={() => setActivity(!activity)}>{t('admin.activity.title')}</Btn>
+        {activity && <AgentActivity />}
         <p className="agent-directory__meta">
           <Message
             id="admin.agents.intro"

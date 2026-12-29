@@ -560,6 +560,10 @@ export function IssuePage() {
 
   // --- Error / loading / not found ---
 
+  useEffect(() => {
+    if (issueSnapshot && ['#instructions', '#successor'].includes(location.hash)) document.getElementById(location.hash.slice(1))?.scrollIntoView?.();
+  }, [location.hash, issueSnapshot?.id]);
+
   if (error && !keepAfterSignOut) {
     const errorState = getBoardBootstrapErrorMessage(error);
 
@@ -1073,7 +1077,7 @@ export function IssuePage() {
 
             <FollowMenu key={activeIssue.id} issueId={activeIssue.id} />
             {!locked && <FeishuThreadReply key={activeIssue.id} issueId={activeIssue.id} />}
-            {/* Comment box */}
+            {location.hash === '#instructions' && <p id="instructions">{t('admin.activity.instructionHint')}</p>}
             <RichTextEditor
               value={commentBody}
               onChange={drafts.setComment}
@@ -1130,7 +1134,7 @@ export function IssuePage() {
             </div>
           ) : null}
 
-          {/* Assignee */}
+          {location.hash === '#successor' && <p id="successor">{t('admin.activity.successorHint')}</p>}
           <div className="issue-panel__prop-row">
             <div className="issue-panel__prop-label">{t('assignee.label')}</div>
             <div className="issue-panel__prop-value" style={{ gap: 6 }}>

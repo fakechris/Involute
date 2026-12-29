@@ -1,3 +1,4 @@
+import { agentActivity } from './agent-activity.js';
 import { personalWork, setFollow, type PersonalFilter } from './personal-work.js';
 import { threadOptions, sendThreadReply, type ThreadReply } from './feishu/thread-reply.js';
 import { listDingTalkReceipts } from './dingtalk/receipts.js';
@@ -525,6 +526,11 @@ const typeDefs = /* GraphQL */ `
   type DeliveryGrant { revision: Int! policyJson: String! approvedAt: DateTime! approvedById: String! revokedAt: DateTime }
   type DeliveryEnvironmentProof { environment: String! expected: String measured: String observedAt: String mismatch: Boolean! }
   type DeliveryProof { responsible: String repository: String pr: Int head: String merged: String stale: Boolean! environments: [DeliveryEnvironmentProof!]! }
+  type AgentActivityRow {
+    workId: ID! identifier: String! title: String! project: WorkProject actorId: ID! actor: String! reason: String!
+    detail: String at: DateTime! acknowledgedAt: DateTime requestId: ID external: Boolean!
+  }
+  type AgentActivityPage { nodes: [AgentActivityRow!]! next: String }
   type DeliveryExecution { issue: Issue! technicalReady: Boolean! proof: DeliveryProof }
   type DeliveryContext { viewerCanWrite: Boolean! work: Issue! grant: DeliveryGrant units: [DeliveryExecution!]! authorizationValid: Boolean! authorizationMessage: String! }
   type DeliveryChangeSet { viewerCanDecide: Boolean! id: ID! work: Issue! status: String! reason: String! changesJson: String! beforeJson: String! createdAt: DateTime! }
@@ -592,6 +598,7 @@ const typeDefs = /* GraphQL */ `
     """Inspect a signed Slack personal link token before confirming (INV-3838)."""
     slackLinkPreview(token: String!): SlackLinkPreview!
     """Feishu / Lark native bot integration setup, chat routes, and personal links (INV-3881)."""
+    agentActivity(after: String): AgentActivityPage!
     personalWork(view: String!, team: String, issueId: String, after: String, first: Int): PersonalPage!
     feishuReplyOptions(issueId: String!): FeishuReplyOptions!
     feishuSetup: FeishuSetup!
@@ -4748,6 +4755,7 @@ const resolvers = {
         teams: await githubTeamsFor(context),
       };
     },
+    agentActivity: (_: unknown, args: { after?: string | null }, ctx: GraphQLContext) => agentActivity(ctx, args.after),
     personalWork: (_: unknown, args: PersonalFilter, ctx: GraphQLContext) => personalWork(ctx, args),
     feishuReplyOptions: (_: unknown, args: { issueId: string }, ctx: GraphQLContext) => threadOptions(ctx, args.issueId),
     feishuSetup: async (_parent: unknown, _args: unknown, context: GraphQLContext) => {
