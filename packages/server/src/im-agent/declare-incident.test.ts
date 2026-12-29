@@ -148,6 +148,8 @@ it.each([true, false])('distinguishes Feishu cancel from decline for a bug=%s', 
   const reply = await click();
   expect(reply.toast?.type).toBe('success');
   expect(JSON.stringify(reply.card)).toContain(isBug ? 'Canceled' : 'Declined');
+  expect(JSON.stringify(reply.card)).toContain(isBug ? '该工单已取消。' : '该候选已拒绝。');
+  expect(JSON.stringify(reply.card)).not.toContain(isBug ? '拒绝' : '取消');
   expect(JSON.stringify(reply.card)).not.toContain('feishu_cancel_linked_work');
   expect((await click()).toast?.type).toBe('error');
   const after = await prisma.issue.findUniqueOrThrow({ where: { id: issue.id }, include: { state: true } });

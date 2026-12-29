@@ -1286,7 +1286,7 @@ export async function handleFeishuCardAction(
         card: buildFeishuWorkCard({
           issue: updated, statusName: state.name, isBug: await isBugWork(tx, issueId),
           isIncident: await isIncidentWork(tx, issueId), parentIdentifier: null, assigneeName: null,
-          appOrigin, installationId, canceled: !changingPriority,
+          appOrigin, installationId, canceled: !changingPriority && !decline,
         }),
       };
     });
