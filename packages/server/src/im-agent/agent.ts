@@ -16,6 +16,7 @@ import {
   assertCanWriteIssue,
   buildReadableDeletionWhere,
   buildReadableIssueWhere,
+  buildVisibleUsersWhere,
 } from '../access-control.js';
 import { answerAgentRequestAsHuman } from '../agent-request-service.js';
 import { loadAttention, summarizeAttention, type AttentionKind } from '../attention-service.js';
@@ -163,7 +164,7 @@ async function resolveWorkByIdOrIdentifier(
 
 async function resolveAssignee(
   prisma: PrismaClient,
-  viewer: User,
+  principal: RunImAgentInput['principal'],
   rawAssignee: unknown,
 ): Promise<{ ok: true; userId: string | null } | { ok: false; error: string }> {
   if (typeof rawAssignee !== 'string' || !rawAssignee.trim()) {
@@ -175,11 +176,12 @@ async function resolveAssignee(
     return { ok: true, userId: null };
   }
   if (lower === 'me' || lower === 'self' || lower === '我') {
-    return { ok: true, userId: viewer.id };
+    return { ok: true, userId: principal.user.id };
   }
 
   const users = await prisma.user.findMany({
     where: {
+      AND: buildVisibleUsersWhere(principal.context) ?? {},
       deactivatedAt: null,
       OR: [
         { email: { equals: needle, mode: 'insensitive' } },
@@ -661,7 +663,7 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
 
         if (want('agents')) {
           const agents = await input.prisma.user.findMany({
-            where: { actorKind: 'AGENT', deactivatedAt: null },
+            where: { AND: buildVisibleUsersWhere(input.principal.context) ?? {}, actorKind: 'AGENT', deactivatedAt: null },
             select: { name: true, handle: true, email: true },
             take: 30,
           });
@@ -912,7 +914,7 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
 
         let assigneeId: string | null | undefined;
         if (typeof args.assignee === 'string' && args.assignee.trim()) {
-          const resolved = await resolveAssignee(input.prisma, input.principal.user, args.assignee);
+          const resolved = await resolveAssignee(input.prisma, input.principal, args.assignee);
           if (!resolved.ok) {
             return { content: JSON.stringify(resolved), isError: true };
           }
@@ -1086,7 +1088,7 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
         }
 
         if (typeof args.assignee === 'string' && args.assignee.trim()) {
-          const resolved = await resolveAssignee(input.prisma, input.principal.user, args.assignee);
+          const resolved = await resolveAssignee(input.prisma, input.principal, args.assignee);
           if (!resolved.ok) {
             return { content: JSON.stringify(resolved), isError: true };
           }
@@ -1315,7 +1317,7 @@ export async function runImAgent(input: RunImAgentInput): Promise<RunImAgentResu
           }
           let assigneeId: string | null | undefined;
           if (typeof args.assignee === 'string' && args.assignee.trim()) {
-            const resolved = await resolveAssignee(input.prisma, input.principal.user, args.assignee);
+            const resolved = await resolveAssignee(input.prisma, input.principal, args.assignee);
             if (!resolved.ok) return { content: JSON.stringify(resolved), isError: true };
             assigneeId = resolved.userId;
           }

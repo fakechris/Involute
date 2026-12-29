@@ -1,7 +1,8 @@
 import type { Issue, PrismaClient } from '@prisma/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../access-control.js', () => ({
+vi.mock('../access-control.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../access-control.js')>()),
   assertCanReadIssue: vi.fn().mockResolvedValue(undefined),
   assertCanWriteIssue: vi.fn().mockResolvedValue(undefined),
   assertCanWriteTeam: vi.fn().mockResolvedValue(undefined),
@@ -306,6 +307,33 @@ function makeSequencedFetcher(
 describe('shared 13-tool IM Agent (INV-3893)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it('scopes both assignee matches and the agent catalog to people visible to the sender', async () => {
+    const user = { ...principal.user, globalRole: 'MEMBER' as const };
+    const context = { ...principal.context, viewer: user };
+    const fetcher = makeSequencedFetcher([
+      { toolCalls: [
+        { id: 'pick', name: 'update_work', args: { identifier: 'INV-3890', assignee: 'Alice' } },
+        { id: 'agents', name: 'list_catalog', args: { teamKey: 'INV', kind: 'agents' } },
+      ] },
+      { text: 'Finished' },
+    ]);
+    await runImAgent({
+      channel: 'slack', prisma: mockPrisma, principal: { user, context },
+      appOrigin: 'https://involute.test', messageText: 'Assign to Alice and list agents',
+      teams: [{ id: 'team-1', key: 'INV', name: 'Involute' }],
+      parents: [], labels: [], llmConfig, fetcher, createWork: vi.fn(),
+    });
+    const visible = expect.objectContaining({
+      OR: expect.arrayContaining([{ id: user.id }, { ownerId: user.id }]),
+    });
+    expect(mockPrisma.user.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ AND: visible, deactivatedAt: null, OR: expect.any(Array) }),
+    }));
+    expect(mockPrisma.user.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ AND: visible, deactivatedAt: null, actorKind: 'AGENT' }),
+    }));
   });
 
   it('exposes exactly 13 high-cohesion tools and excludes admin/destructive operations', () => {
