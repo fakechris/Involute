@@ -332,6 +332,17 @@ describe('dingtalk bridge HTTP route', () => {
       ],
     });
     const msgSig = signDingTalkBridgeRequest({ secret, timestamp: ts, rawBody: msgBody });
+    const lookup = mockHttp(msgBody, {
+      'x-involute-dingtalk-corp': 'ding-test-corp',
+      'x-involute-dingtalk-timestamp': ts,
+      'x-involute-dingtalk-signature': msgSig,
+    });
+    vi.mocked(prisma.dingTalkInstallation.findUnique).mockRejectedValueOnce(new Error('lookup failed'));
+    await handleDingTalkBridgeApiRoute({ prisma }, lookup.req, lookup.res, '/api/integrations/dingtalk/bridge/events');
+    expect(lookup.getStatus()).toBe(503);
+    expect(lookup.getJson()).toEqual({ status: 'retry-before-write', action: 'noop' });
+    expect(prisma.dingTalkInboundEvent.create).not.toHaveBeenCalled();
+
     const failure = mockHttp(msgBody, {
       'x-involute-dingtalk-corp': 'ding-test-corp',
       'x-involute-dingtalk-timestamp': ts,

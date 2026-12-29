@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { PrismaClient } from '@prisma/client';
+import type { DingTalkInstallation, PrismaClient } from '@prisma/client';
 
 import { verifyDingTalkBridgeSignature } from './bridge-crypto.js';
 import {
@@ -79,7 +79,14 @@ export async function handleDingTalkBridgeApiRoute(
     return true;
   }
 
-  const installation = await deps.prisma.dingTalkInstallation.findUnique({ where: { corpId } });
+  let installation: DingTalkInstallation | null;
+  try {
+    installation = await deps.prisma.dingTalkInstallation.findUnique({ where: { corpId } });
+  } catch {
+    // No callback has been dispatched. The bridge retries only message envelopes.
+    sendJson(res, 503, { status: 'retry-before-write', action: 'noop' });
+    return true;
+  }
   if (!installation || installation.status !== 'ACTIVE' || !installation.bridgeSecretEncrypted) {
     sendJson(res, 401, { error: 'DingTalk bridge installation is inactive or unknown.' });
     return true;
