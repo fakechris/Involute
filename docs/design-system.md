@@ -212,6 +212,12 @@
     - 改状态、选项目、筛选都从屏幕底部打开：`DialogShell variant="sheet"`。它只给手机用，里面放选项，不放长表单；打开时不聚焦输入框，免得键盘盖住选项。
     - 手机上没有开关的筛选（链接里的查询、电脑上选的种类或标签）要显示成可移除的标签：筛选不能在看不见的地方生效。
     - 选中的状态在地址里（`status`），每个团队各记住上次看的一个。
+16. **手机的工单页是一整页，只有一处滚动**（INV-1385，测试：`App.phone-issue.test.tsx`、`e2e/phone-issue.spec.ts`）：
+    - `IssuePage` 在手机上画 `components/PhoneIssue.tsx`：标题、一排属性、描述、验收标准、子工单、拉取请求、关系，再是收起的几段，最后是评论；写评论的输入框固定在屏幕底部。保存、撤销和草稿与电脑的页面是同一份代码。电脑和平板不变。
+    - 从列表打开（`?issue=`）和直接打开（`/issue/:id`）是同一页。前者由 `components/PhoneIssueDrawer.tsx` 盖在列表上，列表留在原处；再点开子工单也在这里，返回一次退一步。
+    - 属性从底部的选项列表改（`components/PhoneSheet.tsx` 的 `OptionSheet`，9 项起可以搜索）；标题、描述和合同在占满屏幕的表单里改，点到正文不会进入编辑。
+    - 工单页新增一个属性或区块时，两边都要加：属性进 `railDetails`，两边共用；区块放进 `PhoneIssue` 的正文或收起的一段。
+    - 这一页没有底部标签，也没有搜索按钮：顶部是返回、编号和「更多」。
 
 ---
 
@@ -223,6 +229,7 @@
 | `Field` `TextInput` `TextArea` `Select` `Checkbox` | `components/controls/*.tsx` + `styles/controls.css` | 12 种字段、79 个裸 select、5 个 `inputStyle` |
 | `Btn`（重写） | `components/Primitives.tsx` | `.btn*` `.ui-action--primary` 内联按钮 |
 | `DialogShell` | `components/DialogShell.tsx` | `.issue-panel` 复用、`<dialog>` 内联 |
+| `OptionSheet` `SheetOption` | `components/PhoneSheet.tsx` + `styles/phone.css`（`.phone-sheet__*`） | 手机上从屏幕底部打开的选项列表：改一个属性、筛选、页面菜单；9 项起自带搜索。表单不用它，用 `DialogShell variant="side"`（INV-1385） |
 | `SettingsShell` | `components/SettingsShell.tsx` | 工作区和团队设置共用分组导航，窄屏用 Select |
 | `MoreResults` 与 `mergeRows` | `components/MoreResults.tsx` | 分页提示、重试与跨页去重。用 `usePageScope` 忽略切换团队前的响应。放在过滤后的列表之外 |
 | `SettingsSectionHeader`（`actions` 槽） | `components/SettingsShell.tsx` + `styles/controls.css`（`.settings-section__*`） | 设置区块的「新建」入口排在整个区块之后，被长表格推出视口；区块自己的动作放标题右侧（INV-3419） |

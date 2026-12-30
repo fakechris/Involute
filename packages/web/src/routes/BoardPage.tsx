@@ -158,6 +158,7 @@ import { applyTextChange } from '../components/RichTextEditor';
 import { useDraft } from '../lib/drafts';
 import { IssueCard } from '../components/IssueCard';
 import { IssueDetailDrawer } from '../components/IssueDetailDrawer';
+import { PhoneIssueDrawer } from '../components/PhoneIssueDrawer';
 import { KanbanView } from '../components/KanbanView';
 import { ProjectFilterCombobox } from '../components/ProjectFilterCombobox';
 import { byPriority, PhoneWork } from '../components/PhoneWork';
@@ -1557,6 +1558,8 @@ export function BoardPage() {
     selectedBoardIssueIndex > 0 ? steppedIssues[selectedBoardIssueIndex - 1] ?? null : null;
   const nextBoardIssue =
     selectedBoardIssueIndex >= 0 ? steppedIssues[selectedBoardIssueIndex + 1] ?? null : null;
+  // On a phone the issue stays open when a change takes it out of the filter.
+  const phoneIssueRef = linkedIssueRef ?? selectedIssueId;
   const hasMoreIssues = !isTeamSwitching && (queryData?.issues.pageInfo.hasNextPage ?? false);
 
   // A column only holds what the board has loaded (200 at a time). The board
@@ -1731,7 +1734,7 @@ export function BoardPage() {
     );
   }
 
-  function openIssue(issue: IssueSummary) {
+  function openIssue(issue: IssueSummary, phoneStatus?: string) {
     setMutationError(null);
     setFocusedIssueId(issue.id);
     setSelectedIssueId(issue.id);
@@ -1739,6 +1742,7 @@ export function BoardPage() {
       (prev) => {
         const next = new URLSearchParams(prev);
         next.set('issue', issue.identifier);
+        if (phoneStatus) next.set(PHONE_STATUS_PARAM, phoneStatus);
         return next;
       },
       { replace: false },
@@ -2674,6 +2678,30 @@ export function BoardPage() {
     }
   }
 
+  function dropDeletedIssue(issue: IssueSummary) {
+    setDeletedIssueIds((currentIssueIds) =>
+      currentIssueIds.includes(issue.id) ? currentIssueIds : [...currentIssueIds, issue.id],
+    );
+    setIssueOverrides((currentOverrides) => replaceIssueOverride(currentOverrides, issue.id, null));
+    setCreatedIssues((currentIssues) => currentIssues.filter((currentIssue) => currentIssue.id !== issue.id));
+    setSelectedIssueId((currentIssueId) => (currentIssueId === issue.id ? null : currentIssueId));
+    setActiveIssueId((currentIssueId) => (currentIssueId === issue.id ? null : currentIssueId));
+    setDragPreviewStateId(null);
+    setDragOriginStateId(null);
+  }
+
+  /** The phone's issue page saves on its own; the list under it shows what the server answered. */
+  function showSavedIssue(saved: IssueSummary, before: IssueSummary) {
+    // The column totals follow the move before the server counts again.
+    if (before.state.id !== saved.state.id && issuesForMovesRef.current.some((issue) => issue.id === saved.id)) recordMove(before.state.id, saved.state.id);
+    setIssueOverrides((currentOverrides) => {
+      const previous = currentOverrides[saved.id] ?? visibleIssuesRef.current.find((issue) => issue.id === saved.id);
+      return previous ? replaceIssueOverride(currentOverrides, saved.id, mergeIssueWithPreservedComments(previous, saved)) : currentOverrides;
+    });
+    // Only the server knows whether it still belongs under a filter, as for the board's own saves.
+    if (looksLikeIql(effectiveBoardQuery)) void refetchRef.current?.();
+  }
+
   async function persistIssueDelete(issue: IssueSummary) {
     setMutationError(null);
     setIsSavingState(true);
@@ -2689,15 +2717,7 @@ export function BoardPage() {
         throw new IssueUpdateRefused(result.data?.issueDelete.message ?? null);
       }
 
-      setDeletedIssueIds((currentIssueIds) =>
-        currentIssueIds.includes(issue.id) ? currentIssueIds : [...currentIssueIds, issue.id],
-      );
-      setIssueOverrides((currentOverrides) => replaceIssueOverride(currentOverrides, issue.id, null));
-      setCreatedIssues((currentIssues) => currentIssues.filter((currentIssue) => currentIssue.id !== issue.id));
-      setSelectedIssueId((currentIssueId) => (currentIssueId === issue.id ? null : currentIssueId));
-      setActiveIssueId((currentIssueId) => (currentIssueId === issue.id ? null : currentIssueId));
-      setDragPreviewStateId(null);
-      setDragOriginStateId(null);
+      dropDeletedIssue(issue);
       recordDeleteGesture([{ issueId: issue.id, identifier: issue.identifier, phase: 'deleted' }]);
     } catch (failure) {
       setMutationError(changeErrorMessage(failure, t('board.page.deleteFailed')));
@@ -2786,7 +2806,7 @@ export function BoardPage() {
         ...currentIssues.filter((issue) => issue.id !== result.data!.issueCreate.issue!.id),
       ]);
       setFocusedIssueId(result.data.issueCreate.issue.id);
-      if (isPhone) pickPhoneStatus(result.data.issueCreate.issue.state.id);
+      if (isPhone && createMore) pickPhoneStatus(result.data.issueCreate.issue.state.id);
       recordDeleteGesture([{ issueId: result.data.issueCreate.issue.id, identifier: result.data.issueCreate.issue.identifier, phase: 'restored', origin: 'created' }]);
       setCreateDraft({ ...EMPTY_CREATE_DRAFT, kind: createKind, description: createKind === 'DECISION' ? DECISION_TEMPLATE : '' });
       setCreateRestored(false);
@@ -2794,7 +2814,9 @@ export function BoardPage() {
         // Keep the placement for the next one, as Linear's "Create more" does.
         setPlacementSource(null);
       } else {
-        setSelectedIssueId(result.data.issueCreate.issue.id);
+        // On a phone it is a step of its own, with the list behind it on its status: Back leads to what was open.
+        if (isPhone) openIssue(result.data.issueCreate.issue, result.data.issueCreate.issue.state.id);
+        else setSelectedIssueId(result.data.issueCreate.issue.id);
         setIsCreateOpen(false);
       }
     } catch (failure) {
@@ -4148,7 +4170,18 @@ export function BoardPage() {
 
       {closeReasonDialog}
       {batchCloseReasonDialog}
-      {linkedIssueRef ? (
+      {isPhone ? (phoneIssueRef ? (
+        <PhoneIssueDrawer
+          issueRef={phoneIssueRef}
+          onClose={() => {
+            setSelectedIssueId(null);
+            closeLinkedIssue();
+          }}
+          onChanged={showSavedIssue}
+          onDeleted={dropDeletedIssue}
+          returnFocusFallback={boardMainRef}
+        />
+      ) : null) : linkedIssueRef ? (
         // The issue a link named is not among the board's cards — a filter hid
         // it, or it sits beyond the first page. The drawer asks for that one
         // issue itself and opens it (INV-1469).

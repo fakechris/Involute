@@ -24,6 +24,7 @@ import { ProjectBadge } from './ProjectBadge';
 import { RefusalNotice } from './RefusalNotice';
 import { WorkStructureEditor, type StructureUpdate } from './WorkStructureEditor';
 import { toggleLabelId } from '../work/labels';
+import { keepTabInside } from '../lib/keep-tab-inside';
 import { readOnlyTeamMessage } from '../lib/load-errors';
 import { DraftNote, UnsavedTitleNote } from './DraftNote';
 import { RichTextEditor } from './RichTextEditor';
@@ -276,19 +277,8 @@ export function IssueDetailDrawer({
       event.preventDefault();
       event.stopPropagation();
       onClose();
-    } else if (event.key === 'Tab' && frameRef.current) {
-      const frame = frameRef.current;
-      const tabbable = Array.from(frame.querySelectorAll<HTMLElement>(
-        'a[href], button, input:not([type="hidden"]), select, textarea, summary, [tabindex], [contenteditable="true"]',
-      )).filter((element) => (element.tabIndex >= 0 || (element.isContentEditable && !element.hasAttribute('tabindex'))) &&
-        !element.matches(':disabled') && !element.closest('[hidden], [inert]') &&
-        (element.checkVisibility?.({ visibilityProperty: true }) ?? true));
-      const first = tabbable[0];
-      const last = tabbable[tabbable.length - 1];
-      if (!tabbable.includes(target) || (event.shiftKey ? target === first : target === last)) {
-        event.preventDefault();
-        (event.shiftKey ? last : first)?.focus();
-      }
+    } else if (frameRef.current) {
+      keepTabInside(event, frameRef.current);
     }
   }
 

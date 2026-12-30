@@ -1,6 +1,8 @@
 import { useCallback, useEffect } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 
+import { usePhoneScreen } from '../lib/phone-screen';
+import { PhoneIssueDrawer, preloadPhoneIssue } from './PhoneIssueDrawer';
 import { RouteIssueDrawer } from './RouteIssueDrawer';
 
 /**
@@ -25,6 +27,7 @@ export function isEditableTarget(target: EventTarget | null): boolean {
 export function IssueDrawerHost() {
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
+  const isPhone = usePhoneScreen();
   const issueRef = searchParams.get('issue')?.trim() || null;
   const active = Boolean(issueRef) && !routeOwnsIssueView(location.pathname);
 
@@ -40,7 +43,8 @@ export function IssueDrawerHost() {
   }, [setSearchParams]);
 
   useEffect(() => {
-    if (!active) return;
+    // A phone's page has its own way back, one issue at a time.
+    if (!active || isPhone) return;
     function onKeyDown(event: KeyboardEvent) {
       if (event.key !== 'Escape' || event.defaultPrevented || isEditableTarget(event.target)) return;
       event.preventDefault();
@@ -48,8 +52,15 @@ export function IssueDrawerHost() {
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [active, close]);
+  }, [active, close, isPhone]);
+
+  useEffect(() => {
+    if (!isPhone) return;
+    const timer = window.setTimeout(preloadPhoneIssue, 1000);
+    return () => window.clearTimeout(timer);
+  }, [isPhone]);
 
   if (!active || !issueRef) return null;
+  if (isPhone) return <PhoneIssueDrawer issueRef={issueRef} onClose={close} />;
   return <RouteIssueDrawer key={issueRef} issueRef={issueRef} onClose={close} />;
 }

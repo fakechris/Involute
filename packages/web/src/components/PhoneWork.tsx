@@ -8,18 +8,16 @@ import { formatNumber, kindLabel, priorityLabel, stateLabel, useT, workTypeLabel
 import { PRIORITY_LEVELS } from '../work/work-filters';
 import { TextInput } from './controls';
 import { DialogShell } from './DialogShell';
-import { IcoCheck, IcoChevD, IcoFilter, IcoProject } from './Icons';
+import { IcoChevD, IcoFilter, IcoProject } from './Icons';
 import { PageBody, PageHeader } from './layout';
 import { useIssueHref } from './list';
 import { Avatar, Btn, PriorityIcon } from './Primitives';
 import { ProjectBadge, projectShortName } from './ProjectBadge';
 import type { AvailableProject } from './ProjectFilterCombobox';
+import { OPTIONS_TO_SEARCH, SheetOption } from './PhoneSheet';
 import { pickPinnedProjects, projectMatches, readProjectRecents, recordProjectRecent } from './project-recents';
 import { EmptyState, LoadingState } from './status';
 import { StatusIcon } from './StatusIcon';
-
-/** From this many projects on, the sheet that picks one can be searched. */
-const PROJECTS_TO_SEARCH = 9;
 
 export interface PhoneWorkStatus {
   state: WorkflowStateSummary;
@@ -315,7 +313,7 @@ function ProjectSheet({ projects, projectKey, total, onPick, onClose }: Pick<Pho
 
   return (
     <DialogShell variant="sheet" title={t('board.phone.pickProject')} onClose={onClose}>
-      {projects.length >= PROJECTS_TO_SEARCH ? (
+      {projects.length >= OPTIONS_TO_SEARCH ? (
         <TextInput
           type="search"
           aria-label={t('board.projectFilter.placeholder')}
@@ -343,17 +341,6 @@ function ProjectSheet({ projects, projectKey, total, onPick, onClose }: Pick<Pho
         {shown.length === 0 ? <li className="phone-sheet__none">{t('board.projectFilter.noMatch')}</li> : null}
       </ul>
     </DialogShell>
-  );
-}
-
-function SheetOption({ icon, chosen, count, onClick, children }: { icon?: ReactNode; chosen: boolean; count?: number; onClick: () => void; children: ReactNode }) {
-  return (
-    <button type="button" className="phone-sheet__option" aria-pressed={chosen} onClick={onClick}>
-      {icon}
-      <span className="phone-sheet__name">{children}</span>
-      {count === undefined ? null : <span className="phone-sheet__count">{formatNumber(count)}</span>}
-      {chosen ? <IcoCheck size={18} /> : null}
-    </button>
   );
 }
 

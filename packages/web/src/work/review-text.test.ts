@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { acceptanceLines, foldReport } from './review-text';
+import { acceptanceLines, foldReport, criteria } from './review-text';
 
 const lines = (count: number, prefix = 'Line') => Array.from({ length: count }, (_, index) => `- ${prefix} ${index + 1}`).join('\n');
 
@@ -64,5 +64,17 @@ describe('acceptanceLines (INV-1092)', () => {
     expect(acceptanceLines('It works.')).toEqual([]);
     expect(acceptanceLines('- Only one')).toEqual([]);
     expect(acceptanceLines(null)).toEqual([]);
+  });
+});
+
+describe('acceptance on a phone', () => {
+  it('numbers one plain list, and leaves anything else as it was written', () => {
+    expect(criteria('- One\n- Two **bold**\n  with more\n\n- Three')).toEqual(['One', 'Two **bold**\nwith more', 'Three']);
+    expect(criteria('- Parent\n  - Child\n    - Grandchild\n  - Child 2\n- Next')).toEqual(['Parent\n- Child\n  - Grandchild\n- Child 2', 'Next']);
+    expect(criteria('1) Only this')).toEqual(['Only this']);
+    expect(criteria('When it is done:\n- One\n- Two')).toEqual([]);
+    expect(criteria('- [x] One\n- [ ] Two')).toEqual([]);
+    expect(criteria('Every change is listed.')).toEqual([]);
+    expect(criteria(null)).toEqual([]);
   });
 });

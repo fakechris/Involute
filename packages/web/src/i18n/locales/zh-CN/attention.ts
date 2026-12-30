@@ -78,6 +78,8 @@ export const attention: Record<keyof typeof english, MessageTemplate> = {
   'attention.item.returned': '已退回',
   'attention.page.back': '返回列表',
   'attention.link.waitsForYou': '等你决定',
+  'attention.link.waitsHere': '这项工作等你决定',
+  'attention.link.open': '打开决定',
   'attention.page.taken': '{{from}} 不再等你决定，现在打开的是 {{identifier}}。',
   'attention.page.takenKeys': '请先点一下它，或按 ↑ 或 ↓，再使用按键。',
   'attention.gone.title': '{{identifier}} 没有等你决定的事项',
