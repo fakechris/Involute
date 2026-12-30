@@ -17,6 +17,7 @@ import { Avatar, Btn, PriorityIcon } from './Primitives';
 import { RichTextEditor, type TextChange } from './RichTextEditor';
 import { LoadingState, QueryErrorState } from './status';
 import { StatusIcon } from './StatusIcon';
+import { WorkReferenceText } from './WorkReference';
 
 /** What a phone also chooses while creating; a computer sets it on the issue. Absent is the default. */
 export interface CreateProperties {
@@ -177,7 +178,7 @@ export function PhoneCreate(props: PhoneCreateProps) {
         )}
       >
         {props.restored ? <RestoredDraftNote onStartEmpty={props.onStartEmpty} /> : null}
-        {placement?.parentLabel ? <p className="phone-create__parent">{placement.parentLabel}</p> : null}
+        {placement?.parentLabel ? <p className="phone-create__parent"><WorkReferenceText text={placement.parentLabel} /></p> : null}
         <Field label={t('board.create.titleLabel')} htmlFor="phone-create-title">
           <TextArea
             ref={titleRef}
@@ -242,7 +243,8 @@ export function PhoneCreate(props: PhoneCreateProps) {
             label: option.name,
             icon: <IcoProject size={18} />,
             chosen: option === project,
-            onPick: () => props.onPlacement(projectPlacement(option)),
+            // The project it is in already: its parent or milestone stays.
+            onPick: () => { if (option !== project) props.onPlacement(projectPlacement(option)); },
           }))}
         />
       ) : null}

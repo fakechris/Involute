@@ -271,12 +271,19 @@ interface CreateDraft {
   /** Chosen on a phone's page, which also keeps the place: Back closes it easily. */
   properties?: CreateProperties;
   placement?: CreatePlacement;
+  /** The choices are the last created issue's, and nothing of the next one is there yet ("Create more"). */
+  carried?: boolean;
 }
 const EMPTY_CREATE_DRAFT: CreateDraft = { title: '', description: '', kind: 'ISSUE', attributes: {} };
 const NO_PROPERTIES: CreateProperties = {};
 
 function hasCreateText(draft: CreateDraft): boolean {
   return Boolean(draft.title.trim() || (draft.description.trim() && draft.description !== DECISION_TEMPLATE));
+}
+
+/** On a phone the choices are part of what was started, also before there is any text. */
+function hasPhoneDraft(draft: CreateDraft): boolean {
+  return hasCreateText(draft) || (!draft.carried && Boolean(draft.placement || draft.kind !== 'ISSUE' || Object.keys(draft.properties ?? {}).length));
 }
 
 export function BoardPage() {
@@ -548,7 +555,7 @@ export function BoardPage() {
   // accident, or a refused save, does not lose what was typed.
   const [createDraft, setCreateDraft] = useDraft<CreateDraft>('create', EMPTY_CREATE_DRAFT);
   const { title: createTitle, description: createDescription, kind: createKind, attributes: createAttributes } = createDraft;
-  const editCreateDraft = (patch: Partial<CreateDraft>) => setCreateDraft((current) => ({ ...current, ...patch }));
+  const editCreateDraft = (patch: Partial<CreateDraft>) => setCreateDraft(({ carried: _started, ...current }) => ({ ...current, ...patch }));
   /** The dialog opened with text left from last time, and says so. */
   const [createRestored, setCreateRestored] = useState(false);
   const [createPlacement, setCreatePlacement] = useState<CreatePlacement | null>(null);
@@ -559,7 +566,7 @@ export function BoardPage() {
     setCreatePlacement(placement);
     setPlacementSource(null);
     // A sub-issue's parent is where it was started from, not a choice to come back to.
-    setCreateDraft(({ placement: _left, ...current }) => ({ ...current, ...(placement && !placement.parentLabel ? { placement } : {}) }));
+    setCreateDraft(({ placement: _left, carried: _started, ...current }) => ({ ...current, ...(placement && !placement.parentLabel ? { placement } : {}) }));
   }, [setCreateDraft]);
   const [dragPreviewStateId, setDragPreviewStateId] = useState<string | null>(null);
   const [dragOriginStateId, setDragOriginStateId] = useState<string | null>(null);
@@ -873,7 +880,7 @@ export function BoardPage() {
     setPlacementSource(initial?.source ?? null);
   };
   const startCreate = (context: CreatePlacement | null, title: string) => {
-    const kept = !title && hasCreateText(createDraft);
+    const kept = !title && (isPhone ? hasPhoneDraft(createDraft) : hasCreateText(createDraft));
     if (!kept) setCreateDraft({ ...EMPTY_CREATE_DRAFT, title });
     setCreateRestored(kept);
     // Under an issue there are only issues, so a kept epic or decision becomes one there.
@@ -907,7 +914,9 @@ export function BoardPage() {
   const wantedForm = formParam === 'issue' || formParam === 'bug' ? formParam : null;
   const phoneForm = isPhone ? wantedForm : null;
   const [phoneAsk, setPhoneAsk] = useState<{ form: 'issue' | 'bug'; replace: boolean; context: CreatePlacement | null; title: string } | null>(null);
-  function showPhoneForm(form: 'issue' | 'bug' | null, replace: boolean) {
+  // Where it was started from (a sub-issue's parent) goes with the step, so a reload still knows it.
+  const formPlacement = (location.state as { formPlacement?: CreatePlacement } | null)?.formPlacement ?? null;
+  function showPhoneForm(form: 'issue' | 'bug' | null, replace: boolean, placement: CreatePlacement | null = null) {
     setSearchParams(
       (prev) => {
         const next = new URLSearchParams(prev);
@@ -915,7 +924,7 @@ export function BoardPage() {
         else next.delete(PHONE_FORM_PARAM);
         return next;
       },
-      { replace, state: {} },
+      { replace, state: placement ? { formPlacement: placement } : {} },
     );
   }
   function leavePhoneForm() {
@@ -936,7 +945,7 @@ export function BoardPage() {
     if (phoneAsk && phoneAsk.form !== phoneForm) {
       if (phoneAskSentRef.current === phoneAsk) return;
       phoneAskSentRef.current = phoneAsk;
-      if (canWriteTeam && isPhone) showPhoneForm(phoneAsk.form, phoneAsk.replace);
+      if (canWriteTeam && isPhone) showPhoneForm(phoneAsk.form, phoneAsk.replace, phoneAsk.context);
       else {
         setPhoneAsk(null);
         refuseCreate();
@@ -959,7 +968,7 @@ export function BoardPage() {
       if (phoneAsk) setPhoneAsk(null);
       return;
     }
-    if (phoneCreateTeamRef.current === null) startCreate(phoneAsk?.context ?? null, phoneAsk?.title ?? '');
+    if (phoneCreateTeamRef.current === null) startCreate(phoneAsk?.context ?? formPlacement, phoneAsk?.title ?? '');
     else placeCreate(null, undefined);
     phoneCreateTeamRef.current = activeTeamKey;
     setPhoneAsk(null);
@@ -1688,7 +1697,7 @@ export function BoardPage() {
         next.set(PHONE_STATUS_PARAM, stateId);
         return next;
       },
-      { replace: true },
+      { replace: true, state: location.state as unknown },
     );
   }
 
@@ -2958,7 +2967,7 @@ export function BoardPage() {
         kind: createKind,
         description: createKind === 'DECISION' ? DECISION_TEMPLATE : '',
         // The next one often shares these, as it shares the place.
-        ...(createMore && current.properties ? { properties: current.properties } : {}),
+        ...(createMore && isPhone ? { carried: true, ...(current.properties ? { properties: current.properties } : {}), ...(current.placement ? { placement: current.placement } : {}) } : {}),
       }));
       setCreateRestored(false);
       if (createMore) {
@@ -4375,10 +4384,10 @@ export function BoardPage() {
           {...(nextBoardIssue ? { onNextIssue: () => openIssue(nextBoardIssue) } : {})}
         />
       )}
-      <BoardCreateIssueDialog
+      {isPhone ? null : <BoardCreateIssueDialog
         // Open state is kept as requested (a shortcut or the graph page may ask before
         // teams load); it only shows for someone who may write in the team.
-        isOpen={!isPhone && isCreateOpen && canWriteTeam}
+        isOpen={isCreateOpen && canWriteTeam}
         isSaving={isSavingState}
         teams={teams}
         selectedTeam={selectedTeam}
@@ -4403,7 +4412,7 @@ export function BoardPage() {
         onAttributesChange={(attributes) => editCreateDraft({ attributes })}
         onTeamChange={changeCreateTeam}
         onReportBug={reportBugInstead}
-      />
+      />}
       {phoneForm === 'issue' && canWriteTeam ? (
         <PhoneCreate
           title={createTitle}
@@ -4430,7 +4439,11 @@ export function BoardPage() {
           onProperties={(properties) => editCreateDraft({ properties })}
           onAttributes={(attributes) => editCreateDraft({ attributes })}
           onTeam={changeCreateTeam}
-          onPlacement={onPlacementChange}
+          onPlacement={(placement) => {
+            onPlacementChange(placement);
+            // Another place was chosen: a reload does not bring the first one back.
+            if (formPlacement) showPhoneForm('issue', true);
+          }}
           onCreateMore={setCreateMore}
           onReportBug={reportBugInstead}
           onSubmit={(event) => void handleCreateIssueSubmit(event)}

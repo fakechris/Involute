@@ -19,7 +19,7 @@ const REPOSITORY = 'fakechris/lumenbox';
 const team = boardQueryResult.teams.nodes[0]!;
 const data = {
   ...boardQueryResult,
-  labels: { nodes: [{ id: 'label-task', name: 'task' }, { id: 'label-bug', name: 'Bug' }, { id: 'label-feature', name: 'Feature' }, { id: 'label-incident', name: 'Incident' }] },
+  issueLabels: { nodes: [{ id: 'label-task', name: 'task' }, { id: 'label-bug', name: 'Bug' }, { id: 'label-feature', name: 'Feature' }, { id: 'label-incident', name: 'Incident' }] },
   issues: { ...boardQueryResult.issues, nodes: boardQueryResult.issues.nodes.map((issue) => ({ ...issue, repository: REPOSITORY })) },
   projectSummary: { totalCount: 3, noRepositoryCount: 0, projects: [{ repository: REPOSITORY, name: 'Lumenbox', identifier: 'INV-96', totalCount: 3 }, { repository: 'fakechris/other', name: 'Other', identifier: 'INV-97', totalCount: 0 }] },
 };
@@ -138,6 +138,13 @@ describe('creating an issue on a phone (INV-1385)', () => {
     expect(title()).toHaveValue('Half written');
     expect(row('Project')).toHaveTextContent('Other');
     expect(row('Priority')).toHaveTextContent('Low');
+    type('');
+    fireEvent.click(within(await form()).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Issue title' })).not.toBeInTheDocument());
+    await pressCreateTab();
+    await form();
+    // The choices alone are kept too.
+    expect(row('Project')).toHaveTextContent('Other');
     fireEvent.click(screen.getByRole('button', { name: 'Start empty' }));
     expect(title()).toHaveValue('');
     expect(row('Priority')).toHaveTextContent('No priority');
@@ -148,12 +155,14 @@ describe('creating an issue on a phone (INV-1385)', () => {
     render('/?issue=INV-1');
     fireEvent.click(await screen.findByRole('button', { name: /Add sub-issue/ }));
     const page = await form();
-    expect(within(page).getByText('Sub-issue of INV-1 — Backlog item')).toBeInTheDocument();
+    expect(page).toHaveTextContent('Sub-issue of INV-1 — Backlog item');
     expect(within(page).queryByRole('button', { name: /^Location/ })).not.toBeInTheDocument();
     fireEvent.click(row('Type'));
     const sheet = await screen.findByRole('dialog', { name: 'Type' });
     expect(within(sheet).queryByRole('button', { name: 'Epic' })).not.toBeInTheDocument();
     fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
+    // Its own project chosen again changes nothing.
+    await choose('Project', 'Lumenbox');
     type('Read every payment');
     await press();
     expect(create.mock.calls[0]![0].variables.input).toMatchObject({ parentId: 'issue-1' });
@@ -172,6 +181,12 @@ describe('creating an issue on a phone (INV-1385)', () => {
     type('Second');
     await press();
     expect(create.mock.calls.map(([{ variables: { input } }]) => [input.title, input.parentId, input.priority])).toEqual([['First', 'INV-96', 1], ['Second', 'INV-96', 1]]);
+    // What the last one had is no draft of a next one.
+    fireEvent.click(within(await form()).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Issue title' })).not.toBeInTheDocument());
+    await pressCreateTab();
+    await form();
+    expect(row('Priority')).toHaveTextContent('No priority');
   });
 
   it('hands a bug over to its own report, and an incident is not offered', async () => {
