@@ -86,6 +86,8 @@ describe('a team on a phone (INV-1385)', () => {
     fireEvent.click(within(await screen.findByRole('navigation', { name: 'Team settings sections' })).getByRole('button', { name: 'General' }));
     expect(await screen.findByLabelText('Team name')).toHaveValue('Involute');
     expect(where()).toBe('/teams/INV/settings?section=general');
+    // Which team it is stays in sight.
+    expect(within(screen.getByRole('heading', { name: 'General' }).closest('header')!).getByText('INV')).toBeInTheDocument();
   });
 
   it('changes a role, removes a person and adds one from sheets', async () => {
@@ -140,5 +142,10 @@ describe('search on a phone (INV-1385)', () => {
     expect(where()).toBe('/search?q=refund&kind=EPIC');
     fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
     await waitFor(() => expect(where()).toBe('/search'));
+  });
+
+  it('says what a filter query without words needs', async () => {
+    renderApp(AppWithLocation, { data: boardQueryResult, loading: false, searchData: { search: [] } }, ['/search?iql=kind%3AEPIC']);
+    expect(await screen.findByRole('link', { name: /Backlog/ })).toHaveAttribute('href', expect.stringContaining('/backlog?query='));
   });
 });

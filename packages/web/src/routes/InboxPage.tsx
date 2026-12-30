@@ -25,6 +25,7 @@ import { usePhoneScreen } from '../lib/phone-screen';
 import { NEEDS_YOU_PATH, notificationPath } from '../work/decision-address';
 import { formatNotificationType } from '../work/notification-labels';
 import { notificationSummary, resolutionText } from '../work/notification-text';
+import { isWorkIdentifier } from '../work/work-reference';
 
 export { resolutionText };
 import { WorkReferenceText } from '../components/WorkReference';
@@ -221,7 +222,7 @@ export function InboxPage() {
                       {more.length > 0 ? (
                         <span className="inbox-item__more">{t.plural('activity.page.moreOnItem', more.length)}</span>
                       ) : null}
-                      {!item.work && !(isPhone && summary) ? <NotificationDetails payload={item.payload} /> : null}
+                      {!item.work ? <NotificationDetails payload={item.payload} linksOnly={isPhone && Boolean(summary)} /> : null}
                       {!item.work && OPS_SECTION[item.type] ? (
                         <Link className="inbox-item__ops-link" to={`/ops#${OPS_SECTION[item.type]}`} onClick={(event) => event.stopPropagation()}>
                           {t('activity.page.openInOps')}
@@ -274,11 +275,12 @@ const OPS_SECTION: Record<string, string> = {
  * A notification with no work item — ops alerts, a disabled webhook — opens
  * nothing, so its details and links are shown in the row itself (INV-794).
  */
-function NotificationDetails({ payload }: { payload: Record<string, unknown> | null }) {
+function NotificationDetails({ payload, linksOnly }: { payload: Record<string, unknown> | null; /** On a phone the summary says the rest. */ linksOnly: boolean }) {
   const t = useT();
   if (!payload) return null;
   const entries = Object.entries(payload).filter(
-    ([key, value]) => key !== 'summary' && (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'),
+    ([key, value]) => key !== 'summary' && (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean')
+      && (!linksOnly || /^https?:\/\//.test(String(value)) || isWorkIdentifier(String(value))),
   );
   if (entries.length === 0) return null;
   return (

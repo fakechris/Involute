@@ -389,16 +389,20 @@ export function AttentionPage() {
   }
 
   function toggleSelected(id: string) {
-    if (id === heldId) return;
+    if (id === heldId || isPhone) return;
     rememberVersions(items.filter((item) => item.id === id));
     setSelectedIds((current) => (current.includes(id) ? current.filter((entry) => entry !== id) : [...current, id]));
   }
+
+  // A phone decides one at a time: what was ticked before the window became one is not decided unseen.
+  useEffect(() => { if (isPhone) setSelectedIds([]); }, [isPhone]);
 
   /** The list was read on this visit, or the person has begun on what it shows. */
   const atWork = useRef(false);
   const listKeys = useListKeys(ordered, {
     onToggle: (item) => toggleSelected(item.id),
     onSelectAll: () => {
+      if (isPhone) return;
       rememberVersions(ordered.filter((item) => !selectedIds.includes(item.id)));
       setSelectedIds(ordered.filter((item) => item.id !== heldId).map((item) => item.id));
     },

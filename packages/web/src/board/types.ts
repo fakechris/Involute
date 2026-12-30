@@ -946,6 +946,8 @@ export interface ProjectIssuesQueryData {
 }
 
 export interface ProjectIssuesQueryVariables {
+  /** That project and everything below it. */
+  under?: string | null;
   after?: string;
   teamKey?: string | null;
   query?: string | null;

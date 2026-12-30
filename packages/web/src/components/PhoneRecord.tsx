@@ -5,7 +5,7 @@ import { useT } from '../i18n';
 import { keepTabInside } from '../lib/keep-tab-inside';
 import { PageBody, PageHeader } from './layout';
 import { PhoneBarContext } from './layout/phone-bar';
-import { EmptyState } from './status';
+import { EmptyState, LoadingState, QueryErrorState } from './status';
 
 /** The address param that names what a list on a phone has opened. */
 export const OPEN_PARAM = 'open';
@@ -99,6 +99,32 @@ export function PhoneRecord({ label, onClose, children }: { label: string; onClo
     <PhoneFrame label={label} onBack={onClose}>
       <PhoneBarContext value={bar}>{children}</PhoneBarContext>
     </PhoneFrame>
+  );
+}
+
+/** What a list's own query says about one item it has not loaded. */
+export interface RecordLookup {
+  data?: unknown;
+  error?: unknown;
+  refetch: () => Promise<unknown>;
+}
+
+/**
+ * The address names an item that is not among the loaded ones: it may be on a
+ * later page, so it is asked for by itself, and only then said to be gone.
+ */
+export function PhoneRecordMissing({ id, lookup, onClose }: { id: string; lookup: RecordLookup; onClose: () => void }) {
+  const t = useT();
+  if (lookup.data && !lookup.error) return <PhoneRecordGone id={id} onClose={onClose} />;
+  return (
+    <PhoneRecord label={t('common.loading')} onClose={onClose}>
+      <div className="observation-page">
+        <PageHeader title="" />
+        <PageBody>
+          {lookup.error ? <QueryErrorState title={t('common.record.loadFailed')} onRetry={lookup.refetch} /> : <LoadingState />}
+        </PageBody>
+      </div>
+    </PhoneRecord>
   );
 }
 

@@ -9,7 +9,7 @@ import { IcoCheck, IcoClose, IcoFilter } from '../components/Icons';
 import { TextInput } from '../components/controls';
 import { FilterChip } from '../components/filters';
 import { ListRow } from '../components/list';
-import { PhoneRecord, PhoneRecordGone, useOpenRecord } from '../components/PhoneRecord';
+import { PhoneRecord, PhoneRecordMissing, useOpenRecord } from '../components/PhoneRecord';
 import { ProjectBadge } from '../components/ProjectBadge';
 import { usePhoneScreen } from '../lib/phone-screen';
 import { PageBody, PageHeader, PageToolbar } from '../components/layout';
@@ -106,7 +106,7 @@ export function InReviewPage() {
   // the selection, so a bulk decision never applies to rows no longer shown.
   useEffect(() => {
     setSelectedIds([]);
-  }, [filterIql, selectedProject]);
+  }, [filterIql, selectedProject, isPhone]);
   // About the items selected now, so it is not kept for the next selection.
   const [bulkReason, setBulkReason] = useState('');
   const [bulkError, setBulkError] = useState<Failure | null>(null);
@@ -207,10 +207,10 @@ export function InReviewPage() {
 
   // J/K, X, ⇧A, ⇧X, Enter like the board (INV-1087).
   const listKeys = useListKeys(items, {
-    onToggle: toggleSelection,
-    onSelectAll: selectAllVisible,
+    onToggle: (item) => { if (!isPhone) toggleSelection(item); },
+    onSelectAll: () => { if (!isPhone) selectAllVisible(); },
     onClear: clearSelection,
-    onOpen: (item) => navigate(`/issue/${item.id}`),
+    onOpen: (item) => (isPhone ? record.open(item.id) : navigate(`/issue/${item.id}`)),
   });
 
   // ?focus=INV-972 — a refusal's "Go to In Review" (INV-1535): focus and show
@@ -224,7 +224,8 @@ export function InReviewPage() {
     if (!target) return;
     focusedFromLink.current = focusReference;
     setFocusedId(target.id);
-    if (isPhone) record.open(target.id);
+    // What is open already was opened after that link.
+    if (isPhone && !record.openId) record.open(target.id);
   }, [focusReference, isPhone, items, setFocusedId]);
 
   async function handleLoadMore() {
@@ -434,7 +435,14 @@ export function InReviewPage() {
     );
   }
 
-  const opened = isPhone && record.openId ? items.find((item) => item.id === record.openId) ?? null : null;
+  const listed = isPhone && record.openId ? items.find((item) => item.id === record.openId) ?? null : null;
+  // The address may name an item from a later page, or one the filters leave out.
+  const lookup = useQuery<InReviewPageQueryData, InReviewPageQueryVariables>(IN_REVIEW_PAGE_QUERY, {
+    variables: { first: PAGE_SIZE, filter: { ...buildFilter(teamKey), under: record.openId }, query: null },
+    skip: !isPhone || !record.openId || !data || Boolean(listed),
+    fetchPolicy: 'network-only',
+  });
+  const opened = listed ?? (((lookup.data?.issues?.nodes ?? []) as InReviewWork[]).find((item) => item.id === record.openId) ?? null);
   const loadMore = paginationError ? (
     <div role="alert">
       <InlineError role="none">{t('review.page.loadMoreFailed')}</InlineError>
@@ -612,7 +620,7 @@ export function InReviewPage() {
             <PageBody className="phone-record">{renderItem(opened)}</PageBody>
           </div>
         </PhoneRecord>
-      ) : isPhone && record.openId && data && !loading && !error ? <PhoneRecordGone id={record.openId} onClose={record.close} /> : null}
+      ) : isPhone && record.openId && data && !loading && !error ? <PhoneRecordMissing id={record.openId} lookup={lookup} onClose={record.close} /> : null}
     </div>
   );
 }

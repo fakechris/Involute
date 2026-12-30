@@ -42,7 +42,7 @@ import type {
 import { readStoredTeamKey } from '../board/utils';
 import { IcoChevL, IcoClose, IcoGraph, IcoHistory, IcoMore, IcoPlus, IcoProject, IcoSettings } from '../components/Icons';
 import { ListRow } from '../components/list';
-import { PhoneRecord, useOpenRecord } from '../components/PhoneRecord';
+import { PhoneRecord, PhoneRecordMissing, useOpenRecord } from '../components/PhoneRecord';
 import { SheetMenu } from '../components/PhoneSheet';
 import { StatusIcon } from '../components/StatusIcon';
 import { usePhoneScreen } from '../lib/phone-screen';
@@ -179,7 +179,9 @@ export function ProjectsPage() {
   // Where the project's web app runs (INV-1146): the bug-capture extension
   // files a page's bug under the project that owns its origin.
   const [formWebOrigins, setFormWebOrigins] = useState('');
-  const [editingOriginal, setEditingOriginal] = useState<{ repository: string; provider: CodeHostProvider; host: string; alias: string; autoAcceptBugs: boolean; webOrigins: string[] } | null>(null);
+  const [editingOriginal, setEditingOriginal] = useState<{ repository: string; provider: CodeHostProvider; host: string; alias: string; autoAcceptBugs: boolean; webOrigins: string[]; stateId: string | null } | null>(null);
+  /** The project the form is about: on a phone, Back can leave its page while the form is open. */
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -210,10 +212,17 @@ export function ProjectsPage() {
   const projects = data?.issues.nodes ?? [];
   const isLoading = teamsLoading || loading;
   const loadError = teamsError ?? error;
-  const selectedProject = selectedProjectId ? projects.find((p) => p.id === selectedProjectId) ?? null : null;
+  const listedProject = selectedProjectId ? projects.find((p) => p.id === selectedProjectId) ?? null : null;
+  // On a phone the address may name a project from a later page of the list.
+  const lookup = useQuery<ProjectIssuesQueryData, ProjectIssuesQueryVariables>(PROJECT_ISSUES_QUERY, {
+    skip: !isPhone || !record.openId || !data || Boolean(listedProject),
+    variables: { teamKey: currentTeamKey, under: record.openId },
+    fetchPolicy: 'network-only',
+  });
+  const selectedProject = listedProject ?? lookup.data?.issues.nodes.find((p) => p.id === selectedProjectId) ?? null;
   const cancelingProject = dialogMode === 'edit'
     && teamStates.find((state) => state.id === formStateId)?.type === 'CANCELED'
-    && selectedProject?.state?.id !== formStateId;
+    && editingOriginal?.stateId !== formStateId;
 
   function openCreateDialog() {
     setDialogMode('create');
@@ -236,6 +245,7 @@ export function ProjectsPage() {
   function openEditDialog(project: ProjectIssueSummary) {
     setDialogMode('edit');
     setSelectedProjectId(project.id);
+    setEditingId(project.id);
     setFormName(project.title);
     setFormDesc(project.description ?? '');
     setFormStateId(project.state?.id ?? '');
@@ -256,6 +266,7 @@ export function ProjectsPage() {
       alias: project.alias ?? '',
       autoAcceptBugs: project.autoAcceptBugs ?? false,
       webOrigins: project.webOrigins ?? [],
+      stateId: project.state?.id ?? null,
     });
     setFormError(null);
     setIsDialogOpen(true);
@@ -299,7 +310,7 @@ export function ProjectsPage() {
     const refetchQueries = [{ query: PROJECT_ISSUES_QUERY, variables: { teamKey: currentTeamKey } }];
 
     try {
-      let projectId = selectedProjectId;
+      let projectId = editingId;
       if (dialogMode === 'create') {
         const targetStateId = formStateId || teamStates[0]?.id;
         const input: IssueCreateMutationVariables['input'] = {
@@ -333,7 +344,8 @@ export function ProjectsPage() {
               : t('projects.error.originsNotSaved', { message }));
             setDialogMode('edit');
             setSelectedProjectId(projectId);
-            setEditingOriginal({ repository, provider, host, alias: '', autoAcceptBugs: false, webOrigins: [] });
+            setEditingId(projectId);
+            setEditingOriginal({ repository, provider, host, alias: '', autoAcceptBugs: false, webOrigins: [], stateId: targetStateId ?? null });
             return;
           }
         }
@@ -489,11 +501,11 @@ export function ProjectsPage() {
             placeholder={t('projects.dialog.webOriginsPlaceholder')}
           />
         </Field>
-        {dialogMode === 'edit' && selectedProjectId ? (
+        {dialogMode === 'edit' && editingId ? (
           // The lone "Auto-accept verified bug fixes" switch became the project's autonomy level (INV-1489, docs/autonomy-policy.md §2.3).
           <ProjectAutonomyField
-            projectId={selectedProjectId}
-            autonomy={projects.find((project) => project.id === selectedProjectId)?.autonomy ?? null}
+            projectId={editingId}
+            autonomy={(selectedProject?.id === editingId ? selectedProject : projects.find((project) => project.id === editingId))?.autonomy ?? null}
             onChanged={() => void refetch()}
           />
         ) : null}
@@ -677,7 +689,7 @@ export function ProjectsPage() {
 
       {isPhone && projectDetail ? (
         <PhoneRecord label={selectedProject!.title} onClose={() => setSelectedProjectId(null)}>{projectDetail}</PhoneRecord>
-      ) : null}
+      ) : isPhone && record.openId && data && !loadError ? <PhoneRecordMissing id={record.openId} lookup={lookup} onClose={record.close} /> : null}
       {projectDialog}
     </div>
   );

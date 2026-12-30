@@ -31,6 +31,8 @@ export interface SettingsShellProps<Id extends string> {
    * not known yet, else the open one. A phone has one or the other on screen, never both.
    */
   phoneSection: Id | 'loading' | null;
+  /** Whose settings these are, said beside a section's name on a phone: a team's key. */
+  phoneScope?: string | undefined;
   /** From a section that was opened by its address, Back on a phone goes to the list. */
   onPhoneList: () => void;
   children: ReactNode;
@@ -81,7 +83,7 @@ export function SettingsShell<Id extends string>(props: SettingsShellProps<Id>) 
   );
 }
 
-function PhoneSettings<Id extends string>({ navLabel, title, header, groups, phoneSection, onPhoneList, onSelect, children }: SettingsShellProps<Id>) {
+function PhoneSettings<Id extends string>({ navLabel, title, header, groups, phoneSection, phoneScope, onPhoneList, onSelect, children }: SettingsShellProps<Id>) {
   const navigate = useNavigate();
   const phone = useContext(PhoneBarContext);
   const bar = useMemo(() => (phone ? {
@@ -96,7 +98,7 @@ function PhoneSettings<Id extends string>({ navLabel, title, header, groups, pho
     return (
       <PhoneBarContext value={bar}>
         <div className="observation-page">
-          <PageHeader title={name} />
+          <PageHeader crumbs={phoneScope ? <span className="mono team-page__key">{phoneScope}</span> : undefined} title={name} />
           <PageBody className="settings-page">
             <PhoneSectionContext value={name}>{phoneSection === 'loading' ? <LoadingState /> : children}</PhoneSectionContext>
           </PageBody>

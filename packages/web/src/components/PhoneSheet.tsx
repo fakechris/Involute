@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
 import { formatNumber, useT } from '../i18n';
@@ -64,10 +64,13 @@ export function OptionSheet({ title, eyebrow, choices, empty, note, onClose }: {
 /** The "⋯" of a row or a bar on a phone: what can be done with it, in a sheet. */
 export function SheetMenu({ label, eyebrow, choices }: { label: string; eyebrow?: ReactNode; choices: readonly SheetChoice[] }) {
   const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement | null>(null);
+  // What a choice opens gives the focus back to this button, not to a line of the sheet that is gone by then.
+  const picks = choices.map((choice) => ({ ...choice, onPick: () => { button.current?.focus({ preventScroll: true }); choice.onPick(); } }));
   return (
     <>
-      <Btn variant="ghost" icon={<IcoMore size={20} />} aria-label={label} aria-haspopup="dialog" onClick={() => setOpen(true)} />
-      {open ? <OverScreen><OptionSheet title={label} eyebrow={eyebrow} choices={choices} onClose={() => setOpen(false)} /></OverScreen> : null}
+      <Btn variant="ghost" icon={<IcoMore size={20} />} aria-label={label} aria-haspopup="dialog" onClick={(event) => { button.current = event.currentTarget; setOpen(true); }} />
+      {open ? <OverScreen><OptionSheet title={label} eyebrow={eyebrow} choices={picks} onClose={() => setOpen(false)} /></OverScreen> : null}
     </>
   );
 }

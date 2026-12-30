@@ -7,6 +7,7 @@ export const common: Record<keyof typeof english, MessageTemplate> = {
   'common.language': '语言',
   'common.close': '关闭',
   'common.record.gone': '已不在这里',
+  'common.record.loadFailed': '无法加载这一项',
   'common.record.goneTitle': '这一项现在不在这个列表里',
   'common.record.goneBody': '它可能已经处理过，或者不再符合筛选条件。',
   'common.record.openIssue': '打开工单',

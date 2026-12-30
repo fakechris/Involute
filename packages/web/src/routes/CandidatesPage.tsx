@@ -19,7 +19,7 @@ import { Badge, BulkActionBar, EmptyState, InlineError, LoadingState } from '../
 import { filtersToIql, useWorkFilters, WorkFilterBar } from '../components/WorkFilterBar';
 import { useListKeys } from '../components/useListKeys';
 import { ListRow } from '../components/list';
-import { PhoneRecord, PhoneRecordGone, useOpenRecord } from '../components/PhoneRecord';
+import { PhoneRecord, PhoneRecordMissing, useOpenRecord } from '../components/PhoneRecord';
 import { ProjectBadge } from '../components/ProjectBadge';
 import { priorityLabel, stateLabel, useT, workTypeLabel, type PlainMessageKey } from '../i18n';
 import { usePhoneScreen } from '../lib/phone-screen';
@@ -816,10 +816,10 @@ export function CandidatesPage() {
 
   // J/K, X, ⇧A, ⇧X, Enter like the board; ⌘↵ commits the focused card (INV-1087).
   const listKeys = useListKeys(filteredActiveCandidates, {
-    onToggle: (candidate) => toggleSelect(candidate.id),
-    onSelectAll: selectAllVisible,
+    onToggle: (candidate) => { if (!isPhone) toggleSelect(candidate.id); },
+    onSelectAll: () => { if (!isPhone) selectAllVisible(); },
     onClear: clearSelection,
-    onOpen: (candidate) => navigate(`/work/${candidate.id}`),
+    onOpen: (candidate) => (isPhone ? record.open(candidate.id) : navigate(`/work/${candidate.id}`)),
     onPrimary: (candidate) => window.dispatchEvent(new CustomEvent(COMMIT_CANDIDATE_EVENT, { detail: { id: candidate.id } })),
   });
 
@@ -995,7 +995,19 @@ export function CandidatesPage() {
   }
 
   const pageInfo = data?.issues.pageInfo;
-  const opened = isPhone && record.openId ? candidates.find((candidate) => candidate.id === record.openId) ?? null : null;
+  const listed = isPhone && record.openId ? candidates.find((candidate) => candidate.id === record.openId) ?? null : null;
+  // The address may name an item from a later page, or one the filters leave out.
+  const lookup = useQuery<CandidatesPageQueryData, CandidatesPageQueryVariables>(CANDIDATES_PAGE_QUERY, {
+    variables: {
+      first: PAGE_SIZE,
+      teamFilter: teamKey ? { key: { eq: teamKey } } : null,
+      query: null,
+      filter: { commitmentStatus: 'CANDIDATE', ...(teamKey ? { team: { key: { eq: teamKey } } } : {}), under: record.openId },
+    },
+    skip: !isPhone || !record.openId || !data || Boolean(listed) || showRejected,
+    fetchPolicy: 'network-only',
+  });
+  const opened = listed ?? lookup.data?.issues.nodes.find((candidate) => candidate.id === record.openId && !candidate.hasPendingDeliveryChange) ?? null;
 
   function phoneRow(candidate: CandidateWork) {
     const missing = [
@@ -1314,7 +1326,7 @@ export function CandidatesPage() {
             </PageBody>
           </div>
         </PhoneRecord>
-      ) : isPhone && record.openId && data && !loading && !error && !showRejected ? <PhoneRecordGone id={record.openId} onClose={record.close} /> : null}
+      ) : isPhone && record.openId && data && !loading && !error && !showRejected ? <PhoneRecordMissing id={record.openId} lookup={lookup} onClose={record.close} /> : null}
 
       {commitGlance ? (
         <CommitGlanceDialog glance={commitGlance} onClose={() => setCommitGlance(null)} />

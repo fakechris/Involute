@@ -970,4 +970,11 @@ describe('Needs you on a phone (INV-1385)', () => {
     openAt('/todo');
     expect(screen.getByRole('link', { name: 'Open Work' })).toHaveAttribute('href', '/');
   });
+
+  it('ticks nothing from a keyboard either', () => {
+    openAt('/todo');
+    fireEvent.keyDown(document.body, { key: 'A', shiftKey: true });
+    expect(screen.queryByRole('button', { name: /^(Commit|Accept) \d/ })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Batch decisions' })).toBeNull();
+  });
 });

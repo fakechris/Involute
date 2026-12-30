@@ -6,6 +6,7 @@ export const common = {
   'common.language': 'Language',
   'common.close': 'Close',
   'common.record.gone': 'No longer here',
+  'common.record.loadFailed': 'Could not load this item',
   'common.record.goneTitle': 'This item is not in this list now',
   'common.record.goneBody': 'It may have been decided already, or it no longer matches the filter.',
   'common.record.openIssue': 'Open the issue',

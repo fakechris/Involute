@@ -294,4 +294,15 @@ describe('Activity on a phone (INV-1385)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Mark all read' }));
     expect(mockRunMarkAllRead).toHaveBeenCalled();
   });
+
+  it('keeps the links of an alert whose summary says the rest', () => {
+    bugNotifications = [{
+      id: 'ops-1', type: 'ops.github.pr_unverified_reference', actionable: false, readAt: null, createdAt: '2026-10-01T00:00:00.000Z', work: null,
+      payload: { summary: 'Unverified work reference: PR #7', prUrl: 'https://github.com/acme/app/pull/7', identifier: 'INV-391', reason: 'unknown_sender', prNumber: 7 },
+    } as unknown as NotificationRecordItem];
+    render(<MemoryRouter><InboxPage /></MemoryRouter>);
+    expect(screen.getByRole('link', { name: 'https://github.com/acme/app/pull/7' })).toBeInTheDocument();
+    expect(screen.queryByText('unknown_sender')).toBeNull();
+    expect(screen.getAllByText('identifier').length).toBeGreaterThan(0);
+  });
 });

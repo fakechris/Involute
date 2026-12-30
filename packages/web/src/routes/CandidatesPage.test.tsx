@@ -804,7 +804,8 @@ describe('CandidatesPage', () => {
       const { useQuery } = await import('@apollo/client/react');
       render(<MemoryRouter initialEntries={['/candidates?type=bug']}><CandidatesPage /></MemoryRouter>);
       const lastQuery = () => {
-        const calls = vi.mocked(useQuery).mock.calls.filter(([document]) => (document as { loc?: { source?: { body?: string } } }).loc?.source?.body?.includes('query CandidatesPage'));
+        // The list's own query, not the phone's read of one item.
+        const calls = vi.mocked(useQuery).mock.calls.filter(([document, options]) => (document as { loc?: { source?: { body?: string } } }).loc?.source?.body?.includes('query CandidatesPage') && !(options as { skip?: boolean } | undefined)?.skip);
         return (calls.at(-1)?.[1] as { variables?: { query?: string | null } })?.variables?.query;
       };
       expect(screen.getByLabelText('Filter by type')).toHaveValue('bug');
@@ -1064,6 +1065,21 @@ describe('Candidates on a phone (INV-1385)', () => {
     open('/candidates?open=cand-9');
     const page = screen.getByRole('dialog', { name: 'No longer here' });
     expect(within(page).getByRole('link', { name: 'Open the issue' })).toHaveAttribute('href', '/issue/cand-9');
+  });
+
+  it('asks for the item an address names when it is on a later page of the list', async () => {
+    const { useQuery } = await import('@apollo/client/react');
+    const original = vi.mocked(useQuery).getMockImplementation()!;
+    vi.mocked(useQuery).mockImplementation(((document: never, options: { skip?: boolean; variables?: { filter?: { under?: string } } }) => {
+      if (options?.variables?.filter?.under !== 'cand-3' || options.skip) return (original as (...all: unknown[]) => unknown)(document, options);
+      return { data: { teams: { nodes: mockTeams }, issues: { nodes: [{ ...candidateItems[0], id: 'cand-3', identifier: 'INV-3', title: 'From page three' }] } }, loading: false, error: undefined, refetch: mockRefetch };
+    }) as never);
+    try {
+      open('/candidates?open=cand-3');
+      expect(screen.getByRole('dialog', { name: 'INV-3 candidate' })).toBeInTheDocument();
+    } finally {
+      vi.mocked(useQuery).mockImplementation(original);
+    }
   });
 
   it('narrows the list from a sheet, one tap at a time', () => {

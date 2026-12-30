@@ -402,6 +402,7 @@ export function TeamSettingsPage() {
         active={section}
         onSelect={(id) => setSearchParams(id === 'general' && !isPhone ? {} : { section: id })}
         phoneSection={named ?? null}
+        phoneScope={team.key}
         onPhoneList={() => setSearchParams({}, { replace: true })}
       >
         {section === 'general' ? <TeamGeneral team={team} onSaved={() => void query.refetch()} /> : null}

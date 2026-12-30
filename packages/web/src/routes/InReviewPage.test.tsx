@@ -382,4 +382,16 @@ describe('In Review on a phone (INV-1385)', () => {
     expect(screen.queryByRole('button', { name: /^Remove filter/ })).toBeNull();
     window.localStorage.removeItem('involute.inReview.iqlQuery');
   });
+
+  it('keeps what was opened after the link that named another item', () => {
+    render(<MemoryRouter initialEntries={['/in-review?focus=INV-101&open=issue-r2']}><InReviewPage /></MemoryRouter>);
+    expect(screen.getByRole('dialog', { name: 'INV-102 in review' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'INV-101 in review' })).toBeNull();
+  });
+
+  it('ticks nothing from a keyboard either', () => {
+    render(<MemoryRouter><InReviewPage /></MemoryRouter>);
+    fireEvent.keyDown(document.body, { key: 'A', shiftKey: true });
+    expect(screen.queryByRole('button', { name: /Accept selected/ })).toBeNull();
+  });
 });

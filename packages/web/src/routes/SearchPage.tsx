@@ -138,6 +138,18 @@ export function SearchPage() {
       <Btn type="submit" variant="subtle" size="sm">{t('projects.search.button')}</Btn>
     </form>
   );
+  const iqlHint = showIqlHint ? (
+    <p id="search-iql-hint" className="observation-hint" role="status">
+      <Message
+        id="projects.search.filterHint"
+        values={{
+          link: (
+            <Link to={`/backlog?${backlogParams}`}>{t('projects.search.filterHintLink')}</Link>
+          ),
+        }}
+      />
+    </p>
+  ) : null;
   // A typed filter query is for a computer; one that came with a link is shown here, and can be taken off.
   const phoneFilters = (
     <>
@@ -154,6 +166,7 @@ export function SearchPage() {
       {filters.iql.trim() ? (
         <FilterChip removeLabel={t('board.phone.removeFilter', { name: filters.iql })} onRemove={() => update({ iql: '' })}>{filters.iql}</FilterChip>
       ) : null}
+      {iqlHint}
     </>
   );
 
@@ -193,18 +206,7 @@ export function SearchPage() {
               }}
               onBlur={(event) => update({ iql: event.target.value })}
             />
-            {showIqlHint ? (
-              <p id="search-iql-hint" className="observation-hint" role="status">
-                <Message
-                  id="projects.search.filterHint"
-                  values={{
-                    link: (
-                      <Link to={`/backlog?${backlogParams}`}>{t('projects.search.filterHintLink')}</Link>
-                    ),
-                  }}
-                />
-              </p>
-            ) : null}
+            {iqlHint}
           </>
         }
       />
