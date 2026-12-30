@@ -778,7 +778,8 @@ export function AttentionPage() {
                                     aria-current={focused?.id === item.id ? 'true' : undefined}
                                     current={!isPhone && focused?.id === item.id}
                                     alert={item.overdue && item.id !== heldId}
-                                    onClick={() => openDecision(item)}
+                                    // On a phone the whole row is one button, which a screen reader finds too.
+                                    {...(isPhone ? { onOpen: () => openDecision(item) } : { onClick: () => openDecision(item) })}
                                     leading={isPhone ? undefined :
                                       <input
                                         type="checkbox"

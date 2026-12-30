@@ -959,7 +959,7 @@ describe('Needs you on a phone (INV-1385)', () => {
   it('opens a decision from its row, and its way back is the list', async () => {
     openAt('/todo');
     const review = screen.getByRole('region', { name: 'Finished work to review' });
-    fireEvent.click(within(review).getByRole('listitem'));
+    fireEvent.click(within(within(review).getByRole('listitem')).getByRole('button'));
     expect(address()).toBe('/todo/INV-20');
     fireEvent.click(screen.getByRole('button', { name: 'Back to the list' }));
     await waitFor(() => expect(address()).toBe('/todo'));
