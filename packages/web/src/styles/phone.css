@@ -619,9 +619,28 @@
   }
 
   /* What a sheet offers, or a form's Save, is not covered by the last change's Undo or notice. */
-  body:has(.dialog-shell) .status-undo-toast,
-  body:has(:is(.dialog-shell--sheet, .phone-issue .dialog-shell--side)) .page-notice--floating {
+  body:has(:is(.dialog-shell--sheet, .phone-issue .dialog-shell--side)) :is(.status-undo-toast, .page-notice--floating) {
     visibility: hidden;
+  }
+
+  /* Over a dialog in the middle of the screen Undo stays, above it and not on its buttons. */
+  body:has(.dialog-shell--modal) .status-undo-toast {
+    top: 12px;
+    bottom: auto;
+  }
+
+  /* An error and Undo at once: the error keeps its place, and Undo goes under the bar at the top. */
+  body:has(.page-notice--error.page-notice--floating) .status-undo-toast {
+    top: 64px;
+    bottom: auto;
+  }
+
+  body:has(.status-undo-toast) .dialog-shell--modal {
+    padding-top: 84px;
+  }
+
+  body:has(.status-undo-toast) .dialog-shell--modal .dialog-shell__frame {
+    max-height: calc(100dvh - 108px);
   }
 
   .phone-sheet__options {
@@ -1134,6 +1153,16 @@
   .phone-issue__chips > .phone-chip:disabled {
     opacity: 1;
     border-style: dashed;
+  }
+
+  /* In a chip the project keeps its colour, and the chip is its outline. */
+  .phone-issue__project.project-badge {
+    padding: 0;
+    border: 0;
+    background: none;
+    font-family: inherit;
+    font-size: inherit;
+    font-weight: inherit;
   }
 
   .phone-issue__chips > .phone-chip > span:last-child {

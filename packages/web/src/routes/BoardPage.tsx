@@ -2691,11 +2691,15 @@ export function BoardPage() {
   }
 
   /** The phone's issue page saves on its own; the list under it shows what the server answered. */
-  function showSavedIssue(saved: IssueSummary) {
+  function showSavedIssue(saved: IssueSummary, before: IssueSummary) {
+    // The column totals follow the move before the server counts again.
+    if (before.state.id !== saved.state.id && issuesForMovesRef.current.some((issue) => issue.id === saved.id)) recordMove(before.state.id, saved.state.id);
     setIssueOverrides((currentOverrides) => {
       const previous = currentOverrides[saved.id] ?? visibleIssuesRef.current.find((issue) => issue.id === saved.id);
       return previous ? replaceIssueOverride(currentOverrides, saved.id, mergeIssueWithPreservedComments(previous, saved)) : currentOverrides;
     });
+    // Only the server knows whether it still belongs under a filter, as for the board's own saves.
+    if (looksLikeIql(effectiveBoardQuery)) void refetchRef.current?.();
   }
 
   async function persistIssueDelete(issue: IssueSummary) {

@@ -156,6 +156,7 @@ export const issue: Record<keyof typeof english, MessageTemplate> = {
   'issue.phone.cancelIssue': '取消这个工单',
   'issue.phone.confirmDelete': '删除 {{identifier}}？重新加载页面之前，可以用“撤销”恢复。',
   'issue.phone.loadFailed': '这个工单没有加载出来。',
+  'issue.phone.projectsFailed': '项目没有加载出来',
   'issue.phone.confirmDeleteComment': '删除这条评论？重新加载页面之前，可以用“撤销”恢复，恢复后是一条新评论。',
   'issue.phone.copied': '链接已复制',
   'issue.phone.continueEditing': '继续编辑',

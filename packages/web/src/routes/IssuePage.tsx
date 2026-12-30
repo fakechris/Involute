@@ -101,8 +101,8 @@ export interface IssuePageProps {
   /** Shown over a list on a phone (PhoneIssueDrawer): the way back, and the way out when the issue is gone. */
   onBack?: (() => void) | undefined;
   onClose?: (() => void) | undefined;
-  /** What the list behind it has to know. */
-  onChanged?: ((issue: IssueSummary) => void) | undefined;
+  /** What the list behind it has to know: the issue as saved, and as it was. */
+  onChanged?: ((issue: IssueSummary, before: IssueSummary) => void) | undefined;
   onDeleted?: ((issue: IssueSummary) => void) | undefined;
 }
 
@@ -164,6 +164,11 @@ function IssueView({ issueRef, onBack, onClose, onChanged, onDeleted }: IssuePag
   const [localIssue, setLocalIssue] = useState<IssueSummary | null>(null);
   // The address may name the issue by its identifier; undo and redo name it by its id.
   const issueId = data?.issue?.id ?? id;
+  // An answer can arrive after another issue was opened here: it changes only the issue it is about.
+  const shownIdRef = useRef(issueId);
+  shownIdRef.current = issueId;
+  const isShown = (issue: IssueSummary) => shownIdRef.current === issue.id;
+  const about = (issue: IssueSummary, problem: string) => (isShown(issue) ? problem : `${issue.identifier}: ${problem}`);
   // An undo/redo posted a comment again or deleted one on this issue.
   useEffect(() => {
     const onComments = (event: Event) => {
@@ -315,11 +320,13 @@ function IssueView({ issueRef, onBack, onClose, onChanged, onDeleted }: IssuePag
         throw new IssueUpdateRefused(result.data?.issueUpdate.message ?? null, result.data?.issueUpdate.next ?? null);
       }
 
-      setLocalIssue((currentIssue) =>
-        currentIssue
-          ? mergeIssueWithPreservedComments(currentIssue, result.data!.issueUpdate.issue!)
-          : result.data!.issueUpdate.issue!,
-      );
+      if (isShown(issue)) {
+        setLocalIssue((currentIssue) =>
+          currentIssue
+            ? mergeIssueWithPreservedComments(currentIssue, result.data!.issueUpdate.issue!)
+            : result.data!.issueUpdate.issue!,
+        );
+      }
       // One save is one undo entry, whatever fields it touched (INV-839).
       const change = fieldChange(issue, input, result.data.issueUpdate.issue.revision, {
         stateName: (id) => selectedTeam?.states.nodes.find((state) => state.id === id)?.name,
@@ -327,14 +334,18 @@ function IssueView({ issueRef, onBack, onClose, onChanged, onDeleted }: IssuePag
         labelNames: (ids) => (data?.issueLabels.nodes ?? []).filter((label) => ids.includes(label.id)).map((label) => label.name),
       });
       if (change) recordFieldGesture([change]);
-      onChanged?.(result.data.issueUpdate.issue);
+      onChanged?.(result.data.issueUpdate.issue, issue);
       return true;
     } catch (mutationIssue) {
       // Say what is known about why, and nothing that is not (INV-1534): a
       // failure without a reason used to be shown as someone else's edit.
-      const problem = changeErrorMessage(mutationIssue, t('issue.page.saveFailed'));
+      const problem = about(issue, changeErrorMessage(mutationIssue, t('issue.page.saveFailed')));
       const next = mutationIssue instanceof IssueUpdateRefused ? mutationIssue.next : null;
       setShownRefusal(next ? { message: problem, next } : null);
+      if (!isShown(issue)) {
+        setMutationError(problem);
+        return false;
+      }
       // Refused for too many requests: say so, and do not spend another request refetching (INV-2406).
       if (isRateLimitError(mutationIssue)) {
         setLocalIssue(previousIssue);
@@ -343,9 +354,9 @@ function IssueView({ issueRef, onBack, onClose, onChanged, onDeleted }: IssuePag
       }
       try {
         const refreshed = await refetch();
-        setLocalIssue(refreshed.data?.issue ?? previousIssue);
+        if (isShown(issue)) setLocalIssue(refreshed.data?.issue ?? previousIssue);
       } catch {
-        setLocalIssue(previousIssue);
+        if (isShown(issue)) setLocalIssue(previousIssue);
       }
       setMutationError(problem);
       return false;
@@ -460,7 +471,7 @@ function IssueView({ issueRef, onBack, onClose, onChanged, onDeleted }: IssuePag
       }
 
       setLocalIssue((currentIssue) =>
-        currentIssue
+        currentIssue?.id === issue.id
           ? {
               ...currentIssue,
               comments: {
@@ -472,7 +483,7 @@ function IssueView({ issueRef, onBack, onClose, onChanged, onDeleted }: IssuePag
           : currentIssue,
       );
     } catch (mutationIssue) {
-      setMutationError(changeErrorMessage(mutationIssue, t('issue.page.commentFailed')));
+      setMutationError(about(issue, changeErrorMessage(mutationIssue, t('issue.page.commentFailed'))));
       throw mutationIssue;
     } finally {
       setIsSavingState(false);
@@ -494,13 +505,15 @@ function IssueView({ issueRef, onBack, onClose, onChanged, onDeleted }: IssuePag
         throw new IssueUpdateRefused(result.data?.issueDelete.message ?? null);
       }
 
-      setLocalIssue(null);
+      const wasShown = isShown(issue);
+      if (wasShown) setLocalIssue(null);
       recordDeleteGesture([{ issueId: issue.id, identifier: issue.identifier, phase: 'deleted' }]);
       onDeleted?.(issue);
+      if (!wasShown) return;
       if (onClose) onClose();
       else navigate('/');
     } catch (failure) {
-      setMutationError(changeErrorMessage(failure, t('issue.page.deleteFailed')));
+      setMutationError(about(issue, changeErrorMessage(failure, t('issue.page.deleteFailed'))));
       throw failure;
     } finally {
       setIsSavingState(false);
@@ -524,7 +537,7 @@ function IssueView({ issueRef, onBack, onClose, onChanged, onDeleted }: IssuePag
 
       const deleted = issue.comments.nodes.find((comment) => comment.id === commentId);
       setLocalIssue((currentIssue) =>
-        currentIssue
+        currentIssue?.id === issue.id
           ? {
               ...currentIssue,
               comments: {
@@ -537,7 +550,7 @@ function IssueView({ issueRef, onBack, onClose, onChanged, onDeleted }: IssuePag
         recordCommentGesture([{ commentId, issueId: issue.id, issueIdentifier: issue.identifier, body: deleted.body, parentCommentId: null, phase: 'deleted' }]);
       }
     } catch (failure) {
-      setMutationError(changeErrorMessage(failure, t('issue.page.commentDeleteFailed')));
+      setMutationError(about(issue, changeErrorMessage(failure, t('issue.page.commentDeleteFailed'))));
       throw failure;
     } finally {
       setIsSavingState(false);
@@ -984,6 +997,7 @@ function IssueView({ issueRef, onBack, onClose, onChanged, onDeleted }: IssuePag
   if (isPhone) {
     return (
       <PhoneIssue
+        key={activeIssue.id}
         issue={activeIssue}
         states={states}
         labels={allLabels}

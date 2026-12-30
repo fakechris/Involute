@@ -9,7 +9,7 @@ import type { CommentSummary, IssueSummary, LabelSummary, RefusalNext, UserSumma
 import { FeishuThreadReply } from '../routes/FeishuThreadReply';
 import { FollowMenu } from '../routes/PersonalWork';
 import { kindLabel, priorityLabel, stateLabel, useT, workTypeLabel } from '../i18n';
-import { readDraft, writeDraft } from '../lib/drafts';
+import { dropSent, readDraft, writeDraft } from '../lib/drafts';
 import { readOnlyTeamMessage } from '../lib/load-errors';
 import type { SessionViewer } from '../lib/session';
 import { criteria } from '../work/review-text';
@@ -36,11 +36,11 @@ import { MarkdownRenderer } from './MarkdownRenderer';
 import { NeedInfoControl } from './NeedInfoControl';
 import { OptionSheet, type SheetChoice } from './PhoneSheet';
 import { Avatar, Btn, PriorityIcon } from './Primitives';
-import { projectShortName } from './ProjectBadge';
+import { ProjectBadge, projectShortName } from './ProjectBadge';
 import { PullRequestList } from './PullRequestLinks';
 import { RefusalNotice } from './RefusalNotice';
 import { RichTextEditor } from './RichTextEditor';
-import { InlineError } from './status';
+import { InlineError, QueryErrorState } from './status';
 import { StatusIcon } from './StatusIcon';
 import type { useIssueDrafts } from './useIssueDrafts';
 import { WorkFiles } from './WorkFiles';
@@ -156,10 +156,10 @@ export function PhoneIssue(props: PhoneIssueProps) {
     void navigator.clipboard?.writeText(`${window.location.origin}/issue/${encodeURIComponent(issue.identifier)}`).then(() => setCopied(true)).catch(() => undefined);
   }
 
-  const chip = (kind: Open, name: string, value: string, icon?: ReactNode) => (
+  const chip = (kind: Open, name: string, value: string, icon?: ReactNode, shown?: ReactNode) => (
     <button key={kind} type="button" className="phone-chip" aria-haspopup="dialog" aria-label={t('issue.phone.property', { name, value })} disabled={locked} onClick={() => setOpen(kind)}>
       {icon}
-      <span>{value}</span>
+      <span>{shown ?? value}</span>
     </button>
   );
   const pick = (key: string, label: string, chosen: boolean, onPick: () => Promise<void> | void, icon?: ReactNode): SheetChoice => ({
@@ -216,7 +216,7 @@ export function PhoneIssue(props: PhoneIssueProps) {
               {chip('state', t('issue.field.status'), stateLabel(issue.state), <StatusIcon stateName={issue.state.name} stateType={issue.state.type} size={18} />)}
               {chip('priority', t('misc.structure.priority'), priorityLabel(issue.priority), issue.priority > 0 ? <PriorityIcon level={issue.priority} size={16} /> : null)}
               {chip('assignee', t('assignee.label'), assignee ?? t('assignee.unassigned'), assignee ? <Avatar user={{ name: assignee }} size={24} /> : null)}
-              {issue.kind === 'PROJECT' ? null : chip('project', t('board.phone.pickProject'), project ?? t('project.none'), <IcoProject size={18} />)}
+              {issue.kind === 'PROJECT' ? null : chip('project', t('board.phone.pickProject'), project ?? t('project.none'), <IcoProject size={18} />, project ? <ProjectBadge className="phone-issue__project" repository={issue.repository} name={project} /> : undefined)}
               {chip('type', t('issue.phone.type'), type ? workTypeLabel(type.name) : t('board.workFilter.noType'))}
             </div>
             {(isBug && issue.severity) || issue.bugSla || issue.followUpDeadline || issue.claim ? (
@@ -390,8 +390,9 @@ export function PhoneIssue(props: PhoneIssueProps) {
           onChange={drafts.setComment}
           disabled={saving}
           onSubmit={async () => {
+            const sent = drafts.comment;
             await props.onComment();
-            drafts.setComment('');
+            drafts.setComment(dropSent(sent, ''));
             // The new comment is the last one: show that it is there.
             window.setTimeout(() => commentsRef.current?.scrollIntoView?.({ block: 'end' }), 60);
           }}
@@ -488,7 +489,7 @@ function Fold({ title, note, startOpen = false, children }: { title: string; not
 
 function ProjectSheet({ issue, eyebrow, onPick, onClose }: { issue: IssueSummary; eyebrow: ReactNode; onPick: (update: StructureUpdate) => void; onClose: () => void }) {
   const t = useT();
-  const { data, loading } = useQuery<GraphProjectsQueryData>(GRAPH_PROJECTS_QUERY, { variables: { teamFilter: { key: { eq: issue.team.key } } } });
+  const { data, loading, error, refetch } = useQuery<GraphProjectsQueryData>(GRAPH_PROJECTS_QUERY, { variables: { teamFilter: { key: { eq: issue.team.key } } } });
   const projects = placementProjects(data?.projectSummary).filter((project) => project.identifier);
   const isCurrent = (project: (typeof projects)[number]) =>
     issue.repository ? project.repository === issue.repository : !project.repository && project.identifier === (issue.workProject?.identifier ?? issue.parent?.identifier);
@@ -497,7 +498,9 @@ function ProjectSheet({ issue, eyebrow, onPick, onClose }: { issue: IssueSummary
       title={t('board.phone.pickProject')}
       eyebrow={eyebrow}
       onClose={onClose}
-      empty={loading ? t('common.loading') : (
+      empty={loading ? t('common.loading') : error && !data ? (
+        <QueryErrorState title={t('issue.phone.projectsFailed')} onRetry={() => refetch()} />
+      ) : (
         <Link to="/projects">{t('placement.createProject')}</Link>
       )}
       choices={projects.map((project) => ({
@@ -539,7 +542,7 @@ function TextForm({ drafts, saving, error, onSave, onClose }: { drafts: PhoneIss
     >
       {error ? <InlineError>{error}</InlineError> : null}
       <Field label={t('issue.phone.title')} error={noTitle && !drafts.title.trim() ? t('issue.phone.needTitle') : undefined}>
-        <TextArea rows={2} value={drafts.title} onChange={(event) => drafts.setTitle(event.target.value.replace(/\n/g, ' '))} />
+        <TextArea rows={2} value={drafts.title} disabled={saving} onChange={(event) => drafts.setTitle(event.target.value.replace(/\n/g, ' '))} />
       </Field>
       <div className="phone-issue__write">
         <span className="field__label" aria-hidden="true">{t('issue.field.description')}</span>
@@ -549,6 +552,7 @@ function TextForm({ drafts, saving, error, onSave, onClose }: { drafts: PhoneIss
           placeholder={t('issue.field.descriptionPlaceholder')}
           ariaLabel={t('issue.field.descriptionAria')}
           onSubmit={() => void submit()}
+          disabled={saving}
           hideSubmit
         />
       </div>

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 
 import type { IssueSummary } from '../board/types';
 import { useT } from '../i18n';
+import { keepTabInside } from '../lib/keep-tab-inside';
 import { lazyRoute, RouteErrorBoundary } from '../lib/lazy-route';
 import type { IssuePageProps } from '../routes/IssuePage';
 import { LoadingState } from './status';
@@ -26,7 +27,7 @@ export function PhoneIssueDrawer({ issueRef, onClose, onChanged, onDeleted, retu
   issueRef: string;
   /** Takes `?issue=` out of the address: used when there is no page to go back to, and after a delete. */
   onClose: () => void;
-  onChanged?: (issue: IssueSummary) => void;
+  onChanged?: (issue: IssueSummary, before: IssueSummary) => void;
   onDeleted?: (issue: IssueSummary) => void;
   returnFocusFallback?: RefObject<HTMLElement | null>;
 }) {
@@ -50,6 +51,8 @@ export function PhoneIssueDrawer({ issueRef, onClose, onChanged, onDeleted, retu
   }
 
   function onKeyDown(event: KeyboardEvent) {
+    // A sheet or a form over this page keeps Tab to itself.
+    if (frameRef.current && event.target instanceof HTMLElement && !event.target.closest('.dialog-shell')) keepTabInside(event, frameRef.current);
     if (event.key !== 'Escape' || event.defaultPrevented) return;
     if (event.target instanceof HTMLElement && event.target.closest('input, textarea, select')) return;
     event.preventDefault();

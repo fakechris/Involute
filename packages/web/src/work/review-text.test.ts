@@ -70,6 +70,7 @@ describe('acceptanceLines (INV-1092)', () => {
 describe('acceptance on a phone', () => {
   it('numbers one plain list, and leaves anything else as it was written', () => {
     expect(criteria('- One\n- Two **bold**\n  with more\n\n- Three')).toEqual(['One', 'Two **bold**\nwith more', 'Three']);
+    expect(criteria('- Parent\n  - Child\n    - Grandchild\n  - Child 2\n- Next')).toEqual(['Parent\n- Child\n  - Grandchild\n- Child 2', 'Next']);
     expect(criteria('1) Only this')).toEqual(['Only this']);
     expect(criteria('When it is done:\n- One\n- Two')).toEqual([]);
     expect(criteria('- [x] One\n- [ ] Two')).toEqual([]);

@@ -154,6 +154,7 @@ export const issue = {
   'issue.phone.cancelIssue': 'Cancel this issue',
   'issue.phone.confirmDelete': 'Delete {{identifier}}? You can take it back with Undo until you reload the page.',
   'issue.phone.loadFailed': 'This issue did not load.',
+  'issue.phone.projectsFailed': 'The projects did not load',
   'issue.phone.confirmDeleteComment': 'Delete this comment? You can take it back with Undo until you reload the page; it comes back as a new comment.',
   'issue.phone.copied': 'Link copied',
   'issue.phone.continueEditing': 'Continue',

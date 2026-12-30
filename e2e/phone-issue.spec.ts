@@ -131,3 +131,25 @@ test('is the same page on its own address, and nothing is lost when a form is cl
   await page.getByRole('button', { name: 'Back', exact: true }).tap();
   await expect(page.getByRole('heading', { name: 'Read every payment on the order' })).toBeVisible();
 });
+
+test('a save that answers late changes only the issue it is about', async ({ page, request }) => {
+  const { parent, child } = await seed(request);
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => { answer = resolve; });
+  await page.route('**/graphql', async (route) => {
+    if (/mutation IssueUpdate/.test(route.request().postData() ?? '')) await held;
+    await route.fallback();
+  });
+  await page.goto(`/issue/${parent.identifier}`);
+  await property(page, 'Priority').tap();
+  await page.getByRole('dialog', { name: 'Priority' }).getByRole('button', { name: /Low/ }).tap();
+  await page.getByRole('button', { name: /Read every payment/ }).tap();
+  await expect(page.getByRole('heading', { name: 'Read every payment on the order' })).toBeVisible();
+  await expect(property(page, 'Priority')).toBeDisabled();
+  answer();
+  await expect(property(page, 'Priority')).toBeEnabled();
+  await expect(property(page, 'Priority')).toContainText('No priority');
+  await expect(page.getByRole('heading', { name: child.identifier })).toBeVisible();
+  await page.getByRole('button', { name: 'Back', exact: true }).tap();
+  await expect(property(page, 'Priority')).toContainText('Low');
+});

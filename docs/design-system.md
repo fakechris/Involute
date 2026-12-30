@@ -229,6 +229,7 @@
 | `Field` `TextInput` `TextArea` `Select` `Checkbox` | `components/controls/*.tsx` + `styles/controls.css` | 12 种字段、79 个裸 select、5 个 `inputStyle` |
 | `Btn`（重写） | `components/Primitives.tsx` | `.btn*` `.ui-action--primary` 内联按钮 |
 | `DialogShell` | `components/DialogShell.tsx` | `.issue-panel` 复用、`<dialog>` 内联 |
+| `OptionSheet` `SheetOption` | `components/PhoneSheet.tsx` + `styles/phone.css`（`.phone-sheet__*`） | 手机上从屏幕底部打开的选项列表：改一个属性、筛选、页面菜单；9 项起自带搜索。表单不用它，用 `DialogShell variant="side"`（INV-1385） |
 | `SettingsShell` | `components/SettingsShell.tsx` | 工作区和团队设置共用分组导航，窄屏用 Select |
 | `MoreResults` 与 `mergeRows` | `components/MoreResults.tsx` | 分页提示、重试与跨页去重。用 `usePageScope` 忽略切换团队前的响应。放在过滤后的列表之外 |
 | `SettingsSectionHeader`（`actions` 槽） | `components/SettingsShell.tsx` + `styles/controls.css`（`.settings-section__*`） | 设置区块的「新建」入口排在整个区块之后，被长表格推出视口；区块自己的动作放标题右侧（INV-3419） |
