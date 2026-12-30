@@ -1,9 +1,11 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 
 import { formatNumber, useT } from '../i18n';
 import { TextInput } from './controls';
 import { DialogShell } from './DialogShell';
-import { IcoCheck } from './Icons';
+import { IcoCheck, IcoMore } from './Icons';
+import { Btn } from './Primitives';
 
 /** From this many options on, a sheet can be searched. */
 export const OPTIONS_TO_SEARCH = 9;
@@ -30,6 +32,11 @@ export interface SheetChoice {
   onPick: () => void;
 }
 
+/** For a sheet that opens from inside a row or a bar: it lies over the whole screen, not only over the part it came from. */
+export function OverScreen({ children }: { children: ReactNode }) {
+  return createPortal(children, document.body);
+}
+
 /** A sheet that is one list: a choice for one property, or a page's menu. Picking closes it. */
 export function OptionSheet({ title, eyebrow, choices, empty, note, onClose }: { title: string; eyebrow?: ReactNode; choices: readonly SheetChoice[]; /** Said when there is nothing to pick. */ empty?: ReactNode; /** Under the list: more is on its way, or did not load. */ note?: ReactNode; onClose: () => void }) {
   const t = useT();
@@ -51,5 +58,19 @@ export function OptionSheet({ title, eyebrow, choices, empty, note, onClose }: {
       </ul>
       {note}
     </DialogShell>
+  );
+}
+
+/** The "⋯" of a row or a bar on a phone: what can be done with it, in a sheet. */
+export function SheetMenu({ label, eyebrow, choices }: { label: string; eyebrow?: ReactNode; choices: readonly SheetChoice[] }) {
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement | null>(null);
+  // What a choice opens gives the focus back to this button, not to a line of the sheet that is gone by then.
+  const picks = choices.map((choice) => ({ ...choice, onPick: () => { button.current?.focus({ preventScroll: true }); choice.onPick(); } }));
+  return (
+    <>
+      <Btn variant="ghost" icon={<IcoMore size={20} />} aria-label={label} aria-haspopup="dialog" onClick={(event) => { button.current = event.currentTarget; setOpen(true); }} />
+      {open ? <OverScreen><OptionSheet title={label} eyebrow={eyebrow} choices={picks} onClose={() => setOpen(false)} /></OverScreen> : null}
+    </>
   );
 }

@@ -18,12 +18,14 @@ import type {
 import { IcoCheck, IcoInbox } from '../components/Icons';
 import { Btn } from '../components/Primitives';
 import { ListRow } from '../components/list';
-import { PageBody, PageHeader } from '../components/layout';
+import { PageBody, PageHeader, PageToolbar } from '../components/layout';
 import { EmptyState, LoadingState, QueryErrorState, SegmentedControl } from '../components/status';
 import { formatCompactRelativeTime, useT } from '../i18n';
+import { usePhoneScreen } from '../lib/phone-screen';
 import { NEEDS_YOU_PATH, notificationPath } from '../work/decision-address';
 import { formatNotificationType } from '../work/notification-labels';
 import { notificationSummary, resolutionText } from '../work/notification-text';
+import { isWorkIdentifier } from '../work/work-reference';
 
 export { resolutionText };
 import { WorkReferenceText } from '../components/WorkReference';
@@ -61,6 +63,7 @@ export function groupActivity(items: NotificationRecordItem[]): ActivityRow[] {
 export function InboxPage() {
   const t = useT();
   const navigate = useNavigate();
+  const isPhone = usePhoneScreen();
   const [filter, setFilter] = useState<InboxFilter>('all');
 
   const queryVariables: NotificationsPageQueryVariables = { first: 50 };
@@ -122,6 +125,29 @@ export function InboxPage() {
     await runMarkAllRead();
   };
 
+  const markAll = !error && unreadCount > 0 ? (
+    <Btn
+      variant="ghost"
+      size="sm"
+      disabled={markingAll}
+      onClick={() => void handleMarkAllRead()}
+    >
+      {t('activity.page.markAllRead')}
+    </Btn>
+  ) : null;
+  const filterControl = (
+    <SegmentedControl
+      aria-label={t('activity.page.filterLabel')}
+      semantics="tabs"
+      value={filter}
+      onChange={setFilter}
+      options={[
+        { value: 'all', label: t(isPhone ? 'activity.phone.all' : 'activity.page.filterAll') },
+        { value: 'unread', label: t(isPhone ? 'activity.phone.unread' : 'activity.page.filterUnread') },
+      ]}
+    />
+  );
+
   return (
     <main className="inbox-page" aria-label={t('activity.page.title')}>
       <PageHeader
@@ -129,31 +155,10 @@ export function InboxPage() {
         title={t('activity.page.title')}
         /* No number here: what waits on you is counted once, in Needs you (INV-1093). */
         hint={<Link className="inbox-page__todo-link" to="/todo">{t('activity.page.whatNeedsYou')}</Link>}
-        actions={
-          <>
-            {!error && unreadCount > 0 && (
-              <Btn
-                variant="ghost"
-                size="sm"
-                disabled={markingAll}
-                onClick={() => void handleMarkAllRead()}
-              >
-                {t('activity.page.markAllRead')}
-              </Btn>
-            )}
-            <SegmentedControl
-              aria-label={t('activity.page.filterLabel')}
-              semantics="tabs"
-              value={filter}
-              onChange={setFilter}
-              options={[
-                { value: 'all', label: t('activity.page.filterAll') },
-                { value: 'unread', label: t('activity.page.filterUnread') },
-              ]}
-            />
-          </>
-        }
+        actions={isPhone ? undefined : <>{markAll}{filterControl}</>}
       />
+      {/* A phone's bar has room for the title only. */}
+      {isPhone ? <PageToolbar filters={filterControl} view={markAll} /> : null}
 
       <PageBody width="full" padding="none">
         {loading && notifications.length === 0 ? (
@@ -184,7 +189,9 @@ export function InboxPage() {
                     handleOpenGroup(group);
                   }
                 }}
-                leading={
+                leading={isPhone ? (
+                  <span className="inbox-page__dot">{isUnread ? <span className="inbox-page__unread" role="img" aria-label={t('activity.phone.unread')} /> : null}</span>
+                ) :
                   <span className="inbox-avatar-wrap">
                     <span className="inbox-item__glyph">⚡</span>
                     {isUnread && <span className="inbox-unread-dot" />}
@@ -194,6 +201,7 @@ export function InboxPage() {
                 title={
                   <>
                     <strong className="inbox-item__type">{formatNotificationType(item.type)}</strong>
+                    {isPhone && item.work ? ' ' : null}
                     {item.work ? <span className="inbox-item__issue">{item.work.title}</span> : null}
                   </>
                 }
@@ -202,7 +210,8 @@ export function InboxPage() {
                   item.actionable || more.length > 0 || !item.work || summary ? (
                     <>
                       {item.actionable ? (
-                        resolved ? (
+                        /* The row itself opens the decision; on a phone a second target inside it is too small to hit. */
+                        isPhone ? <span className="inbox-item__resolution">{resolved ?? t('activity.page.waitingOnYou')}</span> : resolved ? (
                           <span className="inbox-item__resolution">{resolved}</span>
                         ) : (
                           <Link className="inbox-item__ops-link" to={notificationPath(item) ?? NEEDS_YOU_PATH} onClick={(event) => event.stopPropagation()}>
@@ -213,7 +222,7 @@ export function InboxPage() {
                       {more.length > 0 ? (
                         <span className="inbox-item__more">{t.plural('activity.page.moreOnItem', more.length)}</span>
                       ) : null}
-                      {!item.work ? <NotificationDetails payload={item.payload} /> : null}
+                      {!item.work ? <NotificationDetails payload={item.payload} linksOnly={isPhone && Boolean(summary)} /> : null}
                       {!item.work && OPS_SECTION[item.type] ? (
                         <Link className="inbox-item__ops-link" to={`/ops#${OPS_SECTION[item.type]}`} onClick={(event) => event.stopPropagation()}>
                           {t('activity.page.openInOps')}
@@ -225,7 +234,8 @@ export function InboxPage() {
                     </>
                   ) : null
                 }
-                trailing={
+                meta={isPhone ? <span>{formatCompactRelativeTime(item.createdAt)}</span> : undefined}
+                trailing={isPhone ? undefined :
                   <>
                     <span className="inbox-item__time">{formatCompactRelativeTime(item.createdAt)}</span>
                     {isUnread && (
@@ -265,11 +275,12 @@ const OPS_SECTION: Record<string, string> = {
  * A notification with no work item — ops alerts, a disabled webhook — opens
  * nothing, so its details and links are shown in the row itself (INV-794).
  */
-function NotificationDetails({ payload }: { payload: Record<string, unknown> | null }) {
+function NotificationDetails({ payload, linksOnly }: { payload: Record<string, unknown> | null; /** On a phone the summary says the rest. */ linksOnly: boolean }) {
   const t = useT();
   if (!payload) return null;
   const entries = Object.entries(payload).filter(
-    ([key, value]) => key !== 'summary' && (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'),
+    ([key, value]) => key !== 'summary' && (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean')
+      && (!linksOnly || /^https?:\/\//.test(String(value)) || isWorkIdentifier(String(value))),
   );
   if (entries.length === 0) return null;
   return (

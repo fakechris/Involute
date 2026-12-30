@@ -61,6 +61,7 @@ export const attention: Record<keyof typeof english, MessageTemplate> = {
   'attention.page.loadFailed': '无法加载需要你的事项',
   'attention.page.empty': '没有等你决定的事项',
   'attention.page.emptyBody': '最近发生的事在{{activity}}里。',
+  'attention.page.openWork': '打开工作页',
   'attention.page.listLabel': '等你决定的事项',
   'attention.group.expand': '展开{{title}}',
   'attention.group.collapse': '收起{{title}}',

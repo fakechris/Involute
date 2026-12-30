@@ -350,6 +350,8 @@ export const admin = {
   'admin.agents.groupServicesHint': 'Internal writers such as the GitHub webhook; no credential, never mentionable.',
   'admin.agents.owner': 'owner: {{name}}',
   'admin.agents.noOwner': 'no owner recorded — nobody is accountable for this actor',
+  'admin.agents.phone.noOwner': 'No owner',
+  'admin.agents.phone.deactivated': 'Deactivated',
   'admin.agents.liveCredentials': { one: ' · {{count}} live credential', other: ' · {{count}} live credentials' },
   'admin.agents.revokedCredentials': ', {{count}} revoked',
   'admin.agents.deactivated': ' · deactivated {{date}}',

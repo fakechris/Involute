@@ -6,6 +6,7 @@ import { CombinedGraphQLErrors } from '@apollo/client/errors';
 
 import { readOnlyTeamMessage } from '../lib/load-errors';
 import { InReviewPage } from './InReviewPage';
+import { onAPhone } from '../test/phone-screen';
 
 const mockRunReview = vi.fn();
 const mockRefetch = vi.fn().mockResolvedValue(undefined);
@@ -351,5 +352,46 @@ describe('InReviewPage for a team Viewer', () => {
     fireEvent.click(screen.getByLabelText('Select INV-101'));
     fireEvent.click(screen.getByRole('button', { name: 'Return selected' }));
     expect((await screen.findAllByText(readOnlyTeamMessage())).length).toBeGreaterThan(0);
+  });
+});
+
+describe('In Review on a phone (INV-1385)', () => {
+  onAPhone();
+
+  it('lists rows without boxes to tick; one opens, and accepting it returns to the list', async () => {
+    render(<MemoryRouter><InReviewPage /></MemoryRouter>);
+    expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: reviewItems[0]!.title }));
+    const page = screen.getByRole('dialog', { name: 'INV-101 in review' });
+    expect(within(page).getByText('Bulk accept audited')).toBeInTheDocument();
+    fireEvent.click(within(page).getByRole('button', { name: 'Accept' }));
+    await waitFor(() => expect(mockRunReview).toHaveBeenCalledWith({ variables: { id: 'issue-r1', input: { decision: 'ACCEPTED', expectedRevision: 3 } } }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('opens the work a link names with ?focus=', () => {
+    render(<MemoryRouter initialEntries={['/in-review?focus=inv-102']}><InReviewPage /></MemoryRouter>);
+    expect(screen.getByRole('dialog', { name: 'INV-102 in review' })).toBeInTheDocument();
+  });
+
+  it('shows a query typed on a computer, and takes it off', () => {
+    window.localStorage.setItem('involute.inReview.iqlQuery', 'assignee:me');
+    render(<MemoryRouter><InReviewPage /></MemoryRouter>);
+    expect(screen.queryByLabelText('In Review filter query')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove filter: assignee:me' }));
+    expect(screen.queryByRole('button', { name: /^Remove filter/ })).toBeNull();
+    window.localStorage.removeItem('involute.inReview.iqlQuery');
+  });
+
+  it('keeps what was opened after the link that named another item', () => {
+    render(<MemoryRouter initialEntries={['/in-review?focus=INV-101&open=issue-r2']}><InReviewPage /></MemoryRouter>);
+    expect(screen.getByRole('dialog', { name: 'INV-102 in review' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'INV-101 in review' })).toBeNull();
+  });
+
+  it('ticks nothing from a keyboard either', () => {
+    render(<MemoryRouter><InReviewPage /></MemoryRouter>);
+    fireEvent.keyDown(document.body, { key: 'A', shiftKey: true });
+    expect(screen.queryByRole('button', { name: /Accept selected/ })).toBeNull();
   });
 });

@@ -8,6 +8,7 @@ import { ASK_AGAIN } from '../lib/newest-answer';
 import { getStatusUndoSnapshot, resetStatusUndo } from '../undo/status-undo';
 import { AttentionPage, formatWait, groupHeading, orderPack, packSummary, suggestedDecisions } from './AttentionPage';
 import type { AttentionItemNode, CandidateWork } from '../work/types';
+import { onAPhone } from '../test/phone-screen';
 
 const HOUR = 3_600_000;
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
@@ -935,5 +936,45 @@ describe('Needs you in the sidebar', () => {
     total = 0;
     view.rerender(<MemoryRouter><NeedsYouNavLink authenticated className={() => 'link'} /></MemoryRouter>);
     expect(screen.queryByLabelText(/waiting on your decision/)).toBeNull();
+  });
+});
+
+describe('Needs you on a phone (INV-1385)', () => {
+  onAPhone();
+
+  it('is one plain list by kind: no tree, no boxes to tick, no fold, whatever a computer chose', () => {
+    window.localStorage.setItem('involute.todo.view', 'tree');
+    nodes = nodes.map((entry) => ({ ...entry, groupKey: 'g1', group: { id: 'g1', identifier: 'INV-1', title: '2.4 release', kind: 'PROJECT' as const } }));
+    openAt('/todo');
+    const candidates = screen.getByRole('region', { name: 'Candidates to commit or decline' });
+    expect(within(candidates).getAllByRole('listitem')).toHaveLength(3);
+    expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+    expect(screen.queryByRole('button', { name: /^(Collapse|Expand)/ })).toBeNull();
+    expect(screen.queryByRole('tab', { name: 'By work tree' })).toBeNull();
+    // The choice made on a computer is still there for the next visit on one.
+    expect(window.localStorage.getItem('involute.todo.view')).toBe('tree');
+    window.localStorage.removeItem('involute.todo.view');
+  });
+
+  it('opens a decision from its row, and its way back is the list', async () => {
+    openAt('/todo');
+    const review = screen.getByRole('region', { name: 'Finished work to review' });
+    fireEvent.click(within(within(review).getByRole('listitem')).getByRole('button'));
+    expect(address()).toBe('/todo/INV-20');
+    fireEvent.click(screen.getByRole('button', { name: 'Back to the list' }));
+    await waitFor(() => expect(address()).toBe('/todo'));
+  });
+
+  it('leads to Work when nothing waits', () => {
+    nodes = [];
+    openAt('/todo');
+    expect(screen.getByRole('link', { name: 'Open Work' })).toHaveAttribute('href', '/');
+  });
+
+  it('ticks nothing from a keyboard either', () => {
+    openAt('/todo');
+    fireEvent.keyDown(document.body, { key: 'A', shiftKey: true });
+    expect(screen.queryByRole('button', { name: /^(Commit|Accept) \d/ })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Batch decisions' })).toBeNull();
   });
 });

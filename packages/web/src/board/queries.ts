@@ -1214,11 +1214,11 @@ export const BUGS_PAGE_QUERY = gql`
 `;
 
 export const PROJECT_ISSUES_QUERY = gql`
-  query ProjectIssues($teamKey: String, $query: String, $after: String) {
+  query ProjectIssues($teamKey: String, $query: String, $after: String, $under: String) {
     issues(
       after: $after
       first: 100
-      filter: { kind: PROJECT, team: { key: { eq: $teamKey } } }
+      filter: { kind: PROJECT, team: { key: { eq: $teamKey } }, under: $under }
       query: $query
     ) {
       pageInfo { hasNextPage endCursor }

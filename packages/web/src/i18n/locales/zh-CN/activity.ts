@@ -10,6 +10,8 @@ export const activity: Record<keyof typeof english, MessageTemplate> = {
   'activity.page.filterLabel': '动态筛选',
   'activity.page.filterAll': '全部',
   'activity.page.filterUnread': '未读',
+  'activity.phone.all': '全部',
+  'activity.phone.unread': '未读',
   'activity.page.loading': '正在加载动态…',
   'activity.page.loadFailed': '没能加载动态',
   'activity.page.nothingUnread': '没有未读的动态。',

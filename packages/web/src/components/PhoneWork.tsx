@@ -1,21 +1,20 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 
 import type { IssueSummary, UserSummary, WorkflowStateSummary } from '../board/types';
 import { severityLabel } from '../board/severity';
-import { readStoredTeamKey } from '../board/utils';
 import { formatNumber, kindLabel, priorityLabel, stateLabel, useT, workTypeLabel } from '../i18n';
 import { PRIORITY_LEVELS } from '../work/work-filters';
-import { TextInput } from './controls';
 import { DialogShell } from './DialogShell';
-import { IcoChevD, IcoFilter, IcoProject } from './Icons';
+import { IcoChevD, IcoFilter } from './Icons';
 import { PageBody, PageHeader } from './layout';
 import { useIssueHref } from './list';
 import { Avatar, Btn, PriorityIcon } from './Primitives';
 import { ProjectBadge, projectShortName } from './ProjectBadge';
 import type { AvailableProject } from './ProjectFilterCombobox';
-import { OPTIONS_TO_SEARCH, SheetOption } from './PhoneSheet';
-import { pickPinnedProjects, projectMatches, readProjectRecents, recordProjectRecent } from './project-recents';
+import { ChipGroup, PhoneChip, ProjectSheet } from './phone-filters';
+import { SheetOption } from './PhoneSheet';
+import { projectMatches } from './project-recents';
 import { EmptyState, LoadingState } from './status';
 import { StatusIcon } from './StatusIcon';
 
@@ -142,8 +141,8 @@ export function PhoneWork(props: PhoneWorkProps) {
                   <IcoFilter size={16} />
                   {t('board.page.filter')}{chosenFilters > 0 ? ` ${chosenFilters}` : ''}
                 </button>
-                <Chip on={mine} onClick={props.onMine}>{t('board.phone.mine')}</Chip>
-                <Chip on={bugs} onClick={props.onBugs}>{t('board.phone.bugs')}</Chip>
+                <PhoneChip on={mine} onClick={props.onMine}>{t('board.phone.mine')}</PhoneChip>
+                <PhoneChip on={bugs} onClick={props.onBugs}>{t('board.phone.bugs')}</PhoneChip>
                 {props.otherFilters}
                 {props.filtered ? <button type="button" className="phone-chip phone-chip--plain" onClick={props.onClear}>{t('common.clear')}</button> : null}
               </div>
@@ -196,7 +195,7 @@ export function PhoneWork(props: PhoneWorkProps) {
           projects={projects}
           projectKey={projectKey}
           total={props.projectTotal}
-          onPick={(key) => { props.onProject(key); close(); }}
+          onPick={(project) => { props.onProject(project?.key ?? null); close(); }}
           onClose={close}
         />
       ) : null}
@@ -294,69 +293,5 @@ function PhoneWorkRow({ issue, showProject, onOpen, onStatus }: { issue: IssueSu
         ) : null}
       </Link>
     </li>
-  );
-}
-
-function ProjectSheet({ projects, projectKey, total, onPick, onClose }: Pick<PhoneWorkProps, 'projects' | 'projectKey'> & { total: number; onPick: (key: string | null) => void; onClose: () => void }) {
-  const t = useT();
-  const [search, setSearch] = useState('');
-  const team = readStoredTeamKey();
-  // The ones used last (or with the most work) first, then the rest by name.
-  const ordered = useMemo(() => {
-    const pinned = pickPinnedProjects(projects, readProjectRecents(team));
-    return [...pinned, ...projects.filter((project) => !pinned.includes(project))];
-  }, [projects, team]);
-  const needle = search.trim().toLowerCase();
-  const shown = needle
-    ? ordered.filter((project) => [project.name, project.identifier, project.title ?? ''].some((text) => text.toLowerCase().includes(needle)))
-    : ordered;
-
-  return (
-    <DialogShell variant="sheet" title={t('board.phone.pickProject')} onClose={onClose}>
-      {projects.length >= OPTIONS_TO_SEARCH ? (
-        <TextInput
-          type="search"
-          aria-label={t('board.projectFilter.placeholder')}
-          placeholder={t('board.projectFilter.placeholder')}
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-        />
-      ) : null}
-      <ul className="phone-sheet__options">
-        {needle ? null : (
-          <li><SheetOption chosen={!projectKey} count={total} onClick={() => onPick(null)}>{t('board.projectFilter.allProjectsLower')}</SheetOption></li>
-        )}
-        {shown.map((project) => (
-          <li key={project.key}>
-            <SheetOption
-              icon={<IcoProject size={18} />}
-              chosen={projectMatches(project, projectKey)}
-              count={project.issueCount}
-              onClick={() => { recordProjectRecent(team, project.key); onPick(project.key); }}
-            >
-              {project.name}
-            </SheetOption>
-          </li>
-        ))}
-        {shown.length === 0 ? <li className="phone-sheet__none">{t('board.projectFilter.noMatch')}</li> : null}
-      </ul>
-    </DialogShell>
-  );
-}
-
-function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: ReactNode }) {
-  return <button type="button" className="phone-chip" aria-pressed={on} onClick={onClick}>{children}</button>;
-}
-
-function ChipGroup<T extends string | number>({ title, options, chosen, onChange }: { title: string; options: ReadonlyArray<{ value: T; label: string }>; chosen: readonly T[]; onChange: (chosen: T[]) => void }) {
-  return (
-    <section className="phone-sheet__group" role="group" aria-label={title}>
-      <h3>{title}</h3>
-      <div className="phone-sheet__chips">
-        {options.map(({ value, label }) => (
-          <Chip key={value} on={chosen.includes(value)} onClick={() => onChange(chosen.includes(value) ? chosen.filter((entry) => entry !== value) : [...chosen, value])}>{label}</Chip>
-        ))}
-      </div>
-    </section>
   );
 }

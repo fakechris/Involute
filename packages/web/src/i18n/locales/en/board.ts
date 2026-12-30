@@ -103,6 +103,7 @@ export const board = {
   'board.phone.bugs': 'Bugs',
   'board.phone.removeFilter': 'Remove filter: {{name}}',
   'board.phone.show': { one: 'Show {{count}} issue', other: 'Show {{count}} issues' },
+  'board.phone.showResults': 'Show results',
   'board.phone.changeStatus': 'Change status: {{status}}, {{identifier}}',
   'board.phone.emptyTitle': 'No issues here',
   'board.phone.emptyFiltered': 'Nothing in this status matches the filter.',

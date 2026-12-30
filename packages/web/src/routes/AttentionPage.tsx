@@ -10,6 +10,7 @@ import { FinishedWorkReview } from '../components/FinishedWorkReview';
 import { IcoChevL } from '../components/Icons';
 import { PageBody, PageHeader } from '../components/layout';
 import { Btn } from '../components/Primitives';
+import { ProjectBadge } from '../components/ProjectBadge';
 import { QuestionDecision } from '../components/QuestionDecision';
 import { ListRow } from '../components/list';
 import { Badge, BulkActionBar, EmptyState, InlineError, LoadingState, QueryErrorState, SegmentedControl, type BadgeTone } from '../components/status';
@@ -21,6 +22,7 @@ import { fetchSessionState, type SessionViewer } from '../lib/session';
 import { failureText } from '../lib/failure';
 import { changeErrorMessage } from '../lib/load-errors';
 import { ASK_AGAIN } from '../lib/newest-answer';
+import { usePhoneScreen } from '../lib/phone-screen';
 import { recordReviewGesture } from '../undo/review-gesture';
 import { announceGesture, recordCommitGesture, undoStatusGesture, type CommitUndoItem } from '../undo/status-undo';
 import { useUndoApplied } from '../undo/useUndoRefresh';
@@ -152,16 +154,16 @@ export function suggestedDecisions(items: AttentionItemNode[]): AttentionItemNod
   return items.filter((item) => item.kind === 'CANDIDATE_COMMIT' && canDecideTogether(item));
 }
 
-/** Sections in fixed order; inside one, items under the same EPIC/MILESTONE sit together, longest wait first. */
-function buildSections(items: AttentionItemNode[], t: Translate, heldId: string | null): Section[] {
+/** Sections in fixed order; inside one, items under the same EPIC/MILESTONE sit together, longest wait first. `flat` (a phone) leaves the grouping out. */
+function buildSections(items: AttentionItemNode[], t: Translate, heldId: string | null, flat = false): Section[] {
   return SECTIONS.flatMap(({ kind, title }) => {
     const ofKind = items.filter((item) => item.kind === kind).sort((a, b) => a.since.localeCompare(b.since));
     if (ofKind.length === 0) return [];
     const groups = new Map<string, { key: string; label: string | null; kind: WorkKind | null; items: AttentionItemNode[] }>();
     for (const item of ofKind) {
-      const key = item.groupKey ?? '';
+      const key = flat ? '' : item.groupKey ?? '';
       if (!groups.has(key)) {
-        const heading = groupHeading(item.group);
+        const heading = groupHeading(flat ? null : item.group);
         groups.set(key, { key, label: heading.label || null, kind: heading.kind, items: [] });
       }
       groups.get(key)!.items.push(item);
@@ -249,12 +251,15 @@ export function AttentionPage() {
     [held, loadedItems],
   );
   // By kind (decide one sort of thing in a row) or by work tree (decide one piece of work at once), remembered (INV-1094).
-  const [view, setView] = useState<AttentionView>(() => (window.localStorage.getItem(VIEW_STORAGE_KEY) === 'tree' ? 'tree' : 'kind'));
+  const [storedView, setView] = useState<AttentionView>(() => (window.localStorage.getItem(VIEW_STORAGE_KEY) === 'tree' ? 'tree' : 'kind'));
   useEffect(() => {
-    window.localStorage.setItem(VIEW_STORAGE_KEY, view);
-  }, [view]);
+    window.localStorage.setItem(VIEW_STORAGE_KEY, storedView);
+  }, [storedView]);
+  // A phone has one plain list by kind: no tree, no boxes to tick (INV-1385).
+  const isPhone = usePhoneScreen();
+  const view = isPhone ? 'kind' : storedView;
   // Named in the language shown now, so the names are made again when it changes.
-  const sections = useMemo(() => (view === 'tree' ? buildPacks(items, t, heldId) : buildSections(items, t, heldId)), [items, heldId, view, t, locale]);
+  const sections = useMemo(() => (view === 'tree' ? buildPacks(items, t, heldId) : buildSections(items, t, heldId, isPhone)), [items, heldId, isPhone, view, t, locale]);
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set());
   function toggleGroup(groupKey: string) {
     setCollapsedGroups((current) => {
@@ -384,16 +389,20 @@ export function AttentionPage() {
   }
 
   function toggleSelected(id: string) {
-    if (id === heldId) return;
+    if (id === heldId || isPhone) return;
     rememberVersions(items.filter((item) => item.id === id));
     setSelectedIds((current) => (current.includes(id) ? current.filter((entry) => entry !== id) : [...current, id]));
   }
+
+  // A phone decides one at a time: what was ticked before the window became one is not decided unseen.
+  useEffect(() => { if (isPhone) setSelectedIds([]); }, [isPhone]);
 
   /** The list was read on this visit, or the person has begun on what it shows. */
   const atWork = useRef(false);
   const listKeys = useListKeys(ordered, {
     onToggle: (item) => toggleSelected(item.id),
     onSelectAll: () => {
+      if (isPhone) return;
       rememberVersions(ordered.filter((item) => !selectedIds.includes(item.id)));
       setSelectedIds(ordered.filter((item) => item.id !== heldId).map((item) => item.id));
     },
@@ -638,11 +647,11 @@ export function AttentionPage() {
     <div className={`observation-page attention-page${address ? ' attention-page--open' : ''}`}>
       <PageHeader
         back={address ? (
-          <Btn className="attention-page__back" variant="ghost" icon={<IcoChevL size={14} />} aria-label={t('attention.page.back')} onClick={backToList} />
+          <Btn className="attention-page__back" variant="ghost" icon={<IcoChevL size={isPhone ? 20 : 14} />} aria-label={t('attention.page.back')} onClick={backToList} />
         ) : undefined}
         title={t('attention.page.title')}
         hint={data ? t('attention.page.waiting', { total: data.attentionSummary.total }) : undefined}
-        actions={
+        actions={isPhone ? undefined :
           <>
           <span className="page-note attention-page__keys">{t('attention.page.keys')}</span>
           <SegmentedControl
@@ -670,6 +679,7 @@ export function AttentionPage() {
         <EmptyState
           title={t('attention.page.empty')}
           body={<Message id="attention.page.emptyBody" values={{ activity: <Link to="/inbox">{t('activity.page.title')}</Link> }} />}
+          action={isPhone ? <Link className="ui-action ui-action--subtle ui-action--md" to="/">{t('attention.page.openWork')}</Link> : undefined}
         />
       ) : null}
       {allItems.length > 0 ? (
@@ -703,7 +713,7 @@ export function AttentionPage() {
                     <h2 className="attention-section__title">
                       <GroupLabel className="attention-section__heading" kind={section.kind ?? null} text={section.title} />
                       <span className="attention-section__count">{section.count}</span>
-                      {section.oldestSince ? <span className="observation-card__meta">{t('attention.group.oldest', { wait: formatWait(section.oldestSince) })}</span> : null}
+                      {section.oldestSince && !isPhone ? <span className="observation-card__meta">{t('attention.group.oldest', { wait: formatWait(section.oldestSince) })}</span> : null}
                     </h2>
                   )}
                   {!isSectionCollapsed ? (
@@ -760,16 +770,17 @@ export function AttentionPage() {
                               </button>
                             ) : null}
                             {!isGroupCollapsed ? (
-                              <ul className={hasParentHeader || isSectionParent ? 'attention-group__children' : undefined}>
+                              <ul className={hasParentHeader || isSectionParent ? 'attention-group__children' : isPhone ? 'list-rows' : undefined}>
                                 {group.items.map((item) => (
                                   <ListRow
                                     key={item.id}
                                     data-list-key-id={item.id}
                                     aria-current={focused?.id === item.id ? 'true' : undefined}
-                                    current={focused?.id === item.id}
+                                    current={!isPhone && focused?.id === item.id}
                                     alert={item.overdue && item.id !== heldId}
-                                    onClick={() => openDecision(item)}
-                                    leading={
+                                    // On a phone the whole row is one button, which a screen reader finds too.
+                                    {...(isPhone ? { onOpen: () => openDecision(item) } : { onClick: () => openDecision(item) })}
+                                    leading={isPhone ? undefined :
                                       <input
                                         type="checkbox"
                                         aria-label={t('board.card.select', { identifier: item.work?.identifier ?? item.reason })}
@@ -781,7 +792,12 @@ export function AttentionPage() {
                                     }
                                     id={item.work?.identifier}
                                     title={item.work?.title ?? item.reason}
-                                    meta={<span title={formatDateTime(item.since)}>{formatWait(item.since)}</span>}
+                                    meta={
+                                      <>
+                                        {isPhone && item.work ? <ProjectBadge repository={item.work.repository} name={item.group?.kind === 'PROJECT' ? item.group.title : null} /> : null}
+                                        <span title={formatDateTime(item.since)}>{formatWait(item.since)}</span>
+                                      </>
+                                    }
                                     detail={
                                       <>
                                         <span className="list-row__note" title={item.reason}>{item.reason}</span>

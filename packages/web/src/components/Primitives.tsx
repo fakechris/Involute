@@ -28,7 +28,7 @@ export function Avatar({ user, size = 20 }: { user?: AvatarUser | null | undefin
   return (
     <div title={user.name} style={{
       width: size, height: size, borderRadius: '50%',
-      background: user.color ?? 'var(--fg-dim)', color: 'var(--on-color)',
+      background: user.color ?? 'var(--fg-dim)', color: user.color ? 'var(--on-color)' : 'var(--avatar-ink, var(--on-color))',
       display: 'flex', alignItems: 'center', justifyContent: 'center',
       fontSize: Math.max(9, size * 0.42), fontWeight: 600, letterSpacing: '-0.02em',
       fontFamily: 'var(--font-sans)',

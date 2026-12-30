@@ -34,7 +34,7 @@
 
 - 浅色用暖白工作面，深色复用语义变量。强调色只标识当前选择或主操作。选中项同时使用字重和 aria-current，风险同时用文字和颜色。正文与背景对比度目标至少 4.5 比 1。
 - 分组标题 12–13 px，导航正文 14 px。组间距离大于组内距离。用分隔线表达层级，避免叠加卡片。计数用等宽数字。图表的零值不画正高度。
-- 设置在 720 px 及以下切换为带分组的 Select，触控高度至少 44 px。两种模式共用同一份可见项。检查 375、720、1280 px，验证中文、英文、暗色、键盘和返回路径。
+- 设置在 720 px 及以下是一张分区列表，点开一个分区是一页（见第三节第 18 条），每一行至少 44 px 高。两种模式共用同一份可见项。检查 375、720、1280 px，验证中文、英文、暗色、键盘和返回路径。
 - 新数字必须定义范围、单位、时间窗、去重键、状态和空值。部分加载明确标出，分页按稳定 ID 合并。加载失败提供重试，未取得数据时不要把 0 当作真实值。
 
 ## 一、设计意图（原始 Lumen 契约）
@@ -225,6 +225,14 @@
     - 选「缺陷」会带着标题和描述转到报告缺陷。事故不在类型里，从「更多」报告。
     - 新建时可选的属性多一个，工单页的选项也要一致：两边共用 `components/phone-choices.tsx`；项目和位置与电脑共用 `PlacementPicker.tsx` 的 `usePlacementOptions`。
     - 手机上 `DialogShell variant="side"` 一律占满屏幕，底部按钮平分宽度。
+18. **手机上其余的页面：一行一项，点开是一页**（INV-1385，测试：`App.phone-pages.test.tsx`、各页测试里的「on a phone」、`e2e/phone-pages.spec.ts`）：
+    - 列表里的一项在手机上是一行，不是盒子、树或表格：先是完整的标题，再是要说的话，最后是编号、项目和时间。`ListRow` 自己会这样排，页面不用另写；整行可以按，行里不再放第二个小按钮。一项能做的几件事放进行尾的「⋯」（`SheetMenu`）。
+    - 候选、评审中和项目点开后盖在列表上（`PhoneRecord`），打开的是哪一项在地址里（`open`，用 `useOpenRecord`）：返回时列表还在原处，刷新仍停在这一项。那一项不在已加载的几页里时单独读一次，真的不在了才用 `PhoneRecordGone` 说明。
+    - 筛选是列表上方的几个标签：项目一个、「筛选」一个，点开从底部选（`components/phone-filters.tsx`）。`ProjectFilterCombobox` 和 `WorkFilterBar` 在手机上自己会这样画。每点一下就生效，不多留一步返回。
+    - 手机上不勾选多项、不排序、不输入查询。电脑上输入过、仍在生效的查询要显示成可移除的标签。
+    - 设置是一张分区列表，点开一个分区是一页，返回回到打开它的地方（从列表点开就回列表，直接打开地址也回列表）；`SettingsShell` 要求页面用 `phoneSection` 说明现在是哪一种。顶部写分区的名字，团队设置还在前面写团队（`phoneScope`），正文不再重复。
+    - 带表单的 `DialogShell variant="modal"` 在手机上占满屏幕；只问一句话的仍在中间。从一行或一条栏里打开的底部面板放进 `OverScreen`，才会盖住整个屏幕。
+    - 图谱、交付时延和运维仍是可以左右拖动的宽页面。
 
 ---
 
@@ -237,8 +245,11 @@
 | `Btn`（重写） | `components/Primitives.tsx` | `.btn*` `.ui-action--primary` 内联按钮 |
 | `DialogShell` | `components/DialogShell.tsx` | `.issue-panel` 复用、`<dialog>` 内联 |
 | `OptionSheet` `SheetOption` | `components/PhoneSheet.tsx` + `styles/phone.css`（`.phone-sheet__*`） | 手机上从屏幕底部打开的选项列表：改一个属性、筛选、页面菜单；9 项起自带搜索。表单不用它，用 `DialogShell variant="side"`（INV-1385） |
+| `SheetMenu` `OverScreen` | `components/PhoneSheet.tsx` | 手机上一行或一条栏的「⋯」和它打开的菜单；`OverScreen` 让从行里打开的面板盖住整个屏幕（INV-1385） |
+| `FilterSheetChip` `ChipGroup` `ChoiceGroup` `PhoneChip` `ProjectSheet` `PhoneProjectFilter` | `components/phone-filters.tsx` + `styles/phone.css`（`.phone-chip*`） | 手机上的筛选：列表上方的标签和它们打开的面板（INV-1385） |
+| `PhoneRecord` `PhoneRecordGone` `PhoneFrame` `useOpenRecord` | `components/PhoneRecord.tsx` | 手机上盖在列表上的一项：打开的是哪一项在地址里，返回时列表留在原处；工单的抽屉也用 `PhoneFrame`（INV-1385） |
 | `stateChoices` `priorityChoices` `assigneeChoices` `typeLabels` | `components/phone-choices.tsx` | 手机上状态、优先级、经办人、类型各有哪些选项：工单页与新建页共用（INV-1385） |
-| `SettingsShell` | `components/SettingsShell.tsx` | 工作区和团队设置共用分组导航，窄屏用 Select |
+| `SettingsShell` | `components/SettingsShell.tsx` | 工作区和团队设置共用分组导航；手机上是一张分区列表，点开一个分区是一页（INV-1385） |
 | `MoreResults` 与 `mergeRows` | `components/MoreResults.tsx` | 分页提示、重试与跨页去重。用 `usePageScope` 忽略切换团队前的响应。放在过滤后的列表之外 |
 | `SettingsSectionHeader`（`actions` 槽） | `components/SettingsShell.tsx` + `styles/controls.css`（`.settings-section__*`） | 设置区块的「新建」入口排在整个区块之后，被长表格推出视口；区块自己的动作放标题右侧（INV-3419） |
 | `SessionEndedNotice` | `components/SessionEndedNotice.tsx` + `styles/layout.css` | 会话结束时在页面及打开的对话框中显示登录提示 |

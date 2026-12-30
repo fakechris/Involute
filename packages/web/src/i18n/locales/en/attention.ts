@@ -59,6 +59,7 @@ export const attention = {
   'attention.page.loadFailed': 'Could not load what needs you',
   'attention.page.empty': 'Nothing is waiting on your decision',
   'attention.page.emptyBody': 'What happened recently is in {{activity}}.',
+  'attention.page.openWork': 'Open Work',
   'attention.page.listLabel': 'Waiting on your decision',
   'attention.group.expand': 'Expand {{title}}',
   'attention.group.collapse': 'Collapse {{title}}',

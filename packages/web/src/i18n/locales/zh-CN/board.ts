@@ -105,6 +105,7 @@ export const board: Record<keyof typeof english, MessageTemplate> = {
   'board.phone.bugs': '缺陷',
   'board.phone.removeFilter': '移除筛选：{{name}}',
   'board.phone.show': { other: '显示 {{count}} 个工单' },
+  'board.phone.showResults': '查看结果',
   'board.phone.changeStatus': '更改状态：{{status}}，{{identifier}}',
   'board.phone.emptyTitle': '这里没有工单',
   'board.phone.emptyFiltered': '这个状态下没有符合筛选条件的工单。',

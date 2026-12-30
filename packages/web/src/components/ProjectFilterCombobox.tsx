@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { IcoCheck, IcoClose, IcoProject } from './Icons';
 import { useT, type PlainMessageKey, type Translate } from '../i18n';
 import { readStoredTeamKey } from '../board/utils';
+import { usePhoneScreen } from '../lib/phone-screen';
+import { PhoneProjectFilter } from './phone-filters';
 import { pickPinnedProjects, projectMatches, readProjectRecents, recordProjectRecent, shortProjectName } from './project-recents';
 
 export interface AvailableProject {
@@ -55,7 +57,22 @@ function extraLabel(option: ProjectFilterExtraOption, t: Translate): string {
   return option.labelKey ? t(option.labelKey) : option.label ?? '';
 }
 
-export function ProjectFilterCombobox({
+/** A project scope of a list: pills and a searchable menu; on a phone one chip that opens a sheet (INV-1385). */
+export function ProjectFilterCombobox(props: ProjectFilterComboboxProps) {
+  if (!usePhoneScreen()) return <ProjectCombobox {...props} />;
+  const { projects, selectedProjectKey, totalCount, extraOptions, onSelectProject } = props;
+  return (
+    <PhoneProjectFilter
+      projects={projects}
+      projectKey={selectedProjectKey}
+      total={totalCount || undefined}
+      extras={extraOptions}
+      onPick={(picked) => onSelectProject(picked ? ('name' in picked ? picked.name : picked.key) : null)}
+    />
+  );
+}
+
+function ProjectCombobox({
   projects,
   selectedProjectKey,
   totalCount = 0,

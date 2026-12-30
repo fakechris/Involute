@@ -12,6 +12,7 @@ import {
   TEAM_UNARCHIVE_MUTATION,
   TEAM_UPDATE_MUTATION,
 } from '../board/queries';
+import { usePhoneScreen } from '../lib/phone-screen';
 import { loadErrorMessage } from '../lib/load-errors';
 import { writeStoredTeamKey } from '../board/utils';
 import { AgentsTab } from './AgentsTab';
@@ -22,7 +23,11 @@ import type { Refusable } from './settings-queries';
 import { NoticeLine, WorkflowStatesTab, useAttempt, type Notice } from './WorkspaceSettingsTabs';
 import { Field, Select, TextInput } from '../components/controls';
 import { DataTable } from '../components/DataTable';
-import { Btn } from '../components/Primitives';
+import { DialogShell } from '../components/DialogShell';
+import { IcoClose, IcoPlus } from '../components/Icons';
+import { ListRow } from '../components/list';
+import { OptionSheet } from '../components/PhoneSheet';
+import { Avatar, Btn } from '../components/Primitives';
 import { SettingsSectionHeader, SettingsShell } from '../components/SettingsShell';
 import { PageBody, PageHeader } from '../components/layout';
 import { EmptyState, InlineError, LoadingState } from '../components/status';
@@ -123,6 +128,9 @@ export function TeamMembersPage() {
   const [notice, setNotice] = useState<Notice>(null);
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<TeamRole>('EDITOR');
+  const isPhone = usePhoneScreen();
+  // On a phone: the form that adds a person, or what can be done with one.
+  const [sheet, setSheet] = useState<'add' | TeamPageTeam['memberships']['nodes'][number] | null>(null);
 
   if (query.error) return <TeamPageState><InlineError>{loadErrorMessage(query.error, t('admin.team.loadError', { message: query.error.message }))}</InlineError></TeamPageState>;
   if (query.loading && !query.data) return <TeamPageState><LoadingState /></TeamPageState>;
@@ -147,6 +155,37 @@ export function TeamMembersPage() {
     });
   }
 
+  type Membership = (typeof roster)[number];
+  const nameOf = (membership: Membership) => membership.user.name ?? membership.user.email ?? t('admin.team.someone');
+  function changeRole(membership: Membership, next: TeamRole) {
+    void attempt(
+      () => runUpsert({ variables: { input: { teamId: team!.id, email: membership.user.email ?? '', role: next } } }),
+      (d) => d.teamMembershipUpsert,
+      t('admin.team.roleChanged', { name: nameOf(membership), role: teamRoleLabel(next, t) }),
+      setNotice,
+    ).then(refreshOn);
+  }
+  function leave() {
+    if (!window.confirm(t('admin.team.leavePrompt', { team: team!.key }))) return;
+    void attempt(() => runLeave({ variables: { teamId: team!.id } }), (d) => d.teamLeave, t('admin.team.leftNotice', { team: team!.key }), setNotice).then(refreshOn);
+  }
+  function remove(membership: Membership) {
+    const name = nameOf(membership);
+    if (!window.confirm(t('admin.team.removePrompt', { name, team: team!.key }))) return;
+    void attempt(
+      () => runRemove({ variables: { input: { teamId: team!.id, userId: membership.user.id } } }),
+      (d) => d.teamMembershipRemove,
+      t('admin.team.removedNotice', { name, team: team!.key }),
+      setNotice,
+    ).then(refreshOn);
+  }
+  const roleOptions: Array<[TeamRole, string]> = [
+    ['VIEWER', t('admin.common.teamRoleViewer')],
+    ['EDITOR', t('admin.common.teamRoleMemberOption')],
+    ['OWNER', t('admin.common.teamRoleOwner')],
+  ];
+  const chosen = sheet !== 'add' ? sheet : null;
+
   return (
     <div className="observation-page">
       <TeamHeader team={team} current="members" />
@@ -164,7 +203,7 @@ export function TeamMembersPage() {
           </p>
         ) : null}
 
-        {canManage ? (
+        {canManage && !isPhone ? (
           <div className="inline-form" role="group" aria-label={t('admin.team.addMember')}>
             <Field label={t('admin.team.email')}>
               <TextInput aria-label={t('admin.team.memberEmail')} type="email" placeholder={t('admin.common.emailPlaceholder')} value={email} onChange={(e) => setEmail(e.target.value)} />
@@ -180,7 +219,29 @@ export function TeamMembersPage() {
           </div>
         ) : null}
 
-        <DataTable
+        {isPhone ? (
+          <>
+            {canManage ? <Btn variant="accent" size="md" className="phone-list__add" icon={<IcoPlus size={16} />} onClick={() => setSheet('add')}>{t('admin.team.addMember')}</Btn> : null}
+            {roster.length === 0 ? <EmptyState size="inline" title={t('admin.team.nobodyYet')} /> : (
+              <ul className="list-rows" aria-label={t('admin.team.memberList')}>
+                {roster.map((membership) => {
+                  const person = membership.user;
+                  const name = person.name ?? person.email ?? t('admin.team.someone');
+                  return (
+                    <ListRow
+                      key={membership.id}
+                      leading={<Avatar user={{ name }} size={36} />}
+                      title={`${name}${person.id === viewerId ? t('admin.team.you') : ''}`}
+                      detail={person.name && person.email ? <span className="list-row__note">{person.email}</span> : undefined}
+                      meta={<span>{teamRoleLabel(membership.role, t)}{person.globalRole === 'GUEST' ? t('admin.team.guest') : ''}{person.accessStatus === 'PENDING' ? t('admin.team.invitedNotSignedIn') : ''}{person.accessStatus === 'SUSPENDED' ? t('admin.team.suspended') : ''}</span>}
+                      onOpen={canManage || person.id === viewerId ? () => setSheet(membership) : undefined}
+                    />
+                  );
+                })}
+              </ul>
+            )}
+          </>
+        ) : <DataTable
           label={t('admin.team.memberList')}
           rows={roster}
           rowKey={(membership) => membership.id}
@@ -216,12 +277,7 @@ export function TeamMembersPage() {
                     size="sm"
                     aria-label={t('admin.team.teamRoleFor', { name })}
                     value={membership.role}
-                    onChange={(e) => void attempt(
-                      () => runUpsert({ variables: { input: { teamId: team.id, email: person.email ?? '', role: e.target.value as TeamRole } } }),
-                      (d) => d.teamMembershipUpsert,
-                      t('admin.team.roleChanged', { name, role: teamRoleLabel(e.target.value as TeamRole, t) }),
-                      setNotice,
-                    ).then(refreshOn)}
+                    onChange={(e) => changeRole(membership, e.target.value as TeamRole)}
                   >
                     <option value="VIEWER">{t('admin.common.teamRoleViewer')}</option>
                     <option value="EDITOR">{t('admin.common.teamRoleMemberOption')}</option>
@@ -243,32 +299,54 @@ export function TeamMembersPage() {
                   return (
                     <Btn
                       variant="subtle"
-                      onClick={() => {
-                        if (!window.confirm(t('admin.team.leavePrompt', { team: team.key }))) return;
-                        void attempt(() => runLeave({ variables: { teamId: team.id } }), (d) => d.teamLeave, t('admin.team.leftNotice', { team: team.key }), setNotice).then(refreshOn);
-                      }}
+                      onClick={leave}
                     >{t('admin.team.leave')}</Btn>
                   );
                 }
                 return canManage ? (
                   <Btn
                     variant="danger"
-                    onClick={() => {
-                      if (!window.confirm(t('admin.team.removePrompt', { name, team: team.key }))) return;
-                      void attempt(
-                        () => runRemove({ variables: { input: { teamId: team.id, userId: person.id } } }),
-                        (d) => d.teamMembershipRemove,
-                        t('admin.team.removedNotice', { name, team: team.key }),
-                        setNotice,
-                      ).then(refreshOn);
-                    }}
+                    onClick={() => remove(membership)}
                   >{t('admin.team.remove')}</Btn>
                 ) : null;
               },
             },
           ]}
-        />
+        />}
       </PageBody>
+      {chosen ? (
+        <OptionSheet
+          title={t('admin.team.role')}
+          eyebrow={nameOf(chosen)}
+          onClose={() => setSheet(null)}
+          choices={[
+            ...(canManage ? roleOptions.filter(([value]) => value !== 'OWNER' || chosen.user.globalRole !== 'GUEST').map(([value, label]) => ({
+              key: value, label, chosen: chosen.role === value, onPick: () => { if (chosen.role !== value) changeRole(chosen, value); },
+            })) : []),
+            chosen.user.id === viewerId
+              ? { key: 'leave', label: t('admin.team.leave'), icon: <IcoClose size={18} />, danger: true, onPick: leave }
+              : { key: 'remove', label: t('admin.team.remove'), icon: <IcoClose size={18} />, danger: true, onPick: () => remove(chosen) },
+          ]}
+        />
+      ) : null}
+      {sheet === 'add' ? (
+        <DialogShell
+          variant="sheet"
+          title={t('admin.team.addMember')}
+          onClose={() => setSheet(null)}
+          onSubmit={(event) => { event.preventDefault(); setSheet(null); add(); }}
+          footer={<Btn type="submit" variant="accent" size="md" disabled={!email.trim()}>{t('admin.team.addToTeam')}</Btn>}
+        >
+          <Field label={t('admin.team.email')}>
+            <TextInput aria-label={t('admin.team.memberEmail')} type="email" placeholder={t('admin.common.emailPlaceholder')} value={email} onChange={(e) => setEmail(e.target.value)} />
+          </Field>
+          <Field label={t('admin.team.role')}>
+            <Select aria-label={t('admin.team.newMemberRole')} value={role} onChange={(e) => setRole(e.target.value as TeamRole)}>
+              {roleOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </Select>
+          </Field>
+        </DialogShell>
+      ) : null}
     </div>
   );
 }
@@ -291,7 +369,9 @@ export function TeamSettingsPage() {
   const t = useT();
   const { key, query, team } = useTeamPage();
   const [searchParams, setSearchParams] = useSearchParams();
-  const section = (SECTIONS.find((s) => s.id === searchParams.get('section'))?.id ?? 'general');
+  const named = SECTIONS.find((s) => s.id === searchParams.get('section'))?.id;
+  const section = named ?? 'general';
+  const isPhone = usePhoneScreen();
 
   if (query.error) return <TeamPageState><InlineError>{loadErrorMessage(query.error, t('admin.team.loadError', { message: query.error.message }))}</InlineError></TeamPageState>;
   if (query.loading && !query.data) return <TeamPageState><LoadingState /></TeamPageState>;
@@ -308,9 +388,8 @@ export function TeamSettingsPage() {
   }
 
   return (
-    <div className="observation-page">
-      <TeamHeader team={team} current="settings" />
       <SettingsShell
+        header={<TeamHeader team={team} current="settings" />}
         navLabel={t('admin.team.settingsSections')}
         groups={[
           { label: t('settings.team'), ids: ['general'] },
@@ -321,7 +400,10 @@ export function TeamSettingsPage() {
           items: SECTIONS.filter((entry) => ids.includes(entry.id)).map((entry) => ({ id: entry.id, label: t(entry.label) })),
         }))}
         active={section}
-        onSelect={(id) => setSearchParams(id === 'general' ? {} : { section: id })}
+        onSelect={(id) => setSearchParams(id === 'general' && !isPhone ? {} : { section: id })}
+        phoneSection={named ?? null}
+        phoneScope={team.key}
+        onPhoneList={() => setSearchParams({}, { replace: true })}
       >
         {section === 'general' ? <TeamGeneral team={team} onSaved={() => void query.refetch()} /> : null}
         {section === 'states' ? <WorkflowStatesTab teamKey={team.key} /> : null}
@@ -330,7 +412,6 @@ export function TeamSettingsPage() {
         {section === 'fields' ? <TeamFieldsSection teamId={team.id} teamKey={team.key} /> : null}
         {section === 'agents' ? <AgentsTab teamKey={team.key} /> : null}
       </SettingsShell>
-    </div>
   );
 }
 

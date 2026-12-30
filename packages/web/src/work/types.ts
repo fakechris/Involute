@@ -298,6 +298,8 @@ export interface CandidatesPageQueryVariables {
   } | null;
   filter?: {
     commitmentStatus?: CommitmentStatus;
+    /** That item and everything below it. */
+    under?: string | null;
     repository?: {
       eq?: string;
       in?: string[];
@@ -339,6 +341,8 @@ export interface InReviewPageQueryVariables {
   query?: string | null;
   filter: {
     commitmentStatus?: CommitmentStatus;
+    /** That item and everything below it. */
+    under?: string | null;
     state?: {
       name?: {
         eq: string;

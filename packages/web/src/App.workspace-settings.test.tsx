@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { boardQueryResult, mockSessionState, renderApp } from './test/app-test-helpers';
@@ -29,18 +29,17 @@ describe('workspace settings tabs', () => {
   });
 });
 
-it('keeps the same sections in both navigation modes and responds to theme shortcuts', async () => {
+it('groups the sections beside the open one and responds to theme shortcuts', async () => {
   session('ADMIN');
   renderApp({ data: boardQueryResult, loading: false }, ['/settings?tab=preferences']);
   await screen.findByRole('button', { name: 'Security' });
-  const picker = screen.getByLabelText('Workspace settings sections', { selector: 'select' }) as HTMLSelectElement;
-  expect(picker.value).toBe('preferences');
-  expect(Array.from(picker.querySelectorAll('optgroup'), g => g.label)).toEqual(['Personal', 'Integrations', 'Administration', 'Workflow', 'Advanced']);
-  expect(Array.from(picker.options, option => option.text)).toEqual(Array.from(document.querySelectorAll('.settings-shell__item'), node => node.textContent));
+  const nav = within(screen.getByRole('navigation', { name: 'Workspace settings sections' }));
+  expect(nav.getByRole('button', { name: 'Preferences' })).toHaveAttribute('aria-current', 'page');
+  expect(nav.getAllByRole('group').map((group) => group.getAttribute('aria-label'))).toEqual(['Personal', 'Integrations', 'Administration', 'Workflow', 'Advanced']);
   fireEvent.click(screen.getByRole('button', { name: 'Dark' }));
   expect(document.documentElement.dataset.theme).toBe('dark');
   fireEvent.keyDown(window, { key: 't' });
   expect(screen.getByRole('button', { name: 'Light' })).toHaveAttribute('aria-pressed', 'true');
-  fireEvent.change(picker, { target: { value: 'profile' } });
+  fireEvent.click(nav.getByRole('button', { name: 'Profile' }));
   expect(await screen.findByRole('heading', { name: 'Profile' })).toBeVisible();
 });

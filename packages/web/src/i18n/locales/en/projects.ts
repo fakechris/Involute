@@ -119,6 +119,10 @@ export const projects = {
   'projects.detail.alias': 'Alias: {{alias}}',
   'projects.detail.childIssues': 'Direct items · {{count}}',
   'projects.detail.noChildren': 'No committed work sits directly under this project.',
+  'projects.phone.openWork': 'Open its work',
+  'projects.phone.openGraph': 'Open its graph',
+  'projects.phone.issueCount': { one: '{{count}} issue', other: '{{count}} issues' },
+  'projects.phone.rowActions': 'Actions for {{name}}',
 
   // The migration cutover panel (routes/ProjectsPage.tsx).
   'projects.migration.title': 'Migration cutover',
@@ -297,6 +301,7 @@ export const projects = {
   'projects.search.emptyHint': 'Type words to search all work you can read.',
   'projects.search.searching': 'Searching…',
   'projects.search.noMatch': 'Nothing matches every word.',
+  'projects.search.clear': 'Clear search',
   'projects.search.noMatchFiltered': 'Nothing matches every word with these filters.',
   'projects.search.topResults': 'Top {{count}} results',
   'projects.search.resultCount': { one: '{{count}} result', other: '{{count}} results' },

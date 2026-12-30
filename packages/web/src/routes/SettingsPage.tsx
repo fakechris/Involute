@@ -12,6 +12,7 @@ import { AdminAutonomyTab } from './AutonomyTab';
 import { AdminRateLimitsTab } from './RateLimitsTab';
 import { AdminFieldsTab } from './FieldsTab';
 import { EmailNotificationsField, LabelsTab, ServerFeaturesTab, ServiceActorForm } from './WorkspaceSettingsTabs';
+import { usePhoneScreen } from '../lib/phone-screen';
 import { fetchSessionState, type SessionViewer } from '../lib/session';
 import { useMutation } from '@apollo/client/react';
 import { USER_UPDATE_MUTATION } from '../board/queries';
@@ -55,12 +56,14 @@ interface Appearance {
 
 export function SettingsPage(appearance: Appearance) {
   const [searchParams, setSearchParams] = useSearchParams();
-  const [isAdmin, setIsAdmin] = useState(false);
+  const [knownAdmin, setIsAdmin] = useState<boolean | null>(null);
+  const isAdmin = knownAdmin === true;
+  const isPhone = usePhoneScreen();
   useEffect(() => {
     let cancelled = false;
     void fetchSessionState()
       .then((session) => { if (!cancelled) setIsAdmin(session.viewer?.globalRole === 'ADMIN'); })
-      .catch(() => undefined);
+      .catch(() => { if (!cancelled) setIsAdmin(false); });
     return () => { cancelled = true; };
   }, []);
   const t = useT();
@@ -83,8 +86,10 @@ export function SettingsPage(appearance: Appearance) {
       group('settings.advanced', ['services', 'rate-limits', 'features']),
     ] : []),
   ];
-  const tab = groups.flatMap(({ items }) => items).find(({ id }) => id === requested)?.id ?? 'profile';
-  const setTab = (next: SettingsTab) => setSearchParams(next === 'profile' ? {} : { tab: next });
+  const named = groups.flatMap(({ items }) => items).find(({ id }) => id === requested)?.id;
+  const tab = named ?? 'profile';
+  // On a phone no section in the address is the list, so every section has its name there.
+  const setTab = (next: SettingsTab) => setSearchParams(next === 'profile' && !isPhone ? {} : { tab: next });
 
   return (
     <SettingsShell
@@ -93,6 +98,8 @@ export function SettingsPage(appearance: Appearance) {
       groups={groups}
       active={tab}
       onSelect={setTab}
+      phoneSection={named ?? (requested && requested in sections && knownAdmin === null ? 'loading' : null)}
+      onPhoneList={() => setSearchParams({}, { replace: true })}
     >
       {tab === 'profile' && <ProfileTab />}
       {tab === 'preferences' && <PreferencesTab {...appearance} />}

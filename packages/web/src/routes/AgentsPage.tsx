@@ -8,12 +8,14 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { AGENTS_QUERY, AGENT_CREDENTIAL_REVOKE_MUTATION, AGENT_PROFILE_QUERY } from '../board/queries';
 import type { UserSummary } from '../board/types';
 import { readStoredTeamKey } from '../board/utils';
-import { ActorBadge } from '../components/ActorBadge';
+import { ActorBadge, presenceLabel } from '../components/ActorBadge';
 import { ActorSuccessorControl } from '../components/ActorSuccessorControl';
 import { AgentLifecycleActions } from '../components/AgentLifecycleActions';
 import { Btn } from '../components/Primitives';
 import { Checkbox } from '../components/controls';
-import { PageBody, PageHeader } from '../components/layout';
+import { ListRow } from '../components/list';
+import { usePhoneScreen } from '../lib/phone-screen';
+import { PageBody, PageHeader, PageToolbar } from '../components/layout';
 import { EmptyState, InlineError, LoadingState, QueryErrorState } from '../components/status';
 import { Message, useT } from '../i18n';
 
@@ -80,6 +82,7 @@ export function AgentsPage() {
 
 function AgentList() {
   const t = useT();
+  const isPhone = usePhoneScreen();
   const navigate = useNavigate();
   const [activity, setActivity] = useState(false);
   const [showDeactivated, setShowDeactivated] = useState(false);
@@ -101,19 +104,18 @@ function AgentList() {
     return <AgentsStatePage title={t('shell.nav.agents')}><QueryErrorState title={t('admin.agents.loadError')} onRetry={refetch} /></AgentsStatePage>;
   }
 
+  const deactivated = (
+    <Checkbox
+      label={t('admin.agents.showDeactivated')}
+      checked={showDeactivated}
+      onChange={(event) => setShowDeactivated(event.target.checked)}
+    />
+  );
+
   return (
     <div className="observation-page">
-      <PageHeader
-        title={t('shell.nav.agents')}
-        count={agents.length}
-        actions={
-          <Checkbox
-            label={t('admin.agents.showDeactivated')}
-            checked={showDeactivated}
-            onChange={(event) => setShowDeactivated(event.target.checked)}
-          />
-        }
-      />
+      <PageHeader title={t('shell.nav.agents')} count={agents.length} actions={isPhone ? undefined : deactivated} />
+      {isPhone ? <PageToolbar filters={deactivated} /> : null}
       <PageBody>
         <Btn aria-expanded={activity} onClick={() => setActivity(!activity)}>{t('admin.activity.title')}</Btn>
         {activity && <AgentActivity />}
@@ -134,6 +136,26 @@ function AgentList() {
           <section key={group.key} className="issue-panel__section" aria-label={group.label}>
             <span className="issue-panel__label">{group.label}</span>
             <p className="agent-directory__meta agent-directory__hint">{group.hint}</p>
+            {isPhone ? (
+              <ul className="list-rows">
+                {group.rows.map((agent) => (
+                  <ListRow
+                    key={agent.id}
+                    className={agent.deactivatedAt ? 'agent-directory__row--deactivated' : undefined}
+                    title={agent.name ?? agent.email ?? t('actor.unknown')}
+                    onOpen={() => navigate(`/agents/${agent.handle ?? agent.id}`)}
+                    detail={agent.description ? <span className="list-row__note">{agent.description}</span> : undefined}
+                    meta={(
+                      <>
+                        <span>{agent.handle ? `@${agent.handle}` : t('admin.agents.noHandle')}</span>
+                        <span>{agent.owner ? t('admin.agents.owner', { name: agent.owner.name ?? agent.owner.handle ?? agent.owner.id }) : t('admin.agents.phone.noOwner')}</span>
+                        {agent.deactivatedAt ? <span>{t('admin.agents.phone.deactivated')}</span> : <span>{presenceLabel(t, agent)}</span>}
+                      </>
+                    )}
+                  />
+                ))}
+              </ul>
+            ) : (
             <ul className="agent-directory__list">
               {group.rows.map((agent) => (
                 <li
@@ -165,6 +187,7 @@ function AgentList() {
                 </li>
               ))}
             </ul>
+            )}
           </section>
         ))
       )}
@@ -192,6 +215,7 @@ function formatStamp(iso: string): string {
 
 function AgentProfile({ handle }: { handle: string }) {
   const t = useT();
+  const isPhone = usePhoneScreen();
   const navigate = useNavigate();
   const { data, loading, error, refetch } = useQuery<AgentProfileData>(AGENT_PROFILE_QUERY, {
     variables: { handle },
@@ -257,8 +281,9 @@ function AgentProfile({ handle }: { handle: string }) {
 
   return (
     <div className="observation-page">
-      <PageHeader back={backToAgents} title={<ActorBadge actor={actor} />} />
+      {isPhone ? <PageHeader title={t('common.agent')} /> : <PageHeader back={backToAgents} title={<ActorBadge actor={actor} />} />}
       <PageBody>
+      {isPhone ? <h2 className="agent-profile__name"><ActorBadge actor={actor} /></h2> : null}
       <div className="agent-profile__intro">
         {actor.description ? (
           <p className="agent-directory__meta">{actor.description}</p>

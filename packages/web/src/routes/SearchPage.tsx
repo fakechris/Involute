@@ -2,6 +2,7 @@ import { useQuery } from '@apollo/client/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 
+import { usePhoneScreen } from '../lib/phone-screen';
 import { loadErrorMessage } from '../lib/load-errors';
 import { readStoredTeamKey } from '../board/utils';
 import { highlight } from '../components/highlight';
@@ -10,8 +11,9 @@ import { ProjectFilterCombobox, type AvailableProject } from '../components/Proj
 import { GRAPH_PROJECTS_QUERY, SEARCH_LABELS_QUERY, WORK_SEARCH_QUERY } from '../work/queries';
 import { matchLabel } from '../work/search-labels';
 import type { GraphProjectsQueryData, SearchLabelsQueryData, WorkSearchQueryData } from '../work/types';
-import { Select, TextInput } from '../components/controls';
-import { FilterSearch } from '../components/filters';
+import { Field, Select, TextInput } from '../components/controls';
+import { FilterChip, FilterSearch } from '../components/filters';
+import { ChoiceGroup, FilterSheetChip } from '../components/phone-filters';
 import { PageBody, PageHeader, PageToolbar } from '../components/layout';
 import { IssueRow } from '../components/list';
 import { Btn } from '../components/Primitives';
@@ -44,6 +46,7 @@ export function buildSearchIql(filters: { kind: string; state: string; label: st
 export function SearchPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const t = useT();
+  const isPhone = usePhoneScreen();
   const query = searchParams.get('q') ?? '';
   const project = searchParams.get('project') ?? '';
   const filters = {
@@ -56,7 +59,10 @@ export function SearchPage() {
   useEffect(() => setDraft(query), [query]);
   // The query box takes focus on arrival, as the old autoFocus input did.
   const searchInputRef = useRef<HTMLInputElement | null>(null);
-  useEffect(() => searchInputRef.current?.focus(), []);
+  useEffect(() => {
+    // Results that a link or Back brings up are not covered by a phone's keyboard.
+    if (!isPhone || !query.trim()) searchInputRef.current?.focus();
+  }, []);
 
   function update(changes: Record<string, string>) {
     setSearchParams((previous) => {
@@ -102,41 +108,77 @@ export function SearchPage() {
   );
   const hits = query.trim() ? results.data?.search ?? [] : [];
 
+  const projectFilter = projects.length > 0 ? (
+    <ProjectFilterCombobox
+      projects={projects}
+      selectedProjectKey={project || null}
+      onSelectProject={(key) => update({ project: key ?? '' })}
+      placeholder={t('projects.search.anyProject')}
+      showQuickPills
+    />
+  ) : null;
+  const searchForm = (
+    <form
+      className="search-box"
+      role="search"
+      onSubmit={(event) => {
+        event.preventDefault();
+        update({ q: draft.trim() });
+        // The phone's keyboard makes way for the results.
+        if (isPhone) searchInputRef.current?.blur();
+      }}
+    >
+      <FilterSearch
+        ref={searchInputRef}
+        aria-label={t('projects.search.searchAll')}
+        placeholder={t('projects.search.placeholder')}
+        value={draft}
+        onChange={setDraft}
+      />
+      <Btn type="submit" variant="subtle" size="sm">{t('projects.search.button')}</Btn>
+    </form>
+  );
+  const iqlHint = showIqlHint ? (
+    <p id="search-iql-hint" className="observation-hint" role="status">
+      <Message
+        id="projects.search.filterHint"
+        values={{
+          link: (
+            <Link to={`/backlog?${backlogParams}`}>{t('projects.search.filterHintLink')}</Link>
+          ),
+        }}
+      />
+    </p>
+  ) : null;
+  // A typed filter query is for a computer; one that came with a link is shown here, and can be taken off.
+  const phoneFilters = (
+    <>
+      <FilterSheetChip count={[filters.kind, filters.state, filters.label].filter(Boolean).length} onClear={() => update({ kind: '', state: '', label: '' })}>
+        <ChoiceGroup title={t('projects.search.kind')} options={KINDS.map((kind) => ({ value: kind as string, label: kindLabel(kind) }))} value={filters.kind} onChange={(kind) => update({ kind })} />
+        <ChoiceGroup title={t('projects.search.state')} options={STATE_TYPES.map(([value, label]) => ({ value: value as string, label: t(label) }))} value={filters.state} onChange={(state) => update({ state })} />
+        <Field label={t('projects.search.label')}>
+          <Select aria-label={t('projects.search.label')} value={filters.label} onChange={(event) => update({ label: event.target.value })}>
+            <option value="">{t('projects.search.anyLabel')}</option>
+            {(labelsQuery.data?.issueLabels.nodes ?? []).map((label) => <option key={label.id} value={label.name}>{label.name}</option>)}
+          </Select>
+        </Field>
+      </FilterSheetChip>
+      {filters.iql.trim() ? (
+        <FilterChip removeLabel={t('board.phone.removeFilter', { name: filters.iql })} onRemove={() => update({ iql: '' })}>{filters.iql}</FilterChip>
+      ) : null}
+      {iqlHint}
+    </>
+  );
+
   return (
     <div className="observation-page">
-      <PageHeader title={t('projects.search.title')} hint={t('projects.search.hint')} />
+      <PageHeader title={t('projects.search.title')} hint={t('projects.search.hint')} phoneField={searchForm} />
       <PageToolbar
         aria-label={t('projects.search.filters')}
-        projects={
-          projects.length > 0 ? (
-            <ProjectFilterCombobox
-              projects={projects}
-              selectedProjectKey={project || null}
-              onSelectProject={(key) => update({ project: key ?? '' })}
-              placeholder={t('projects.search.anyProject')}
-              showQuickPills
-            />
-          ) : null
-        }
-        filters={
+        projects={projectFilter}
+        filters={isPhone ? phoneFilters :
           <>
-            <form
-              className="search-box"
-              role="search"
-              onSubmit={(event) => {
-                event.preventDefault();
-                update({ q: draft.trim() });
-              }}
-            >
-              <FilterSearch
-                ref={searchInputRef}
-                aria-label={t('projects.search.searchAll')}
-                placeholder={t('projects.search.placeholder')}
-                value={draft}
-                onChange={setDraft}
-              />
-              <Btn type="submit" variant="subtle" size="sm">{t('projects.search.button')}</Btn>
-            </form>
+            {searchForm}
             <Select size="sm" aria-label={t('projects.search.kind')} value={filters.kind} onChange={(event) => update({ kind: event.target.value })}>
               <option value="">{t('projects.search.anyKind')}</option>
               {KINDS.map((kind) => <option key={kind} value={kind}>{kindLabel(kind)}</option>)}
@@ -164,18 +206,7 @@ export function SearchPage() {
               }}
               onBlur={(event) => update({ iql: event.target.value })}
             />
-            {showIqlHint ? (
-              <p id="search-iql-hint" className="observation-hint" role="status">
-                <Message
-                  id="projects.search.filterHint"
-                  values={{
-                    link: (
-                      <Link to={`/backlog?${backlogParams}`}>{t('projects.search.filterHintLink')}</Link>
-                    ),
-                  }}
-                />
-              </p>
-            ) : null}
+            {iqlHint}
           </>
         }
       />
@@ -191,6 +222,7 @@ export function SearchPage() {
             <EmptyState
               size="inline"
               title={iql || project ? t('projects.search.noMatchFiltered') : t('projects.search.noMatch')}
+              action={isPhone ? <Btn variant="subtle" size="md" onClick={() => { setSearchParams({}, { replace: true }); searchInputRef.current?.focus(); }}>{t('projects.search.clear')}</Btn> : undefined}
             />
           </div>
         ) : (

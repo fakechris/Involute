@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WorkReferenceProvider } from '../components/WorkReference';
 import { InboxPage, groupActivity, resolutionText } from './InboxPage';
 import type { NotificationRecordItem } from '../board/types';
+import { onAPhone } from '../test/phone-screen';
 
 const mockRunMarkRead = vi.fn();
 const mockPreviewClient = {
@@ -272,5 +273,36 @@ describe('Activity rows (INV-1093)', () => {
     expect(resolutionText(base('a', 'inv-1', { actionable: true, resolution: 'accepted', resolvedAt: '2026-10-10T01:00:00.000Z', resolvedBy: { email: null, id: 'u', name: 'Chris' } }))).toBe('Accepted by Chris');
     expect(resolutionText(base('b', 'inv-1', { actionable: true }))).toBeNull();
     expect(resolutionText(base('c', 'inv-1'))).toBeNull();
+  });
+});
+
+describe('Activity on a phone (INV-1385)', () => {
+  onAPhone();
+
+  it('has one thing to press in each row, and marks it read when it opens', () => {
+    render(<MemoryRouter><InboxPage /></MemoryRouter>);
+    expect(screen.queryByRole('button', { name: 'Mark as read' })).toBeNull();
+    expect(screen.getAllByRole('img', { name: 'Unread' }).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByText('Database connection pool').closest('[role="button"]')!);
+    expect(mockRunMarkRead).toHaveBeenCalled();
+  });
+
+  it('keeps the switch and Mark all read under the bar', () => {
+    render(<MemoryRouter><InboxPage /></MemoryRouter>);
+    const bar = screen.getByRole('heading', { name: 'Activity' }).closest('header')!;
+    expect(within(bar).queryByRole('button', { name: 'Mark all read' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Mark all read' }));
+    expect(mockRunMarkAllRead).toHaveBeenCalled();
+  });
+
+  it('keeps the links of an alert whose summary says the rest', () => {
+    bugNotifications = [{
+      id: 'ops-1', type: 'ops.github.pr_unverified_reference', actionable: false, readAt: null, createdAt: '2026-10-01T00:00:00.000Z', work: null,
+      payload: { summary: 'Unverified work reference: PR #7', prUrl: 'https://github.com/acme/app/pull/7', identifier: 'INV-391', reason: 'unknown_sender', prNumber: 7 },
+    } as unknown as NotificationRecordItem];
+    render(<MemoryRouter><InboxPage /></MemoryRouter>);
+    expect(screen.getByRole('link', { name: 'https://github.com/acme/app/pull/7' })).toBeInTheDocument();
+    expect(screen.queryByText('unknown_sender')).toBeNull();
+    expect(screen.getAllByText('identifier').length).toBeGreaterThan(0);
   });
 });

@@ -28,13 +28,14 @@ import { ProjectFilterCombobox } from '../components/ProjectFilterCombobox';
 import { ProjectBadge } from '../components/ProjectBadge';
 import { ReportBugDialog } from '../components/ReportBugDialog';
 import { Badge, EmptyState, InlineError, LoadingState, StatRow, StatTile } from '../components/status';
+import { usePhoneScreen } from '../lib/phone-screen';
 import { changeErrorMessage, readOnlyTeamMessage } from '../lib/load-errors';
 import { useWorkFilters, WorkFilterBar } from '../components/WorkFilterBar';
 import { placementProjects } from '../work/placement';
 import { GRAPH_PROJECTS_QUERY } from '../work/queries';
 import type { GraphProjectsQueryData } from '../work/types';
 import { matchesProject, matchesWorkFilters, projectsFromCounts, useProjectParam, NO_REPOSITORY_OPTIONS } from './work-filter-match';
-import { useT } from '../i18n';
+import { stateLabel, useT } from '../i18n';
 import type { PlainMessageKey } from '../i18n';
 
 const CLOSED_STATE_TYPES = new Set(['COMPLETED', 'CANCELED']);
@@ -432,6 +433,8 @@ function useFormatHours() {
 function BugDeadlines({ metrics }: { metrics: BugMetricsData }) {
   const t = useT();
   const formatHours = useFormatHours();
+  // The tile above says there are none; a phone keeps the room for the bugs.
+  if (usePhoneScreen() && metrics.breachedOpen.length === 0) return null;
   return (
     <section className="bugs-panel" aria-label={t('bugs.triage.pastSlaLabel')}>
       <h2 className="bugs-panel__title">{t('bugs.triage.pastSlaTitle')}</h2>
@@ -646,6 +649,25 @@ export function BugRow({
   }
 
   const mine = Boolean(viewerId && issue.assignee?.id === viewerId);
+  // On a phone the row opens the bug, and the changes are made there (INV-1385).
+  if (usePhoneScreen()) {
+    return (
+      <IssueRow
+        issue={issue}
+        open="drawer"
+        data-list-key-id={issue.id}
+        meta={(
+          <>
+            {issue.severity ? <span className="phone-work__alert">{severityLabel(issue.severity)}</span> : null}
+            <span>{stateLabel(issue.state)}</span>
+            <ProjectBadge repository={issue.repository} name={issue.workProject?.title} />
+            {mine ? <span>{t('bugs.row.yours')}</span> : issue.assignee ? <span>{issue.assignee.name ?? issue.assignee.email}</span> : null}
+          </>
+        )}
+        showStatus={false}
+      />
+    );
+  }
   return (
     <IssueRow
       issue={issue}

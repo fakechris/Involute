@@ -349,6 +349,8 @@ export const admin: Record<keyof typeof english, MessageTemplate> = {
   'admin.agents.groupServicesHint': '内部写入方，例如 GitHub 的 webhook；没有凭据，也无法被提及。',
   'admin.agents.owner': '负责人：{{name}}',
   'admin.agents.noOwner': '没有记录负责人——这个账号无人负责',
+  'admin.agents.phone.noOwner': '没有负责人',
+  'admin.agents.phone.deactivated': '已停用',
   'admin.agents.liveCredentials': { other: ' · {{count}} 个有效凭据' },
   'admin.agents.revokedCredentials': '，{{count}} 个已吊销',
   'admin.agents.deactivated': ' · 已停用（{{date}}）',
