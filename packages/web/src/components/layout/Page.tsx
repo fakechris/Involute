@@ -44,7 +44,7 @@ export function PageHeader({ icon, title, count, hint, back, crumbs, actions }: 
       ) : null}
       {hint ? <span className="page-header__hint">{hint}</span> : null}
       {actions ? <div className="page-header__actions">{actions}</div> : null}
-      {phone ? (
+      {phone?.openSearch ? (
         <Btn className="page-header__phone-search" icon={<IcoSearch size={20} />} aria-label={t('shell.search.label')} onClick={phone.openSearch} />
       ) : null}
     </header>

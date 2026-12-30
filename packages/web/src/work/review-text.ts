@@ -108,3 +108,20 @@ export function acceptanceLines(acceptance: string | null | undefined): string[]
   }
   return items.length > 1 ? items.map(plainText) : [];
 }
+
+/**
+ * The points of an acceptance that is one plain list, each with what is written
+ * under it. Anything else (a heading, a sentence before the list, ticked boxes)
+ * is shown as it was written, so that no part of it is left out.
+ */
+export function criteria(text: string | null | undefined): string[] {
+  const points: string[] = [];
+  for (const line of (text ?? '').split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    const point = /^(?:[-*+]|\d{1,9}[.)])\s+(?!\[[ xX]\]\s)(.+)$/.exec(line);
+    if (point) points.push(point[1]!);
+    else if (points.length > 0 && /^\s+\S/.test(line)) points[points.length - 1] += `\n${line.trim()}`;
+    else return [];
+  }
+  return points;
+}

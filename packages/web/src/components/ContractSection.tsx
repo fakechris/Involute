@@ -59,6 +59,7 @@ export function ContractSection({
   amendment,
   onAcceptAmendment,
   onRejectAmendment,
+  onDone,
 }: {
   /** Whose contract this is: what is typed for one item stays with that item. */
   workId: string;
@@ -71,12 +72,14 @@ export function ContractSection({
   amendment?: ContractAmendmentSummary | null;
   onAcceptAmendment?: (id: string) => Promise<string | null>;
   onRejectAmendment?: (id: string, note: string) => Promise<string | null>;
+  /** In a form of its own (a phone): it opens for editing, and this is called when it is saved or cancelled. */
+  onDone?: () => void;
 }) {
   const t = useT();
   const [draft, setDraft] = useDraft<ContractDraft>(`contract:${workId}`, NO_DRAFT);
   // The item being edited, not a yes or no: Prev / Next shows another item in
   // this same section, and its contract must not open with these texts.
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(onDone ? workId : null);
   const hasDraft = Object.keys(draft).length > 0;
   const editing = !readOnly && (editingId === workId || hasDraft);
   const shown = withDraft(values, draft);
@@ -97,6 +100,7 @@ export function ContractSection({
     setDraft(NO_DRAFT);
     setErrorKey(null);
     setEditingId(null);
+    onDone?.();
   }
 
   async function save() {
@@ -120,14 +124,14 @@ export function ContractSection({
 
   return (
     <section ref={sectionRef} className="issue-panel__section contract-section" id="contract" aria-label={t('issue.contract.title')}>
-      <div className="contract-section__head">
+      {onDone ? null : <div className="contract-section__head">
         <h2 className="contract-section__title">{t('issue.contract.title')}</h2>
         {editing ? null : (
           <button type="button" className="ui-action ui-action--subtle" disabled={readOnly} onClick={() => setEditingId(workId)}>
             {missingAcceptance ? t('issue.contract.addAcceptance') : t('issue.contract.edit')}
           </button>
         )}
-      </div>
+      </div>}
       {amendment && onAcceptAmendment && onRejectAmendment ? (
         <fieldset className="observation-fieldset" disabled={readOnly}>
           <ContractAmendmentPanel key={amendment.id} amendment={amendment} onAccept={onAcceptAmendment} onReject={onRejectAmendment} />
@@ -164,6 +168,7 @@ export function ContractSection({
                   value={shown[key]}
                   rows={key === 'acceptance' || key === 'scope' ? 3 : 2}
                   disabled={saving}
+                  autoFocus={Boolean(onDone) && key === 'acceptance'}
                   onChange={(event) => {
                     const text = event.target.value;
                     setDraft((current) => ({ ...current, [key]: { text, replaces: current[key]?.replaces ?? values[key] ?? '' } }));

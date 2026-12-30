@@ -8,7 +8,8 @@ import { createContext } from 'react';
 export interface PhoneBar {
   /** Null on the pages the bottom tabs open: there is nothing to go back to. */
   goBack: (() => void) | null;
-  openSearch: () => void;
+  /** Null on a page whose bar ends in its own menu. */
+  openSearch: (() => void) | null;
 }
 
 export const PhoneBarContext = createContext<PhoneBar | null>(null);

@@ -126,6 +126,7 @@
   .board-column__collapse-toggle,
   .discussion-entry__delete,
   .issue-timeline__star,
+  .issue-relations__remove,
   .inbox-item__mark-read,
   .board-column__load-more {
     min-width: var(--tap);
@@ -331,6 +332,18 @@
     width: max-content;
   }
 
+  /* It lies over the page here, so its tint needs a solid ground. */
+  .page-notice--error.page-notice--floating {
+    background: linear-gradient(color-mix(in srgb, var(--danger-weak) 55%, transparent) 0 0), var(--bg);
+  }
+
+  /* A long name in the list of people to ask must not push the form off the screen. */
+  .request-actions,
+  .request-actions > * {
+    max-width: 100%;
+    min-width: 0;
+  }
+
   /* ---------- Lists and cards ---------- */
 
   .issue-card__title,
@@ -346,7 +359,8 @@
     white-space: nowrap;
   }
 
-  .issue-children__row {
+  .issue-children__row,
+  .issue-neighbourhood__row {
     min-height: var(--tap);
   }
 
@@ -604,8 +618,9 @@
     justify-content: center;
   }
 
-  /* What a sheet offers is not covered by the last change's Undo or notice. */
-  body:has(.dialog-shell--sheet) :is(.status-undo-toast, .page-notice--floating) {
+  /* What a sheet offers, or a form's Save, is not covered by the last change's Undo or notice. */
+  body:has(.dialog-shell) .status-undo-toast,
+  body:has(:is(.dialog-shell--sheet, .phone-issue .dialog-shell--side)) .page-notice--floating {
     visibility: hidden;
   }
 
@@ -935,6 +950,528 @@
     color: var(--fg-dim);
     font-size: 14px;
   }
+
+  .phone-sheet__option--danger,
+  .phone-sheet__option--danger > svg {
+    color: var(--danger);
+  }
+
+  /* ---------- Issue ---------- */
+
+  /* The whole screen: a bar, one page that scrolls, and the comment field. */
+  .phone-issue-drawer {
+    position: fixed;
+    inset: 0;
+    z-index: 30;
+    height: 100dvh;
+    background: var(--bg);
+    outline: none;
+  }
+
+  .phone-issue {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    background: var(--bg);
+  }
+
+  :root:has(.phone-issue) .phone-tabs {
+    display: none;
+  }
+
+  /* What floats at the bottom stays above the comment field. */
+  :root:has(.phone-tabs):has(.phone-issue) {
+    --tabs-h: 0px;
+  }
+
+  :root:has(.phone-tabs):has(.phone-issue__bar) {
+    --tabs-h: calc(64px + env(safe-area-inset-bottom, 0px));
+  }
+
+  :root:has(.phone-tabs):has(.phone-issue__bar--open) {
+    --tabs-h: calc(168px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .phone-issue__scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .phone-issue__doc {
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+    max-width: 720px;
+    margin: 0 auto;
+    padding: 12px var(--content-gutter) 28px;
+    font-size: 16px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+
+  /* The last lines can be scrolled out from under Undo. */
+  body:has(.status-undo-toast) .phone-issue__doc {
+    padding-bottom: 92px;
+  }
+
+  .phone-issue__doc :is(h2, h3) {
+    margin: 0;
+  }
+
+  .phone-issue__doc > section > h2,
+  .phone-issue__doc > .issue-panel__section > h2,
+  .phone-issue__doc > .issue-relations .issue-panel__label {
+    margin: 0 0 6px;
+    color: var(--fg);
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: normal;
+    text-transform: none;
+  }
+
+  .phone-issue__doc > .issue-panel__section {
+    margin: 0;
+  }
+
+  .phone-issue__doc > .issue-relations {
+    display: block;
+  }
+
+  .phone-issue__doc > .issue-relations .issue-relations__header {
+    display: flex;
+    align-items: center;
+    min-height: 0;
+    margin: 0;
+  }
+
+  .phone-issue__doc > .issue-relations .issue-relations__header > .ui-action {
+    margin: -10px -8px -10px auto;
+    color: var(--accent);
+    font-weight: 400;
+  }
+
+  .phone-issue__doc :is(.issue-panel__empty-hint, .observation-card__meta) {
+    margin: 0;
+    color: var(--fg-dim);
+    font-size: 15px;
+  }
+
+  .phone-issue__menu {
+    margin-right: -8px;
+  }
+
+  .phone-issue__doc h2 > small {
+    margin-left: 6px;
+    color: var(--fg-dim);
+    font-size: 14px;
+    font-weight: 400;
+  }
+
+  .phone-issue__doc .markdown-content {
+    font-size: 16px;
+    line-height: 1.5;
+  }
+
+  .phone-issue__above {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 12px;
+    margin: 0;
+    color: var(--fg-dim);
+    font-size: 14px;
+  }
+
+  .phone-issue__above > button,
+  .phone-issue__link {
+    min-height: var(--tap);
+    max-width: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--accent);
+    font-size: 15px;
+    text-align: left;
+    touch-action: manipulation;
+  }
+
+  /* The area to press reaches past the words without moving what is around them. */
+  .phone-issue__link {
+    display: block;
+    margin-block: -4px -10px;
+  }
+
+  .phone-issue__above > button {
+    overflow: hidden;
+    font-size: 14px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .phone-issue__doc .phone-issue__title {
+    font-size: 22px;
+    font-weight: 600;
+    line-height: 1.3;
+    text-wrap: pretty;
+  }
+
+  .phone-issue__head {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .phone-issue__chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 14px;
+  }
+
+  .phone-issue__chips > .phone-chip:disabled {
+    opacity: 1;
+    border-style: dashed;
+  }
+
+  .phone-issue__chips > .phone-chip > span:last-child {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .phone-issue__facts {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+    margin: 12px 0 0;
+    color: var(--fg-muted);
+    font-size: 14px;
+  }
+
+  .phone-issue__alert {
+    color: var(--danger);
+    font-weight: 600;
+  }
+
+  .phone-issue__waits {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px 16px;
+    border: 1px solid var(--accent);
+    border-radius: var(--r-4);
+    background: var(--accent-weak);
+  }
+
+  .phone-issue__waits > .ui-action {
+    justify-content: center;
+    font-size: 16px;
+  }
+
+  .phone-issue__none {
+    margin: 0;
+    color: var(--fg-dim);
+  }
+
+  .phone-issue__criteria {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding: 0 0 0 26px;
+  }
+
+  .phone-issue__criteria > li::marker {
+    color: var(--fg-dim);
+  }
+
+  .phone-issue__box {
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--r-4);
+    background: var(--bg-raised);
+    list-style: none;
+    overflow: hidden;
+  }
+
+  .phone-issue__box > li + li {
+    border-top: 1px solid var(--border);
+  }
+
+  .phone-issue__child {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 52px;
+    padding: 9px 14px;
+    border: 0;
+    background: none;
+    color: var(--fg);
+    font-size: 16px;
+    text-align: left;
+    touch-action: manipulation;
+  }
+
+  .phone-issue__child:active {
+    background: var(--bg-active);
+  }
+
+  .phone-issue__child-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    line-height: 1.35;
+  }
+
+  .phone-issue__child-text > .mono {
+    color: var(--fg-dim);
+    font-size: 14px;
+  }
+
+  .phone-issue__folds {
+    border-top: 1px solid var(--border-strong);
+  }
+
+  .phone-issue__fold {
+    border-bottom: 1px solid var(--border-strong);
+  }
+
+  .phone-issue__fold > h2 {
+    font-size: inherit;
+    font-weight: inherit;
+  }
+
+  .phone-issue__fold > h2 > button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 50px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--fg);
+    font-size: 16px;
+    font-weight: 500;
+    text-align: left;
+    touch-action: manipulation;
+  }
+
+  .phone-issue__fold > h2 > button > span {
+    flex: 1;
+  }
+
+  .phone-issue__fold > h2 > button > svg {
+    color: var(--fg-dim);
+    transition: transform var(--dur-2) var(--ease);
+  }
+
+  .phone-issue__fold > h2 > button[aria-expanded="true"] > svg {
+    transform: rotate(180deg);
+  }
+
+  .phone-issue__fold :is(button):focus-visible,
+  .phone-issue__child:focus-visible {
+    outline-offset: -3px;
+  }
+
+  .phone-issue__folded {
+    padding: 2px 0 16px;
+  }
+
+  .phone-issue__folded > .issue-panel__section:first-child {
+    margin-top: 0;
+  }
+
+  .phone-issue__details .issue-panel__prop-row {
+    display: block;
+    height: auto;
+    padding: 8px 0;
+  }
+
+  .phone-issue__details .issue-panel__prop-label {
+    width: auto;
+    margin-bottom: 4px;
+    font-size: 14px;
+  }
+
+  .phone-issue__details .issue-panel__prop-value :is(select, .placement-picker, .work-structure, .field-stack) {
+    width: 100%;
+  }
+
+  .phone-issue__details .issue-panel__prop-value > select {
+    border: 1px solid var(--border-control);
+  }
+
+  /* An empty list draws no line. */
+  .phone-issue__folded .issue-children:empty {
+    display: none;
+  }
+
+  .phone-issue__folded > .issue-panel__section > .ui-action--ghost {
+    margin-left: -8px;
+    color: var(--accent);
+  }
+
+  /* When it happened goes under what happened: beside it, it leaves it half the line. */
+  .phone-issue__folded .issue-activity__event {
+    display: grid;
+    grid-template-columns: 16px minmax(0, 1fr) var(--tap);
+    gap: 0 8px;
+    align-items: start;
+    padding-block: 6px;
+  }
+
+  .phone-issue__folded .issue-activity__event-icon {
+    margin-top: 3px;
+  }
+
+  .phone-issue__folded .issue-activity__event > :nth-child(3) {
+    grid-area: 2 / 2;
+  }
+
+  .phone-issue__folded .issue-activity__event > .issue-timeline__star {
+    grid-area: 1 / 3 / span 2;
+  }
+
+  .phone-issue__folded .issue-activity__event > .phone-issue__said {
+    grid-area: 1 / 2;
+  }
+
+  .phone-issue__said {
+    display: -webkit-box;
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .phone-issue__comments {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .phone-issue__asks {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .phone-issue__asks > :is(div, fieldset):has(select, textarea, p) {
+    flex-basis: 100%;
+  }
+
+  .phone-issue__asks .ui-action {
+    border: 1px solid var(--border-control);
+    background: var(--bg-raised);
+  }
+
+  /* ---------- Comment field ---------- */
+
+  .phone-issue__bar {
+    flex: none;
+    max-height: 60dvh;
+    padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px));
+    border-top: 1px solid var(--border-strong);
+    background: var(--bg-raised);
+  }
+
+  .phone-issue__bar .rich-text-textarea {
+    display: block;
+    height: 46px;
+    min-height: 46px;
+    padding: 10px 12px;
+    line-height: 1.5;
+    resize: none;
+  }
+
+  .phone-issue__bar--open .rich-text-textarea {
+    height: 96px;
+  }
+
+  .phone-issue__bar:not(.phone-issue__bar--open) .rich-text-toolbar,
+  .phone-issue__bar .rich-text__hint {
+    display: none;
+  }
+
+  .phone-issue__bar .rich-text-toolbar {
+    flex-wrap: nowrap;
+    padding: 2px 6px 6px;
+  }
+
+  /* Five of them and Comment fit on the narrowest phone. */
+  .phone-issue__bar .rich-text-toolbar button:not(.rich-text-submit) {
+    flex: 0 1 var(--tap);
+    min-width: 34px;
+    padding-inline: 0;
+  }
+
+  .phone-issue__bar .rich-text-editor {
+    overflow: visible;
+  }
+
+  .phone-issue__bar .rich-text-submit {
+    min-width: 84px;
+    font-size: 16px !important;
+  }
+
+  /* Up from the bottom of the screen, not off it. */
+  .phone-issue__bar .rich-text-link-popover {
+    position: fixed;
+    top: auto;
+    right: 12px;
+    bottom: calc(170px + env(safe-area-inset-bottom, 0px));
+    left: 12px;
+  }
+
+  .phone-issue__bar .mention-suggest__list {
+    right: 0;
+  }
+
+  .phone-issue__write {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .phone-issue__write .rich-text-textarea {
+    min-height: 38dvh;
+    font-size: 16px;
+  }
+
+  .dialog-shell--side .contract-section {
+    margin: 0;
+  }
+
+  /* A form of a phone's issue has the whole screen. */
+  .phone-issue .dialog-shell--side .dialog-shell__frame {
+    width: 100%;
+    border-left: 0;
+  }
+
+  .phone-issue .dialog-shell--side .dialog-shell__footer {
+    padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .phone-issue .dialog-shell--side .dialog-shell__footer > .ui-action {
+    flex: 1;
+    justify-content: center;
+  }
 }
 
 /* On its side a phone has little height, and room for a tab's icon and name on one line.
@@ -952,6 +1489,10 @@
   /* The chips scroll away with the list; the statuses stay. */
   .phone-work__bar {
     top: -60px;
+  }
+
+  .phone-issue__bar--open .rich-text-textarea {
+    height: 58px;
   }
 
   .phone-tabs__count,
