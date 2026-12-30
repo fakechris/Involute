@@ -44,27 +44,16 @@ const CONTAINER_KINDS: Record<WorkKind, ReadonlySet<string>> = {
 const FINISHED = new Set(['COMPLETED', 'CANCELED']);
 
 /**
- * Where new work goes (INV-744), in two steps as in Linear: the project, then
- * the location inside it — "No milestone" first, then its open milestones and
- * epics. Changing the project starts again at "No milestone".
+ * The locations open inside the chosen project, and what stands for the project
+ * itself. While it is used, a remembered location that is gone is let go of.
  */
-export function PlacementPicker({
-  projects,
-  value,
-  source,
-  disabled,
-  onChange,
-  kind = 'ISSUE',
-  excludeId,
-  autoCorrect = true,
-}: PlacementPickerProps) {
-  const t = useT();
+export function usePlacementOptions({ projects, value, onChange, kind = 'ISSUE', excludeId, autoCorrect = true }: Pick<PlacementPickerProps, 'projects' | 'value' | 'onChange' | 'kind' | 'excludeId' | 'autoCorrect'>) {
   const placeable = projects.filter((project) => project.identifier);
   const repository = value?.repository ?? '';
   const project = findPlacementProject(placeable, value);
   // A project without a repository (INV-1918) is asked for by the hierarchy instead.
   const under = repository ? undefined : (value?.project ?? project?.identifier ?? undefined);
-  const { data, loading } = useQuery<PlacementOptionsQueryData, { repository?: string; under?: string }>(PLACEMENT_OPTIONS_QUERY, {
+  const { data, loading, error, refetch } = useQuery<PlacementOptionsQueryData, { repository?: string; under?: string }>(PLACEMENT_OPTIONS_QUERY, {
     variables: under ? { under } : { repository },
     skip: !repository && !under,
   });
@@ -83,6 +72,35 @@ export function PlacementPicker({
   useEffect(() => {
     if (stale && project?.identifier) onChange({ repository, parentId: project.identifier, ...(under ? { project: under } : {}) });
   }, [stale, project?.identifier, repository, under, onChange]);
+
+  return {
+    placeable, project, containers, loading, error: data ? undefined : error, refetch,
+    /** The placement for a location in this project. */
+    at: (parentId: string): CreatePlacement => ({ repository, parentId, ...(under ? { project: under } : {}) }),
+  };
+}
+
+/** What stands for "directly under the project": only issues and epics can go under a milestone. */
+export const projectLevelKey = (kind: WorkKind) => (kind === 'ISSUE' || kind === 'EPIC' ? 'placement.noMilestone' as const : 'placement.directlyInProject' as const);
+
+/**
+ * Where new work goes (INV-744), in two steps as in Linear: the project, then
+ * the location inside it — "No milestone" first, then its open milestones and
+ * epics. Changing the project starts again at "No milestone".
+ */
+export function PlacementPicker({
+  projects,
+  value,
+  source,
+  disabled,
+  onChange,
+  kind = 'ISSUE',
+  excludeId,
+  autoCorrect = true,
+}: PlacementPickerProps) {
+  const t = useT();
+  const { placeable, project, containers, at } = usePlacementOptions({ projects, value, onChange, kind, ...(excludeId ? { excludeId } : {}), autoCorrect });
+  const repository = value?.repository ?? '';
 
   if (placeable.length === 0) {
     return (
@@ -121,12 +139,12 @@ export function PlacementPicker({
           aria-label={t('placement.location')}
           value={value?.parentId ?? ''}
           disabled={disabled || (!repository && !project)}
-          onChange={(event) => onChange({ repository, parentId: event.target.value, ...(under ? { project: under } : {}) })}
+          onChange={(event) => onChange(at(event.target.value))}
         >
           {!repository && !project ? <option value="">{t('placement.chooseProjectFirst')}</option> : null}
           {value?.parentLabel ? <option value={value.parentId}>{value.parentLabel}</option> : null}
           {project?.identifier ? (
-            <option value={project.identifier}>{t(kind === 'ISSUE' || kind === 'EPIC' ? 'placement.noMilestone' : 'placement.directlyInProject')}</option>
+            <option value={project.identifier}>{t(projectLevelKey(kind))}</option>
           ) : null}
           {containers.map((option) => (
             <option key={option.id} value={option.id}>

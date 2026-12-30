@@ -127,7 +127,7 @@ import {
   BOARD_SAVED_VIEWS_EVENT,
   type SavedBoardViewsEventDetail,
 } from '../board/views';
-import { PHONE_STATUS_PARAM, phoneStatusOf, rememberPhoneFilters, storePhoneStatus } from '../app/phone-work';
+import { PHONE_FORM_PARAM, PHONE_STATUS_PARAM, phoneStatusOf, rememberPhoneFilters, storePhoneStatus } from '../app/phone-work';
 import { BootstrapErrorNotice } from '../components/BootstrapErrorNotice';
 import { SessionEndedContext } from '../components/SessionEndedNotice';
 import type { ContractValues } from '../components/ContractSection';
@@ -154,10 +154,11 @@ import {
 import { BoardLoadMoreNotice } from '../components/BoardLoadMoreNotice';
 import { Column } from '../components/Column';
 import { InlineCreate } from '../components/InlineCreate';
-import { applyTextChange } from '../components/RichTextEditor';
+import { applyTextChange, type TextChange } from '../components/RichTextEditor';
 import { useDraft } from '../lib/drafts';
 import { IssueCard } from '../components/IssueCard';
 import { IssueDetailDrawer } from '../components/IssueDetailDrawer';
+import { PhoneCreate, startState, type CreateProperties } from '../components/PhoneCreate';
 import { PhoneIssueDrawer } from '../components/PhoneIssueDrawer';
 import { KanbanView } from '../components/KanbanView';
 import { ProjectFilterCombobox } from '../components/ProjectFilterCombobox';
@@ -267,8 +268,12 @@ interface CreateDraft {
   description: string;
   kind: CreatableKind;
   attributes: Record<string, FieldValue>;
+  /** Chosen on a phone's page, which also keeps the place: Back closes it easily. */
+  properties?: CreateProperties;
+  placement?: CreatePlacement;
 }
 const EMPTY_CREATE_DRAFT: CreateDraft = { title: '', description: '', kind: 'ISSUE', attributes: {} };
+const NO_PROPERTIES: CreateProperties = {};
 
 function hasCreateText(draft: CreateDraft): boolean {
   return Boolean(draft.title.trim() || (draft.description.trim() && draft.description !== DECISION_TEMPLATE));
@@ -553,7 +558,9 @@ export function BoardPage() {
   const onPlacementChange = useCallback((placement: CreatePlacement | null) => {
     setCreatePlacement(placement);
     setPlacementSource(null);
-  }, []);
+    // A sub-issue's parent is where it was started from, not a choice to come back to.
+    setCreateDraft(({ placement: _left, ...current }) => ({ ...current, ...(placement && !placement.parentLabel ? { placement } : {}) }));
+  }, [setCreateDraft]);
   const [dragPreviewStateId, setDragPreviewStateId] = useState<string | null>(null);
   const [dragOriginStateId, setDragOriginStateId] = useState<string | null>(null);
   // Capture the selection before drag-over previews can hide a card or prune
@@ -565,7 +572,8 @@ export function BoardPage() {
       if (boardViewState.projectKey !== urlProject) {
         setBoardViewState((s) => ({ ...s, projectKey: urlProject }));
       }
-    } else if (boardViewState.projectKey) {
+    } else if (boardViewState.projectKey && (!urlTeam || urlTeam === activeTeamKey)) {
+      // Not while the address names another team: this one's project is not in it.
       setSearchParams(
         (prev) => {
           const next = new URLSearchParams(prev);
@@ -754,12 +762,14 @@ export function BoardPage() {
   // resolving, stay in the address. Only a change from one real team to
   // another restores that team's stored query (INV-1758).
   const settledTeam = useRef<string | null>(null);
+  const [settledTeamKey, setSettledTeamKey] = useState<string | null>(null);
   useLayoutEffect(() => {
     const stored = readStoredBoardViewState(activeTeamKey);
     const targetProject = (urlProject !== null ? urlProject : stored.projectKey) ?? null;
     const previousTeam = settledTeam.current;
     const switching = previousTeam !== null && previousTeam !== activeTeamKey;
     if (activeTeamKey) settledTeam.current = activeTeamKey;
+    setSettledTeamKey(activeTeamKey);
     setBoardViewState({
       ...stored,
       projectKey: targetProject,
@@ -767,29 +777,14 @@ export function BoardPage() {
     });
     setSavedBoardViews(readSavedBoardViews(activeTeamKey));
     setActiveSavedBoardViewId('');
-    setSearchParams(
-      (prev) => {
-        const next = new URLSearchParams(prev);
-        let changed = false;
-        if (switching) {
-          if (stored.query.trim()) {
-            if (next.get('query') !== stored.query) {
-              next.set('query', stored.query);
-              changed = true;
-            }
-          } else if (next.has('query')) {
-            next.delete('query');
-            changed = true;
-          }
-        }
-        if (urlProject === null && stored.projectKey && next.get('project') !== stored.projectKey) {
-          next.set('project', stored.projectKey);
-          changed = true;
-        }
-        return changed ? next : prev;
-      },
-      { replace: true },
-    );
+    const next = new URLSearchParams(searchParams);
+    if (switching) {
+      if (stored.query.trim()) next.set('query', stored.query);
+      else next.delete('query');
+    }
+    if (urlProject === null && stored.projectKey) next.set('project', stored.projectKey);
+    // What another page asked for (a report, a new issue) is in the state, and waits for the team.
+    if (next.toString() !== searchParams.toString()) setSearchParams(next, { replace: true, state: location.state as unknown });
   }, [activeTeamKey]);
 
   // The signed-in account's copy, once the session says who that is (INV-1194).
@@ -872,25 +867,108 @@ export function BoardPage() {
       last: selectedTeam ? readLastPlacement(selectedTeam.key) : null,
       projects: placeableProjects,
     });
-  const openCreateDialog = (context: CreatePlacement | null = null, title = '') => {
-    // Say why nothing opens instead of ignoring the key.
-    if (noTeamYet) {
-      setMutationError(t('board.page.noTeam'));
-      return;
-    }
-    if (refuseReadOnly()) return;
-    const initial = initialPlacement(context);
+  const placeCreate = (context: CreatePlacement | null, draft: CreatePlacement | undefined) => {
+    const initial = draft && !context && findPlacementProject(placeableProjects, draft) ? { placement: draft, source: null } : initialPlacement(context);
+    setCreatePlacement(initial?.placement ?? null);
+    setPlacementSource(initial?.source ?? null);
+  };
+  const startCreate = (context: CreatePlacement | null, title: string) => {
     const kept = !title && hasCreateText(createDraft);
     if (!kept) setCreateDraft({ ...EMPTY_CREATE_DRAFT, title });
     setCreateRestored(kept);
-    setCreatePlacement(initial?.placement ?? null);
-    setPlacementSource(initial?.source ?? null);
+    // Under an issue there are only issues, so a kept epic or decision becomes one there.
+    if (kept && isPhone && context?.parentLabel && createKind !== 'ISSUE') changeCreateKind('ISSUE');
+    placeCreate(context, kept && isPhone ? createDraft.placement : undefined);
     setCreateError(null);
     setMutationError(null);
+  };
+  /** Says why nothing opens instead of ignoring the key. */
+  const refuseCreate = (): boolean => {
+    if (noTeamYet) setMutationError(t('board.page.noTeam'));
+    return noTeamYet || refuseReadOnly();
+  };
+  /** True when it is open, or about to be. */
+  const openCreateDialog = (context: CreatePlacement | null = null, title = '', replace = false): boolean => {
+    if (refuseCreate()) return false;
+    if (isPhone) {
+      setPhoneAsk({ form: 'issue', replace, context, title });
+      return true;
+    }
+    startCreate(context, title);
     setIsCreateOpen(true);
+    return true;
   };
   const openCreateDialogRef = useRef(openCreateDialog);
   openCreateDialogRef.current = openCreateDialog;
+
+  // On a phone, creating and reporting a bug are steps of their own in the address
+  // (INV-1385): Back closes them, and what was typed is kept.
+  const formParam = searchParams.get(PHONE_FORM_PARAM);
+  const wantedForm = formParam === 'issue' || formParam === 'bug' ? formParam : null;
+  const phoneForm = isPhone ? wantedForm : null;
+  const [phoneAsk, setPhoneAsk] = useState<{ form: 'issue' | 'bug'; replace: boolean; context: CreatePlacement | null; title: string } | null>(null);
+  function showPhoneForm(form: 'issue' | 'bug' | null, replace: boolean) {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (form) next.set(PHONE_FORM_PARAM, form);
+        else next.delete(PHONE_FORM_PARAM);
+        return next;
+      },
+      { replace, state: {} },
+    );
+  }
+  function leavePhoneForm() {
+    if ((window.history.state as { idx?: number } | null)?.idx) navigate(-1);
+    else showPhoneForm(null, true);
+  }
+  // Filled in once the team, its projects and its own filters in the address are there: a
+  // link, a reload or the Create tab of another page can be ahead of them. Another team
+  // chosen in it has other places.
+  const phoneFormReady = noTeamYet || (Boolean(queryData) && activeTeamKey !== null && settledTeamKey === activeTeamKey && !isTeamSwitching && !(boardViewState.projectKey && urlProject === null));
+  const phoneCreateTeamRef = useRef<string | null>(null);
+  // The address follows a render or two later: an ask, or a form turned away, is one step and not one for each.
+  const phoneAskSentRef = useRef<typeof phoneAsk>(null);
+  const turnedAwayRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (phoneForm !== 'issue') phoneCreateTeamRef.current = null;
+    if (!phoneFormReady) return;
+    if (phoneAsk && phoneAsk.form !== phoneForm) {
+      if (phoneAskSentRef.current === phoneAsk) return;
+      phoneAskSentRef.current = phoneAsk;
+      if (canWriteTeam && isPhone) showPhoneForm(phoneAsk.form, phoneAsk.replace);
+      else {
+        setPhoneAsk(null);
+        refuseCreate();
+        showPhoneForm(null, true);
+      }
+      return;
+    }
+    if (!wantedForm) return;
+    if (!canWriteTeam || !isPhone) {
+      if (turnedAwayRef.current === location.key) return;
+      turnedAwayRef.current = location.key;
+      // A phone's link, or a window made wide: a computer has the dialog.
+      if (!canWriteTeam) refuseCreate();
+      else if (wantedForm === 'bug') setIsReportBugOpen(true);
+      else openCreateDialog();
+      showPhoneForm(null, true);
+      return;
+    }
+    if (phoneForm !== 'issue' || phoneCreateTeamRef.current === activeTeamKey) {
+      if (phoneAsk) setPhoneAsk(null);
+      return;
+    }
+    if (phoneCreateTeamRef.current === null) startCreate(phoneAsk?.context ?? null, phoneAsk?.title ?? '');
+    else placeCreate(null, undefined);
+    phoneCreateTeamRef.current = activeTeamKey;
+    setPhoneAsk(null);
+  });
+  // However the report was left, what it was opened with is not carried into the next one.
+  useEffect(() => {
+    if (phoneForm !== 'bug') return;
+    return () => setReportBugPrefill({ description: '', title: '' });
+  }, [phoneForm]);
   // Each answer of the board query from the server: the counts it carries
   // include every move sent before it (INV-2809).
   const [boardAnswer, setBoardAnswer] = useState(0);
@@ -1356,13 +1434,17 @@ export function BoardPage() {
     const report = (location.state as { openReport?: unknown } | null)?.openReport;
     if (!report || canReport === undefined) return;
     if (canReport) {
+      if (report === 'bug' && isPhone) {
+        setPhoneAsk({ form: 'bug', replace: true, context: null, title: '' });
+        return;
+      }
       if (report === 'bug') setIsReportBugOpen(true);
       if (report === 'incident') setIsReportIncidentOpen(true);
     } else {
       refuseReadOnlyRef.current();
     }
     navigate({ pathname: location.pathname, search: location.search }, { replace: true, state: {} });
-  }, [canReport, location.pathname, location.search, location.state, navigate]);
+  }, [canReport, isPhone, location.pathname, location.search, location.state, navigate]);
 
   useEffect(() => {
     function handleOpenCreateIssue(event: Event) {
@@ -1379,8 +1461,9 @@ export function BoardPage() {
       location.state.openCreateIssue
     ) {
       const state = location.state as { createPlacement?: CreatePlacement };
-      openCreateDialogRef.current(state.createPlacement ?? null);
-      navigate({ pathname: location.pathname, search: location.search }, {
+      const opened = openCreateDialogRef.current(state.createPlacement ?? null, '', true);
+      // On a phone its own address takes the place of this one.
+      if (!opened || !isPhone) navigate({ pathname: location.pathname, search: location.search }, {
         replace: true,
         state: {},
       });
@@ -1391,7 +1474,7 @@ export function BoardPage() {
     return () => {
       window.removeEventListener(OPEN_CREATE_ISSUE_EVENT, handleOpenCreateIssue as EventListener);
     };
-  }, [isBacklogView, location.pathname, location.search, location.state, navigate]);
+  }, [isBacklogView, isPhone, location.pathname, location.search, location.state, navigate]);
 
   useEffect(() => {
     const visibleIssueIds = new Set(boardVisibleIssues.map((issue) => issue.id));
@@ -1734,7 +1817,20 @@ export function BoardPage() {
     );
   }
 
-  function openIssue(issue: IssueSummary, phoneStatus?: string) {
+  function showCreatedIssue(issue: IssueSummary) {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete(PHONE_FORM_PARAM);
+        next.set('issue', issue.identifier);
+        next.set(PHONE_STATUS_PARAM, issue.state.id);
+        return next;
+      },
+      { replace: true },
+    );
+  }
+
+  function openIssue(issue: IssueSummary) {
     setMutationError(null);
     setFocusedIssueId(issue.id);
     setSelectedIssueId(issue.id);
@@ -1742,7 +1838,6 @@ export function BoardPage() {
       (prev) => {
         const next = new URLSearchParams(prev);
         next.set('issue', issue.identifier);
-        if (phoneStatus) next.set(PHONE_STATUS_PARAM, phoneStatus);
         return next;
       },
       { replace: false },
@@ -2764,6 +2859,55 @@ export function BoardPage() {
     }
   }
 
+  const changeCreateKind = (kind: CreatableKind) => setCreateDraft((current) => ({
+    ...current,
+    kind,
+    description:
+      kind === 'DECISION' && !current.description.trim() ? DECISION_TEMPLATE
+      : kind !== 'DECISION' && current.description === DECISION_TEMPLATE ? ''
+      : current.description,
+  }));
+  const changeCreateDescription = (change: TextChange) => setCreateDraft((current) => ({ ...current, description: applyTextChange(change, current.description) }));
+  const changeCreateTeam = (teamKey: string) => {
+    // More links to a team by its address, which would lead back to it: the address of a phone's page says the team too.
+    if (isPhone && teamKey !== activeTeamKey) setSearchParams({ team: teamKey, [PHONE_FORM_PARAM]: 'issue' }, { replace: true });
+    else setPendingTeamKey(teamKey === activeTeamKey ? null : teamKey);
+  };
+  function startEmptyCreate() {
+    setCreateDraft(EMPTY_CREATE_DRAFT);
+    setCreateRestored(false);
+  }
+  /** Bug from the create form: carry what was typed over to Report bug (INV-1132). */
+  function reportBugInstead() {
+    setReportBugPrefill({ description: createDescription, title: createTitle });
+    setCreateDraft(EMPTY_CREATE_DRAFT);
+    setIsCreateOpen(false);
+    if (isPhone) showPhoneForm('bug', true);
+    else setIsReportBugOpen(true);
+  }
+
+  // Not the browser's own address: another page's says nothing about this one, which is then gone.
+  const searchRef = useRef('');
+  useEffect(() => {
+    searchRef.current = location.search;
+    return () => { searchRef.current = ''; };
+  }, [location.search]);
+  /** Back can leave a phone's page while its issue is being saved: the answer then moves nothing, and a refusal is said on the board. */
+  const onCreatePage = () => new URLSearchParams(searchRef.current).get(PHONE_FORM_PARAM) === 'issue';
+  const createRefused = (message: string) => (isPhone && !onCreatePage() ? setMutationError(message) : setCreateError(message));
+
+  /** What the phone's page chose, as far as the team still has it. */
+  function phoneCreateInput() {
+    const { stateId, priority, assigneeId, typeId } = createDraft.properties ?? NO_PROPERTIES;
+    const state = startState(selectedTeam, stateId);
+    return {
+      ...(state ? { stateId: state.id } : {}),
+      ...(priority ? { priority } : {}),
+      ...(users.some((user) => user.id === assigneeId) ? { assigneeId: assigneeId! } : {}),
+      ...(createKind === 'ISSUE' && labels.some((label) => label.id === typeId) ? { labelIds: [typeId!] } : {}),
+    };
+  }
+
   async function handleCreateIssueSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
@@ -2788,12 +2932,13 @@ export function BoardPage() {
             ...(createKind !== 'ISSUE' ? { kind: createKind } : {}),
             ...(trimmedDescription ? { description: trimmedDescription } : {}),
             ...(Object.keys(createAttributes).length ? { attributes: createAttributes } : {}),
+            ...(isPhone ? phoneCreateInput() : {}),
           },
         },
       });
 
       if (!result.data?.issueCreate.success || !result.data.issueCreate.issue) {
-        setCreateError(result.data?.issueCreate.message ?? t('board.page.createFailed'));
+        createRefused(result.data?.issueCreate.message ?? t('board.page.createFailed'));
         return;
       }
       rememberPlacement(selectedTeam.key, createPlacement);
@@ -2806,21 +2951,27 @@ export function BoardPage() {
         ...currentIssues.filter((issue) => issue.id !== result.data!.issueCreate.issue!.id),
       ]);
       setFocusedIssueId(result.data.issueCreate.issue.id);
-      if (isPhone && createMore) pickPhoneStatus(result.data.issueCreate.issue.state.id);
+      if (isPhone && createMore && onCreatePage()) pickPhoneStatus(result.data.issueCreate.issue.state.id);
       recordDeleteGesture([{ issueId: result.data.issueCreate.issue.id, identifier: result.data.issueCreate.issue.identifier, phase: 'restored', origin: 'created' }]);
-      setCreateDraft({ ...EMPTY_CREATE_DRAFT, kind: createKind, description: createKind === 'DECISION' ? DECISION_TEMPLATE : '' });
+      setCreateDraft((current) => ({
+        ...EMPTY_CREATE_DRAFT,
+        kind: createKind,
+        description: createKind === 'DECISION' ? DECISION_TEMPLATE : '',
+        // The next one often shares these, as it shares the place.
+        ...(createMore && current.properties ? { properties: current.properties } : {}),
+      }));
       setCreateRestored(false);
       if (createMore) {
         // Keep the placement for the next one, as Linear's "Create more" does.
         setPlacementSource(null);
       } else {
-        // On a phone it is a step of its own, with the list behind it on its status: Back leads to what was open.
-        if (isPhone) openIssue(result.data.issueCreate.issue, result.data.issueCreate.issue.state.id);
-        else setSelectedIssueId(result.data.issueCreate.issue.id);
+        if (!isPhone || onCreatePage()) setSelectedIssueId(result.data.issueCreate.issue.id);
+        // On a phone it takes the place of the form: Back leads to where creating it began.
+        if (isPhone && onCreatePage()) showCreatedIssue(result.data.issueCreate.issue);
         setIsCreateOpen(false);
       }
     } catch (failure) {
-      setCreateError(changeErrorMessage(failure, t('board.page.createFailed')));
+      createRefused(changeErrorMessage(failure, t('board.page.createFailed')));
     } finally {
       setIsSavingState(false);
     }
@@ -4227,7 +4378,7 @@ export function BoardPage() {
       <BoardCreateIssueDialog
         // Open state is kept as requested (a shortcut or the graph page may ask before
         // teams load); it only shows for someone who may write in the team.
-        isOpen={isCreateOpen && canWriteTeam}
+        isOpen={!isPhone && isCreateOpen && canWriteTeam}
         isSaving={isSavingState}
         teams={teams}
         selectedTeam={selectedTeam}
@@ -4241,46 +4392,66 @@ export function BoardPage() {
         onPlacementChange={onPlacementChange}
         onCreateMoreChange={setCreateMore}
         createKind={createKind}
-        onCreateKindChange={(kind) => {
-          const description =
-            kind === 'DECISION' && !createDescription.trim() ? DECISION_TEMPLATE
-            : kind !== 'DECISION' && createDescription === DECISION_TEMPLATE ? ''
-            : createDescription;
-          editCreateDraft({ kind, description });
-        }}
+        onCreateKindChange={changeCreateKind}
         onClose={() => setIsCreateOpen(false)}
         onSubmit={(event) => void handleCreateIssueSubmit(event)}
         onTitleChange={(value) => editCreateDraft({ title: value })}
-        onDescriptionChange={(change) => setCreateDraft((current) => ({ ...current, description: applyTextChange(change, current.description) }))}
+        onDescriptionChange={changeCreateDescription}
         restored={createRestored}
-        onStartEmpty={() => {
-          setCreateDraft(EMPTY_CREATE_DRAFT);
-          setCreateRestored(false);
-        }}
+        onStartEmpty={startEmptyCreate}
         attributes={createAttributes}
         onAttributesChange={(attributes) => editCreateDraft({ attributes })}
-        onTeamChange={(teamKey) => setPendingTeamKey(teamKey === activeTeamKey ? null : teamKey)}
-        onReportBug={() => {
-          // Bug from the create drawer: carry what was typed over to Report bug (INV-1132).
-          setReportBugPrefill({ description: createDescription, title: createTitle });
-          setCreateDraft(EMPTY_CREATE_DRAFT);
-          setIsCreateOpen(false);
-          setIsReportBugOpen(true);
-        }}
+        onTeamChange={changeCreateTeam}
+        onReportBug={reportBugInstead}
       />
+      {phoneForm === 'issue' && canWriteTeam ? (
+        <PhoneCreate
+          title={createTitle}
+          description={createDescription}
+          kind={createKind}
+          properties={createDraft.properties ?? NO_PROPERTIES}
+          attributes={createAttributes}
+          team={selectedTeam}
+          teams={teams}
+          users={users}
+          viewerId={viewerId}
+          labels={labels}
+          projects={placeableProjects}
+          placement={createPlacement}
+          placementSource={placementSource}
+          createMore={createMore}
+          saving={isSavingState}
+          error={createError}
+          restored={createRestored}
+          onStartEmpty={startEmptyCreate}
+          onTitle={(title) => editCreateDraft({ title })}
+          onDescription={changeCreateDescription}
+          onKind={changeCreateKind}
+          onProperties={(properties) => editCreateDraft({ properties })}
+          onAttributes={(attributes) => editCreateDraft({ attributes })}
+          onTeam={changeCreateTeam}
+          onPlacement={onPlacementChange}
+          onCreateMore={setCreateMore}
+          onReportBug={reportBugInstead}
+          onSubmit={(event) => void handleCreateIssueSubmit(event)}
+          onClose={leavePhoneForm}
+        />
+      ) : null}
       {selectedTeam ? (
         <ReportBugDialog
           initialTitle={reportBugPrefill.title}
           initialDescription={reportBugPrefill.description}
-          isOpen={isReportBugOpen}
+          isOpen={isPhone ? phoneForm === 'bug' && canWriteTeam : isReportBugOpen}
+          ownStep={isPhone}
           teamId={selectedTeam.id}
           teamKey={selectedTeam.key}
           projects={placeableProjects}
           labels={labels}
           boardRepository={rawProjectKey}
           onClose={() => {
-            setIsReportBugOpen(false);
             setReportBugPrefill({ description: '', title: '' });
+            if (isPhone) leavePhoneForm();
+            else setIsReportBugOpen(false);
           }}
         />
       ) : null}

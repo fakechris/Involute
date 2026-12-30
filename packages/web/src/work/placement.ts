@@ -1,3 +1,5 @@
+import { t } from '../i18n';
+
 /**
  * Where new work goes (INV-744). Created work needs a parent: its project
  * ("No milestone", addressed by the project identifier), a milestone or epic,
@@ -114,7 +116,7 @@ export function childPlacement(parent: {
     // The picker knows a project by its identifier, any other parent by its id.
     parentId: project && parent.kind === 'PROJECT' ? project : parent.id,
     ...(project ? { project } : {}),
-    ...(isIssue ? { parentLabel: `Sub-issue of ${parent.identifier} — ${parent.title}` } : {}),
+    ...(isIssue ? { parentLabel: t('misc.structure.subIssueOf', { identifier: parent.identifier, title: parent.title }) } : {}),
   };
 }
 

@@ -12,7 +12,8 @@ export const OPTIONS_TO_SEARCH = 9;
 export function SheetOption({ icon, chosen, count, danger = false, onClick, children }: { icon?: ReactNode; chosen?: boolean | undefined; count?: number | undefined; danger?: boolean | undefined; onClick: () => void; children: ReactNode }) {
   return (
     <button type="button" className={`phone-sheet__option${danger ? ' phone-sheet__option--danger' : ''}`} aria-pressed={chosen} onClick={onClick}>
-      {icon}
+      {/* The name is beside it: said once. */}
+      {icon ? <span className="phone-sheet__icon" aria-hidden="true">{icon}</span> : null}
       <span className="phone-sheet__name">{children}</span>
       {count === undefined ? null : <span className="phone-sheet__count">{formatNumber(count)}</span>}
       {chosen ? <IcoCheck size={18} /> : null}
@@ -30,7 +31,7 @@ export interface SheetChoice {
 }
 
 /** A sheet that is one list: a choice for one property, or a page's menu. Picking closes it. */
-export function OptionSheet({ title, eyebrow, choices, empty, onClose }: { title: string; eyebrow?: ReactNode; choices: readonly SheetChoice[]; /** Said when there is nothing to pick. */ empty?: ReactNode; onClose: () => void }) {
+export function OptionSheet({ title, eyebrow, choices, empty, note, onClose }: { title: string; eyebrow?: ReactNode; choices: readonly SheetChoice[]; /** Said when there is nothing to pick. */ empty?: ReactNode; /** Under the list: more is on its way, or did not load. */ note?: ReactNode; onClose: () => void }) {
   const t = useT();
   const [search, setSearch] = useState('');
   const needle = search.trim().toLowerCase();
@@ -48,6 +49,7 @@ export function OptionSheet({ title, eyebrow, choices, empty, onClose }: { title
         ))}
         {shown.length === 0 ? <li className="phone-sheet__none">{choices.length === 0 && empty ? empty : t('issue.phone.noOption')}</li> : null}
       </ul>
+      {note}
     </DialogShell>
   );
 }

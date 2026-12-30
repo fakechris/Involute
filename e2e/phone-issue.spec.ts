@@ -100,6 +100,8 @@ test('reads and changes an issue on a phone, over the list it came from', async 
   await property(page, 'Status').tap();
   await page.getByRole('dialog', { name: 'Status' }).getByRole('button', { name: 'In Progress' }).tap();
   await expect(property(page, 'Status')).toContainText('In Progress');
+  // Undo is still the last change's until this one is saved.
+  await expect(page.locator('.status-undo-toast')).toContainText('In Progress');
   await page.getByRole('button', { name: 'Undo' }).tap();
   await expect(property(page, 'Status')).toContainText('Ready');
   await expect.poll(async () => (await saved()).state.name).toBe('Ready');

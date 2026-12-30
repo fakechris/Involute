@@ -218,6 +218,13 @@
     - 属性从底部的选项列表改（`components/PhoneSheet.tsx` 的 `OptionSheet`，9 项起可以搜索）；标题、描述和合同在占满屏幕的表单里改，点到正文不会进入编辑。
     - 工单页新增一个属性或区块时，两边都要加：属性进 `railDetails`，两边共用；区块放进 `PhoneIssue` 的正文或收起的一段。
     - 这一页没有底部标签，也没有搜索按钮：顶部是返回、编号和「更多」。
+17. **手机上新建工单是一整页**（INV-1385，测试：`App.phone-create.test.tsx`、`e2e/phone-create.spec.ts`）：
+    - `BoardPage` 在手机上画 `components/PhoneCreate.tsx`：标题、描述，然后一行一个属性（团队、项目、位置、状态、优先级、经办人、类型），点开是底部的选项列表；最下面是一个占满宽度的「新建工单」按钮。按钮一直可以按，缺什么就在它上方说。电脑和平板仍用 `BoardCreateIssueDialog`。
+    - 它是地址里的一步（`create=issue`，报告缺陷是 `create=bug`）：返回就关掉，回到打开它的那一页；建好以后工单页接替它的位置。从别的页面打开时用 `openCreateIssueSurface`，不要自己拼地址。
+    - 没写完的内容、位置和属性留在草稿里，关闭、返回、刷新都不丢；从父工单新建子工单时，位置以父工单为准。
+    - 选「缺陷」会带着标题和描述转到报告缺陷。事故不在类型里，从「更多」报告。
+    - 新建时可选的属性多一个，工单页的选项也要一致：两边共用 `components/phone-choices.tsx`；项目和位置与电脑共用 `PlacementPicker.tsx` 的 `usePlacementOptions`。
+    - 手机上 `DialogShell variant="side"` 一律占满屏幕，底部按钮平分宽度。
 
 ---
 
@@ -230,6 +237,7 @@
 | `Btn`（重写） | `components/Primitives.tsx` | `.btn*` `.ui-action--primary` 内联按钮 |
 | `DialogShell` | `components/DialogShell.tsx` | `.issue-panel` 复用、`<dialog>` 内联 |
 | `OptionSheet` `SheetOption` | `components/PhoneSheet.tsx` + `styles/phone.css`（`.phone-sheet__*`） | 手机上从屏幕底部打开的选项列表：改一个属性、筛选、页面菜单；9 项起自带搜索。表单不用它，用 `DialogShell variant="side"`（INV-1385） |
+| `stateChoices` `priorityChoices` `assigneeChoices` `typeLabels` | `components/phone-choices.tsx` | 手机上状态、优先级、经办人、类型各有哪些选项：工单页与新建页共用（INV-1385） |
 | `SettingsShell` | `components/SettingsShell.tsx` | 工作区和团队设置共用分组导航，窄屏用 Select |
 | `MoreResults` 与 `mergeRows` | `components/MoreResults.tsx` | 分页提示、重试与跨页去重。用 `usePageScope` 忽略切换团队前的响应。放在过滤后的列表之外 |
 | `SettingsSectionHeader`（`actions` 槽） | `components/SettingsShell.tsx` + `styles/controls.css`（`.settings-section__*`） | 设置区块的「新建」入口排在整个区块之后，被长表格推出视口；区块自己的动作放标题右侧（INV-3419） |
