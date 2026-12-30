@@ -125,6 +125,7 @@ export const board: Record<keyof typeof english, MessageTemplate> = {
   'board.create.descriptionPlaceholder': '描述它；粘贴或拖入截图',
   'board.create.team': '团队',
   'board.create.teamInput': '选择团队',
+  'board.create.locationsFailed': '无法加载里程碑',
 
   // Sorting and grouping options.
   'board.sort.sortBy': '看板排序依据',

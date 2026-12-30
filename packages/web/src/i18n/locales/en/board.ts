@@ -123,6 +123,7 @@ export const board = {
   'board.create.descriptionPlaceholder': 'Describe it; paste or drop screenshots',
   'board.create.team': 'Team',
   'board.create.teamInput': 'Select team',
+  'board.create.locationsFailed': 'Could not load milestones',
 
   // Sorting and grouping options.
   'board.sort.sortBy': 'Sort board by',

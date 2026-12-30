@@ -619,8 +619,19 @@
   }
 
   /* What a sheet offers, or a form's Save, is not covered by the last change's Undo or notice. */
-  body:has(:is(.dialog-shell--sheet, .phone-issue .dialog-shell--side)) :is(.status-undo-toast, .page-notice--floating) {
+  body:has(:is(.dialog-shell--sheet, .dialog-shell--side:not(.phone-create))) :is(.status-undo-toast, .page-notice--floating) {
     visibility: hidden;
+  }
+
+  /* Creating several, each one's Undo is here, above the button. */
+  body:has(.phone-create) .status-undo-toast {
+    top: auto;
+    bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+  }
+
+  /* The last lines can be scrolled out from under it. */
+  body:has(.status-undo-toast) .phone-create .dialog-shell__body {
+    padding-bottom: 88px;
   }
 
   /* Over a dialog in the middle of the screen Undo stays, above it and not on its buttons. */
@@ -676,6 +687,12 @@
     font-weight: 600;
   }
 
+  /* For what is read out, not for the layout. */
+  .phone-sheet__icon {
+    display: contents;
+  }
+
+  .phone-sheet__icon > svg,
   .phone-sheet__option > svg {
     flex: none;
     color: var(--fg-dim);
@@ -1487,19 +1504,128 @@
     margin: 0;
   }
 
-  /* A form of a phone's issue has the whole screen. */
-  .phone-issue .dialog-shell--side .dialog-shell__frame {
+  /* ---------- Forms ---------- */
+
+  /* A form has the whole screen, and its buttons the whole width. */
+  .dialog-shell--side .dialog-shell__frame {
     width: 100%;
     border-left: 0;
   }
 
-  .phone-issue .dialog-shell--side .dialog-shell__footer {
+  .dialog-shell--side .dialog-shell__footer {
     padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
   }
 
-  .phone-issue .dialog-shell--side .dialog-shell__footer > .ui-action {
+  .dialog-shell--side .dialog-shell__footer > .ui-action {
     flex: 1;
     justify-content: center;
+  }
+
+  .dialog-shell--side .dialog-shell__footer > p {
+    flex-basis: 100%;
+    margin: 0;
+  }
+
+  /* ---------- Create issue ---------- */
+
+  :root body .phone-create .phone-create__title {
+    /* Two lines, and more for a longer title, where the browser can. */
+    field-sizing: content;
+    min-height: 76px;
+    max-height: 40dvh;
+    font-size: 21px;
+    font-weight: 600;
+    line-height: 1.3;
+    resize: none;
+  }
+
+  .phone-create .rich-text-textarea {
+    min-height: 104px;
+  }
+
+  .phone-create__parent,
+  .phone-create__say {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .phone-create__parent {
+    color: var(--fg-dim);
+    font-size: 14px;
+  }
+
+  .phone-create__say {
+    color: var(--danger);
+    font-size: 15px;
+  }
+
+  .phone-create__rows {
+    flex: none;
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--border-control);
+    border-radius: var(--r-4);
+    background: var(--bg-raised);
+    list-style: none;
+    overflow: hidden;
+  }
+
+  .phone-create__rows > li + li {
+    border-top: 1px solid var(--border-strong);
+  }
+
+  .phone-create__row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 50px;
+    padding: 8px 12px;
+    border: 0;
+    background: none;
+    color: var(--fg);
+    font-size: 16px;
+    text-align: left;
+    touch-action: manipulation;
+  }
+
+  .phone-create__row:active {
+    background: var(--bg-active);
+  }
+
+  .phone-create__row:focus-visible {
+    outline-offset: -3px;
+  }
+
+  .phone-create__row > svg {
+    flex: none;
+    color: var(--fg-dim);
+  }
+
+  .phone-create__name {
+    flex: none;
+    max-width: 50%;
+    color: var(--fg-dim);
+    font-size: 15px;
+    overflow-wrap: anywhere;
+  }
+
+  .phone-create__value {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .phone-create__value > span:last-child {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .phone-create__value--none {
+    color: var(--fg-dim);
   }
 }
 
@@ -1522,6 +1648,10 @@
 
   .phone-issue__bar--open .rich-text-textarea {
     height: 58px;
+  }
+
+  :root body .phone-create .phone-create__title {
+    min-height: 50px;
   }
 
   .phone-tabs__count,

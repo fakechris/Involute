@@ -603,6 +603,7 @@ export interface IssueCreateMutationVariables {
     cycleId?: string;
     kind?: 'ISSUE' | 'PROJECT' | 'MILESTONE' | 'DECISION' | 'EPIC';
     assigneeId?: string | null;
+    labelIds?: string[];
     /** Required unless kind is PROJECT: id or identifier of where it goes (INV-744). */
     parentId?: string;
     repository?: string | null;

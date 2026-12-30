@@ -14,6 +14,9 @@ import { readWorkFilters, writeWorkFilters } from '../work/work-filters';
 /** The address of the Work page's status: a state's id, or its type (`backlog`) in a link. */
 export const PHONE_STATUS_PARAM = 'status';
 
+/** What the Work page has open over it: `issue` creates one, `bug` reports one. In the address, so Back closes it. */
+export const PHONE_FORM_PARAM = 'create';
+
 const FILTERS_KEY = 'involute.phone.workFilters';
 const statusKey = (teamKey: string) => `involute.phone.status.${teamKey}`;
 

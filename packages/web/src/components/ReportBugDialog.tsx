@@ -52,6 +52,8 @@ interface ReportBugDialogProps {
   initialTitle?: string;
   initialDescription?: string;
   onClose: () => void;
+  /** On a phone this is a step of its own (`?create=bug`): a link that leaves it takes its place. */
+  ownStep?: boolean;
   onReported?: () => void;
 }
 
@@ -85,7 +87,7 @@ function hasBugText(draft: BugDraft): boolean {
  * to triage instead. Priority and steps to reproduce are required, and open
  * bugs with similar titles are shown so duplicates are caught before filing.
  */
-export function ReportBugDialog({ isOpen, teamId, teamKey, projects, labels, boardRepository, initialTitle = '', initialDescription = '', onClose, onReported }: ReportBugDialogProps) {
+export function ReportBugDialog({ isOpen, teamId, teamKey, projects, labels, boardRepository, initialTitle = '', initialDescription = '', onClose, ownStep = false, onReported }: ReportBugDialogProps) {
   const t = useT();
   // The report being written outlives the dialog: closing it, or a report the
   // server refuses, does not lose it.
@@ -222,6 +224,9 @@ export function ReportBugDialog({ isOpen, teamId, teamKey, projects, labels, boa
     }
   }
 
+  // The page it leads to closes it on a phone.
+  const leaving = ownStep ? { replace: true } : { onClick: onClose };
+
   function reportAnother() {
     setDraft(nextRef.current);
     setErrorMessage(null);
@@ -243,7 +248,7 @@ export function ReportBugDialog({ isOpen, teamId, teamKey, projects, labels, boa
           <Link
             className="ui-action ui-action--accent ui-action--md"
             to={reported.triage ? '/candidates' : `/?issue=${encodeURIComponent(reported.identifier)}`}
-            onClick={onClose}
+            {...leaving}
           >
             {reported.triage ? t('bugs.report.openTriage') : t('bugs.common.openOnBoard')}
           </Link>
@@ -295,7 +300,7 @@ export function ReportBugDialog({ isOpen, teamId, teamKey, projects, labels, boa
               <ul>
                 {similarBugs.map((bug) => (
                   <li key={bug.id}>
-                    <Link to={`/issue/${bug.id}`} onClick={onClose}>
+                    <Link to={`/issue/${bug.id}`} {...(ownStep ? {} : leaving)}>
                       <span className="mono">{bug.identifier}</span> {bug.title}
                     </Link>{' '}
                     <span className="observation-card__meta">{bug.state.name}</span>

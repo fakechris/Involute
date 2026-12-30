@@ -34,6 +34,7 @@ import { IssueTimeline } from './IssueTimeline';
 import { PageHeader } from './layout';
 import { MarkdownRenderer } from './MarkdownRenderer';
 import { NeedInfoControl } from './NeedInfoControl';
+import { assigneeChoices, priorityChoices, stateChoices, typeLabels } from './phone-choices';
 import { OptionSheet, type SheetChoice } from './PhoneSheet';
 import { Avatar, Btn, PriorityIcon } from './Primitives';
 import { ProjectBadge, projectShortName } from './ProjectBadge';
@@ -46,8 +47,6 @@ import type { useIssueDrafts } from './useIssueDrafts';
 import { WorkFiles } from './WorkFiles';
 import { WorkLinks } from './WorkLinks';
 import type { StructureUpdate } from './WorkStructureEditor';
-
-const PRIORITIES = [1, 2, 3, 4, 0];
 
 export interface PhoneIssueProps {
   issue: IssueSummary;
@@ -132,10 +131,7 @@ export function PhoneIssue(props: PhoneIssueProps) {
   }
 
   const type = issue.labels.nodes.find((label) => isTypeLabel(label.name));
-  const typeKey = (label: LabelSummary) => label.name.trim().toLowerCase();
-  // "Bug" and "bug" are one type: offer it once, as the issue has it.
-  const types = labels.filter((label) => isTypeLabel(label.name) && (label.id === type?.id
-    || (typeKey(label) !== (type && typeKey(type)) && labels.find((other) => typeKey(other) === typeKey(label)) === label)));
+  const types = typeLabels(labels, type);
   const isBug = type?.name.trim().toLowerCase() === 'bug';
   const project = issue.repository ? projectShortName(issue.repository) : issue.workProject?.title ?? (issue.parent?.kind === 'PROJECT' ? issue.parent.title : null);
   const assignee = issue.assignee ? issue.assignee.name ?? issue.assignee.email ?? issue.assignee.id : null;
@@ -162,13 +158,11 @@ export function PhoneIssue(props: PhoneIssueProps) {
       <span>{shown ?? value}</span>
     </button>
   );
-  const pick = (key: string, label: string, chosen: boolean, onPick: () => Promise<void> | void, icon?: ReactNode): SheetChoice => ({
-    key, label, icon, chosen, onPick: () => void Promise.resolve(onPick()).catch(() => undefined),
-  });
+  // A refused save says so on the page.
+  const quiet = (save: Promise<void>) => void save.catch(() => undefined);
+  const pickType = (key: string, label: string, chosen: boolean, labelIds: () => string[]): SheetChoice => ({ key, label, chosen, onPick: () => quiet(props.onLabels(labelIds())) });
   const eyebrow = <><span className="mono">{issue.identifier}</span> {issue.title}</>;
 
-  // Me first, then everyone in the order the server gives.
-  const people = [...users.filter((user) => user.id === viewer?.id), ...users.filter((user) => user.id !== viewer?.id)];
   const menu: SheetChoice[] = [
     ...(readOnly ? [] : [
       { key: 'text', label: t('issue.phone.editText'), icon: <IcoLabel size={18} />, onPick: () => setOpen('text') },
@@ -411,7 +405,7 @@ export function PhoneIssue(props: PhoneIssueProps) {
           title={t('issue.field.status')}
           eyebrow={eyebrow}
           onClose={close}
-          choices={states.map((state) => pick(state.id, stateLabel(state), state.id === issue.state.id, () => props.onState(state.id), <StatusIcon stateName={state.name} stateType={state.type} size={18} />))}
+          choices={stateChoices(states, issue.state.id, (id) => quiet(props.onState(id)))}
         />
       ) : null}
       {open === 'priority' ? (
@@ -419,7 +413,7 @@ export function PhoneIssue(props: PhoneIssueProps) {
           title={t('misc.structure.priority')}
           eyebrow={eyebrow}
           onClose={close}
-          choices={PRIORITIES.map((level) => pick(String(level), priorityLabel(level), level === issue.priority, () => { if (level !== issue.priority) props.onStructure({ priority: level }); }, <PriorityIcon level={level} size={18} />))}
+          choices={priorityChoices(issue.priority, (level) => { if (level !== issue.priority) props.onStructure({ priority: level }); })}
         />
       ) : null}
       {open === 'assignee' ? (
@@ -427,13 +421,7 @@ export function PhoneIssue(props: PhoneIssueProps) {
           title={t('assignee.label')}
           eyebrow={eyebrow}
           onClose={close}
-          choices={[
-            ...people.map((user) => {
-              const name = user.name ?? user.email ?? user.id;
-              return pick(user.id, user.id === viewer?.id ? t('issue.phone.you', { name }) : name, user.id === issue.assignee?.id, () => props.onAssignee(user.id), <Avatar user={{ name }} size={26} />);
-            }),
-            pick('', t('assignee.unassigned'), !issue.assignee, () => props.onAssignee(null), <Avatar user={null} size={26} />),
-          ]}
+          choices={assigneeChoices(t, users, viewer?.id ?? null, issue.assignee?.id ?? null, (id) => quiet(props.onAssignee(id)))}
         />
       ) : null}
       {open === 'type' ? (
@@ -442,8 +430,8 @@ export function PhoneIssue(props: PhoneIssueProps) {
           eyebrow={eyebrow}
           onClose={close}
           choices={[
-            ...types.map((label) => pick(label.id, workTypeLabel(label.name), label.id === type?.id, () => props.onLabels(toggleLabelId(issue.labels.nodes.map((entry) => entry.id), label.id, true, labels)))),
-            pick('', t('board.workFilter.noType'), !type, () => props.onLabels(issue.labels.nodes.filter((label) => !isTypeLabel(label.name)).map((label) => label.id))),
+            ...types.map((label) => pickType(label.id, workTypeLabel(label.name), label.id === type?.id, () => toggleLabelId(issue.labels.nodes.map((entry) => entry.id), label.id, true, labels))),
+            pickType('', t('board.workFilter.noType'), !type, () => issue.labels.nodes.filter((label) => !isTypeLabel(label.name)).map((label) => label.id)),
           ]}
         />
       ) : null}
