@@ -74,7 +74,7 @@ export function ActorBadge({
  * than "offline": the server knows when the credential was last used, not
  * whether the process is up.
  */
-function presenceLabel(t: Translate, actor: UserSummary): string | null {
+export function presenceLabel(t: Translate, actor: UserSummary): string | null {
   switch (actor.presence) {
     case 'active':
       return t('actor.presence.activeNow');

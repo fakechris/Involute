@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useMutation, useQuery } from '@apollo/client/react';
 
 import { loadErrorMessage } from '../lib/load-errors';
@@ -10,7 +10,8 @@ import { PageBody, PageHeader } from '../components/layout';
 import { Btn } from '../components/Primitives';
 import { IssueRow } from '../components/list';
 import { Badge, EmptyState, InlineError, LoadingState, StatRow, StatTile } from '../components/status';
-import { Message, useT } from '../i18n';
+import { formatNumber, Message, useT } from '../i18n';
+import { usePhoneScreen } from '../lib/phone-screen';
 import type { PlainMessageKey } from '../i18n';
 
 /**
@@ -20,6 +21,7 @@ import type { PlainMessageKey } from '../i18n';
  */
 export function HygienePage() {
   const t = useT();
+  const isPhone = usePhoneScreen();
   const teamKey = readStoredTeamKey() ?? 'INV';
   const { data, loading, error, refetch } = useQuery<WorkHygieneQueryData, { teamKey: string }>(WORK_HYGIENE_QUERY, {
     variables: { teamKey },
@@ -59,25 +61,21 @@ export function HygienePage() {
           <LoadingState />
         ) : hygiene ? (
           <div className="hygiene">
-            <StatRow aria-label={t('ops.hygiene.summaryLabel')}>
+            {isPhone ? null : <StatRow aria-label={t('ops.hygiene.summaryLabel')}>
               {stats.map(([key, count]) => (
                 <StatTile key={key} tone={count ? 'warn' : 'success'} value={count} label={t(key)} />
               ))}
-            </StatRow>
+            </StatRow>}
 
-            <section aria-label={t('ops.hygiene.stat.unplaced')}>
-              <h2>{t('ops.hygiene.sectionCount', { label: t('ops.hygiene.stat.unplaced'), count: hygiene.unplacedCount })}</h2>
-              <p className="observation-hint">{t('ops.hygiene.hint.unplaced')}</p>
+            <HygieneSection label={t('ops.hygiene.stat.unplaced')} count={hygiene.unplacedCount} hint={t('ops.hygiene.hint.unplaced')}>
               <ul className="list-rows">
                 {hygiene.unplaced.map((item) => (
                   <IssueRow open="drawer" key={item.id} issue={item} meta={`${item.kind} · ${item.repository ?? t('ops.hygiene.noRepository')}`} />
                 ))}
               </ul>
-            </section>
+            </HygieneSection>
 
-            <section aria-label={t('ops.hygiene.stat.dependencyWithoutBlocks')}>
-              <h2>{t('ops.hygiene.sectionCount', { label: t('ops.hygiene.stat.dependencyWithoutBlocks'), count: hygiene.dependencyWithoutBlocksCount })}</h2>
-              <p className="observation-hint">{t('ops.hygiene.hint.dependencies')}</p>
+            <HygieneSection label={t('ops.hygiene.stat.dependencyWithoutBlocks')} count={hygiene.dependencyWithoutBlocksCount} hint={t('ops.hygiene.hint.dependencies')}>
               {linkError ? <InlineError>{linkError}</InlineError> : null}
               <ul className="list-rows">
                 {hygiene.dependencyWithoutBlocks.map((pair) => (
@@ -111,61 +109,49 @@ export function HygienePage() {
                   />
                 ))}
               </ul>
-            </section>
+            </HygieneSection>
 
-            <section aria-label={t('ops.hygiene.stat.researchWithoutDownstream')}>
-              <h2>{t('ops.hygiene.sectionCount', { label: t('ops.hygiene.stat.researchWithoutDownstream'), count: hygiene.researchWithoutDownstreamCount })}</h2>
-              <p className="observation-hint">{t('ops.hygiene.hint.researchDownstream')}</p>
+            <HygieneSection label={t('ops.hygiene.stat.researchWithoutDownstream')} count={hygiene.researchWithoutDownstreamCount} hint={t('ops.hygiene.hint.researchDownstream')}>
               <ul className="list-rows">
                 {hygiene.researchWithoutDownstream.map((item) => (
                   <IssueRow open="drawer" key={item.id} issue={item} />
                 ))}
               </ul>
-            </section>
+            </HygieneSection>
 
-            <section aria-label={t('ops.hygiene.stat.researchClosable')}>
-              <h2>{t('ops.hygiene.sectionCount', { label: t('ops.hygiene.stat.researchClosable'), count: hygiene.researchClosableCount })}</h2>
-              <p className="observation-hint">{t('ops.hygiene.hint.researchClosable')}</p>
+            <HygieneSection label={t('ops.hygiene.stat.researchClosable')} count={hygiene.researchClosableCount} hint={t('ops.hygiene.hint.researchClosable')}>
               <ul className="list-rows">
                 {hygiene.researchClosable.map((item) => (
                   <IssueRow open="drawer" key={item.id} issue={item} />
                 ))}
               </ul>
-            </section>
+            </HygieneSection>
 
-            <section aria-label={t('ops.hygiene.stat.researchWithoutAttachment')}>
-              <h2>{t('ops.hygiene.sectionCount', { label: t('ops.hygiene.stat.researchWithoutAttachment'), count: hygiene.researchWithoutAttachmentCount })}</h2>
-              <p className="observation-hint">{t('ops.hygiene.hint.researchAttachment')}</p>
+            <HygieneSection label={t('ops.hygiene.stat.researchWithoutAttachment')} count={hygiene.researchWithoutAttachmentCount} hint={t('ops.hygiene.hint.researchAttachment')}>
               <ul className="list-rows">
                 {hygiene.researchWithoutAttachment.map((item) => (
                   <IssueRow open="drawer" key={item.id} issue={item} />
                 ))}
               </ul>
-            </section>
+            </HygieneSection>
 
-            <section aria-label={t('ops.hygiene.stat.reviewWithoutDelivery')}>
-              <h2>{t('ops.hygiene.sectionCount', { label: t('ops.hygiene.stat.reviewWithoutDelivery'), count: hygiene.reviewWithoutDeliveryLinksCount })}</h2>
-              <p className="observation-hint">{t('ops.hygiene.hint.reviewWithoutDelivery')}</p>
+            <HygieneSection label={t('ops.hygiene.stat.reviewWithoutDelivery')} count={hygiene.reviewWithoutDeliveryLinksCount} hint={t('ops.hygiene.hint.reviewWithoutDelivery')}>
               <ul className="list-rows">
                 {hygiene.reviewWithoutDeliveryLinks.map((item) => (
                   <IssueRow open="drawer" key={item.id} issue={item} />
                 ))}
               </ul>
-            </section>
+            </HygieneSection>
 
-            <section aria-label={t('ops.hygiene.stat.overdueFollowUps')}>
-              <h2>{t('ops.hygiene.sectionCount', { label: t('ops.hygiene.stat.overdueFollowUps'), count: hygiene.overdueFollowUpCount })}</h2>
-              <p className="observation-hint">{t('ops.hygiene.hint.overdueFollowUps')}</p>
+            <HygieneSection label={t('ops.hygiene.stat.overdueFollowUps')} count={hygiene.overdueFollowUpCount} hint={t('ops.hygiene.hint.overdueFollowUps')}>
               <ul className="list-rows">
                 {hygiene.overdueFollowUps.map((item) => (
                   <IssueRow open="drawer" key={item.id} issue={item} />
                 ))}
               </ul>
-            </section>
+            </HygieneSection>
 
-            <section aria-label={t('ops.hygiene.stat.incidentsWithoutDownstream')}>
-              <h2>{t('ops.hygiene.sectionCount', { label: t('ops.hygiene.stat.incidentsWithoutDownstream'), count: hygiene.incidentsWithoutDownstreamCount })}</h2>
-              <p className="observation-hint">
+            <HygieneSection label={t('ops.hygiene.stat.incidentsWithoutDownstream')} count={hygiene.incidentsWithoutDownstreamCount} hint={(
                 <Message
                   id="ops.hygiene.hint.incidentsWithoutDownstream"
                   values={{
@@ -173,36 +159,53 @@ export function HygienePage() {
                     add: <strong>{t('common.add')}</strong>,
                   }}
                 />
-              </p>
+              )}>
               <ul className="list-rows">
                 {hygiene.incidentsWithoutDownstream.map((item) => (
                   <IssueRow open="drawer" key={item.id} issue={item} meta={<Badge mono>{item.severity ?? t('ops.hygiene.noSeverity')}</Badge>} />
                 ))}
               </ul>
-            </section>
+            </HygieneSection>
 
-            <section aria-label={t('ops.hygiene.stat.incidentsWithoutPostmortem')}>
-              <h2>{t('ops.hygiene.sectionCount', { label: t('ops.hygiene.stat.incidentsWithoutPostmortem'), count: hygiene.incidentsWithoutPostmortemCount })}</h2>
-              <p className="observation-hint">{t('ops.hygiene.hint.incidentsWithoutPostmortem')}</p>
+            <HygieneSection label={t('ops.hygiene.stat.incidentsWithoutPostmortem')} count={hygiene.incidentsWithoutPostmortemCount} hint={t('ops.hygiene.hint.incidentsWithoutPostmortem')}>
               <ul className="list-rows">
                 {hygiene.incidentsWithoutPostmortem.map((item) => (
                   <IssueRow open="drawer" key={item.id} issue={item} meta={<Badge mono>{item.severity}</Badge>} />
                 ))}
               </ul>
-            </section>
+            </HygieneSection>
 
-            <section aria-label={t('ops.hygiene.stat.unlinkedMentions')}>
-              <h2>{t('ops.hygiene.sectionCount', { label: t('ops.hygiene.stat.unlinkedMentions'), count: hygiene.unlinkedMentionCount })}</h2>
-              <p className="observation-hint">{t('ops.hygiene.hint.unlinkedMentions')}</p>
+            <HygieneSection label={t('ops.hygiene.stat.unlinkedMentions')} count={hygiene.unlinkedMentionCount} hint={t('ops.hygiene.hint.unlinkedMentions')}>
               <ul className="list-rows">
                 {hygiene.unlinkedMentions.map((pair) => (
                   <IssueRow open="drawer" key={`${pair.from.id}>${pair.to.id}`} issue={pair.from} meta={<Message id="ops.hygiene.mentions" values={{ reference: itemRef(pair.to) }} />} />
                 ))}
               </ul>
-            </section>
+            </HygieneSection>
           </div>
         ) : null}
       </PageBody>
     </div>
+  );
+}
+
+/** One thing to fix, with how many there are. On a phone each folds, so all ten fit on the screen. */
+function HygieneSection({ label, count, hint, children }: { label: string; count: number; hint: ReactNode; children: ReactNode }) {
+  const t = useT();
+  if (usePhoneScreen()) {
+    return (
+      <details className="hygiene__fold">
+        <summary><span>{label}</span><span className="hygiene__count">{formatNumber(count)}</span></summary>
+        <p className="observation-hint">{hint}</p>
+        {children}
+      </details>
+    );
+  }
+  return (
+    <section aria-label={label}>
+      <h2>{t('ops.hygiene.sectionCount', { label, count })}</h2>
+      <p className="observation-hint">{hint}</p>
+      {children}
+    </section>
   );
 }

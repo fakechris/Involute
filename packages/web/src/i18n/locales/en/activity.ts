@@ -8,6 +8,8 @@ export const activity = {
   'activity.page.filterLabel': 'Activity filter',
   'activity.page.filterAll': 'all',
   'activity.page.filterUnread': 'unread',
+  'activity.phone.all': 'All',
+  'activity.phone.unread': 'Unread',
   'activity.page.loading': 'Loading activity…',
   'activity.page.loadFailed': 'Could not load activity',
   'activity.page.nothingUnread': 'Nothing unread.',

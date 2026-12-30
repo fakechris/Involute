@@ -9,6 +9,7 @@ import { CandidatesPage } from './CandidatesPage';
 import { CommitUndoHost } from '../undo/CommitUndoHost';
 import { StatusUndoToast } from '../undo/StatusUndoToast';
 import { handleSessionUndoKey, resetStatusUndo } from '../undo/status-undo';
+import { onAPhone } from '../test/phone-screen';
 
 function LocationProbe() {
   const location = useLocation();
@@ -1032,5 +1033,52 @@ describe('CandidatesPage for a team Viewer', () => {
     fireEvent.click(within(card).getByRole('button', { name: 'Commit' }));
     expect(await within(card).findByRole('alert')).toHaveTextContent(readOnlyTeamMessage());
     expect(screen.queryByText(/Check acceptance, owner, and revision/)).toBeNull();
+  });
+});
+
+describe('Candidates on a phone (INV-1385)', () => {
+  onAPhone();
+  const open = (path = '/candidates') => render(<MemoryRouter initialEntries={[path]}><CandidatesPage /></MemoryRouter>);
+
+  it('lists rows, and opens one as a page whose commit returns to the list', async () => {
+    open();
+    expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+    expect(screen.queryAllByRole('article')).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Deploy VPS onto immutable image SHA' }));
+    const page = screen.getByRole('dialog', { name: 'INV-40 candidate' });
+    fireEvent.click(within(page).getByRole('button', { name: 'Commit' }));
+    await waitFor(() => expect(mockRunCommit).toHaveBeenCalledTimes(1));
+    expect(mockRunCommit.mock.calls[0]![0].variables).toMatchObject({ id: 'cand-1', input: { expectedRevision: 1 } });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'INV-40 candidate' })).toBeNull());
+  });
+
+  it('stays on the page, and says why, when the commit is refused', async () => {
+    mockRunCommit.mockResolvedValueOnce({ data: { workCommit: { success: false, message: 'Someone changed it.', issue: null } } });
+    open('/candidates?open=cand-1');
+    const page = screen.getByRole('dialog', { name: 'INV-40 candidate' });
+    fireEvent.click(within(page).getByRole('button', { name: 'Commit' }));
+    expect(await within(page).findByText('Someone changed it.')).toBeInTheDocument();
+  });
+
+  it('says so when what the address names is not in the list any more', () => {
+    open('/candidates?open=cand-9');
+    const page = screen.getByRole('dialog', { name: 'No longer here' });
+    expect(within(page).getByRole('link', { name: 'Open the issue' })).toHaveAttribute('href', '/issue/cand-9');
+  });
+
+  it('narrows the list from a sheet, one tap at a time', () => {
+    open();
+    fireEvent.click(screen.getByRole('button', { name: 'Filter' }));
+    const sheet = screen.getByRole('dialog', { name: 'Filter' });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'High' }));
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Feature' }));
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Research' }));
+    expect(within(sheet).getByRole('button', { name: 'Feature' })).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Show results' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Filter, 2 chosen' }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Filter' })).getByRole('button', { name: 'Clear' }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Filter' })).getByRole('button', { name: 'Close' }));
+    expect(screen.getByRole('button', { name: 'Filter' })).toBeInTheDocument();
   });
 });

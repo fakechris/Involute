@@ -105,8 +105,21 @@
     align-items: center;
   }
 
+  .observation-field--inline {
+    flex-wrap: wrap;
+  }
+
+  /* The narrowest phones: the names wrap, nothing runs off the page. */
+  .segmented {
+    flex-shrink: 1;
+    min-width: 0;
+    max-width: 100%;
+  }
+
   .segmented__option {
-    height: var(--tap);
+    height: auto;
+    min-height: var(--tap);
+    white-space: normal;
     min-width: var(--tap);
     justify-content: center;
     font-size: 15px;
@@ -120,6 +133,47 @@
 
   .project-combobox__trigger {
     min-width: 0;
+  }
+
+  /* What unfolds when it is pressed; a summary with a layout of its own sets its own size. */
+  :where(summary) {
+    padding-block: 13px;
+  }
+
+  :where(details button:not([class])) {
+    min-height: var(--tap);
+    padding-inline: 14px;
+  }
+
+  .work-context__timeline li > a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+    overflow-wrap: anywhere;
+  }
+
+  :where(label:has(> input[type="checkbox"])) {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: var(--tap);
+  }
+
+  .work-reference__link {
+    font-size: max(0.92em, var(--text-min));
+  }
+
+  .data-table .ui-action {
+    min-width: var(--tap);
+    justify-content: center;
+  }
+
+  :is(.work-context, .observation-card) .observation-card__id,
+  .agent-timeline .actor-badge__name--link {
+    display: inline-flex;
+    align-items: center;
+    min-width: var(--tap);
+    min-height: var(--tap);
   }
 
   /* Buttons that are only an icon or a word keep their look and get a larger area to press. */
@@ -384,6 +438,421 @@
     margin-left: auto;
   }
 
+  /* A row of a list: the title in full, what is said about it, then the id and the rest. */
+  .list-row--stacked {
+    align-items: flex-start;
+    gap: 12px;
+    min-height: 0;
+    padding: 12px var(--pad-x) 13px;
+    border-bottom: 1px solid var(--border-strong);
+    border-radius: 0;
+    background: none;
+  }
+
+  .list-row--stacked:hover,
+  .list-row--stacked.is-unread,
+  .list-row--stacked.is-unread:hover {
+    background: none;
+  }
+
+  .list-row--stacked.list-row--opens:active {
+    background: var(--bg-active);
+  }
+
+  .list-row--stacked.is-current {
+    box-shadow: none;
+  }
+
+  .list-row--stacked .list-row__body {
+    gap: 4px;
+  }
+
+  .list-row--stacked .list-row__leading {
+    min-height: 22px;
+    margin-top: 0;
+  }
+
+  .list-row--stacked .list-row__title {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    font-size: 16px;
+    font-weight: 500;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
+  .list-row--stacked .list-row__detail {
+    gap: 4px 8px;
+    font-size: 15px;
+  }
+
+  .list-row--stacked .list-row__detail:has(> .list-row__note) {
+    flex-wrap: wrap;
+  }
+
+  .list-row--stacked .list-row__note {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .list-row--stacked .list-row__meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 10px;
+    overflow: visible;
+    font-size: 14px;
+    white-space: normal;
+  }
+
+  .list-row--stacked :is(.list-row__id, .list-row__age) {
+    font-size: 14px;
+  }
+
+  /* The list reaches the edges of the screen, whatever column it sits in. */
+  .page-body__inner .list-rows:has(> .list-row--stacked) {
+    gap: 0;
+    margin-inline: calc(-1 * var(--pad-x));
+    border-top: 1px solid var(--border-strong);
+  }
+
+  /* ---------- Needs you ---------- */
+
+  .attention-list {
+    gap: 28px;
+    overflow: visible;
+  }
+
+  .attention-section .attention-section__title {
+    margin: 0 0 10px;
+    color: var(--fg);
+    font-size: 17px;
+    font-weight: 600;
+    letter-spacing: normal;
+    text-transform: none;
+  }
+
+  .attention-section .attention-section__count {
+    color: var(--fg-dim);
+    font-size: 15px;
+    font-weight: 400;
+  }
+
+  .attention-decision {
+    scroll-margin-top: 20px;
+  }
+
+  /* ---------- Activity ---------- */
+
+  .inbox-page__dot {
+    display: inline-flex;
+    align-items: center;
+    width: 10px;
+    height: 22px;
+  }
+
+  .inbox-page__unread {
+    width: 10px;
+    height: 10px;
+    border-radius: 999px;
+    background: var(--accent-solid);
+  }
+
+  .inbox-page .list-row--stacked .inbox-item__issue {
+    margin-left: 0;
+  }
+
+  /* ---------- Lists that fill their page ---------- */
+
+  /* Right under the bar: no gap, and one line between them. */
+  .page-body:has(> .page-body__inner > .list-rows:first-child) {
+    padding-top: 0;
+  }
+
+  .page-body__inner > .list-rows:first-child {
+    border-top: 0;
+  }
+
+  /* What unfolds a part of the page is a button at its left edge. */
+  .page-body__inner > .ui-action[aria-expanded] {
+    align-self: flex-start;
+    margin-bottom: 14px;
+    border: 1px solid var(--border-control);
+    border-radius: 999px;
+    padding-inline: 14px;
+    background: var(--bg-raised);
+  }
+
+  .phone-list__add {
+    width: 100%;
+    margin: 4px 0 18px;
+    justify-content: center;
+    font-size: 16px;
+  }
+
+  .team-page__lead,
+  .observation-hint {
+    font-size: 14px;
+  }
+
+  /* ---------- Bugs, incidents, work health ---------- */
+
+  .bugs-content {
+    gap: 18px;
+    padding: 0;
+  }
+
+  .stat-row {
+    grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
+    gap: 8px;
+  }
+
+  /* Each of these holds a sentence, not a number. */
+  .delivery-page .stat-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .quality-details__body .stat-row {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .stat-tile {
+    padding: 10px 12px;
+  }
+
+  /* The section is the page: its heading, then the rows from edge to edge. */
+  .bugs-content > .bugs-panel {
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+
+  .bugs-content > .bugs-panel > .bugs-panel__title {
+    color: var(--fg);
+    font-size: 17px;
+  }
+
+  .bugs-panel__empty,
+  .bugs-panel .page-note {
+    font-size: 14px;
+  }
+
+  .quality-details > summary {
+    padding-block: 14px;
+    font-size: 16px;
+  }
+
+  .hygiene {
+    gap: 0;
+  }
+
+  .page-body:has(> .page-body__inner > .hygiene) {
+    padding-top: 0;
+  }
+
+  .hygiene__fold {
+    border-bottom: 1px solid var(--border-strong);
+  }
+
+  .hygiene__fold > summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 52px;
+    font-size: 16px;
+    font-weight: 500;
+    list-style: none;
+  }
+
+  .hygiene__count {
+    color: var(--fg-dim);
+    font-size: 15px;
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .hygiene__fold > .observation-hint {
+    margin: 0 0 12px;
+  }
+
+  .hygiene__fold .list-row--stacked:last-child {
+    border-bottom: 0;
+  }
+
+  /* ---------- Milestones ---------- */
+
+  .cycles-section > .list-row--stacked {
+    margin-inline: calc(-1 * var(--pad-x));
+  }
+
+  .cycles-section > .cycles-section__title {
+    font-size: 17px;
+    font-weight: 600;
+  }
+
+  /* ---------- Context of a piece of work ---------- */
+
+  .work-context__head > h2 {
+    margin: 0 0 8px;
+    font-size: 22px;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+  }
+
+  .work-context__head > p {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 12px;
+    margin: 0;
+    color: var(--fg-dim);
+    font-size: 14px;
+  }
+
+  .work-context__head > p > a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+  }
+
+  /* ---------- One item of a list, on its own page ---------- */
+
+  .phone-list__title {
+    margin: 26px 0 10px;
+    font-size: 17px;
+    font-weight: 600;
+  }
+
+  .phone-list__more {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 14px 0;
+    color: var(--fg-dim);
+    font-size: 14px;
+  }
+
+  .phone-record > .observation-card {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+  }
+
+  /* The bar says the id; the title comes first, then what is known about it. */
+  .phone-record .observation-card__id {
+    display: none;
+  }
+
+  .phone-record > .observation-card {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .phone-record .observation-card__title {
+    order: -1;
+    margin: 0 0 8px;
+    font-size: 22px;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+  }
+
+  .phone-record textarea {
+    background: var(--bg-raised);
+  }
+
+  .phone-record .observation-card__actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+
+  .phone-record .observation-card__actions > .ui-action {
+    justify-content: center;
+    font-size: 16px;
+    text-align: center;
+    white-space: normal;
+  }
+
+  /* ---------- Projects ---------- */
+
+  /* Work that has not started is the empty part of the bar. */
+  .projects-progress__bar > .projects-state--unstarted {
+    background: transparent;
+  }
+
+  .projects-progress__bar {
+    border: 1px solid var(--border-control);
+  }
+
+  .projects-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .projects-card .projects-card__title {
+    flex: none;
+    font-size: 17px;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
+  .projects-card__facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 10px;
+    color: var(--fg-dim);
+    font-size: 14px;
+  }
+
+  .projects-detail__title {
+    margin: 0 0 10px;
+    font-size: 22px;
+    font-weight: 600;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+  }
+
+  .projects-detail__title + .projects-state {
+    align-self: flex-start;
+  }
+
+  .projects-detail__open {
+    width: 100%;
+    margin: 14px 0 20px;
+    justify-content: center;
+  }
+
+  /* A field in place of the title: it takes the line. */
+  .page-header--field > .search-box {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .page-header--field .filter-search {
+    flex: 1;
+    width: auto;
+    min-width: 0;
+  }
+
+  .page-toolbar > .page-toolbar__slot {
+    max-width: 100%;
+    margin-right: 0;
+  }
+
+  .phone-chip__name,
+  .page-toolbar .filter-chip__text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
   /* ---------- Shell ---------- */
 
   :root:has(.phone-tabs) {
@@ -546,6 +1015,11 @@
     display: flex;
     align-items: center;
     gap: 14px;
+    width: 100%;
+    border: 0;
+    background: none;
+    text-align: left;
+    touch-action: manipulation;
     min-height: 52px;
     padding: 6px 14px 6px 16px;
     color: var(--fg);
@@ -735,7 +1209,7 @@
   /* ---------- Chips ---------- */
 
   .phone-chip,
-  .phone-work__chips > .filter-chip {
+  :is(.phone-work__chips, .page-toolbar) > .filter-chip {
     display: inline-flex;
     flex: none;
     align-items: center;
@@ -759,7 +1233,7 @@
 
   .phone-chip--on,
   .phone-chip[aria-pressed="true"],
-  .phone-work__chips > .filter-chip {
+  :is(.phone-work__chips, .page-toolbar) > .filter-chip {
     border-color: var(--accent);
     background: var(--accent-weak);
     color: var(--accent);
@@ -959,7 +1433,7 @@
   }
 
   /* Its name on a line of plain text; the box would crowd it. */
-  .phone-work__meta > .project-badge.phone-work__project-name {
+  :is(.phone-work__meta > .project-badge.phone-work__project-name, .list-row--stacked .list-row__meta > .project-badge, .projects-card__facts > .project-badge) {
     padding: 0;
     border: 0;
     background: none;
@@ -1524,6 +1998,110 @@
   .dialog-shell--side .dialog-shell__footer > p {
     flex-basis: 100%;
     margin: 0;
+  }
+
+  /* A form in the middle of a computer's screen is a page on a phone; a question stays in the middle. */
+  .dialog-shell--modal:has(form) {
+    padding: 0;
+  }
+
+  .dialog-shell--modal:has(form) .dialog-shell__frame {
+    width: 100%;
+    height: 100%;
+    max-height: none;
+    border: 0;
+    border-radius: 0;
+    background: var(--bg);
+  }
+
+  .dialog-shell--modal:has(form) .dialog-shell__footer {
+    padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .dialog-shell--modal:has(form) .dialog-shell__footer > .ui-action {
+    flex: 1;
+    justify-content: center;
+  }
+
+  /* ---------- Settings ---------- */
+
+  /* The name of a row says itself; the rest follows on shared lines. */
+  .data-table__row:not(.data-table__row--head) {
+    flex-flow: row wrap;
+    align-items: center;
+    gap: 6px 16px;
+    padding: 12px 14px;
+    border-bottom-color: var(--border);
+  }
+
+  .data-table__row > .data-table__cell {
+    max-width: 100%;
+  }
+
+  .data-table__row > .data-table__cell:first-child {
+    flex-basis: 100%;
+    font-size: 16px;
+    font-weight: 500;
+  }
+
+  .data-table__row > .data-table__cell:empty {
+    display: none;
+  }
+
+  .data-table__cell[data-label]::before {
+    flex: none;
+    font-size: 14px;
+    font-weight: 400;
+  }
+
+  .data-table__row > .data-table__cell:first-child::before {
+    content: none;
+  }
+
+  .data-table__primary > * {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .data-table__secondary {
+    font-size: 14px;
+    font-weight: 400;
+  }
+
+  .field--aside .segmented {
+    display: flex;
+  }
+
+  .field--aside .segmented > .segmented__option {
+    flex: 1;
+  }
+
+  .settings-page .ui-action--ghost {
+    align-self: flex-start;
+    border: 1px solid var(--border-control);
+  }
+
+  .github-setup__facts {
+    grid-template-columns: minmax(0, 1fr);
+    font-size: 14px;
+  }
+
+  .github-setup__facts dd {
+    margin-bottom: 6px;
+  }
+
+  .github-setup__facts :is(dd, dd *) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .agent-timeline__entry {
+    flex-wrap: wrap;
+  }
+
+  .agent-profile__name {
+    margin: 0;
+    font-size: 20px;
   }
 
   /* ---------- Create issue ---------- */

@@ -25,12 +25,23 @@ export interface PageHeaderProps {
   crumbs?: ReactNode | undefined;
   /** Right-aligned controls (buttons, selects). */
   actions?: ReactNode | undefined;
+  /** On a phone, a search field in place of the title and the bar's own search button; the title is read out only. */
+  phoneField?: ReactNode | undefined;
 }
 
 /** 44px bar: [back | crumbs] [icon] title [count] [hint] … [actions]. A phone adds back and search. */
-export function PageHeader({ icon, title, count, hint, back, crumbs, actions }: PageHeaderProps) {
+export function PageHeader({ icon, title, count, hint, back, crumbs, actions, phoneField }: PageHeaderProps) {
   const t = useT();
   const phone = useContext(PhoneBarContext);
+  if (phone && phoneField) {
+    return (
+      <header className="page-header page-header--field">
+        {phone.goBack ? <Btn className="page-header__phone-back" icon={<IcoChevL size={20} />} aria-label={t('shell.phone.back')} onClick={phone.goBack} /> : null}
+        <h1 className="sr-only">{title}</h1>
+        {phoneField}
+      </header>
+    );
+  }
   return (
     <header className="page-header">
       {phone?.goBack && !back ? (

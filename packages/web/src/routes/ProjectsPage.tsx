@@ -14,7 +14,7 @@ import { ProjectSharing } from '../components/ProjectSharing';
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 
-import { Message, useT } from '../i18n';
+import { Message, stateLabel, useT } from '../i18n';
 
 import {
   BOARD_PAGE_QUERY,
@@ -40,7 +40,12 @@ import type {
   WorkflowStateType,
 } from '../board/types';
 import { readStoredTeamKey } from '../board/utils';
-import { IcoChevL, IcoMore, IcoPlus, IcoProject } from '../components/Icons';
+import { IcoChevL, IcoClose, IcoGraph, IcoHistory, IcoMore, IcoPlus, IcoProject, IcoSettings } from '../components/Icons';
+import { ListRow } from '../components/list';
+import { PhoneRecord, useOpenRecord } from '../components/PhoneRecord';
+import { SheetMenu } from '../components/PhoneSheet';
+import { StatusIcon } from '../components/StatusIcon';
+import { usePhoneScreen } from '../lib/phone-screen';
 import { Avatar, Btn } from '../components/Primitives';
 import { DialogShell } from '../components/DialogShell';
 import { Checkbox, Field, Select, TextArea, TextInput } from '../components/controls';
@@ -144,7 +149,17 @@ export function ProjectsPage() {
   const queryTeamKey = searchParams.get('team')?.trim().toUpperCase() || null;
   const teamKey = queryTeamKey ?? readStoredTeamKey();
   const [isDialogOpen, setIsDialogOpen] = useState(false);
-  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
+  const isPhone = usePhoneScreen();
+  // On a phone the open project is in the address, so Back returns to the list where it was left.
+  const record = useOpenRecord();
+  const [selectedHere, setSelectedHere] = useState<string | null>(null);
+  const selectedProjectId = isPhone ? record.openId : selectedHere;
+  function setSelectedProjectId(projectId: string | null) {
+    if (!isPhone) setSelectedHere(projectId);
+    else if (projectId === record.openId) return;
+    else if (projectId) record.open(projectId);
+    else record.close();
+  }
   const [dialogMode, setDialogMode] = useState<'create' | 'edit'>('create');
   const [formName, setFormName] = useState('');
   const [formDesc, setFormDesc] = useState('');
@@ -371,7 +386,8 @@ export function ProjectsPage() {
       variables: { id: projectId },
       refetchQueries: [{ query: PROJECT_ISSUES_QUERY, variables: { teamKey: currentTeamKey } }],
     });
-    if (selectedProjectId === projectId) setSelectedProjectId(null);
+    if (isPhone) record.closeIf(projectId);
+    else if (selectedProjectId === projectId) setSelectedProjectId(null);
   }
 
   // Rendered in both views: Edit lives in the detail view's menu (INV-793).
@@ -528,21 +544,34 @@ export function ProjectsPage() {
     ) : null
   );
 
-  if (selectedProject && !loadError) {
-    return (
-      <>
-        <ProjectDetailView
-          project={selectedProject}
-          onBack={() => setSelectedProjectId(null)}
-          onEdit={() => openEditDialog(selectedProject)}
-          onDelete={() => handleDelete(selectedProject.id)}
-          navigate={navigate}
-          teamKey={currentTeamKey}
-        />
-        {projectDialog}
-      </>
-    );
-  }
+  const projectDetail = selectedProject && !loadError ? (
+    <ProjectDetailView
+      project={selectedProject}
+      onBack={() => setSelectedProjectId(null)}
+      onEdit={() => openEditDialog(selectedProject)}
+      onDelete={() => handleDelete(selectedProject.id)}
+      navigate={navigate}
+      teamKey={currentTeamKey}
+    />
+  ) : null;
+  if (projectDetail && !isPhone) return <>{projectDetail}{projectDialog}</>;
+
+  const moreResults = !error ? (
+    <MoreResults key={currentTeamKey}
+      page={data?.issues?.pageInfo}
+      busy={loading}
+      load={(after) => fetchMore({
+        variables: { after },
+        updateQuery: (previous, { fetchMoreResult }) => !pageIsCurrent() ? previous : ({
+          ...fetchMoreResult,
+          issues: {
+            ...fetchMoreResult.issues,
+            nodes: mergeRows(previous.issues.nodes, fetchMoreResult.issues.nodes),
+          },
+        }),
+      })}
+    />
+  ) : null;
 
   return (
     <div className="observation-page">
@@ -556,22 +585,7 @@ export function ProjectsPage() {
       <PageBody width="wide">
         <Btn aria-expanded={!!showGoals} onClick={() => setShowGoals(!showGoals)}>{t('projects.goal.list')}</Btn>
         {showGoals !== null && <div hidden={!showGoals}><PortfolioGoals /></div>}
-        {!error && (
-          <MoreResults key={currentTeamKey}
-            page={data?.issues?.pageInfo}
-            busy={loading}
-            load={(after) => fetchMore({
-              variables: { after },
-              updateQuery: (previous, { fetchMoreResult }) => !pageIsCurrent() ? previous : ({
-                ...fetchMoreResult,
-                issues: {
-                  ...fetchMoreResult.issues,
-                  nodes: mergeRows(previous.issues.nodes, fetchMoreResult.issues.nodes),
-                },
-              }),
-            })}
-          />
-        )}
+        {isPhone ? null : moreResults}
         {isLoading ? (
           <LoadingState>{t('projects.list.loading')}</LoadingState>
         ) : loadError ? (
@@ -587,6 +601,20 @@ export function ProjectsPage() {
               </Btn>
             ) : null}
           />
+        ) : isPhone ? (
+          <div className="projects-grid">
+            {projects.map((project) => (
+              <button key={project.id} type="button" className="card card--interactive projects-card" onClick={() => setSelectedProjectId(project.id)}>
+                <span className="projects-card__title">{project.title}</span>
+                <span className="projects-card__facts">
+                  <span className="mono">{project.identifier}</span>
+                  <span>{project.state.name}</span>
+                  <ProjectBadge repository={project.repository} repositoryHost={project.repositoryHost} titlePrefix="Repository" />
+                </span>
+                <ProjectProgressBar issues={project.children?.nodes ?? []} />
+              </button>
+            ))}
+          </div>
         ) : (
           <div className="projects-grid">
             {projects.map((project) => {
@@ -644,8 +672,12 @@ export function ProjectsPage() {
             })}
           </div>
         )}
+        {isPhone ? moreResults : null}
       </PageBody>
 
+      {isPhone && projectDetail ? (
+        <PhoneRecord label={selectedProject!.title} onClose={() => setSelectedProjectId(null)}>{projectDetail}</PhoneRecord>
+      ) : null}
       {projectDialog}
     </div>
   );
@@ -675,6 +707,80 @@ function ProjectDetailView({
   const [menuOpen, setMenuOpen] = useState(false);
   const issues = project.children?.nodes ?? [];
   const t = useT();
+  const isPhone = usePhoneScreen();
+  const boardPath = `/?project=${encodeURIComponent(project.repository || project.identifier)}`;
+  const graphPath = `/graph?project=${encodeURIComponent(project.repository || project.identifier)}`;
+
+  const facts = (
+    <div className="projects-detail__facts">
+      {project.assignee && (
+        <span className="projects-person">
+          <Avatar user={{ name: project.assignee.name ?? undefined }} size={18} />
+          {t('projects.detail.lead', { name: project.assignee.name ?? '' })}
+        </span>
+      )}
+      {project.repository && (
+        <span>
+          {t('projects.detail.repository', {
+            repository: project.repositoryProvider === 'gitlab' && project.repositoryHost
+              ? `${project.repositoryHost}/${project.repository}`
+              : project.repository,
+          })}
+        </span>
+      )}
+      {project.alias && <span>{t('projects.detail.alias', { alias: project.alias })}</span>}
+      <span>{t('projects.detail.childIssues', { count: issues.length })}</span>
+    </div>
+  );
+  const description = project.description ? (
+    <MarkdownRenderer content={project.description} size="sm" className="projects-detail__description" />
+  ) : null;
+
+  if (isPhone) {
+    return (
+      <div className="observation-page">
+        <PageHeader
+          title={<span className="mono projects-identifier">{project.identifier}</span>}
+          actions={(
+            <SheetMenu
+              label={t('projects.detail.actionsTitle')}
+              eyebrow={project.title}
+              choices={[
+                { key: 'graph', label: t('projects.phone.openGraph'), icon: <IcoGraph size={18} />, onPick: () => navigate(graphPath) },
+                { key: 'context', label: t('graph.context.title'), icon: <IcoHistory size={18} />, onPick: () => navigate(`/work/${project.id}`) },
+                { key: 'edit', label: t('issue.action.edit'), icon: <IcoSettings size={18} />, onPick: onEdit },
+                { key: 'delete', label: t('issue.action.delete'), icon: <IcoClose size={18} />, danger: true, onPick: onDelete },
+              ]}
+            />
+          )}
+        />
+        <PageBody>
+          <h2 className="projects-detail__title">{project.title}</h2>
+          <ProjectStateBadge project={project} />
+          {description}
+          {facts}
+          <ProjectProgressBar issues={issues} />
+          <Btn variant="subtle" size="md" className="projects-detail__open" onClick={() => navigate(boardPath)}>{t('projects.phone.openWork')}</Btn>
+          {issues.length > 0 ? (
+            <ul className="list-rows" aria-label={t('projects.detail.childIssues', { count: issues.length })}>
+              {issues.map((issue) => (
+                <ListRow
+                  key={issue.id}
+                  leading={issue.state ? <StatusIcon stateName={issue.state.name} stateType={issue.state.type} size={18} /> : undefined}
+                  id={issue.identifier}
+                  title={issue.title}
+                  meta={<>{issue.state ? <span>{stateLabel(issue.state)}</span> : null}{issue.assignee?.name ? <span>{issue.assignee.name}</span> : null}</>}
+                  to={`/issue/${issue.id}`}
+                />
+              ))}
+            </ul>
+          ) : <EmptyState size="inline" title={t('projects.detail.noChildren')} />}
+          <ProjectSharing projectId={project.id} shareUrl={shareUrl} />
+          <ProjectMigrationFreezePanel project={project} />
+        </PageBody>
+      </div>
+    );
+  }
 
   return (
     <div className="observation-page">
@@ -688,10 +794,10 @@ function ProjectDetailView({
         hint={<ProjectStateBadge project={project} />}
         actions={(
           <>
-            <Btn variant="subtle" size="sm" onClick={() => navigate(`/?project=${encodeURIComponent(project.repository || project.identifier)}`)}>
+            <Btn variant="subtle" size="sm" onClick={() => navigate(boardPath)}>
               {t('projects.detail.openOnBoard')}
             </Btn>
-            <Btn variant="subtle" size="sm" onClick={() => navigate(`/graph?project=${encodeURIComponent(project.repository || project.identifier)}`)}>
+            <Btn variant="subtle" size="sm" onClick={() => navigate(graphPath)}>
               {t('projects.list.graphLink')}
             </Btn>
             <Btn variant="subtle" size="sm" onClick={() => navigate(`/work/${project.id}`)}>
@@ -715,29 +821,9 @@ function ProjectDetailView({
       />
 
       <PageBody width="wide">
-        {project.description && (
-          <MarkdownRenderer content={project.description} size="sm" className="projects-detail__description" />
-        )}
+        {description}
 
-        <div className="projects-detail__facts">
-          {project.assignee && (
-            <span className="projects-person">
-              <Avatar user={{ name: project.assignee.name ?? undefined }} size={18} />
-              {t('projects.detail.lead', { name: project.assignee.name ?? '' })}
-            </span>
-          )}
-          {project.repository && (
-            <span>
-              {t('projects.detail.repository', {
-                repository: project.repositoryProvider === 'gitlab' && project.repositoryHost
-                  ? `${project.repositoryHost}/${project.repository}`
-                  : project.repository,
-              })}
-            </span>
-          )}
-          {project.alias && <span>{t('projects.detail.alias', { alias: project.alias })}</span>}
-          <span>{t('projects.detail.childIssues', { count: issues.length })}</span>
-        </div>
+        {facts}
 
         <ProjectProgressBar issues={issues} />
 

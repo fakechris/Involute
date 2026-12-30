@@ -111,6 +111,10 @@ export const projects: Record<keyof typeof english, MessageTemplate> = {
   'projects.detail.alias': '别名：{{alias}}',
   'projects.detail.childIssues': '直属工作 · {{count}}',
   'projects.detail.noChildren': '此项目下还没有已承诺的直属工作。',
+  'projects.phone.openWork': '打开它的工单',
+  'projects.phone.openGraph': '打开它的图谱',
+  'projects.phone.issueCount': { other: '{{count}} 个工单' },
+  'projects.phone.rowActions': '{{name}} 的操作',
 
   // 迁移切换面板（routes/ProjectsPage.tsx）。
   'projects.migration.title': '迁移切换',
@@ -281,6 +285,7 @@ export const projects: Record<keyof typeof english, MessageTemplate> = {
   'projects.search.emptyHint': '输入词语，即可搜索你能读到的全部工作。',
   'projects.search.searching': '正在搜索…',
   'projects.search.noMatch': '没有内容匹配所有词语。',
+  'projects.search.clear': '清除搜索',
   'projects.search.noMatchFiltered': '没有内容匹配所有词语和这些筛选条件。',
   'projects.search.topResults': '前 {{count}} 条结果',
   'projects.search.resultCount': { other: '{{count}} 条结果' },

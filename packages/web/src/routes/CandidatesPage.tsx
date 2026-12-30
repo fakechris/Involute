@@ -18,7 +18,11 @@ import { ProjectFilterCombobox, type AvailableProject } from '../components/Proj
 import { Badge, BulkActionBar, EmptyState, InlineError, LoadingState } from '../components/status';
 import { filtersToIql, useWorkFilters, WorkFilterBar } from '../components/WorkFilterBar';
 import { useListKeys } from '../components/useListKeys';
-import { priorityLabel, stateLabel, useT, type PlainMessageKey } from '../i18n';
+import { ListRow } from '../components/list';
+import { PhoneRecord, PhoneRecordGone, useOpenRecord } from '../components/PhoneRecord';
+import { ProjectBadge } from '../components/ProjectBadge';
+import { priorityLabel, stateLabel, useT, workTypeLabel, type PlainMessageKey } from '../i18n';
+import { usePhoneScreen } from '../lib/phone-screen';
 import { isForbiddenError } from '../lib/apollo';
 import { useDraft } from '../lib/drafts';
 import { failureText, refusal, type Failure } from '../lib/failure';
@@ -586,9 +590,15 @@ export function CandidateCard({
   );
 }
 
+const PAGE_SIZE = 100;
+
 export function CandidatesPage() {
   const t = useT();
   const navigate = useNavigate();
+  const isPhone = usePhoneScreen();
+  // A phone lists the candidates in rows, and one of them opens as a page (INV-1385).
+  // On the way back it is read again, since someone else may have changed it, unless that would drop the later pages.
+  const record = useOpenRecord(() => { if ((data?.issues.nodes.length ?? 0) <= PAGE_SIZE) void refetch(); });
   const teamKey = readStoredTeamKey();
   const [searchParams, setSearchParams] = useSearchParams();
   const selectedProject = searchParams.get('project');
@@ -653,7 +663,7 @@ export function CandidatesPage() {
     CANDIDATES_PAGE_QUERY,
     {
       variables: {
-        first: 100,
+        first: PAGE_SIZE,
         teamFilter: teamKey ? { key: { eq: teamKey } } : null,
         query: filterIql || null,
         filter: {
@@ -985,6 +995,30 @@ export function CandidatesPage() {
   }
 
   const pageInfo = data?.issues.pageInfo;
+  const opened = isPhone && record.openId ? candidates.find((candidate) => candidate.id === record.openId) ?? null : null;
+
+  function phoneRow(candidate: CandidateWork) {
+    const missing = [
+      candidate.acceptance?.trim() ? null : t('candidates.card.needsAcceptance'),
+      needsParent(candidate) ? t('candidates.card.needsParent') : null,
+      startingOwner(candidate, humansByTeam.get(candidate.team.id) ?? []) ? null : t('candidates.card.needsOwner'),
+    ].filter(Boolean);
+    return (
+      <ListRow
+        key={candidate.id}
+        id={candidate.identifier}
+        title={candidate.title}
+        onOpen={() => record.open(candidate.id)}
+        meta={(
+          <>
+            {isBugCandidate(candidate) ? <span className="phone-work__alert">{workTypeLabel('bug')}</span> : null}
+            <ProjectBadge repository={candidate.repository} />
+          </>
+        )}
+        detail={missing.length > 0 ? <span className="list-row__note">{missing.join(' · ')}</span> : undefined}
+      />
+    );
+  }
 
   async function handleLoadMore() {
     if (!pageInfo?.hasNextPage || !pageInfo.endCursor) return;
@@ -1070,6 +1104,24 @@ export function CandidatesPage() {
           <LoadingState>{t('candidates.page.loading')}</LoadingState>
         ) : candidates.length === 0 ? (
           <EmptyState title={t('candidates.page.emptyTitle')} body={t('candidates.page.emptyBody')} />
+        ) : isPhone ? (
+          <>
+            {filteredActiveCandidates.length > 0 ? <ul className="list-rows" aria-label={t('shell.nav.candidates')}>{filteredActiveCandidates.map(phoneRow)}</ul> : null}
+            {filteredSnoozedCandidates.length > 0 ? (
+              <>
+                <h2 className="phone-list__title">{t('candidates.page.snoozed', { count: filteredSnoozedCandidates.length })}</h2>
+                <ul className="list-rows">{filteredSnoozedCandidates.map(phoneRow)}</ul>
+              </>
+            ) : null}
+            {paginationError || pageInfo?.hasNextPage ? (
+              <div className="phone-list__more" role={paginationError ? 'alert' : undefined}>
+                {paginationError ? <InlineError role="none">{t('candidates.page.loadMoreFailed')}</InlineError> : <span>{t('candidates.page.showing', { shown: candidates.length, total: currentProjectTotal })}</span>}
+                <Btn variant="subtle" disabled={loadingMore} onClick={() => void handleLoadMore()}>
+                  {loadingMore ? t('common.loading') : t(paginationError ? 'review.page.retryLoadMore' : 'board.loadMore')}
+                </Btn>
+              </div>
+            ) : null}
+          </>
         ) : (
           <div className="observation-list">
             {bulkError && selectedIds.length === 0 ? <InlineError><WorkReferenceText text={bulkError} /></InlineError> : null}
@@ -1183,7 +1235,7 @@ export function CandidatesPage() {
           </div>
         )}
 
-        {!showRejected ? (
+        {!showRejected && !isPhone ? (
           <BulkActionBar
             count={selectedIds.length}
             onClear={clearSelection}
@@ -1243,6 +1295,26 @@ export function CandidatesPage() {
           </BulkActionBar>
         ) : null}
       </PageBody>
+
+      {opened ? (
+        <PhoneRecord label={t('candidates.card.label', { identifier: opened.identifier })} onClose={record.close}>
+          <div className="observation-page">
+            <PageHeader title={<span className="mono">{opened.identifier}</span>} />
+            <PageBody className="phone-record">
+              <CandidateCard
+                key={opened.id}
+                candidate={opened}
+                humans={humansByTeam.get(opened.team.id) ?? []}
+                states={statesByTeam.get(opened.team.id) ?? []}
+                otherCandidates={candidates.filter((other) => other.id !== opened.id)}
+                onCommitted={() => { record.closeIf(opened.id); void refetch(); }}
+                onRejected={() => { record.closeIf(opened.id); void refetch(); }}
+                onRefresh={() => void refetch()}
+              />
+            </PageBody>
+          </div>
+        </PhoneRecord>
+      ) : isPhone && record.openId && data && !loading && !error && !showRejected ? <PhoneRecordGone id={record.openId} onClose={record.close} /> : null}
 
       {commitGlance ? (
         <CommitGlanceDialog glance={commitGlance} onClose={() => setCommitGlance(null)} />

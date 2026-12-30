@@ -4,6 +4,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { LabelPill, PriorityIcon } from '../Primitives';
 import { StatusIcon } from '../StatusIcon';
 import { stateLabel, useT } from '../../i18n';
+import { usePhoneScreen } from '../../lib/phone-screen';
 import { Badge } from '../status';
 
 /**
@@ -75,6 +76,8 @@ export function ListRow({
   ...rest
 }: ListRowProps) {
   const navigate = useNavigate();
+  // A phone has no room for one line: the title in full, what is said about it, then the id and the rest (INV-1385).
+  const stacked = usePhoneScreen() && variant !== 'compact';
   const opens = Boolean(to || onOpen);
   const handleLinkClick = clickTo
     ? (event: MouseEvent<HTMLAnchorElement>) => {
@@ -85,6 +88,7 @@ export function ListRow({
     : undefined;
   const classes = [
     'list-row',
+    stacked ? 'list-row--stacked' : null,
     variant === 'plain' ? null : `list-row--${variant}`,
     detail ? 'list-row--multiline' : null,
     opens && variant !== 'compact' ? 'list-row--opens' : null,
@@ -98,8 +102,7 @@ export function ListRow({
 
   const mainContent = (
     <>
-      {id ? <span className="mono list-row__id">{id}</span> : null}
-      {id ? ' ' : null}
+      {id && !stacked ? <><span className="mono list-row__id">{id}</span>{' '}</> : null}
       <span className="list-row__title" title={titleText ?? (typeof title === 'string' ? title : undefined)}>
         {title}
       </span>
@@ -123,9 +126,15 @@ export function ListRow({
       <div className="list-row__body">
         <div className="list-row__line">
           {main}
-          {meta ? <span className="list-row__meta">{meta}</span> : null}
+          {meta && !stacked ? <span className="list-row__meta">{meta}</span> : null}
         </div>
         {detail ? <div className="list-row__detail">{detail}</div> : null}
+        {stacked && (id || meta) ? (
+          <div className="list-row__meta">
+            {id ? <span className="mono list-row__id">{id}</span> : null}
+            {meta}
+          </div>
+        ) : null}
       </div>
       {trailing ? <div className="list-row__trailing">{trailing}</div> : null}
     </>

@@ -7,6 +7,11 @@ import { readStoredTeamKey } from '../board/utils';
 import { useT, type PlainMessageKey, type Translate } from '../i18n';
 import { IcoCheck, IcoClose, IcoFilter } from '../components/Icons';
 import { TextInput } from '../components/controls';
+import { FilterChip } from '../components/filters';
+import { ListRow } from '../components/list';
+import { PhoneRecord, PhoneRecordGone, useOpenRecord } from '../components/PhoneRecord';
+import { ProjectBadge } from '../components/ProjectBadge';
+import { usePhoneScreen } from '../lib/phone-screen';
 import { PageBody, PageHeader, PageToolbar } from '../components/layout';
 import { Btn } from '../components/Primitives';
 import { ProjectFilterCombobox, type AvailableProject } from '../components/ProjectFilterCombobox';
@@ -77,9 +82,15 @@ function buildFilter(teamKey: string | null, repository: string | null = null): 
   } as InReviewPageQueryVariables['filter'];
 }
 
+const PAGE_SIZE = 50;
+
 export function InReviewPage() {
   const t = useT();
   const navigate = useNavigate();
+  const isPhone = usePhoneScreen();
+  // A phone lists the work in rows, and one of them opens as a page (INV-1385).
+  // On the way back it is read again, since someone else may have changed it, unless that would drop the later pages.
+  const record = useOpenRecord(() => { if ((data?.issues.nodes.length ?? 0) <= PAGE_SIZE) void refetch(); });
   const teamKey = readStoredTeamKey();
   const [searchParams, setSearchParams] = useSearchParams();
   const selectedProject = searchParams.get('project');
@@ -107,7 +118,7 @@ export function InReviewPage() {
   const [paginationError, setPaginationError] = useState(false);
 
   const queryVariables: InReviewPageQueryVariables = {
-    first: 50,
+    first: PAGE_SIZE,
     filter: buildFilter(teamKey, selectedProject),
     query: joinIql(activeIql, filterIql) || null,
   };
@@ -213,7 +224,8 @@ export function InReviewPage() {
     if (!target) return;
     focusedFromLink.current = focusReference;
     setFocusedId(target.id);
-  }, [focusReference, items, setFocusedId]);
+    if (isPhone) record.open(target.id);
+  }, [focusReference, isPhone, items, setFocusedId]);
 
   async function handleLoadMore() {
     if (!pageInfo?.hasNextPage || !pageInfo.endCursor) return;
@@ -251,6 +263,7 @@ export function InReviewPage() {
       }
       recordReviewGesture([{ review: result.data.workReview, decision }]);
       setSelectedIds((current) => current.filter((id) => id !== item.id));
+      if (isPhone) record.closeIf(item.id);
       await refetch();
     } catch (error) {
       setItemErrors((current) => ({ ...current, [item.id]: { text: changeErrorMessage(error, t(decision === 'ACCEPTED' ? ITEM_ACCEPT_ERROR : ITEM_REJECT_ERROR)) } }));
@@ -316,6 +329,125 @@ export function InReviewPage() {
     }
   }
 
+  function renderItem(item: InReviewWork) {
+    const checked = selectedIdSet.has(item.id);
+    return (
+      <article
+        key={item.id}
+        className={`observation-card${checked ? ' observation-card--selected' : ''}${listKeys.focusedId === item.id ? ' observation-card--focused' : ''}`}
+        data-list-key-id={item.id}
+        aria-current={listKeys.focusedId === item.id ? 'true' : undefined}
+        aria-label={t('review.page.itemLabel', { identifier: item.identifier })}
+        role="listitem"
+      >
+        <header className="observation-card__header">
+          {canReview(item) && !isPhone ? <label className="in-review-select">
+            <input
+              type="checkbox"
+              checked={checked}
+              onChange={() => toggleSelection(item)}
+              aria-label={t('board.card.select', { identifier: item.identifier })}
+            />
+          </label> : null}
+          <button
+            type="button"
+            className="observation-card__id"
+            onClick={() => navigate(`/work/${item.id}`)}
+          >
+            {item.identifier}
+          </button>
+          <Badge tone="accent">{t('review.page.title')}</Badge>
+          {item.reviewWait ? (
+            <span className={`observation-card__meta${item.reviewWait.overdue ? ' observation-card__meta--overdue' : ''}`} title={t('review.page.since', { since: item.reviewWait.since })}>
+              {t('review.page.waiting', { duration: formatWaitDays(t, item.reviewWait.waitMs) })}{item.reviewWait.overdue ? t('review.page.overdue') : ''}
+            </span>
+          ) : null}
+          {item.autoAccept && !item.autoAccept.accepted ? (
+            <span className="observation-card__meta" title={t('review.page.autoAcceptTitle', { at: item.autoAccept.createdAt })}>
+              {t('review.page.autoAcceptPending', { reasons: item.autoAccept.reasons.join('; ') })}
+            </span>
+          ) : null}
+          <Badge mono>{item.team.key}</Badge>
+          <span className="observation-card__meta">{t('review.page.revision', { revision: item.revision })}</span>
+          {item.pendingContractAmendment ? (
+            <Badge
+              tone="warn"
+              title={t('review.page.contractProposedTitle')}
+              onClick={() => navigate(`/issue/${item.id}#contract`)}
+            >
+              {t('review.page.contractProposed')}
+            </Badge>
+          ) : null}
+          {item.assignee ? (
+            <span className="observation-card__meta">
+              {item.assignee.name ?? item.assignee.email}
+            </span>
+          ) : null}
+        </header>
+        <h2 className="observation-card__title">{item.title}</h2>
+        {item.description ? <MarkdownRenderer content={item.description} clamp={6} size="sm" className="observation-card__body" /> : null}
+        <dl className="observation-contract">
+          <div>
+            <dt>{t('issue.contract.acceptance')}</dt>
+            <dd>{item.acceptance?.trim() ? <MarkdownRenderer content={item.acceptance} size="sm" /> : '-'}</dd>
+          </div>
+          <div>
+            <dt>{t('issue.contract.verification')}</dt>
+            <dd>{item.verification?.trim() ? <MarkdownRenderer content={item.verification} size="sm" /> : '-'}</dd>
+          </div>
+          <div>
+            <dt>{t('issue.contract.outcome')}</dt>
+            <dd>{item.outcome?.trim() ? <MarkdownRenderer content={item.outcome} size="sm" /> : '-'}</dd>
+          </div>
+          <div>
+            <dt>{t('review.page.repository')}</dt>
+            <dd>{item.repository || '-'}</dd>
+          </div>
+        </dl>
+        {itemErrors[item.id] ? <InlineError>{failureText(itemErrors[item.id])}</InlineError> : null}
+        <div className="observation-card__actions">
+          {item.deliveryRootId ? <Btn variant="accent" onClick={() => navigate(`/work/${item.deliveryRootId}`)}>{t('review.page.reviewDelivery')}</Btn> : item.viewerCanWrite === false ? (
+            <p className="page-note page-note--wrap" role="note">{readOnlyTeamMessage()}</p>
+          ) : <>
+          <Btn
+            variant="accent"
+            icon={<IcoCheck size={12} />}
+            disabled={Boolean(itemPending[item.id]) || pendingAction !== null}
+            onClick={() => void reviewOne(item, 'ACCEPTED')}
+          >
+            {itemPending[item.id] === 'ACCEPTED' ? t('review.action.accepting') : t('review.action.accept')}
+          </Btn>
+          <Btn
+            variant="danger"
+            icon={<IcoClose size={12} />}
+            disabled={Boolean(itemPending[item.id]) || pendingAction !== null}
+            onClick={() => void reviewOne(item, 'REJECTED')}
+          >
+            {itemPending[item.id] === 'REJECTED' ? t('review.action.returning') : t('review.action.return')}
+          </Btn>
+          </>}
+          <Btn variant="ghost" onClick={() => navigate(`/work/${item.id}`)}>
+            {t('review.page.openContext')}
+          </Btn>
+        </div>
+      </article>
+    );
+  }
+
+  const opened = isPhone && record.openId ? items.find((item) => item.id === record.openId) ?? null : null;
+  const loadMore = paginationError ? (
+    <div role="alert">
+      <InlineError role="none">{t('review.page.loadMoreFailed')}</InlineError>
+      <Btn variant="subtle" disabled={loadingMore} onClick={() => void handleLoadMore()}>
+        {t('review.page.retryLoadMore')}
+      </Btn>
+    </div>
+  ) : pageInfo?.hasNextPage ? (
+    <Btn variant="subtle" disabled={loadingMore} onClick={() => void handleLoadMore()}>
+      {loadingMore ? t('common.loading') : t('board.loadMore')}
+    </Btn>
+  ) : null;
+
   return (
     <div className="observation-page">
       <PageHeader
@@ -336,7 +468,15 @@ export function InReviewPage() {
             extraOptions={noRepoCount > 0 || selectedProject === NO_REPOSITORY ? [{ key: NO_REPOSITORY, label: t('review.page.noRepository'), count: noRepoCount }] : []}
           />
         }
-        filters={
+        filters={isPhone ? (
+          <>
+            <WorkFilterBar {...workFilters} />
+            {/* A typed query is for a computer; one set there still narrows the list, so it is shown, and can be taken off. */}
+            {activeIql !== DEFAULT_IQL ? (
+              <FilterChip removeLabel={t('board.phone.removeFilter', { name: activeIql })} onRemove={resetInReviewFilter}>{activeIql}</FilterChip>
+            ) : null}
+          </>
+        ) :
           <>
           <WorkFilterBar {...workFilters} />
           {/* The IQL query narrows the list, so it flows with the filters (INV-1311). */}
@@ -392,6 +532,32 @@ export function InReviewPage() {
           <LoadingState>{t('review.page.loading')}</LoadingState>
         ) : items.length === 0 ? (
           <EmptyState title={t('review.page.emptyTitle')} body={t('review.page.emptyBody')} />
+        ) : isPhone ? (
+          <>
+            <ul className="list-rows" aria-label={t('review.page.listLabel')}>
+              {items.map((item) => (
+                <ListRow
+                  key={item.id}
+                  id={item.identifier}
+                  title={item.title}
+                  alert={item.reviewWait?.overdue}
+                  onOpen={() => record.open(item.id)}
+                  meta={(
+                    <>
+                      <ProjectBadge repository={item.repository} />
+                      {item.assignee ? <span>{item.assignee.name ?? item.assignee.email}</span> : null}
+                      {item.reviewWait ? (
+                        <span className={item.reviewWait.overdue ? 'phone-work__alert' : undefined}>
+                          {t('review.page.waiting', { duration: formatWaitDays(t, item.reviewWait.waitMs) })}{item.reviewWait.overdue ? t('review.page.overdue') : ''}
+                        </span>
+                      ) : null}
+                    </>
+                  )}
+                />
+              ))}
+            </ul>
+            {loadMore ? <div className="phone-list__more">{loadMore}</div> : null}
+          </>
         ) : (
           <div className="in-review-queue">
           <div className="in-review-list-toolbar">
@@ -400,122 +566,8 @@ export function InReviewPage() {
             </Btn>
           </div>
           <div className="observation-list" role="list" aria-label={t('review.page.listLabel')}>
-            {items.map((item) => {
-              const checked = selectedIdSet.has(item.id);
-              return (
-                <article
-                  key={item.id}
-                  className={`observation-card${checked ? ' observation-card--selected' : ''}${listKeys.focusedId === item.id ? ' observation-card--focused' : ''}`}
-                  data-list-key-id={item.id}
-                  aria-current={listKeys.focusedId === item.id ? 'true' : undefined}
-                  aria-label={t('review.page.itemLabel', { identifier: item.identifier })}
-                  role="listitem"
-                >
-                  <header className="observation-card__header">
-                    {canReview(item) ? <label className="in-review-select">
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => toggleSelection(item)}
-                        aria-label={t('board.card.select', { identifier: item.identifier })}
-                      />
-                    </label> : null}
-                    <button
-                      type="button"
-                      className="observation-card__id"
-                      onClick={() => navigate(`/work/${item.id}`)}
-                    >
-                      {item.identifier}
-                    </button>
-                    <Badge tone="accent">{t('review.page.title')}</Badge>
-                    {item.reviewWait ? (
-                      <span className={`observation-card__meta${item.reviewWait.overdue ? ' observation-card__meta--overdue' : ''}`} title={t('review.page.since', { since: item.reviewWait.since })}>
-                        {t('review.page.waiting', { duration: formatWaitDays(t, item.reviewWait.waitMs) })}{item.reviewWait.overdue ? t('review.page.overdue') : ''}
-                      </span>
-                    ) : null}
-                    {item.autoAccept && !item.autoAccept.accepted ? (
-                      <span className="observation-card__meta" title={t('review.page.autoAcceptTitle', { at: item.autoAccept.createdAt })}>
-                        {t('review.page.autoAcceptPending', { reasons: item.autoAccept.reasons.join('; ') })}
-                      </span>
-                    ) : null}
-                    <Badge mono>{item.team.key}</Badge>
-                    <span className="observation-card__meta">{t('review.page.revision', { revision: item.revision })}</span>
-                    {item.pendingContractAmendment ? (
-                      <Badge
-                        tone="warn"
-                        title={t('review.page.contractProposedTitle')}
-                        onClick={() => navigate(`/issue/${item.id}#contract`)}
-                      >
-                        {t('review.page.contractProposed')}
-                      </Badge>
-                    ) : null}
-                    {item.assignee ? (
-                      <span className="observation-card__meta">
-                        {item.assignee.name ?? item.assignee.email}
-                      </span>
-                    ) : null}
-                  </header>
-                  <h2 className="observation-card__title">{item.title}</h2>
-                  {item.description ? <MarkdownRenderer content={item.description} clamp={6} size="sm" className="observation-card__body" /> : null}
-                  <dl className="observation-contract">
-                    <div>
-                      <dt>{t('issue.contract.acceptance')}</dt>
-                      <dd>{item.acceptance?.trim() ? <MarkdownRenderer content={item.acceptance} size="sm" /> : '-'}</dd>
-                    </div>
-                    <div>
-                      <dt>{t('issue.contract.verification')}</dt>
-                      <dd>{item.verification?.trim() ? <MarkdownRenderer content={item.verification} size="sm" /> : '-'}</dd>
-                    </div>
-                    <div>
-                      <dt>{t('issue.contract.outcome')}</dt>
-                      <dd>{item.outcome?.trim() ? <MarkdownRenderer content={item.outcome} size="sm" /> : '-'}</dd>
-                    </div>
-                    <div>
-                      <dt>{t('review.page.repository')}</dt>
-                      <dd>{item.repository || '-'}</dd>
-                    </div>
-                  </dl>
-                  {itemErrors[item.id] ? <InlineError>{failureText(itemErrors[item.id])}</InlineError> : null}
-                  <div className="observation-card__actions">
-                    {item.deliveryRootId ? <Btn variant="accent" onClick={() => navigate(`/work/${item.deliveryRootId}`)}>{t('review.page.reviewDelivery')}</Btn> : item.viewerCanWrite === false ? (
-                      <p className="page-note page-note--wrap" role="note">{readOnlyTeamMessage()}</p>
-                    ) : <>
-                    <Btn
-                      variant="accent"
-                      icon={<IcoCheck size={12} />}
-                      disabled={Boolean(itemPending[item.id]) || pendingAction !== null}
-                      onClick={() => void reviewOne(item, 'ACCEPTED')}
-                    >
-                      {itemPending[item.id] === 'ACCEPTED' ? t('review.action.accepting') : t('review.action.accept')}
-                    </Btn>
-                    <Btn
-                      variant="danger"
-                      icon={<IcoClose size={12} />}
-                      disabled={Boolean(itemPending[item.id]) || pendingAction !== null}
-                      onClick={() => void reviewOne(item, 'REJECTED')}
-                    >
-                      {itemPending[item.id] === 'REJECTED' ? t('review.action.returning') : t('review.action.return')}
-                    </Btn>
-                    </>}
-                    <Btn variant="ghost" onClick={() => navigate(`/work/${item.id}`)}>
-                      {t('review.page.openContext')}
-                    </Btn>
-                  </div>
-                </article>
-              );
-            })}
-            {paginationError ? (
-              <div role="alert">
-                <InlineError role="none">{t('review.page.loadMoreFailed')}</InlineError>
-                <Btn variant="subtle" disabled={loadingMore} onClick={() => void handleLoadMore()}>
-                  {t('review.page.retryLoadMore')}
-                </Btn>
-              </div>
-            ) : pageInfo?.hasNextPage ? (
-              <Btn variant="subtle" disabled={loadingMore} onClick={() => void handleLoadMore()}>
-                {loadingMore ? t('common.loading') : t('board.loadMore')}
-              </Btn>
-            ) : null}
+            {items.map(renderItem)}
+            {loadMore}
           </div>
           </div>
         )}
@@ -553,6 +605,14 @@ export function InReviewPage() {
           </Btn>
         </BulkActionBar>
       </PageBody>
+      {opened ? (
+        <PhoneRecord label={t('review.page.itemLabel', { identifier: opened.identifier })} onClose={record.close}>
+          <div className="observation-page">
+            <PageHeader title={<span className="mono">{opened.identifier}</span>} />
+            <PageBody className="phone-record">{renderItem(opened)}</PageBody>
+          </div>
+        </PhoneRecord>
+      ) : isPhone && record.openId && data && !loading && !error ? <PhoneRecordGone id={record.openId} onClose={record.close} /> : null}
     </div>
   );
 }

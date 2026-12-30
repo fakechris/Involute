@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { MarkdownRenderer } from '../components/MarkdownRenderer';
 
+import { usePhoneScreen } from '../lib/phone-screen';
 import { IcoChevL } from '../components/Icons';
 import { Btn } from '../components/Primitives';
 import { EvidenceVerificationStatus, RetractEvidence, RunBinding } from '../components/ReviewEvidence';
@@ -118,6 +119,7 @@ export function WorkContextPage() {
   const navigate = useNavigate();
   const { id } = useParams();
   const t = useT();
+  const isPhone = usePhoneScreen();
   // Who is looking decides which request actions apply (INV-794).
   const [viewer, setViewer] = useState<SessionViewer | null>(null);
   useEffect(() => {
@@ -194,7 +196,7 @@ export function WorkContextPage() {
   return (
     <div className="observation-page">
       <PageHeader
-        back={(
+        back={isPhone ? undefined : (
           <>
             <Btn variant="ghost" icon={<IcoChevL size={12} />} onClick={() => navigate(-1)}>
               {t('graph.context.back')}
@@ -202,7 +204,7 @@ export function WorkContextPage() {
             <span className="mono">{work.identifier}</span>
           </>
         )}
-        title={work.title}
+        title={isPhone ? t('graph.context.title') : work.title}
         hint={(
           <>
             <Badge tone="accent">{t(COMMITMENT_MESSAGE[work.commitmentStatus])}</Badge>
@@ -212,7 +214,7 @@ export function WorkContextPage() {
             <span className="observation-card__meta">{t('graph.context.revision', { revision: work.revision })}</span>
           </>
         )}
-        actions={(
+        actions={isPhone ? undefined : (
           <>
             <DecisionLink workId={work.id} version={work.revision} />
             <Btn variant="subtle" onClick={() => navigate(`/issue/${work.id}`)}>
@@ -222,6 +224,18 @@ export function WorkContextPage() {
         )}
       />
       <PageBody width="default" className="work-context">
+        {isPhone ? (
+          <header className="work-context__head">
+            <h2>{work.title}</h2>
+            <p>
+              <Link className="mono" to={`/issue/${work.id}`} aria-label={t('graph.context.openIssuePage')}>{work.identifier}</Link>
+              <span>{t(COMMITMENT_MESSAGE[work.commitmentStatus])}</span>
+              <span>{work.state.name}</span>
+              <span>{t('graph.context.revision', { revision: work.revision })}</span>
+            </p>
+            <DecisionLink workId={work.id} version={work.revision} banner />
+          </header>
+        ) : null}
         {readOnly ? <p className="page-note page-note--wrap" role="note">{readOnlyTeamMessage()}</p> : null}
         <div id="execution"><DeliverySection workId={work.id} /></div>
         {work.commitmentStatus === 'CANDIDATE' ? (

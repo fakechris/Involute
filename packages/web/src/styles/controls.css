@@ -596,8 +596,6 @@ select.control--ghost:focus-visible {
 
 /* ---------- SettingsShell ---------- */
 
-select.settings-shell__picker { display: none; }
-
 .settings-shell {
   display: flex;
   flex: 1;
@@ -885,22 +883,6 @@ select.settings-shell__picker { display: none; }
   margin: 0;
   font-size: 14px;
   font-weight: 600;
-}
-
-@media (max-width: 720px) {
-  .settings-shell {
-    flex-direction: column;
-  }
-
-  .settings-shell__nav { display: none; }
-
-  select.settings-shell__picker {
-    display: block;
-    width: auto;
-    flex: none;
-    min-height: 44px;
-    margin: 12px var(--pad-x) 0;
-  }
 }
 
 /* Autonomy settings (INV-1489): level cards, templates, history. */

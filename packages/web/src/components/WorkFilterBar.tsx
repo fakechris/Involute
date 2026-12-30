@@ -2,7 +2,9 @@ import { useSearchParams } from 'react-router-dom';
 import type { WorkKind } from '../work/types';
 import { kindLabel, priorityLabel, useT, workTypeLabel } from '../i18n';
 import { NO_WORK_FILTERS, PRIORITY_LEVELS, priorityLevels, readWorkFilters, WORK_FILTER_KEYS, WORK_FILTER_TYPES, writeWorkFilters, type WorkFilters } from '../work/work-filters';
+import { usePhoneScreen } from '../lib/phone-screen';
 import { Select, TextInput } from './controls';
+import { ChipGroup, ChoiceGroup, FilterSheetChip } from './phone-filters';
 
 export { normalizeWorkFilters, readWorkFilters, WORK_FILTER_KEYS, type WorkFilters } from '../work/work-filters';
 
@@ -36,6 +38,8 @@ export function joinIql(...parts: Array<string | null | undefined>): string {
 
 export function useWorkFilters(onChange?: () => void) {
   const [params, setParams] = useSearchParams();
+  // On a phone each tap in the filter sheet applies: Back leaves the page, not the last tap.
+  const replace = usePhoneScreen();
   const filters = readWorkFilters(params);
   function setFilter<K extends keyof WorkFilters>(key: K, value: WorkFilters[K]) {
     setParams((previous) => {
@@ -43,7 +47,7 @@ export function useWorkFilters(onChange?: () => void) {
       if (value) next.set(key, value);
       else next.delete(key);
       return next;
-    });
+    }, { replace });
     onChange?.();
   }
   function clearFilters() {
@@ -51,7 +55,7 @@ export function useWorkFilters(onChange?: () => void) {
       const next = new URLSearchParams(previous);
       writeWorkFilters(next, NO_WORK_FILTERS);
       return next;
-    });
+    }, { replace });
     onChange?.();
   }
   return { filters, setFilter, clearFilters };
@@ -66,10 +70,13 @@ export interface WorkFilterBarProps extends ReturnType<typeof useWorkFilters> {
 
 const KINDS: WorkKind[] = ['ISSUE', 'EPIC', 'MILESTONE', 'DECISION', 'PROJECT'];
 
-export function WorkFilterBar({ filters, setFilter, clearFilters, hide = [] }: WorkFilterBarProps) {
+export function WorkFilterBar(props: WorkFilterBarProps) {
+  const { filters, setFilter, clearFilters, hide = [] } = props;
   const t = useT();
+  const isPhone = usePhoneScreen();
   const shows = (field: WorkFilterField) => !hide.includes(field);
   const levels = priorityLevels(filters.priority);
+  if (isPhone) return <PhoneWorkFilter {...props} />;
   return (
     <div className="work-filter-bar" role="group" aria-label={t('board.workFilter.group')}>
       {shows('type') ? (
@@ -121,5 +128,53 @@ export function WorkFilterBar({ filters, setFilter, clearFilters, hide = [] }: W
         </button>
       ) : null}
     </div>
+  );
+}
+
+/** The same filters on a phone: a chip that says how many are on, and a sheet with them (INV-1385). */
+function PhoneWorkFilter({ filters, setFilter, clearFilters, hide = [] }: WorkFilterBarProps) {
+  const t = useT();
+  const shows = (field: WorkFilterField) => !hide.includes(field);
+  const levels = priorityLevels(filters.priority);
+  const count = KEYS.reduce((sum, key) => sum + (key === 'priority' ? levels.length : filters[key] ? 1 : 0), 0);
+  return (
+    <FilterSheetChip count={count} onClear={clearFilters}>
+      {/* What is typed applies once the field is left: with Enter, or by pressing anything else. */}
+      <TextInput
+        type="search"
+        aria-label={t('board.workFilter.text')}
+        placeholder={t('board.workFilter.searchPlaceholder')}
+        defaultValue={filters.q}
+        key={filters.q}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') event.currentTarget.blur();
+        }}
+        onBlur={(event) => {
+          if (event.target.value.trim() !== filters.q) setFilter('q', event.target.value.trim());
+        }}
+      />
+      {shows('type') ? (
+        <ChoiceGroup
+          title={t('issue.phone.type')}
+          options={[...TYPES.map((type) => ({ value: type as WorkFilters['type'] & string, label: workTypeLabel(type) })), { value: 'untyped' as const, label: t('board.workFilter.noType') }]}
+          value={filters.type}
+          onChange={(value) => setFilter('type', value as WorkFilters['type'])}
+        />
+      ) : null}
+      {shows('kind') ? (
+        <ChoiceGroup title={t('graph.context.kind')} options={KINDS.map((kind) => ({ value: kind, label: kindLabel(kind) }))} value={filters.kind} onChange={(value) => setFilter('kind', value)} />
+      ) : null}
+      {shows('priority') ? (
+        <ChipGroup title={t('board.sort.priority')} options={PRIORITY_LEVELS.map((level) => ({ value: level, label: priorityLabel(level) }))} chosen={levels} onChange={(chosen) => setFilter('priority', [...chosen].sort().join(','))} />
+      ) : null}
+      {shows('owner') ? (
+        <ChoiceGroup
+          title={t('graph.context.owner')}
+          options={[{ value: 'me', label: t('board.workFilter.mine') }, { value: 'none', label: t('assignee.unassigned') }]}
+          value={filters.owner}
+          onChange={(value) => setFilter('owner', value)}
+        />
+      ) : null}
+    </FilterSheetChip>
   );
 }

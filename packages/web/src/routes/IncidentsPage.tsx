@@ -16,6 +16,7 @@ import { EmptyState, LoadingState, StatRow, StatTile } from '../components/statu
 import { useWorkFilters, WorkFilterBar } from '../components/WorkFilterBar';
 import { matchesProject, matchesWorkFilters, projectsFromCounts, useProjectParam, NO_REPOSITORY_OPTIONS } from './work-filter-match';
 import { useT } from '../i18n';
+import { usePhoneScreen } from '../lib/phone-screen';
 
 const HOUR_MS = 3_600_000;
 
@@ -39,6 +40,7 @@ const INCIDENT_HIDDEN_FILTERS = ['priority', 'owner'] as const;
 
 export function IncidentsPage() {
   const t = useT();
+  const isPhone = usePhoneScreen();
   const teamKey = readStoredTeamKey();
   const { data, error, loading, refetch } = useQuery<IncidentsPageQueryData, IncidentsPageQueryVariables>(INCIDENTS_PAGE_QUERY, {
     variables: teamKey ? { teamFilter: { key: { eq: teamKey } } } : {},
@@ -62,6 +64,15 @@ export function IncidentsPage() {
       ),
     [summary?.incidents, project, workFilters.filters],
   );
+
+  type Incident = NonNullable<typeof summary>['incidents'][number];
+  const impactText = (item: Incident) => item.ongoing ? t('bugs.incidents.impactOngoing', { duration: formatImpactDuration(item.impactHours * HOUR_MS) }) : formatImpactDuration(item.impactHours * HOUR_MS);
+  const postmortemText = (item: Incident) => t(item.postmortemAttached
+    ? 'bugs.incidents.postmortemAttached'
+    : item.postmortemRequired ? 'bugs.incidents.postmortemMissing' : 'bugs.incidents.postmortemNotRequired');
+  const followUpText = (item: Incident) => item.followUpTotal === 0
+    ? t('bugs.incidents.noFollowUps')
+    : `${t('bugs.incidents.followUpProgress', { done: item.followUpCompleted, total: item.followUpTotal - item.followUpDeclined })}${item.followUpOverdueOpen > 0 ? t('bugs.incidents.followUpOverdue', { count: item.followUpOverdueOpen }) : ''}`;
 
   return (
     <div className="observation-page">
@@ -195,6 +206,26 @@ export function IncidentsPage() {
 
             <section className="bugs-panel" aria-label={t('bugs.incidents.listLabel')}>
               <h2 className="bugs-panel__title">{t('bugs.incidents.listTitle')} <span className="quality-scope">{t('bugs.shown', { count: visibleIncidents.length })}</span></h2>
+              {isPhone ? (
+                visibleIncidents.length === 0 ? <p className="bugs-panel__empty">{t('bugs.incidents.noMatch')}</p> : (
+                  <ul className="list-rows">
+                    {visibleIncidents.map((item) => (
+                      <IssueRow
+                        key={item.id}
+                        issue={item}
+                        open="drawer"
+                        meta={(
+                          <>
+                            <span className={item.ongoing ? 'phone-work__alert' : undefined}>{severityLabel(item.severity)}</span>
+                            <span>{impactText(item)}</span>
+                          </>
+                        )}
+                        detail={<span className="list-row__note">{[postmortemText(item), item.followUpTotal > 0 ? `${t('bugs.incidents.followUps')} ${followUpText(item)}` : null].filter(Boolean).join(' · ')}</span>}
+                      />
+                    ))}
+                  </ul>
+                )
+              ) : (
               <table className="bugs-table">
                 <thead>
                   <tr>
@@ -217,23 +248,14 @@ export function IncidentsPage() {
                         <IssueRow as="div" variant="compact" issue={item} open="drawer" />
                       </td>
                       <td>{severityLabel(item.severity)}</td>
-                      <td>{item.ongoing ? t('bugs.incidents.impactOngoing', { duration: formatImpactDuration(item.impactHours * HOUR_MS) }) : formatImpactDuration(item.impactHours * HOUR_MS)}</td>
-                      <td>
-                        {item.postmortemAttached
-                          ? t('bugs.incidents.postmortemAttached')
-                          : item.postmortemRequired
-                            ? t('bugs.incidents.postmortemMissing')
-                            : t('bugs.incidents.postmortemNotRequired')}
-                      </td>
-                      <td>
-                        {item.followUpTotal === 0
-                          ? t('bugs.incidents.noFollowUps')
-                          : `${t('bugs.incidents.followUpProgress', { done: item.followUpCompleted, total: item.followUpTotal - item.followUpDeclined })}${item.followUpOverdueOpen > 0 ? t('bugs.incidents.followUpOverdue', { count: item.followUpOverdueOpen }) : ''}`}
-                      </td>
+                      <td>{impactText(item)}</td>
+                      <td>{postmortemText(item)}</td>
+                      <td>{followUpText(item)}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
+              )}
               {summary.excludedCount > 0 ? (
                 <p className="bugs-panel__empty">{t('bugs.incidents.excluded', { count: summary.excludedCount })}</p>
               ) : null}

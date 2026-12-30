@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@apollo/client/react';
-import { useEffect, useState, useMemo } from 'react';
+import { useEffect, useState, useMemo, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import {
@@ -41,14 +41,16 @@ import type {
   WorkflowStateType,
 } from '../board/types';
 import { readStoredTeamKey } from '../board/utils';
-import { stateLabel, useT } from '../i18n';
-import { IcoCycle, IcoPlus, IcoSettings } from '../components/Icons';
+import { stateLabel, useT, type Translate } from '../i18n';
+import { IcoClose, IcoCycle, IcoHistory, IcoPlus, IcoSettings } from '../components/Icons';
 import { Btn } from '../components/Primitives';
 import { IssueRow, ListRow } from '../components/list';
 import { STATE_TYPE_LABEL } from '../components/graph/graph-colors';
 import { DialogShell } from '../components/DialogShell';
 import { Field, TextArea, TextInput } from '../components/controls';
-import { PageBody, PageHeader } from '../components/layout';
+import { PageBody, PageHeader, PageToolbar } from '../components/layout';
+import { SheetMenu, type SheetChoice } from '../components/PhoneSheet';
+import { usePhoneScreen } from '../lib/phone-screen';
 import { Badge, EmptyState, InlineError, LoadingState, QueryErrorState, SegmentedControl } from '../components/status';
 import { changeErrorMessage, readOnlyTeamMessage } from '../lib/load-errors';
 
@@ -70,6 +72,7 @@ function isCycleCompleted(cycle: CycleSummary): boolean {
 export function CyclesPage() {
   const navigate = useNavigate();
   const t = useT();
+  const isPhone = usePhoneScreen();
   const [teamKey, setTeamKey] = useState<string | null>(() => readStoredTeamKey());
   const [activeTab, setActiveTab] = useState<ViewTab>('milestones');
 
@@ -357,6 +360,31 @@ export function CyclesPage() {
     );
   }
 
+  const milestoneRow = (milestone: MilestoneIssueSummary, progress: ReactNode = null) => (
+    <MilestoneRow
+      key={milestone.id}
+      milestone={milestone}
+      progress={progress}
+      onEdit={() => openEditMilestone(milestone)}
+      onDelete={() => void handleMilestoneDelete(milestone.id)}
+      canEdit={milestone.viewerCanWrite !== false}
+      onNavigate={() => navigate(`/work/${milestone.id}`)}
+    />
+  );
+  const tabs = (
+    <SegmentedControl
+      aria-label={t('projects.cycles.view')}
+      value={activeTab}
+      onChange={setActiveTab}
+      options={[
+        { value: 'milestones', label: t('projects.cycles.milestonesTab') },
+        { value: 'cycles', label: t('projects.cycles.cyclesTab') },
+      ]}
+    />
+  );
+  const newLabel = activeTab === 'milestones' ? t('projects.cycles.newMilestone') : t('projects.cycles.newCycle');
+  const openNew = activeTab === 'milestones' ? openCreateMilestone : openCreateCycleDialog;
+
   return (
     <div className="observation-page">
       <PageHeader
@@ -365,27 +393,14 @@ export function CyclesPage() {
         hint={teamKey ? <Badge mono>{teamKey}</Badge> : null}
         actions={(
           <>
-            <SegmentedControl
-              aria-label={t('projects.cycles.view')}
-              value={activeTab}
-              onChange={setActiveTab}
-              options={[
-                { value: 'milestones', label: t('projects.cycles.milestonesTab') },
-                { value: 'cycles', label: t('projects.cycles.cyclesTab') },
-              ]}
-            />
-            {!canWriteTeam ? null : activeTab === 'milestones' ? (
-              <Btn variant="subtle" icon={<IcoPlus size={12} />} size="sm" onClick={openCreateMilestone}>
-                {t('projects.cycles.newMilestone')}
-              </Btn>
-            ) : (
-              <Btn variant="subtle" icon={<IcoPlus size={12} />} size="sm" onClick={openCreateCycleDialog}>
-                {t('projects.cycles.newCycle')}
-              </Btn>
-            )}
+            {isPhone ? null : tabs}
+            {canWriteTeam ? (
+              <Btn variant="subtle" icon={<IcoPlus size={12} />} size="sm" onClick={openNew}>{newLabel}</Btn>
+            ) : null}
           </>
         )}
       />
+      {isPhone ? <PageToolbar filters={tabs} /> : null}
 
       <PageBody width="wide">
         {activeTab === 'milestones' ? (
@@ -412,7 +427,7 @@ export function CyclesPage() {
               {activeMilestones.length > 0 && (
                 <section className="cycles-section">
                   <h2 className="cycles-section__title">{t('projects.cycles.inProgress')}</h2>
-                  {activeMilestones.map((milestone) => (
+                  {activeMilestones.map((milestone) => isPhone ? milestoneRow(milestone, renderProgress(milestone.children?.nodes ?? [], true)) : (
                     <div key={milestone.id} className="card cycles-card">
                       <div className="cycles-card__head">
                         <span className="mono cycles-row__id">{milestone.identifier}</span>
@@ -436,32 +451,14 @@ export function CyclesPage() {
               {upcomingMilestones.length > 0 && (
                 <section className="cycles-section">
                   <h2 className="cycles-section__title">{t('projects.cycles.upcomingBacklog')}</h2>
-                  {upcomingMilestones.map((milestone) => (
-                    <MilestoneRow
-                      key={milestone.id}
-                      milestone={milestone}
-                      onEdit={() => openEditMilestone(milestone)}
-                      onDelete={() => void handleMilestoneDelete(milestone.id)}
-                      canEdit={milestone.viewerCanWrite !== false}
-                      onNavigate={() => navigate(`/work/${milestone.id}`)}
-                    />
-                  ))}
+                  {upcomingMilestones.map((milestone) => milestoneRow(milestone))}
                 </section>
               )}
 
               {completedMilestones.length > 0 && (
                 <section className="cycles-section">
                   <h2 className="cycles-section__title">{t('projects.cycles.completed')}</h2>
-                  {completedMilestones.map((milestone) => (
-                    <MilestoneRow
-                      key={milestone.id}
-                      milestone={milestone}
-                      onEdit={() => openEditMilestone(milestone)}
-                      onDelete={() => void handleMilestoneDelete(milestone.id)}
-                      canEdit={milestone.viewerCanWrite !== false}
-                      onNavigate={() => navigate(`/work/${milestone.id}`)}
-                    />
-                  ))}
+                  {completedMilestones.map((milestone) => milestoneRow(milestone))}
                 </section>
               )}
             </>
@@ -630,12 +627,15 @@ export function CyclesPage() {
 
 function MilestoneRow({
   milestone,
+  progress,
   canEdit,
   onEdit,
   onDelete,
   onNavigate,
 }: {
   milestone: MilestoneIssueSummary;
+  /** Under the title, for one in progress on a phone. */
+  progress?: ReactNode;
   /** False when the viewer may only read this milestone: no Edit or Delete (INV-2160). */
   canEdit: boolean;
   onEdit: () => void;
@@ -644,6 +644,20 @@ function MilestoneRow({
 }) {
   const childCount = milestone.children?.nodes.length ?? 0;
   const t = useT();
+  if (usePhoneScreen()) {
+    const context: SheetChoice = { key: 'context', label: t('graph.context.title'), icon: <IcoHistory size={18} />, onPick: onNavigate };
+    return (
+      <ListRow
+        as="div"
+        id={milestone.identifier}
+        title={milestone.title}
+        to={`/issue/${milestone.id}`}
+        meta={<span>{t.plural('projects.phone.issueCount', childCount)}</span>}
+        detail={progress}
+        trailing={<SheetMenu label={t('projects.phone.rowActions', { name: milestone.title })} choices={canEdit ? [context, ...editChoices(t, onEdit, onDelete)] : [context]} />}
+      />
+    );
+  }
   return (
     <ListRow
       as="div"
@@ -666,13 +680,21 @@ function MilestoneRow({
   );
 }
 
+function editChoices(t: Translate, onEdit: () => void, onDelete: () => void): SheetChoice[] {
+  return [
+    { key: 'edit', label: t('issue.action.edit'), icon: <IcoSettings size={18} />, onPick: onEdit },
+    { key: 'delete', label: t('issue.action.delete'), icon: <IcoClose size={18} />, danger: true, onPick: onDelete },
+  ];
+}
+
 function CycleRow({ cycle, onEdit, onDelete }: { cycle: CycleSummary; onEdit: () => void; onDelete: () => void }) {
   const issueCount = cycle.issues?.nodes.length ?? 0;
   const t = useT();
+  const isPhone = usePhoneScreen();
   return (
     <ListRow
       as="div"
-      leading={<IcoCycle size={14} />}
+      leading={isPhone ? undefined : <IcoCycle size={14} />}
       title={cycle.name}
       meta={
         <>
@@ -680,7 +702,7 @@ function CycleRow({ cycle, onEdit, onDelete }: { cycle: CycleSummary; onEdit: ()
           <span className="mono">{t('projects.cycles.issueCount', { count: issueCount })}</span>
         </>
       }
-      trailing={
+      trailing={isPhone ? <SheetMenu label={t('projects.phone.rowActions', { name: cycle.name })} choices={editChoices(t, onEdit, onDelete)} /> :
         <>
           <Btn variant="ghost" size="sm" onClick={onEdit}>{t('issue.action.edit')}</Btn>
           <Btn variant="danger" size="sm" onClick={onDelete}>{t('issue.action.delete')}</Btn>

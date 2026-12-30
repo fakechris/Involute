@@ -1,5 +1,5 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -8,6 +8,7 @@ import {
   PROJECT_MIGRATION_FREEZE_SET_MUTATION,
 } from '../board/queries';
 import { ProjectsPage } from './ProjectsPage';
+import { onAPhone } from '../test/phone-screen';
 
 const mutations = new Map<unknown, ReturnType<typeof vi.fn>>();
 const mutationFor = (doc: unknown) => {
@@ -119,5 +120,24 @@ describe('ProjectsPage migration freeze control', () => {
         },
       }),
     );
+  });
+});
+
+describe('Projects on a phone (INV-1385)', () => {
+  onAPhone();
+  const Address = () => <output data-testid="address">{useLocation().search}</output>;
+
+  it('opens a project over the list, with its actions in a sheet, and Back closes it', async () => {
+    render(<MemoryRouter initialEntries={['/projects']}><Address /><ProjectsPage /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole('button', { name: /Core Project/ }));
+    const page = screen.getByRole('dialog', { name: 'Core Project' });
+    expect(screen.getByTestId('address')).toHaveTextContent('?open=proj-1');
+    fireEvent.click(within(page).getByRole('button', { name: 'Project actions' }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Project actions' })).getByRole('button', { name: 'Edit' }));
+    expect(screen.getByDisplayValue('Core Project')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(within(page).getByRole('button', { name: 'Back' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Core Project' })).toBeNull());
+    expect(screen.getByTestId('address')).toBeEmptyDOMElement();
   });
 });
