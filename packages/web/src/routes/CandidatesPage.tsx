@@ -160,6 +160,20 @@ export function batchCommitBlockers(candidate: Pick<CandidateWork, 'commitBlocke
   return (candidate.commitBlockers ?? []).filter((blocker) => blocker.code !== 'BUG_PRIORITY');
 }
 
+function proposerText(candidate: CandidateWork, t: ReturnType<typeof useT>): string | null {
+  const proposer = candidate.proposedByActor;
+  if (!proposer) return null;
+  const actor = proposer.actorKind === 'AGENT' && proposer.handle
+    ? `@${proposer.handle}`
+    : (proposer.name ?? proposer.email ?? proposer.handle ?? proposer.id);
+  const owner = proposer.owner && proposer.owner.actorKind !== 'AGENT' && proposer.owner.actorKind !== 'SERVICE'
+    ? (proposer.owner.name ?? proposer.owner.email ?? proposer.owner.id)
+    : null;
+  return owner
+    ? t('candidates.card.proposedByWithOwner', { actor, owner })
+    : t('candidates.card.proposedBy', { actor });
+}
+
 
 
 /** Rejected work with why, and "Restore to candidate" with a reason (INV-792). */
@@ -366,6 +380,9 @@ export function CandidateCard({
         <span className="observation-card__meta">{candidate.team.key}</span>
         {candidate.repository ? (
           <span className="observation-card__meta observation-card__repo">{candidate.repository}</span>
+        ) : null}
+        {proposerText(candidate, t) ? (
+          <span className="observation-card__meta">{proposerText(candidate, t)}</span>
         ) : null}
         <span className="observation-card__meta">{t('review.page.revision', { revision: candidate.revision })}</span>
       </header>
@@ -834,66 +851,71 @@ export function CandidatesPage() {
 
   async function handleBatchCommit() {
     if (selectedIds.length === 0 || isBulkProcessing) return;
-    if (selectedBugsNeedingPriority.length > 0) {
+    const selectedCandidates = candidates.filter((c) => selectedIds.includes(c.id));
+    const readyToCommit: CandidateWork[] = [];
+    const skippedReasons: string[] = [];
+    const missingAcceptanceItems: CandidateWork[] = [];
+    const skippedIds: string[] = [];
+
+    for (const candidate of selectedCandidates) {
+      const reasons: string[] = [];
+      if (isBugCandidate(candidate) && !(effectivePriority(candidate) >= 1 && effectivePriority(candidate) <= 4)) {
+        reasons.push(t('candidates.batch.item', { identifier: candidate.identifier, reason: t('candidates.blocker.bugPriority') }));
+      }
+      if (!(candidate.acceptance ?? '').trim()) {
+        missingAcceptanceItems.push(candidate);
+        reasons.push(t('candidates.batch.needsAcceptance', { identifier: candidate.identifier }));
+      }
+      const resolvedOwner = bulkAssigneeId || startingOwner(candidate, humansByTeam.get(candidate.team.id) ?? []);
+      if (!resolvedOwner) {
+        reasons.push(t('candidates.batch.needsOwner', { identifier: candidate.identifier }));
+      }
+      for (const blocker of batchCommitBlockers(candidate)) {
+        if (blocker.code === 'MISSING_ACCEPTANCE' && !(candidate.acceptance ?? '').trim()) continue;
+        reasons.push(t('candidates.batch.item', { identifier: candidate.identifier, reason: commitBlockerText(blocker) }));
+      }
+      if (reasons.length > 0) {
+        skippedIds.push(candidate.id);
+        skippedReasons.push(...reasons);
+      } else {
+        readyToCommit.push(candidate);
+      }
+    }
+
+    setAcceptanceMissing(missingAcceptanceItems);
+    if (readyToCommit.length === 0) {
+      if (missingAcceptanceItems.length > 0) {
+        focusAcceptance(missingAcceptanceItems[0]!);
+      }
+      const onlyOwnerless =
+        missingAcceptanceItems.length === 0 &&
+        skippedReasons.length > 0 &&
+        skippedReasons.every((r) => r.includes(t('candidates.batch.needsOwner', { identifier: '' }).trim()));
+      const suffix = missingAcceptanceItems.length > 0
+        ? `. ${t('candidates.batch.fillAcceptance')}`
+        : onlyOwnerless
+          ? `. ${t('candidates.batch.chooseOwner')}`
+          : '';
       setBulkError(
-        `${t('candidates.batch.result', { committed: 0, failed: selectedBugsNeedingPriority.length })} ${selectedBugsNeedingPriority
-          .map((c) => t('candidates.batch.item', { identifier: c.identifier, reason: t('candidates.blocker.bugPriority') }))
-          .join(' · ')}`,
+        `${t('candidates.batch.resultColon', { committed: 0, failed: skippedIds.length })} ${skippedReasons.join(' · ')}${suffix}`,
       );
       return;
     }
-    // Acceptance is what the agent will be held to; a batch used to fill a
-    // blank one with "Accepted and committed for execution: <title>", which
-    // let dozens of items through with no criteria at all (INV-998).
-    const selectedNeedingAcceptance = candidates.filter((c) => selectedIds.includes(c.id) && !(c.acceptance ?? '').trim());
-    if (selectedNeedingAcceptance.length > 0) {
-      setAcceptanceMissing(selectedNeedingAcceptance);
-      setBulkError(
-        `${t('candidates.batch.resultColon', { committed: 0, failed: selectedNeedingAcceptance.length })} ${selectedNeedingAcceptance
-          .map((c) => t('candidates.batch.needsAcceptance', { identifier: c.identifier }))
-          .join(' · ')}. ${t('candidates.batch.fillAcceptance')}`,
-      );
-      focusAcceptance(selectedNeedingAcceptance[0]!);
-      return;
-    }
-    setAcceptanceMissing([]);
-    const ownerless = bulkAssigneeId ? [] : candidates.filter((c) => selectedIds.includes(c.id) && !startingOwner(c, humansByTeam.get(c.team.id) ?? []));
-    if (ownerless.length > 0) {
-      setBulkError(
-        `${t('candidates.batch.resultColon', { committed: 0, failed: ownerless.length })} ${ownerless
-          .map((c) => t('candidates.batch.needsOwner', { identifier: c.identifier }))
-          .join(' · ')}. ${t('candidates.batch.chooseOwner')}`,
-      );
-      return;
-    }
-    // A parent, a required field or a state commit refuses (INV-2193): stop
-    // here and say which, instead of committing some and failing the rest.
-    const selectedBlocked = candidates
-      .filter((c) => selectedIds.includes(c.id))
-      .flatMap((c) => batchCommitBlockers(c).map((blocker) => ({ identifier: c.identifier, message: commitBlockerText(blocker) })));
-    if (selectedBlocked.length > 0) {
-      const count = new Set(selectedBlocked.map((item) => item.identifier)).size;
-      setBulkError(
-        `${t.plural('candidates.batch.nothingCommitted', count)} ${selectedBlocked
-          .map((item) => t('candidates.batch.item', { identifier: item.identifier, reason: item.message }))
-          .join(' · ')} ${t.plural('candidates.batch.fixOnCard', count)}`,
-      );
-      return;
-    }
+
     setIsBulkProcessing(true);
     setBulkAction('commit');
     setBulkError(null);
-    setBulkProgress({ done: 0, total: selectedIds.length });
+    setBulkProgress({ done: 0, total: readyToCommit.length });
 
-    const toCommit = candidates.filter((c) => selectedIds.includes(c.id));
     let successCount = 0;
     let failCount = 0;
     const failures: Array<{ identifier: string; reason: string }> = [];
+    const failedIds: string[] = [];
     const committedCandidates: CandidateWork[] = [];
     const undoItems: CommitUndoItem[] = [];
 
-    for (let i = 0; i < toCommit.length; i++) {
-      const candidate = toCommit[i];
+    for (let i = 0; i < readyToCommit.length; i++) {
+      const candidate = readyToCommit[i];
       if (!candidate) continue;
       const assigneeId = bulkAssigneeId || startingOwner(candidate, humansByTeam.get(candidate.team.id) ?? []);
       const acceptance = (candidate.acceptance ?? '').trim();
@@ -925,20 +947,28 @@ export function CandidatesPage() {
           }
         } else {
           failCount++;
+          failedIds.push(candidate.id);
           failures.push({ identifier: candidate.identifier, reason: result.data?.workCommit.message ?? t('candidates.batch.refused') });
         }
       } catch (err) {
         failCount++;
+        failedIds.push(candidate.id);
         failures.push({ identifier: candidate.identifier, reason: isForbiddenError(err) ? readOnlyTeamMessage() : err instanceof Error ? err.message : t('candidates.batch.failed') });
       }
-      setBulkProgress({ done: i + 1, total: toCommit.length });
+      setBulkProgress({ done: i + 1, total: readyToCommit.length });
     }
 
     setIsBulkProcessing(false);
     setBulkAction(null);
-    setSelectedIds([]);
-    if (failCount > 0) {
-      setBulkError(`${t('candidates.batch.result', { committed: successCount, failed: failCount })} ${summarizeFailures(failures)}`);
+    const remainingIds = [...skippedIds, ...failedIds];
+    setSelectedIds(remainingIds);
+    const remainingMessages = [...skippedReasons, ...(failCount > 0 ? failures.map((f) => t('candidates.batch.item', { identifier: f.identifier, reason: f.reason })) : [])];
+    if (remainingMessages.length > 0) {
+      if (skippedIds.length > 0 && failCount === 0) {
+        setBulkError(`${t('candidates.batch.partialResult', { committed: successCount, skipped: skippedIds.length })} ${remainingMessages.join(' · ')}`);
+      } else {
+        setBulkError(`${t('candidates.batch.result', { committed: successCount, failed: failCount + skippedIds.length })} ${summarizeFailures(failures)}${skippedReasons.length > 0 ? ` ${skippedReasons.join(' · ')}` : ''}`);
+      }
     }
     if (successCount > 0) {
       recordCommitGesture(undoItems);
@@ -1282,8 +1312,8 @@ export function CandidatesPage() {
             <Btn
               variant="accent"
               icon={<IcoCheck size={14} />}
-              disabled={isBulkProcessing || selectedBugsNeedingPriority.length > 0}
-              {...(selectedBugsNeedingPriority.length > 0
+              disabled={isBulkProcessing || (selectedIds.length > 0 && selectedBugsNeedingPriority.length === selectedIds.length)}
+              {...(selectedIds.length > 0 && selectedBugsNeedingPriority.length === selectedIds.length
                 ? { title: t('candidates.page.batchNeedPriority') }
                 : {})}
               onClick={() => void handleBatchCommit()}

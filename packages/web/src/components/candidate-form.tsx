@@ -189,10 +189,21 @@ export function isBugCandidate(candidate: CandidateWork): boolean {
   return (candidate.labels?.nodes ?? []).some((label) => label.name.trim().toLowerCase() === 'bug');
 }
 
-/** Who owns a proposal before anyone chooses: the person already on it, or the only one there is. */
+/** Who owns a proposal before anyone chooses: explicit human assignee, proposing human, proposing agent's human owner, or the only human in the team. */
 export function startingOwner(candidate: CandidateWork, humans: WorkUserSummary[]): string {
   const assigned = candidate.assignee && candidate.assignee.actorKind !== 'AGENT' && candidate.assignee.actorKind !== 'SERVICE' ? candidate.assignee.id : '';
-  return assigned || (humans.length === 1 ? humans[0]!.id : '');
+  if (assigned) return assigned;
+  const proposer = candidate.proposedByActor;
+  if (proposer) {
+    if (proposer.actorKind !== 'AGENT' && proposer.actorKind !== 'SERVICE' && humans.some((h) => h.id === proposer.id)) {
+      return proposer.id;
+    }
+    const agentOwner = proposer.owner;
+    if (agentOwner && agentOwner.actorKind !== 'AGENT' && agentOwner.actorKind !== 'SERVICE' && humans.some((h) => h.id === agentOwner.id)) {
+      return agentOwner.id;
+    }
+  }
+  return humans.length === 1 ? humans[0]!.id : '';
 }
 
 /** Text typed on a proposal's card and not sent: its contract, and why it is declined. */

@@ -52,6 +52,7 @@ export interface CandidateWork {
   priority?: number;
   labels?: { nodes: Array<{ id: string; name: string }> };
   createdAt: string;
+  proposedByActor?: (WorkUserSummary & { handle?: string | null; owner?: WorkUserSummary | null }) | null;
   /** The CONTAINS parent; committing requires one for every kind but PROJECT (INV-719). */
   parent?: { id: string; identifier: string; title: string; kind: WorkKind } | null;
   /** Identifiers its text names like dependencies without a BLOCKS link (INV-720). */
