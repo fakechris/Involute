@@ -21,6 +21,12 @@ export interface McpToolGroup {
 
 export const MCP_TOOL_GROUPS: readonly McpToolGroup[] = [
   {
+    name: 'work_attach_file',
+    description: 'Private work files. Use action "read" with work_id to list attachments, then add attachment_id for UTF-8 text, inline images up to 2 MiB or Base64 chunks. For downloads use format=base64 and decode each chunk separately, following next_offset until null. Restart if sha256 changes. Use action "write" (default) to attach a research report, bug screenshot or acceptance picture, overwrite, append or delete by mode. Files stay out of git.',
+    actions: { write: 'work_attach_file', read: 'work_read_file' },
+    defaultAction: 'write',
+  },
+  {
     name: 'work_relate',
     description: 'Add or remove a typed relation between two work items (BLOCKS, DERIVED_FROM, DISCOVERED_DURING, RELATED_TO, DUPLICATE_OF, REGRESSED_BY; CONTAINS is added through parent_id on work_propose/work_update). action "link" creates it, "unlink" removes the exact directed edge — use unlink before correcting a reversed BLOCKS.',
     actions: { link: 'work_link', unlink: 'work_unlink' },
@@ -97,6 +103,8 @@ export function groupByName(name: string): McpToolGroup | undefined {
 
 /** Is this name one the caller may still use, but should move off? */
 export function deprecationFor(name: string): string | null {
+  // The read action is itself advertised on /mcp/readonly.
+  if (name === 'work_read_file') return null;
   const grouped = memberToGroup.get(name);
   if (grouped && grouped.group.name !== name) return `${name} is deprecated; call ${grouped.group.name} with action "${grouped.action}". It stays callable for one version.`;
   const folded = MCP_FOLDED_ACTIONS[name];
