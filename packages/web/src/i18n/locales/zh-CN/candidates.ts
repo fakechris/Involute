@@ -111,8 +111,6 @@ export const candidates: Record<keyof typeof english, MessageTemplate> = {
   'candidates.batch.item': '{{identifier}}：{{reason}}',
   'candidates.batch.needsAcceptance': '{{identifier}} 需要验收标准',
   'candidates.batch.fillAcceptance': '请填写下方卡片上的验收框，然后在该卡片上承诺，或重新批量承诺。',
-  'candidates.batch.nothingCommitted': { other: '未承诺任何工作：所选 {{count}} 项需要先处理。' },
-  'candidates.batch.fixOnCard': { other: '请在卡片上处理好，或从所选里移除。' },
   'candidates.batch.refused': '被拒绝',
   'candidates.batch.failed': '失败',
   'candidates.batch.declinedReason': '批量拒绝',

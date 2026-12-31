@@ -109,8 +109,6 @@ export const candidates = {
   'candidates.batch.item': '{{identifier}}: {{reason}}',
   'candidates.batch.needsAcceptance': '{{identifier}} needs acceptance criteria',
   'candidates.batch.fillAcceptance': 'Fill the Acceptance box on the card below, then Commit there or batch again.',
-  'candidates.batch.nothingCommitted': { one: 'Nothing committed: {{count}} selected item needs attention first.', other: 'Nothing committed: {{count}} selected items need attention first.' },
-  'candidates.batch.fixOnCard': { one: 'Fix it on the card, or clear it from the selection.', other: 'Fix them on the card, or clear them from the selection.' },
   'candidates.batch.refused': 'refused',
   'candidates.batch.failed': 'failed',
   'candidates.batch.declinedReason': 'Declined in a batch',
