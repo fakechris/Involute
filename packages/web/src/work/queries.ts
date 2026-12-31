@@ -60,6 +60,19 @@ export const CANDIDATE_WORK_FIELDS = gql`
       email
       actorKind
     }
+    proposedByActor {
+      id
+      name
+      email
+      handle
+      actorKind
+      owner {
+        id
+        name
+        email
+        actorKind
+      }
+    }
     state {
       id
       name

@@ -359,21 +359,19 @@ describe('CandidatesPage', () => {
     fireEvent.click(screen.getByLabelText(/Select all visible/));
     fireEvent.click(screen.getByRole('button', { name: /Batch Commit \(3\)/ }));
 
-    expect(await screen.findByText(/INV-77 needs acceptance criteria/)).toBeInTheDocument();
-    expect(mockRunCommit).not.toHaveBeenCalled();
+    expect(await screen.findByText(/Committed 2, left 1: INV-77 needs acceptance criteria/)).toBeInTheDocument();
+    expect(mockRunCommit).toHaveBeenCalledTimes(2);
     // The refusal points at the box to fill, and the card said so before (INV-1047).
     const card = screen.getByRole('article', { name: 'INV-77 candidate' });
     expect(within(card).getByText('Needs acceptance')).toBeInTheDocument();
     const box = screen.getByLabelText('Acceptance for INV-77');
-    expect(box).toHaveFocus();
-    (document.activeElement as HTMLElement | null)?.blur();
     fireEvent.click(screen.getByRole('button', { name: 'Fill acceptance for INV-77' }));
     expect(box).toHaveFocus();
     expect(card.className).toContain('observation-card--attention');
     queryDataHolder.current = null;
   });
 
-  it('stops a batch commit before sending when a selected candidate has no parent, and says which (INV-2193)', async () => {
+  it('commits valid candidates and leaves one without a parent selected with its reason (INV-2193)', async () => {
     const unplaced = {
       ...candidateItems[1],
       id: 'cand-unplaced',
@@ -403,12 +401,14 @@ describe('CandidatesPage', () => {
     fireEvent.click(screen.getByLabelText(/Select all visible/));
     fireEvent.click(screen.getByRole('button', { name: /Batch Commit \(2\)/ }));
 
-    expect(await screen.findByText(/Nothing committed: 1 selected item needs attention first\. INV-2190: Choose a project, milestone, epic or parent issue/)).toBeInTheDocument();
-    expect(mockRunCommit).not.toHaveBeenCalled();
+    expect(await screen.findByText(/Committed 1, left 1: INV-2190: Choose a project, milestone, epic or parent issue/)).toBeInTheDocument();
+    expect(mockRunCommit).toHaveBeenCalledTimes(1);
+    expect(mockRunCommit).toHaveBeenCalledWith(expect.objectContaining({ variables: expect.objectContaining({ id: 'cand-1' }) }));
+    expect(screen.getByRole('button', { name: /Batch Commit \(1\)/ })).toBeInTheDocument();
     queryDataHolder.current = null;
   });
 
-  it('stops a batch commit on a stored placeholder acceptance before sending anything (INV-2193)', async () => {
+  it('commits valid candidates and leaves a stored placeholder acceptance selected (INV-2193)', async () => {
     const placeholder = {
       ...candidateItems[0],
       id: 'cand-placeholder',
@@ -427,8 +427,8 @@ describe('CandidatesPage', () => {
     );
     fireEvent.click(screen.getByLabelText(/Select all visible/));
     fireEvent.click(screen.getByRole('button', { name: /Batch Commit \(2\)/ }));
-    expect(await screen.findByText(/Committed work requires acceptance criteria/)).toBeInTheDocument();
-    expect(mockRunCommit).not.toHaveBeenCalled();
+    expect(await screen.findByText(/Committed 1, left 1: INV-91: Committed work requires acceptance criteria/)).toBeInTheDocument();
+    expect(mockRunCommit).toHaveBeenCalledTimes(1);
     queryDataHolder.current = null;
   });
 
@@ -608,18 +608,38 @@ describe('CandidatesPage', () => {
       }));
     });
 
-    it('holds a batch until its ownerless proposals have one, naming only those', async () => {
+    it('commits owned proposals in a batch and leaves ownerless ones selected, naming only those', async () => {
       withNodes([candidateItems[0], { ...candidateItems[1], assignee: { id: 'user-ben', name: 'Ben', email: null, actorKind: 'HUMAN' } }]);
       fireEvent.click(screen.getByLabelText(/Select all visible/));
-      const batchCommit = screen.getByRole('button', { name: /Batch Commit \(2\)/ });
-      fireEvent.click(batchCommit);
-      const refusal = await screen.findByText(/INV-40 needs an owner/);
+      fireEvent.click(screen.getByRole('button', { name: /Batch Commit \(2\)/ }));
+      const refusal = await screen.findByText(/Committed 1, left 1: INV-40 needs an owner/);
       expect(refusal).not.toHaveTextContent('INV-21');
-      expect(mockRunCommit).not.toHaveBeenCalled();
+      expect(mockRunCommit).toHaveBeenCalledTimes(1);
+      expect(mockRunCommit).toHaveBeenCalledWith(expect.objectContaining({ variables: expect.objectContaining({ id: 'cand-2' }) }));
 
       fireEvent.change(screen.getByLabelText('Batch commit owner'), { target: { value: 'user-admin' } });
-      fireEvent.click(batchCommit);
+      fireEvent.click(screen.getByRole('button', { name: /Batch Commit \(1\)/ }));
       await waitFor(() => expect(mockRunCommit).toHaveBeenCalledTimes(2));
+    });
+
+    it('shows the proposing agent and prefills its human owner when unassigned', async () => {
+      withNodes([{
+        ...candidateItems[0],
+        assignee: null,
+        proposedByActor: {
+          id: 'agent-mia',
+          name: 'Mia',
+          email: null,
+          handle: 'mia',
+          actorKind: 'AGENT',
+          owner: { id: 'user-ben', name: 'Ben', email: null, actorKind: 'HUMAN' },
+        },
+      }]);
+      const card = within(screen.getByRole('article', { name: 'INV-40 candidate' }));
+      expect(card.getByText('Proposed by @mia (owner: Ben)')).toBeInTheDocument();
+      expect(card.getByLabelText('Owner for INV-40')).toHaveValue('user-ben');
+      expect(card.queryByText('Needs an owner')).not.toBeInTheDocument();
+      expect(card.getByRole('button', { name: 'Commit' })).toBeEnabled();
     });
   });
 
