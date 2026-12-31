@@ -33,7 +33,7 @@ function work(id: string, identifier: string, extra: Reply = {}): Reply {
     __typename: 'Issue', id, identifier, title: `Title ${identifier}`, description: '', commitmentStatus: 'CANDIDATE', hasPendingDeliveryChange: false, commitBlockers: [], attributes: {}, fieldDefinitions: [],
     kind: 'ISSUE', revision: 1, outcome: '', scope: 'As written', constraints: '', acceptance: 'It works.', verification: '', repository: 'a/b', snoozedUntil: null, source: null, priority: 0,
     labels: { __typename: 'LabelConnection', nodes: [] }, createdAt: since, parent: { __typename: 'Issue', id: 'm1', identifier: 'INV-1', title: 'M', kind: 'MILESTONE' }, dependencyHints: [], viewerCanWrite: true, attachments: [],
-    team: { __typename: 'Team', id: 't1', key: 'INV', name: 'T' }, assignee: owner, state: { __typename: 'WorkflowState', id: 's1', name: 'Backlog', type: 'BACKLOG', position: 0 }, ...extra,
+    team: { __typename: 'Team', id: 't1', key: 'INV', name: 'T' }, assignee: owner, proposedByActor: null, state: { __typename: 'WorkflowState', id: 's1', name: 'Backlog', type: 'BACKLOG', position: 0 }, ...extra,
   };
 }
 
