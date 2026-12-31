@@ -1,3 +1,4 @@
+import { readWorkFile } from './work-read-file.js';
 import { deliveryLinksMissingWarning } from './delivery-links.js';
 import { resolveWorkByIdOrIdentifier } from './context-service.js';
 import { readCoverageHints } from './semantic-coverage.js';
@@ -108,6 +109,7 @@ export type McpToolName =
   | 'work_postmortem_draft'
   | 'work_timeline_star'
   | 'work_timeline_unstar'
+  | 'work_read_file'
   | 'work_get_context'
   | 'work_coverage_hints'
   | 'work_list_ready'
@@ -144,6 +146,7 @@ export const READ_ONLY_MCP_TOOLS: readonly McpToolName[] = [
   'work_executor_context',
   'work_delivery_context',
   'work_coverage_hints',
+  'work_read_file',
   'work_get_context',
   'work_list_ready',
   'work_views',
@@ -368,7 +371,8 @@ export function listMcpTools(readonly: boolean, context?: Pick<GraphQLContext, '
   const listed: McpListedTool[] = [];
   const seen = new Set<string>();
   for (const tool of actions) {
-    const grouped = groupForAction(tool.name);
+    // Keep the dedicated read name on the read-only endpoint (INV-3979).
+    const grouped = readonly && tool.name === 'work_read_file' ? undefined : groupForAction(tool.name);
     if (grouped) {
       if (seen.has(grouped.group.name)) continue;
       seen.add(grouped.group.name);
@@ -502,6 +506,11 @@ async function callMcpAction(
       const work = await findWorkByIdOrIdentifier(context.prisma, requiredString(args.id, 'id'));
       if (!work) throw createNotFoundError(ISSUE_NOT_FOUND_MESSAGE);
       return readCoverageHints(context, work.id);
+    }
+    case 'work_read_file': {
+      const work = await requireWork(context.prisma, requiredString(args.work_id, 'work_id'));
+      await assertCanReadIssue(context.prisma, context, work.id);
+      return readWorkFile(context.prisma, work.id, args);
     }
     case 'work_get_context': {
       const id = requiredString(args.id, 'id');
@@ -1466,6 +1475,22 @@ const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
     inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
   },
   {
+    name: 'work_read_file',
+    annotations: { readOnlyHint: true, destructiveHint: false },
+    description: 'List private work and comment attachments with work_id, then pass attachment_id to read UTF-8 text, an image (up to 2 MiB), or Base64 bytes. For downloads set format=base64, decode each chunk separately and follow next_offset until null. Restart if sha256 changes.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        work_id: { type: 'string', description: 'Work identifier or UUID.' },
+        attachment_id: { type: 'string', description: 'Attachment UUID. Omit to list files.' },
+        offset: { type: 'integer', minimum: 0, description: 'Byte offset, initially 0.' },
+        limit: { type: 'integer', minimum: 1, maximum: 65536, description: 'Chunk bytes, default 65536. Explicit limits disable inline images.' },
+        format: { type: 'string', enum: ['auto', 'base64'] },
+      },
+      required: ['work_id'],
+    },
+  },
+  {
     name: 'work_get_context',
     annotations: { readOnlyHint: true, destructiveHint: false },
     description: 'Return the full context bundle for a work id or identifier: contract, ancestors, blockers, claim, audits.',
@@ -2269,6 +2294,7 @@ const MCP_TOOL_SCOPES: Record<McpToolName, string | null> = {
   work_postmortem_draft: 'read',
   work_timeline_star: 'propose',
   work_timeline_unstar: 'propose',
+  work_read_file: 'read',
   work_get_context: 'read',
   work_coverage_hints: 'read',
   work_read_page: 'read',

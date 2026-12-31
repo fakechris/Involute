@@ -156,6 +156,10 @@ async function dispatchMcpMethod(
         throw new Error('tools/call requires params.name');
       }
       const result = await callMcpTool(context, params.name, params.arguments ?? {}, readonly);
+      if ((params.name === 'work_read_file' || params.name === 'work_attach_file') && result && typeof result === 'object' && 'image' in result) {
+        const { image, ...metadata } = result;
+        return { content: [{ type: 'text', text: JSON.stringify(metadata, jsonReplacer, 2) }, image] };
+      }
       const unreadOnArray =
         Array.isArray(result) && 'unread_decisions' in result
           ? (result as { unread_decisions?: unknown }).unread_decisions
