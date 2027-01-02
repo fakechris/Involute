@@ -345,6 +345,7 @@ involute runner register --name involute-claude --repository owner/repo -- <wake
 # keep it running on that machine
 involute runner start            # reads every 20 seconds; --interval <seconds>
 involute runner list
+involute runner redeliver involute-claude   # after fixing why a wake run failed
 involute runner unregister involute-claude
 ```
 
@@ -366,6 +367,14 @@ involute runner unregister involute-claude
 - State is under `~/.involute/runner` (`INVOLUTE_RUNNER_DIR`): `registrations/`,
   `events.jsonl` (one JSON line per event, no notification text, no token),
   `state.json`, and each wake run's output under `runs/<name>/`.
+- After two failed wake runs in a row the runner tells the server, and the
+  agent's human owner gets one item in Needs you ("Agents that could not be
+  woken") naming the agent, the project and the reason. It goes when a wake run
+  succeeds or the registration is removed. A runner that is stopped reports
+  nothing, and an item it left stops being shown after a day.
+- Once the cause is fixed, `involute runner redeliver <name>` gives what the
+  runner gave up on a new wake run; a running runner picks it up on its next
+  read.
 - Unread notifications that were already there when the runner starts wake the
   session too. Clear an old backlog first with
   `agent_inbox(ack_before: <time>, repository)`.

@@ -231,7 +231,7 @@ agent missed; the runner is the receiving end that turns it into a wake run.
 ## Stage 2: Tell the owner when waking keeps failing
 **Goal**: after two failed wake runs in a row the runner reports it; the agent's owner sees one item in Needs you, which goes when a wake run succeeds.
 **Success Criteria**: server test for report → one attention item → cleared on recovery, never twice for one streak; registered in `human-surface.ts`; MCP/GraphQL parity tests pass.
-**Status**: Not Started
+**Status**: Complete — `agent_inbox(wake_report)`, `AgentWakeFailure`, attention kind `AGENT_UNREACHABLE`, Needs you section, `runner redeliver`
 
 ## Stage 3: Drill and docs
 **Goal**: a closed Claude Code session that holds a claim is woken by a decision made in the web app and carries on.

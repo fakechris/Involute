@@ -55,7 +55,7 @@ describe('what a pack holds', () => {
   it('keeps the order: the decisions that unblock running work first', () => {
     expect(SECTIONS.map(({ kind }) => kind)).toEqual([
       'CONTRACT_AMENDMENT', 'WORK_REVIEW', 'CANDIDATE_COMMIT', 'DELIVERY_CHANGE',
-      'AGENT_REQUEST', 'DECISION_REQUESTED', 'SCHEDULE_MISSED', 'GITHUB_DISCONNECTED', 'OPS',
+      'AGENT_REQUEST', 'DECISION_REQUESTED', 'SCHEDULE_MISSED', 'GITHUB_DISCONNECTED', 'AGENT_UNREACHABLE', 'OPS',
     ]);
   });
 });

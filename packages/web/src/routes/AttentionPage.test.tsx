@@ -927,6 +927,16 @@ describe('Needs you lists every kind the server sends (INV-1582, INV-1677)', () 
   });
 });
 
+describe('Needs you lists an agent that could not be woken (INV-4028)', () => {
+  it('shows it in its own section with a link to Agents', () => {
+    nodes = [node('AGENT_UNREACHABLE', 'a-1', null, ago(2 * HOUR), { actions: ['OPEN'], reason: '@mia could not be woken for acme/alpha: 2 wake runs in a row failed' })];
+    renderPage();
+    const section = screen.getByRole('region', { name: 'Agents that could not be woken' });
+    fireEvent.click(within(section).getAllByText(/could not be woken for acme/)[0]!);
+    expect(within(screen.getByLabelText('Decision')).getByRole('link', { name: 'Open Agents' })).toHaveAttribute('href', '/agents');
+  });
+});
+
 describe('Needs you in the sidebar', () => {
   it('shows the count with its label and hides it at zero', () => {
     total = 4;
