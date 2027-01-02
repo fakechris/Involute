@@ -202,6 +202,19 @@ describe('attention: what a person is waiting to decide (INV-1091)', () => {
     expect(await kindsFor(f.admin)).toEqual([]);
   });
 
+  it('an agent a runner could not wake waits for its owner, and goes once a wake run succeeds (INV-4028)', async () => {
+    const f = await fixture();
+    const failure = await prisma.agentWakeFailure.create({ data: { actorId: f.agent.id, teamId: f.team.id, registration: 'mia-repo', repository: REPO, failures: 2, reason: 'wake command exited 3' } });
+    const [entry] = await loadAttention(prisma, f.admin, undefined);
+    expect(entry).toMatchObject({ actions: ['OPEN'], kind: 'AGENT_UNREACHABLE', subjectId: failure.id, workId: null });
+    expect(entry!.reason).toContain('@mia');
+    // Mia belongs to the admin, so nobody else waits for it.
+    expect(await kindsFor(f.member)).toEqual([]);
+
+    await prisma.agentWakeFailure.delete({ where: { id: failure.id } });
+    expect(await kindsFor(f.admin)).toEqual([]);
+  });
+
   it('a team GitHub connection that stopped working waits for its Owners and Admins, and goes once reconnected (INV-1677)', async () => {
     const f = await fixture();
     const connection = await prisma.gitHubConnection.create({ data: { teamId: f.team.id, kind: 'TOKEN', accountLogin: 'acme', status: 'DISCONNECTED', lastError: 'GitHub refused the credential (HTTP 401).' } });

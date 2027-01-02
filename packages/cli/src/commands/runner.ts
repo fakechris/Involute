@@ -32,19 +32,30 @@ export interface RunnerDeps {
   log(event: Record<string, unknown>): void;
   /** Called whenever the attempt counts change, so a restart does not deliver again. */
   persist?(attempts: Record<string, number>): void;
+  /** Tells the server whether this session can be woken; the owner sees a failing one in Needs you. */
+  report?(registration: RunnerRegistration, report: WakeReport): Promise<void>;
+  now?(): number;
 }
+export interface WakeReport { status: 'failing' | 'ok'; failures: number; reason: string | null }
 export type TickResult =
   | { type: 'busy' | 'idle' | 'inbox-failed' }
   | { type: 'woken'; exitCode: number | null; keys: string[] };
 
 /** A notification or request gets this many wake runs before the runner gives up on it. */
 export const MAX_WAKE_ATTEMPTS = 2;
+/** Failed wake runs in a row before the owner is told (the server's WAKE_FAILURE_THRESHOLD). */
+export const WAKE_FAILURE_THRESHOLD = 2;
+/** While a streak lasts the report is refreshed, so the server can tell a failing runner from a stopped one. */
+export const WAKE_REPORT_REFRESH_MS = 30 * 60_000;
 
 export class RunnerSession {
   attempts: Record<string, number>;
   failures = 0;
   private running = false;
   private readonly reported = new Set<string>();
+  private lastReason: string | null = null;
+  /** When the server was last told this session is failing; null while it is not. */
+  private toldFailingAt: number | null = null;
 
   constructor(
     readonly registration: RunnerRegistration,
@@ -58,9 +69,42 @@ export class RunnerSession {
     if (this.running) return { type: 'busy' };
     this.running = true;
     try {
-      return await this.deliver();
+      const result = await this.deliver();
+      await this.reportHealth();
+      return result;
     } finally {
       this.running = false;
+    }
+  }
+
+  /** Forget what was given up on, so everything still waiting gets a new wake run (`runner redeliver`). */
+  redeliver(): void {
+    this.attempts = {};
+    this.reported.clear();
+    this.deps.persist?.(this.attempts);
+    this.deps.log({ registration: this.registration.name, repository: this.registration.repository, type: 'redeliver' });
+  }
+
+  /** Clears the server's failing mark when this registration is removed. */
+  async release(): Promise<void> {
+    if (this.toldFailingAt === null) return;
+    this.failures = 0;
+    await this.reportHealth();
+  }
+
+  private async reportHealth(): Promise<void> {
+    const { deps, registration } = this;
+    if (!deps.report) return;
+    const now = (deps.now ?? Date.now)();
+    const failing = this.failures >= WAKE_FAILURE_THRESHOLD;
+    const due = failing ? this.toldFailingAt === null || now - this.toldFailingAt >= WAKE_REPORT_REFRESH_MS : this.toldFailingAt !== null;
+    if (!due) return;
+    try {
+      await deps.report(registration, { status: failing ? 'failing' : 'ok', failures: this.failures, reason: failing ? this.lastReason : null });
+      this.toldFailingAt = failing ? now : null;
+    } catch (error) {
+      // Not told yet: the next tick tries again.
+      deps.log({ registration: registration.name, repository: registration.repository, type: 'report-failed', error: error instanceof Error ? error.message : String(error) });
     }
   }
 
@@ -116,6 +160,7 @@ export class RunnerSession {
       deps.log({ ...base, type: 'exit', exitCode, keys });
     } else {
       this.failures += 1;
+      this.lastReason = startError ? `wake command could not start: ${startError}` : `wake command exited ${exitCode}`;
       deps.log({ ...base, type: 'wake-failed', exitCode, failures: this.failures, keys, ...(startError ? { error: startError } : {}) });
     }
     return { type: 'woken', exitCode, keys };
@@ -207,6 +252,24 @@ export async function spawnWake(registration: RunnerRegistration, stdin: string,
 
 type AttemptsFile = Record<string, Record<string, number>>;
 
+/** `runner redeliver <name>` leaves a marker the running runner picks up on its next read. */
+export async function requestRedeliver(dir: string, name: string): Promise<void> {
+  if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(name)) throw new Error('A registration name is lowercase letters, digits and hyphens, at most 63 characters.');
+  await mkdir(join(dir, 'redeliver'), { recursive: true, mode: 0o700 });
+  await writeFile(join(dir, 'redeliver', name), '', { mode: 0o600 });
+}
+
+async function takeRedeliverRequests(dir: string): Promise<string[]> {
+  let names: string[];
+  try {
+    names = await readdir(join(dir, 'redeliver'));
+  } catch {
+    return [];
+  }
+  for (const name of names) await rm(join(dir, 'redeliver', name), { force: true });
+  return names;
+}
+
 async function readAttempts(dir: string): Promise<AttemptsFile> {
   try {
     return JSON.parse(await readFile(join(dir, 'state.json'), 'utf8')) as AttemptsFile;
@@ -219,6 +282,7 @@ export interface RunnerOptions {
   dir: string;
   intervalMs: number;
   inbox: RunnerDeps['inbox'];
+  report?: RunnerDeps['report'];
   signal: AbortSignal;
   print(line: string): void;
 }
@@ -246,7 +310,12 @@ export async function runRunner(options: RunnerOptions): Promise<void> {
   while (!signal.aborted) {
     const registrations = await readRegistrations(dir, (file, error) => log({ type: 'registration-skipped', file, error }));
     const names = new Set(registrations.map((registration) => registration.name));
-    for (const name of [...sessions.keys()]) if (!names.has(name)) { sessions.delete(name); log({ type: 'unregister', registration: name }); }
+    for (const [name, session] of [...sessions]) {
+      if (names.has(name)) continue;
+      sessions.delete(name);
+      log({ type: 'unregister', registration: name });
+      await session.release();
+    }
     for (const registration of registrations) {
       const current = sessions.get(registration.name);
       if (!current || JSON.stringify(current.registration) !== JSON.stringify(registration)) {
@@ -255,6 +324,7 @@ export async function runRunner(options: RunnerOptions): Promise<void> {
           inbox: options.inbox,
           log,
           persist,
+          ...(options.report ? { report: options.report } : {}),
           wake: async (target, stdin) => {
             await mkdir(runs, { recursive: true, mode: 0o700 });
             return spawnWake(target, stdin, join(runs, `${new Date().toISOString().replace(/[:.]/g, '-')}.log`));
@@ -263,6 +333,7 @@ export async function runRunner(options: RunnerOptions): Promise<void> {
         if (!current) log({ type: 'connect', registration: registration.name, repository: registration.repository });
       }
     }
+    for (const name of await takeRedeliverRequests(dir)) sessions.get(name)?.redeliver();
     for (const session of sessions.values()) {
       const run = session.tick().catch((error: unknown) => log({ type: 'tick-failed', registration: session.registration.name, error: error instanceof Error ? error.message : String(error) }));
       inFlight.add(run);
@@ -306,6 +377,11 @@ export function registerRunnerCommand(program: Command, client: () => Promise<Ru
       try { process.stdout.write(`${JSON.stringify({ removed: await removeRegistration(getRunnerDir(), name) })}\n`); } catch (error) { fail(error); }
     });
 
+  runner.command('redeliver').description('Give what a registration gave up on a new wake run, once the cause is fixed').argument('<name>')
+    .action(async (name: string) => {
+      try { await requestRedeliver(getRunnerDir(), name); process.stdout.write(`${JSON.stringify({ redeliver: name })}\n`); } catch (error) { fail(error); }
+    });
+
   runner.command('list').description('List registrations')
     .action(async () => { process.stdout.write(`${JSON.stringify({ dir: getRunnerDir(), registrations: await readRegistrations(getRunnerDir()) }, null, 2)}\n`); });
 
@@ -327,6 +403,9 @@ export function registerRunnerCommand(program: Command, client: () => Promise<Ru
           inbox: async (repository) => {
             const page = await transport.call('agent_inbox', { repository, first: 50 }) as Partial<RunnerInbox>;
             return { notifications: page.notifications ?? [], requests: page.requests ?? [] };
+          },
+          report: async (registration, report) => {
+            await transport.call('agent_inbox', { repository: registration.repository, first: 1, wake_report: { registration: registration.name, status: report.status, failures: report.failures, ...(report.reason ? { reason: report.reason } : {}) } });
           },
         });
       } catch (error) { fail(error); }

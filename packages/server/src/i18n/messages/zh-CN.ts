@@ -130,6 +130,8 @@ export const zhCN: Record<keyof typeof en, MessageTemplate> = {
   'attention.decisionRequested': '智能体请你做一个决定',
   'attention.decisionRequestedWithSummary': '智能体请你做一个决定：{{summary}}',
   'attention.githubDisconnected': '{{team}} 与 {{account}} 的 GitHub 连接已断开{{error}}：在设置 → GitHub 里重新连接，或断开它。',
+  'attention.agentUnreachable':
+    '{{agent}} 在 {{repository}} 无法被唤醒：连续 {{count}} 次唤醒失败{{error}}。请到它所在的机器检查 runner（登记名 {{registration}}）。',
   'attention.opsWebhookOff': 'Webhook {{label}} 因多次投递失败被自动关闭',
   'attention.opsSyncStopped': 'GitHub 同步停止重试 {{repository}} {{itemRef}}',
 

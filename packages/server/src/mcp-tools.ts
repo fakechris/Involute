@@ -77,6 +77,7 @@ import { RESEARCH_NO_ATTACHMENT_WARNING } from './research-closure.js';
 import { RUN_FOLLOWUPS_WARNING, resolveFollowups } from './run-followups.js';
 import { checkReportedCommit, COMMIT_UNVERIFIED_WARNING, commitNotInRepositoryMessage, commitUnverifiedWarning } from './commit-check.js';
 import { repositoryOfCall, resolveInboxRepository } from './inbox-project.js';
+import { parseWakeReport, recordWakeReport } from './agent-wake.js';
 import { noteReportBeyondHandoff, parseHandoff, readHandoff } from './agent-request-handoff-card.js';
 import { researchLacksAttachment, researchLacksDownstream } from './work-hygiene.js';
 import { linkWork } from './duplicate-linkage.js';
@@ -1201,6 +1202,14 @@ async function callMcpAction(
           })
         : null;
       if (!readonly) await settleOvertakenNotifications(context.prisma, { userId: actorId });
+      // A runner says whether it can wake this agent's session (INV-4028).
+      let wakeFailure: Awaited<ReturnType<typeof recordWakeReport>> | undefined;
+      if (args.wake_report !== undefined) {
+        if (readonly) throw new Error('agent_inbox(wake_report) is not available on the read-only MCP endpoint.');
+        if (context.authMode !== 'agent-token') throw createValidationError('agent_inbox(wake_report) is sent by a runner with an agent token.');
+        if (!repository) throw createValidationError('agent_inbox(wake_report) needs repository: the project the runner wakes the session for.');
+        wakeFailure = await recordWakeReport(context.prisma, { actorId, teamId: context.agentTeamId ?? null, repository, report: parseWakeReport(args.wake_report) });
+      }
       // The same reminder other tools carry, on the read-only endpoint too,
       // so a turn-start hook ranks and counts on the server instead of
       // guessing from one page (INV-2358).
@@ -1224,6 +1233,7 @@ async function callMcpAction(
       return {
         cursor: page.cursor,
         ...(ackedBefore !== null ? { acked: ackedBefore } : {}),
+        ...(wakeFailure !== undefined ? { wake_report: wakeFailure ? { status: 'failing', since: wakeFailure.since.toISOString() } : { status: 'ok' } } : {}),
         unread_summary: unreadSummary,
         requests: page.items.map((item) => ({
           body: item.body,
@@ -2017,6 +2027,17 @@ const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
         ack_before: { type: 'string', description: 'ISO-8601: mark read every notification of yours that arrived at or before this time — only this project\'s when `repository` is given (INV-2341). It clears rows you have not seen too (a page shows at most 50): use it to drop an old backlog; use `ack` for what you read.' },
         since: { type: 'string', description: 'ISO-8601; only requests created after this instant' },
         cursor: { type: 'string', description: 'Opaque cursor from a previous page' },
+        wake_report: {
+          type: 'object',
+          description: 'Sent by a local runner (`involute runner start`), not by a session (INV-4028): whether it can wake this agent\'s session for `repository`. status "failing" after two failed wake runs in a row puts one item in the owner\'s Needs you; "ok" after a wake run that succeeded, or when the registration is removed, clears it. Needs `repository`.',
+          properties: {
+            registration: { type: 'string', description: 'The runner registration name.' },
+            status: { type: 'string', enum: ['failing', 'ok'] },
+            failures: { type: 'integer', description: 'Failed wake runs in a row.' },
+            reason: { type: 'string', description: 'Why the last wake run failed, e.g. "wake command exited 3". No output, no token.' },
+          },
+          required: ['registration', 'status'],
+        },
         first: { type: 'integer', description: 'Page size, 1-50 (default 20)' },
         repository: { type: 'string', description: 'Only this project: its repository (owner/name), reference alias or PROJECT item (INV-1545). One agent identity works in several projects; a session reads and acks its own project\'s notifications and leaves the rest for the sessions that own them.' },
       },

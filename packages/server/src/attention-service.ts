@@ -6,6 +6,7 @@ import { currentTriager } from './bug-triage.js';
 import { isAmendmentStale } from './contract-amendment.js';
 import { createValidationError } from './errors.js';
 import { serverTranslate, type ServerLocale } from './i18n/index.js';
+import { WAKE_FAILURE_SHOWN_MS } from './agent-wake.js';
 import { WEBHOOK_AUTO_DISABLE_THRESHOLD } from './event-outbox.js';
 import { loadReviewWaits } from './review-wait.js';
 
@@ -29,6 +30,8 @@ export const ATTENTION_KINDS = [
   'SCHEDULE_MISSED',
   // A team's GitHub connection that stopped working: token refused, App uninstalled (INV-1677).
   'GITHUB_DISCONNECTED',
+  // An agent whose session a runner could not wake for what waits in its inbox (INV-4028).
+  'AGENT_UNREACHABLE',
 ] as const;
 export type AttentionKind = (typeof ATTENTION_KINDS)[number];
 
@@ -81,6 +84,7 @@ export const ATTENTION_OVERDUE_MS: Record<AttentionKind, number> = {
   OPS: 24 * HOUR,
   SCHEDULE_MISSED: 24 * HOUR,
   GITHUB_DISCONNECTED: 24 * HOUR,
+  AGENT_UNREACHABLE: 24 * HOUR,
   WORK_REVIEW: 72 * HOUR,
 };
 
@@ -156,6 +160,7 @@ export const ATTENTION_LOADERS: Record<AttentionKind, (prisma: DatabaseClient, s
   OPS: opsItems,
   SCHEDULE_MISSED: scheduleMisses,
   GITHUB_DISCONNECTED: githubDisconnections,
+  AGENT_UNREACHABLE: unreachableAgents,
   WORK_REVIEW: reviews,
 };
 
@@ -500,6 +505,39 @@ async function githubDisconnections(prisma: DatabaseClient, scope: Scope): Promi
         team: connection.team.key,
         account: connection.accountLogin,
         error: connection.lastError ? ` (${connection.lastError})` : '',
+      }),
+      ['OPEN'],
+    ),
+  );
+}
+
+/** An agent a runner could not wake waits for the person it belongs to (and Admins) (INV-4028). */
+async function unreachableAgents(prisma: DatabaseClient, scope: Scope): Promise<AttentionItem[]> {
+  const admin = scope.viewer.globalRole === 'ADMIN';
+  const team = scope.teamKey ? await prisma.team.findUnique({ where: { key: scope.teamKey }, select: { id: true } }) : null;
+  if (scope.teamKey && !team) return [];
+  const failures = await readBatches((after, batch) => prisma.agentWakeFailure.findMany({
+    where: {
+      ...after,
+      reportedAt: { gte: new Date(scope.now.getTime() - WAKE_FAILURE_SHOWN_MS) },
+      ...(admin ? {} : { actor: { ownerId: scope.viewer.id } }),
+      ...(team ? { teamId: team.id } : {}),
+    },
+    include: { actor: { select: { handle: true, name: true } } },
+    ...batch,
+  }));
+  return failures.map((failure) =>
+    item(
+      'AGENT_UNREACHABLE',
+      failure.id,
+      null,
+      failure.since,
+      serverTranslate(scope.locale, 'attention.agentUnreachable', {
+        agent: failure.actor.handle ? `@${failure.actor.handle}` : failure.actor.name,
+        count: failure.failures,
+        repository: failure.repository,
+        registration: failure.registration,
+        error: failure.reason ? ` (${failure.reason})` : '',
       }),
       ['OPEN'],
     ),

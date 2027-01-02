@@ -134,6 +134,8 @@ export const en = {
   'attention.decisionRequestedWithSummary': 'An agent asked for a decision: {{summary}}',
   'attention.githubDisconnected':
     '{{team}} lost its GitHub connection to {{account}}{{error}}: reconnect it in Settings → GitHub, or disconnect it.',
+  'attention.agentUnreachable':
+    '{{agent}} could not be woken for {{repository}}: {{count}} wake runs in a row failed{{error}}. Check the runner on its machine (registration {{registration}}).',
   'attention.opsWebhookOff': 'Webhook {{label}} was switched off after repeated delivery failures',
   'attention.opsSyncStopped': 'GitHub sync stopped retrying {{repository}} {{itemRef}}',
 

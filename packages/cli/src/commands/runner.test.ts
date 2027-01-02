@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   RunnerSession,
+  WAKE_REPORT_REFRESH_MS,
   readRegistrations,
   removeRegistration,
   spawnWake,
@@ -105,6 +106,69 @@ describe('runner session', () => {
     await session.tick();
     expect(session.failures).toBe(0);
     expect(events.some((event) => event.type === 'recovered')).toBe(true);
+  });
+
+  it('tells the server after two failures in a row, once, and again when a wake run succeeds', async () => {
+    const h = harness(
+      [{ notifications: [decision('n1')], requests: [] }, { notifications: [decision('n1')], requests: [] }, { notifications: [decision('n1')], requests: [] }, { notifications: [decision('n2')], requests: [] }],
+      [3, 3, 0],
+    );
+    const reports: Array<Record<string, unknown>> = [];
+    let clock = 0;
+    h.deps.report = async (_registration, report) => { reports.push({ ...report }); };
+    h.deps.now = () => clock;
+    const session = new RunnerSession(registration, h.deps);
+    await session.tick();
+    expect(reports).toEqual([]);
+    await session.tick();
+    expect(reports).toEqual([{ status: 'failing', failures: 2, reason: 'wake command exited 3' }]);
+    // Nothing left to try: the streak stands, and is not reported again until the refresh is due.
+    await session.tick();
+    expect(reports).toHaveLength(1);
+    clock = WAKE_REPORT_REFRESH_MS;
+    await session.tick();
+    expect(reports.map((report) => report.status)).toEqual(['failing', 'ok']);
+  });
+
+  it('refreshes a standing failure, and clears it when the registration is removed', async () => {
+    const h = harness([{ notifications: [decision('n1')], requests: [] }], [1, 1]);
+    const reports: string[] = [];
+    let clock = 0;
+    h.deps.report = async (_registration, report) => { reports.push(report.status); };
+    h.deps.now = () => clock;
+    const session = new RunnerSession(registration, h.deps);
+    await session.tick();
+    await session.tick();
+    clock = WAKE_REPORT_REFRESH_MS;
+    await session.tick();
+    expect(reports).toEqual(['failing', 'failing']);
+    await session.release();
+    expect(reports).toEqual(['failing', 'failing', 'ok']);
+  });
+
+  it('tries the report again when the server could not be told', async () => {
+    const h = harness([{ notifications: [decision('n1')], requests: [] }], [1, 1]);
+    let refuse = true;
+    const reports: string[] = [];
+    h.deps.report = async (_registration, report) => { if (refuse) throw new Error('503'); reports.push(report.status); };
+    const session = new RunnerSession(registration, h.deps);
+    await session.tick();
+    await session.tick();
+    expect(h.events.some((event) => event.type === 'report-failed')).toBe(true);
+    refuse = false;
+    await session.tick();
+    expect(reports).toEqual(['failing']);
+  });
+
+  it('gives what it gave up on a new wake run after redeliver', async () => {
+    const h = harness([{ notifications: [decision('n1')], requests: [] }]);
+    const session = new RunnerSession(registration, h.deps);
+    await session.tick();
+    await session.tick();
+    expect((await session.tick()).type).toBe('idle');
+    session.redeliver();
+    expect((await session.tick()).type).toBe('woken');
+    expect(h.stdins).toHaveLength(3);
   });
 
   it('keeps going when the inbox cannot be read', async () => {
