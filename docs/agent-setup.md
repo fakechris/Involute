@@ -349,6 +349,15 @@ involute runner redeliver involute-claude   # after fixing why a wake run failed
 involute runner unregister involute-claude
 ```
 
+- The runner's credential is the agent's own `inv_agent_…` token, the one the
+  session it wakes uses. A static server token is refused when it reports a
+  failure, and would read another identity's inbox.
+- For Claude Code the wake command is `claude -p --resume <session id>` plus the
+  tools it may use, such as `--allowedTools mcp__involute__agent_inbox`: it
+  resumes that session, reads stdin as its prompt and exits when the turn ends.
+  Tell the session once what to do with that JSON. A background session
+  (`--bg`) returns at once and does not read stdin, so it is not a wake
+  command.
 - The wake command is run with no shell, in the registered folder, with
   `INVOLUTE_WAKE_RUN=1`. Its stdin is one JSON object,
   `{"repository", "notifications": […], "requests": […]}`, the same rows
@@ -356,7 +365,8 @@ involute runner unregister involute-claude
   (`agent_inbox(ack: [...])`, or answers the request); the runner never
   acknowledges anything.
 - One registration is one agent session in one project folder. Its wake runs
-  never overlap.
+  never overlap; registering again with another command takes effect when the
+  wake run in progress has ended.
 - An item still waiting after a wake run gets one more run and then no more:
   the runner logs `undelivered` and leaves it in the inbox for a person or an
   open session.
@@ -366,10 +376,10 @@ involute runner unregister involute-claude
   `INVOLUTE_SERVER_URL` / `INVOLUTE_TOKEN`).
 - State is under `~/.involute/runner` (`INVOLUTE_RUNNER_DIR`): `registrations/`,
   `events.jsonl` (one JSON line per event, no notification text, no token),
-  `state.json`, and each wake run's output under `runs/<name>/`.
+  `state.json` (attempt counts and the failure streak, kept across a restart), and each wake run's output under `runs/<name>/`.
 - After two failed wake runs in a row the runner tells the server, and the
-  agent's human owner gets one item in Needs you ("Agents that could not be
-  woken") naming the agent, the project and the reason. It goes when a wake run
+  agent's human owner gets one item in Needs you ("Agent sessions that could
+  not be woken") naming the agent, the project and the reason. It goes when a wake run
   succeeds or the registration is removed. A runner that is stopped reports
   nothing, and an item it left stops being shown after a day.
 - Once the cause is fixed, `involute runner redeliver <name>` gives what the

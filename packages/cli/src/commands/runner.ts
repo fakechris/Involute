@@ -24,14 +24,23 @@ export interface RunnerRegistration {
 export interface RunnerInbox {
   notifications: Array<Record<string, unknown>>;
   requests: Array<Record<string, unknown>>;
+  /** True when more rows wait than this read returned: a row missing from it may still be unread. */
+  truncated?: boolean;
+}
+/** What a session keeps across a runner restart. */
+export interface SessionState {
+  attempts: Record<string, number>;
+  failures: number;
+  /** The server was told (or may have been told) that this session is failing. */
+  toldFailing: boolean;
 }
 export interface RunnerDeps {
   inbox(repository: string): Promise<RunnerInbox>;
   /** Resolves with the wake command's exit code; rejects when it could not start. */
   wake(registration: RunnerRegistration, stdin: string): Promise<number>;
   log(event: Record<string, unknown>): void;
-  /** Called whenever the attempt counts change, so a restart does not deliver again. */
-  persist?(attempts: Record<string, number>): void;
+  /** Called whenever the kept state changes, so a restart neither delivers again nor forgets a failure streak. */
+  persist?(): void;
   /** Tells the server whether this session can be woken; the owner sees a failing one in Needs you. */
   report?(registration: RunnerRegistration, report: WakeReport): Promise<void>;
   now?(): number;
@@ -54,15 +63,28 @@ export class RunnerSession {
   private running = false;
   private readonly reported = new Set<string>();
   private lastReason: string | null = null;
-  /** When the server was last told this session is failing; null while it is not. */
+  /**
+   * When the server was last told this session is failing; null while it is
+   * not. -Infinity means it may have been told (a report whose answer was
+   * lost, or one made before a restart): refresh it, and clear it on recovery.
+   */
   private toldFailingAt: number | null = null;
 
   constructor(
     readonly registration: RunnerRegistration,
     private readonly deps: RunnerDeps,
-    attempts: Record<string, number> = {},
+    saved: Partial<SessionState> | Record<string, number> = {},
   ) {
-    this.attempts = { ...attempts };
+    const state = 'attempts' in saved && typeof saved.attempts === 'object' ? saved as Partial<SessionState> : { attempts: saved as Record<string, number> };
+    this.attempts = { ...(state.attempts ?? {}) };
+    this.failures = state.failures ?? 0;
+    if (state.toldFailing) this.toldFailingAt = Number.NEGATIVE_INFINITY;
+  }
+
+  get busy(): boolean { return this.running; }
+
+  get state(): SessionState {
+    return { attempts: this.attempts, failures: this.failures, toldFailing: this.toldFailingAt !== null };
   }
 
   async tick(): Promise<TickResult> {
@@ -81,7 +103,7 @@ export class RunnerSession {
   redeliver(): void {
     this.attempts = {};
     this.reported.clear();
-    this.deps.persist?.(this.attempts);
+    this.deps.persist?.();
     this.deps.log({ registration: this.registration.name, repository: this.registration.repository, type: 'redeliver' });
   }
 
@@ -102,8 +124,11 @@ export class RunnerSession {
     try {
       await deps.report(registration, { status: failing ? 'failing' : 'ok', failures: this.failures, reason: failing ? this.lastReason : null });
       this.toldFailingAt = failing ? now : null;
+      deps.persist?.();
     } catch (error) {
-      // Not told yet: the next tick tries again.
+      // The answer was lost, so the server may or may not know: the next tick
+      // tries again, and a recovery still clears what may have been stored.
+      if (failing && this.toldFailingAt === null) { this.toldFailingAt = Number.NEGATIVE_INFINITY; deps.persist?.(); }
       deps.log({ registration: registration.name, repository: registration.repository, type: 'report-failed', error: error instanceof Error ? error.message : String(error) });
     }
   }
@@ -122,10 +147,13 @@ export class RunnerSession {
       ...inbox.notifications.map((item) => ({ key: `notification:${String(item.id)}`, kind: 'notifications' as const, item })),
       ...inbox.requests.map((item) => ({ key: `request:${String(item.id)}`, kind: 'requests' as const, item })),
     ];
-    // What is no longer waiting was acknowledged or answered: forget it.
+    // What is no longer waiting was acknowledged or answered: forget it. A
+    // read that did not return everything proves nothing about a missing row.
     const waiting = new Set(keyed.map((entry) => entry.key));
     const before = JSON.stringify(this.attempts);
-    for (const key of Object.keys(this.attempts)) if (!waiting.has(key)) { delete this.attempts[key]; this.reported.delete(key); }
+    if (!inbox.truncated) {
+      for (const key of Object.keys(this.attempts)) if (!waiting.has(key)) { delete this.attempts[key]; this.reported.delete(key); }
+    }
 
     const undelivered = keyed.filter((entry) => (this.attempts[entry.key] ?? 0) >= MAX_WAKE_ATTEMPTS && !this.reported.has(entry.key));
     if (undelivered.length > 0) {
@@ -134,11 +162,11 @@ export class RunnerSession {
     }
     const eligible = keyed.filter((entry) => (this.attempts[entry.key] ?? 0) < MAX_WAKE_ATTEMPTS);
     if (eligible.length === 0) {
-      if (JSON.stringify(this.attempts) !== before) deps.persist?.(this.attempts);
+      if (JSON.stringify(this.attempts) !== before) deps.persist?.();
       return { type: 'idle' };
     }
     for (const entry of eligible) this.attempts[entry.key] = (this.attempts[entry.key] ?? 0) + 1;
-    deps.persist?.(this.attempts);
+    deps.persist?.();
 
     const keys = eligible.map((entry) => entry.key);
     const stdin = JSON.stringify({
@@ -157,10 +185,12 @@ export class RunnerSession {
     if (exitCode === 0) {
       if (this.failures > 0) deps.log({ ...base, type: 'recovered', after: this.failures });
       this.failures = 0;
+      deps.persist?.();
       deps.log({ ...base, type: 'exit', exitCode, keys });
     } else {
       this.failures += 1;
       this.lastReason = startError ? `wake command could not start: ${startError}` : `wake command exited ${exitCode}`;
+      deps.persist?.();
       deps.log({ ...base, type: 'wake-failed', exitCode, failures: this.failures, keys, ...(startError ? { error: startError } : {}) });
     }
     return { type: 'woken', exitCode, keys };
@@ -176,7 +206,7 @@ function assertRegistration(value: RunnerRegistration): void {
   if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(value.repository)) throw new Error('The repository must be owner/name.');
   if (!isAbsolute(value.cwd)) throw new Error('The folder must be an absolute path.');
   if (!Array.isArray(value.command) || value.command.length === 0 || !value.command.every((word) => typeof word === 'string' && word.length > 0)) {
-    throw new Error('Give the wake command after --, for example: -- claude --bg --resume <session id>.');
+    throw new Error('Give the wake command after --, for example: -- claude -p --resume <session id>.');
   }
   if (value.command.some((word) => /inv_agent_/i.test(word))) {
     throw new Error('The wake command carries an agent token. A registration holds no token: the woken session uses its own credential.');
@@ -250,7 +280,7 @@ export async function spawnWake(registration: RunnerRegistration, stdin: string,
   }
 }
 
-type AttemptsFile = Record<string, Record<string, number>>;
+type StateFile = Record<string, SessionState>;
 
 /** `runner redeliver <name>` leaves a marker the running runner picks up on its next read. */
 export async function requestRedeliver(dir: string, name: string): Promise<void> {
@@ -270,9 +300,9 @@ async function takeRedeliverRequests(dir: string): Promise<string[]> {
   return names;
 }
 
-async function readAttempts(dir: string): Promise<AttemptsFile> {
+async function readState(dir: string): Promise<StateFile> {
   try {
-    return JSON.parse(await readFile(join(dir, 'state.json'), 'utf8')) as AttemptsFile;
+    return JSON.parse(await readFile(join(dir, 'state.json'), 'utf8')) as StateFile;
   } catch {
     return {};
   }
@@ -291,9 +321,12 @@ export interface RunnerOptions {
 export async function runRunner(options: RunnerOptions): Promise<void> {
   const { dir, signal } = options;
   await mkdir(dir, { recursive: true, mode: 0o700 });
-  const saved = await readAttempts(dir);
+  const saved = await readState(dir);
   const sessions = new Map<string, RunnerSession>();
   const inFlight = new Set<Promise<unknown>>();
+  /** The tick each session is in, so a removed or replaced session finishes before anything follows it. */
+  const ticking = new Map<RunnerSession, Promise<unknown>>();
+  const track = (work: Promise<unknown>) => { inFlight.add(work); void work.finally(() => inFlight.delete(work)); };
   let writing = Promise.resolve();
   const log = (event: Record<string, unknown>) => {
     const line = JSON.stringify({ at: new Date().toISOString(), ...event });
@@ -301,8 +334,8 @@ export async function runRunner(options: RunnerOptions): Promise<void> {
     writing = writing.then(() => appendFile(join(dir, 'events.jsonl'), `${line}\n`, { mode: 0o600 })).catch(() => undefined);
   };
   const persist = () => {
-    const state: AttemptsFile = {};
-    for (const [name, session] of sessions) state[name] = session.attempts;
+    const state: StateFile = {};
+    for (const [name, session] of sessions) state[name] = session.state;
     writing = writing.then(() => writeFile(join(dir, 'state.json'), JSON.stringify(state), { mode: 0o600 })).catch(() => undefined);
   };
 
@@ -314,10 +347,13 @@ export async function runRunner(options: RunnerOptions): Promise<void> {
       if (names.has(name)) continue;
       sessions.delete(name);
       log({ type: 'unregister', registration: name });
-      await session.release();
+      // A wake run in progress finishes first; only then is the failing mark cleared, so it cannot come back.
+      track((ticking.get(session) ?? Promise.resolve()).then(() => session.release()).catch(() => undefined));
     }
     for (const registration of registrations) {
       const current = sessions.get(registration.name);
+      // A changed registration takes effect once the wake run in progress has ended: never two at once.
+      if (current?.busy) continue;
       if (!current || JSON.stringify(current.registration) !== JSON.stringify(registration)) {
         const runs = join(dir, 'runs', registration.name);
         sessions.set(registration.name, new RunnerSession(registration, {
@@ -329,15 +365,17 @@ export async function runRunner(options: RunnerOptions): Promise<void> {
             await mkdir(runs, { recursive: true, mode: 0o700 });
             return spawnWake(target, stdin, join(runs, `${new Date().toISOString().replace(/[:.]/g, '-')}.log`));
           },
-        }, current?.attempts ?? saved[registration.name]));
+        }, current?.state ?? saved[registration.name]));
         if (!current) log({ type: 'connect', registration: registration.name, repository: registration.repository });
       }
     }
     for (const name of await takeRedeliverRequests(dir)) sessions.get(name)?.redeliver();
     for (const session of sessions.values()) {
+      if (session.busy) continue;
       const run = session.tick().catch((error: unknown) => log({ type: 'tick-failed', registration: session.registration.name, error: error instanceof Error ? error.message : String(error) }));
-      inFlight.add(run);
-      void run.finally(() => inFlight.delete(run));
+      ticking.set(session, run);
+      void run.finally(() => { if (ticking.get(session) === run) ticking.delete(session); });
+      track(run);
     }
     await new Promise<void>((resolve) => {
       const timer = setTimeout(resolve, options.intervalMs);
@@ -351,6 +389,24 @@ export async function runRunner(options: RunnerOptions): Promise<void> {
 }
 
 export interface RunnerTransport { call(name: string, args: object): Promise<unknown> }
+
+const INBOX_PAGE = 50;
+const INBOX_MAX_PAGES = 5;
+
+/** Reads the whole inbox of one project: requests page by cursor, notifications come 50 at a time. */
+export async function readInbox(transport: RunnerTransport, repository: string): Promise<RunnerInbox> {
+  type Page = { cursor?: string | null; notifications?: RunnerInbox['notifications']; requests?: RunnerInbox['requests'] };
+  const first = await transport.call('agent_inbox', { repository, first: INBOX_PAGE }) as Page;
+  const notifications = first.notifications ?? [];
+  const requests = [...(first.requests ?? [])];
+  let cursor = first.cursor ?? null;
+  for (let page = 1; cursor && page < INBOX_MAX_PAGES; page += 1) {
+    const next = await transport.call('agent_inbox', { repository, first: INBOX_PAGE, cursor }) as Page;
+    requests.push(...(next.requests ?? []));
+    cursor = next.cursor ?? null;
+  }
+  return { notifications, requests, truncated: notifications.length >= INBOX_PAGE || Boolean(cursor) };
+}
 
 export function registerRunnerCommand(program: Command, client: () => Promise<RunnerTransport>) {
   const runner = program.command('runner').description('Wake a closed agent session when something waits in its inbox');
@@ -400,10 +456,7 @@ export function registerRunnerCommand(program: Command, client: () => Promise<Ru
           intervalMs: seconds * 1000,
           signal: controller.signal,
           print: (line) => process.stdout.write(`${line}\n`),
-          inbox: async (repository) => {
-            const page = await transport.call('agent_inbox', { repository, first: 50 }) as Partial<RunnerInbox>;
-            return { notifications: page.notifications ?? [], requests: page.requests ?? [] };
-          },
+          inbox: (repository) => readInbox(transport, repository),
           report: async (registration, report) => {
             await transport.call('agent_inbox', { repository: registration.repository, first: 1, wake_report: { registration: registration.name, status: report.status, failures: report.failures, ...(report.reason ? { reason: report.reason } : {}) } });
           },

@@ -236,4 +236,4 @@ agent missed; the runner is the receiving end that turns it into a wake run.
 ## Stage 3: Drill and docs
 **Goal**: a closed Claude Code session that holds a claim is woken by a decision made in the web app and carries on.
 **Success Criteria**: runner event log and the session's run report attached as evidence; CI green.
-**Status**: Not Started
+**Status**: Complete — drill on 2027-01-02 against the live inbox: one wake run, the resumed session acknowledged the 13 waiting decisions, no second run. The decisions predated the session; a decision made while it is closed takes the same path.

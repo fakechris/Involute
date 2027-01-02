@@ -931,7 +931,7 @@ describe('Needs you lists an agent that could not be woken (INV-4028)', () => {
   it('shows it in its own section with a link to Agents', () => {
     nodes = [node('AGENT_UNREACHABLE', 'a-1', null, ago(2 * HOUR), { actions: ['OPEN'], reason: '@mia could not be woken for acme/alpha: 2 wake runs in a row failed' })];
     renderPage();
-    const section = screen.getByRole('region', { name: 'Agents that could not be woken' });
+    const section = screen.getByRole('region', { name: 'Agent sessions that could not be woken' });
     fireEvent.click(within(section).getAllByText(/could not be woken for acme/)[0]!);
     expect(within(screen.getByLabelText('Decision')).getByRole('link', { name: 'Open Agents' })).toHaveAttribute('href', '/agents');
   });
