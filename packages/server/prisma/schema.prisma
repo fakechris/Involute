@@ -226,6 +226,7 @@ model IssueLabel {
 }
 
 model User {
+  wakeFailures AgentWakeFailure[] @relation("AgentWakeFailures")
   personalFollows PersonalFollow[]
   id             String    @id @default(uuid()) @db.Uuid
   agentTrust     AgentTrust? @relation("AgentTrustActor")
@@ -2318,4 +2319,26 @@ model GoalUpdate {
   createdAt DateTime @default(now())
   @@unique([goalId, revision])
   @@index([goalId, projectId, revision])
+}
+
+/// A runner registration whose wake runs keep failing (INV-4028): the agent's
+/// session could not be woken for what waits in its inbox. The row is the live
+/// state the Needs you item is read from; it is deleted when a wake run
+/// succeeds or the registration is removed.
+model AgentWakeFailure {
+  id           String   @id @default(uuid()) @db.Uuid
+  actorId      String   @db.Uuid
+  actor        User     @relation("AgentWakeFailures", fields: [actorId], references: [id], onDelete: Cascade)
+  teamId       String?  @db.Uuid
+  /// The runner's name for the session it wakes.
+  registration String
+  repository   String
+  failures     Int
+  reason       String?
+  since        DateTime @default(now())
+  /// Refreshed by every report; a row the runner stopped refreshing stops being shown.
+  reportedAt   DateTime @default(now())
+
+  @@unique([actorId, registration])
+  @@index([reportedAt])
 }

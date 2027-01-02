@@ -1113,11 +1113,20 @@ carrying a root request id, a budget and a hop limit, not a relaxed check here.
 
 | Tool | Does |
 |---|---|
-| `agent_inbox(since?, cursor?, first?, repository?, ack?, ack_before?)` | Requests addressed to you that are still open, and `notifications`: your unread decisions (INV-968). Reading reserves nothing. `ack` marks ids read; `ack_before` marks read everything up to that time, in that project when `repository` is given, and returns `acked` (INV-2341), rows not on the page included. It also returns `unread_summary` — the same summary, on `/mcp/readonly` too, with `repository_tracked` when a repository is given (INV-2358). Other tools' `unread_decisions.count` is your unread notifications on work you can read; `latest` is up to 3 groups, a person's decisions first, each one kind arriving within ten minutes with its `identifiers` (at most 20) and `count`. |
+| `agent_inbox(since?, cursor?, first?, repository?, ack?, ack_before?, wake_report?)` | Requests addressed to you that are still open, and `notifications`: your unread decisions (INV-968). Reading reserves nothing. `ack` marks ids read; `ack_before` marks read everything up to that time, in that project when `repository` is given, and returns `acked` (INV-2341), rows not on the page included. It also returns `unread_summary` — the same summary, on `/mcp/readonly` too, with `repository_tracked` when a repository is given (INV-2358). Other tools' `unread_decisions.count` is your unread notifications on work you can read; `latest` is up to 3 groups, a person's decisions first, each one kind arriving within ten minutes with its `identifiers` (at most 20) and `count`. |
 | `notification_mark_read(id)` | Mark one of your notifications read (scope `read`). Same rule as `notificationMarkRead`: your own only, idempotent. |
 | `agent_request_claim(id, claim_token?)` | Take the claim, moving the request to `working`. Returns a `claim_token`. |
 | `agent_request_answer(id, claim_token, body, state?, evidence[]?)` | Post the answer and move the request. |
 
+- **A runner says when it cannot wake you (INV-4028).** `involute runner start`
+  reads this inbox for a closed session and runs its wake command
+  (docs/agent-setup.md). After two failed wake runs in a row it sends
+  `agent_inbox(repository, wake_report: { registration, status: 'failing', failures, reason })`
+  — agent tokens only, not on the read-only endpoint. The server keeps one row
+  per agent and registration; the agent's human owner (and Admins) see it in
+  Needs you as attention kind `AGENT_UNREACHABLE` until `status: 'ok'` arrives
+  (a wake run succeeded, or the registration was removed). A row not refreshed
+  for 24 hours is no longer shown. A session does not send `wake_report`.
 - **The claim belongs to an execution, not to an actor.** Two sessions can carry
   the same actor credential. Every take mints a new **claim generation** and a
   `claim_token` bound to that execution; renewing and answering require the

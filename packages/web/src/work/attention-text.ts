@@ -19,6 +19,7 @@ export const SECTIONS: Array<{ kind: AttentionKind; title: PlainMessageKey }> = 
   { kind: 'DECISION_REQUESTED', title: 'attention.section.decisionRequested' },
   { kind: 'SCHEDULE_MISSED', title: 'attention.section.scheduleMissed' },
   { kind: 'GITHUB_DISCONNECTED', title: 'attention.section.githubDisconnected' },
+  { kind: 'AGENT_UNREACHABLE', title: 'attention.section.agentUnreachable' },
   { kind: 'OPS', title: 'attention.section.ops' },
 ];
 
@@ -42,6 +43,7 @@ const NOUN: Record<AttentionKind, CountPluralMessageKey> = {
   OPS: 'attention.noun.ops',
   SCHEDULE_MISSED: 'attention.noun.scheduleMissed',
   GITHUB_DISCONNECTED: 'attention.noun.githubDisconnected',
+  AGENT_UNREACHABLE: 'attention.noun.agentUnreachable',
   WORK_REVIEW: 'attention.noun.workReview',
 };
 

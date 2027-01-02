@@ -1949,6 +1949,7 @@ const typeDefs = /* GraphQL */ `
     OPS
     SCHEDULE_MISSED
     GITHUB_DISCONNECTED
+    AGENT_UNREACHABLE
   }
 
   "A decision the viewer is waiting to make (INV-1091)."

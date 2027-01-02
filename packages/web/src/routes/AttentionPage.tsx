@@ -407,7 +407,7 @@ export function AttentionPage() {
       setSelectedIds(ordered.filter((item) => item.id !== heldId).map((item) => item.id));
     },
     onClear: () => setSelectedIds([]),
-    onOpen: (item) => (listOnly() ? openDecision(item) : navigate(item.work ? `/work/${item.work.id}` : item.kind === 'GITHUB_DISCONNECTED' ? '/settings?tab=github' : '/ops')),
+    onOpen: (item) => (listOnly() ? openDecision(item) : navigate(item.work ? `/work/${item.work.id}` : item.kind === 'GITHUB_DISCONNECTED' ? '/settings?tab=github' : item.kind === 'AGENT_UNREACHABLE' ? '/agents' : '/ops')),
     onPrimary: (item) => (listOnly() ? openDecision(item) : void pressKey(item, 'main')),
     onKey: (key, item) => {
       // With only the list on screen, a decision is opened before it is made.
@@ -1024,6 +1024,13 @@ function AttentionDecision({
         <>
           <p>{item.reason}</p>
           <Link className="ui-action ui-action--accent" to="/settings?tab=github">{t('attention.decision.openGithub')}</Link>
+        </>
+      );
+    case 'AGENT_UNREACHABLE':
+      return (
+        <>
+          <p>{item.reason}</p>
+          <Link className="ui-action ui-action--accent" to="/agents">{t('attention.decision.openAgents')}</Link>
         </>
       );
     case 'OPS':

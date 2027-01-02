@@ -331,6 +331,64 @@ failed. The native MCP equivalent is `protocol_get_guide(project_id, repository)
 inspect its `protocol` object, then refresh `tools/list`. Missing versions are
 unknown, never assumed compatible. See [client diagnostics](mcp-conformance.md).
 
+## Wake a closed session when something is waiting (INV-4028)
+
+A decision a person made, an expired claim or a request stays in `agent_inbox`
+until a session reads it. The runner reads that inbox for you and runs a wake
+command when something is there, so the machine does not need a public address
+and nobody has to open a session first.
+
+```bash
+# once, in the project folder, for the session that should be woken
+involute runner register --name involute-claude --repository owner/repo -- <wake command…>
+
+# keep it running on that machine
+involute runner start            # reads every 20 seconds; --interval <seconds>
+involute runner list
+involute runner redeliver involute-claude   # after fixing why a wake run failed
+involute runner unregister involute-claude
+```
+
+- The runner's credential is the agent's own `inv_agent_…` token, the one the
+  session it wakes uses. A static server token is refused when it reports a
+  failure, and would read another identity's inbox.
+- For Claude Code the wake command is `claude -p --resume <session id>` plus the
+  tools it may use, such as `--allowedTools mcp__involute__agent_inbox`: it
+  resumes that session, reads stdin as its prompt and exits when the turn ends.
+  Tell the session once what to do with that JSON. A background session
+  (`--bg`) returns at once and does not read stdin, so it is not a wake
+  command.
+- The wake command is run with no shell, in the registered folder, with
+  `INVOLUTE_WAKE_RUN=1`. Its stdin is one JSON object,
+  `{"repository", "notifications": […], "requests": […]}`, the same rows
+  `agent_inbox` returns. The woken session handles each and acknowledges it
+  (`agent_inbox(ack: [...])`, or answers the request); the runner never
+  acknowledges anything.
+- One registration is one agent session in one project folder. Its wake runs
+  never overlap; registering again with another command takes effect when the
+  wake run in progress has ended.
+- An item still waiting after a wake run gets one more run and then no more:
+  the runner logs `undelivered` and leaves it in the inbox for a person or an
+  open session.
+- A registration holds the name, the repository, the folder and the command,
+  and no token; a command that carries an `inv_agent_…` token is refused. The
+  runner reads the inbox with the CLI's own `server-url` and `token` (or
+  `INVOLUTE_SERVER_URL` / `INVOLUTE_TOKEN`).
+- State is under `~/.involute/runner` (`INVOLUTE_RUNNER_DIR`): `registrations/`,
+  `events.jsonl` (one JSON line per event, no notification text, no token),
+  `state.json` (attempt counts and the failure streak, kept across a restart), and each wake run's output under `runs/<name>/`.
+- After two failed wake runs in a row the runner tells the server, and the
+  agent's human owner gets one item in Needs you ("Agent sessions that could
+  not be woken") naming the agent, the project and the reason. It goes when a wake run
+  succeeds or the registration is removed. A runner that is stopped reports
+  nothing, and an item it left stops being shown after a day.
+- Once the cause is fixed, `involute runner redeliver <name>` gives what the
+  runner gave up on a new wake run; a running runner picks it up on its next
+  read.
+- Unread notifications that were already there when the runner starts wake the
+  session too. Clear an old backlog first with
+  `agent_inbox(ack_before: <time>, repository)`.
+
 ## Zero-hardcoding project binding discovery
 
 Repositories do not need to hardcode instance-specific issue identifiers (such as `INV-79`) or project UUIDs in `AGENTS.md`. Instead:

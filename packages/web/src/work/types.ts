@@ -678,7 +678,8 @@ export type AttentionKind =
   | 'DECISION_REQUESTED'
   | 'OPS'
   | 'SCHEDULE_MISSED'
-  | 'GITHUB_DISCONNECTED';
+  | 'GITHUB_DISCONNECTED'
+  | 'AGENT_UNREACHABLE';
 
 export type AttentionAction = 'ACCEPT' | 'ANSWER' | 'APPROVE' | 'COMMIT' | 'DECLINE' | 'OPEN' | 'REJECT' | 'REPLY' | 'RESPOND' | 'RETURN';
 

@@ -217,3 +217,23 @@ Design: `docs/design-system.md`（规则 §3、原语目录 §4、审计证据 �
 **Goal**: 暗色主题逐页检查并修复可读性；最后四处离开骨架的界面（Issue 页头、Candidates 提交摘要、BootstrapErrorNotice、ClaimControl 的 Unclaimed）回到原语；`--warn-weak` / `--accent-solid` token；Incidents 隐藏无数据筛选；Search 查询框与其它列表页一致；Settings → Administration → Agents 入口；design-guard 内联 style 基线。
 **Success Criteria**: 13 个页面亮 / 暗截图无低于 WCAG AA 的文字对比度（自动对比度扫描为 0）；web typecheck / test exit 0。
 **Status**: Complete — INV-1385 Done; follow-ups through INV-1544 (shared ProjectBadge / WorkReference / RefusalNotice / useWorkHoverCard, design-system rule 11) Done or In Review. Epic metrics 2026-11-03: inline `style={{` 125 (< 150), bare `<select>` 0 outside the Select primitive, design-guard green in CI.
+
+# Implementation plan — Local runner that wakes a closed agent session (INV-4028)
+
+Derived from the research in INV-4027. The inbox already holds what an absent
+agent missed; the runner is the receiving end that turns it into a wake run.
+
+## Stage 1: CLI runner
+**Goal**: `involute runner register | unregister | list | start`: read each registration's `agent_inbox` on a timer and run its wake command with what is waiting on stdin.
+**Success Criteria**: one wake at a time per registration; an unacknowledged item gets one more run, then is logged as undelivered; the registration file is private and holds no token; `runner.test.ts` passes.
+**Status**: Complete
+
+## Stage 2: Tell the owner when waking keeps failing
+**Goal**: after two failed wake runs in a row the runner reports it; the agent's owner sees one item in Needs you, which goes when a wake run succeeds.
+**Success Criteria**: server test for report → one attention item → cleared on recovery, never twice for one streak; registered in `human-surface.ts`; MCP/GraphQL parity tests pass.
+**Status**: Complete — `agent_inbox(wake_report)`, `AgentWakeFailure`, attention kind `AGENT_UNREACHABLE`, Needs you section, `runner redeliver`
+
+## Stage 3: Drill and docs
+**Goal**: a closed Claude Code session that holds a claim is woken by a decision made in the web app and carries on.
+**Success Criteria**: runner event log and the session's run report attached as evidence; CI green.
+**Status**: Complete — drill on 2027-01-02 against the live inbox: one wake run, the resumed session acknowledged the 13 waiting decisions, no second run. The decisions predated the session; a decision made while it is closed takes the same path.

@@ -126,6 +126,7 @@
     | 用户浏览器附加程序 | **Browser extensions / 浏览器扩展** | 集成、技能 |
     | 项目下一层已承诺工作 | **Direct items / 直属工作** | 全部工单、子任务总数 |
     | 候选队列 | **Candidates** | triage queue、candidate queue、proposals |
+    | 在 agent 的机器上唤醒它已关闭会话的程序 | **Runner**；它做的事写 wake / **could not be woken** | daemon、waker、unreachable、offline |
     | 工作状态 | **Backlog / Ready / In Progress / In Review / Done / Canceled** | Todo、Unstarted、Started、Active、in flight、Completed、Review |
     | 不做就关闭工作 | **Cancel**（对话框的放弃按钮写 Keep open / Back） | Close without doing it |
     | 工作的上级 / 下级 | **Parent** / **Sub-issues** | Contains ancestors、children、tasks |
