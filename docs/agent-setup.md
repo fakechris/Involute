@@ -331,6 +331,45 @@ failed. The native MCP equivalent is `protocol_get_guide(project_id, repository)
 inspect its `protocol` object, then refresh `tools/list`. Missing versions are
 unknown, never assumed compatible. See [client diagnostics](mcp-conformance.md).
 
+## Wake a closed session when something is waiting (INV-4028)
+
+A decision a person made, an expired claim or a request stays in `agent_inbox`
+until a session reads it. The runner reads that inbox for you and runs a wake
+command when something is there, so the machine does not need a public address
+and nobody has to open a session first.
+
+```bash
+# once, in the project folder, for the session that should be woken
+involute runner register --name involute-claude --repository owner/repo -- <wake command…>
+
+# keep it running on that machine
+involute runner start            # reads every 20 seconds; --interval <seconds>
+involute runner list
+involute runner unregister involute-claude
+```
+
+- The wake command is run with no shell, in the registered folder, with
+  `INVOLUTE_WAKE_RUN=1`. Its stdin is one JSON object,
+  `{"repository", "notifications": […], "requests": […]}`, the same rows
+  `agent_inbox` returns. The woken session handles each and acknowledges it
+  (`agent_inbox(ack: [...])`, or answers the request); the runner never
+  acknowledges anything.
+- One registration is one agent session in one project folder. Its wake runs
+  never overlap.
+- An item still waiting after a wake run gets one more run and then no more:
+  the runner logs `undelivered` and leaves it in the inbox for a person or an
+  open session.
+- A registration holds the name, the repository, the folder and the command,
+  and no token; a command that carries an `inv_agent_…` token is refused. The
+  runner reads the inbox with the CLI's own `server-url` and `token` (or
+  `INVOLUTE_SERVER_URL` / `INVOLUTE_TOKEN`).
+- State is under `~/.involute/runner` (`INVOLUTE_RUNNER_DIR`): `registrations/`,
+  `events.jsonl` (one JSON line per event, no notification text, no token),
+  `state.json`, and each wake run's output under `runs/<name>/`.
+- Unread notifications that were already there when the runner starts wake the
+  session too. Clear an old backlog first with
+  `agent_inbox(ack_before: <time>, repository)`.
+
 ## Zero-hardcoding project binding discovery
 
 Repositories do not need to hardcode instance-specific issue identifiers (such as `INV-79`) or project UUIDs in `AGENTS.md`. Instead:

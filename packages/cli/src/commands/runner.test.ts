@@ -1,0 +1,169 @@
+import { mkdtemp, readFile, readdir, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import {
+  RunnerSession,
+  readRegistrations,
+  removeRegistration,
+  spawnWake,
+  writeRegistration,
+  type RunnerDeps,
+  type RunnerInbox,
+  type RunnerRegistration,
+} from './runner.js';
+
+const registration: RunnerRegistration = {
+  version: 1,
+  name: 'involute-claude',
+  repository: 'owner/repo',
+  cwd: '/work/repo',
+  command: ['/usr/bin/true'],
+};
+const decision = (id: string) => ({ id, type: 'work.committed', work_identifier: 'INV-1' });
+
+function harness(pages: RunnerInbox[], exits: Array<number | Error> = []) {
+  const stdins: string[] = [];
+  const events: Array<Record<string, unknown>> = [];
+  const releases: Array<() => void> = [];
+  let hold = false;
+  const deps: RunnerDeps = {
+    inbox: async () => pages.length > 1 ? pages.shift()! : pages[0]!,
+    wake: async (_registration, stdin) => {
+      stdins.push(stdin);
+      if (hold) await new Promise<void>((resolve) => releases.push(resolve));
+      const exit = exits.shift() ?? 0;
+      if (exit instanceof Error) throw exit;
+      return exit;
+    },
+    log: (event) => events.push(event),
+  };
+  return { deps, events, stdins, holdWakes: () => { hold = true; }, release: () => releases.shift()?.() };
+}
+
+describe('runner session', () => {
+  it('runs the wake command with the waiting notification on stdin', async () => {
+    const { deps, stdins } = harness([{ notifications: [decision('n1')], requests: [] }]);
+    const result = await new RunnerSession(registration, deps).tick();
+    expect(result.type).toBe('woken');
+    expect(JSON.parse(stdins[0]!)).toEqual({ repository: 'owner/repo', notifications: [decision('n1')], requests: [] });
+  });
+
+  it('starts nothing when the inbox is empty', async () => {
+    const { deps, stdins } = harness([{ notifications: [], requests: [] }]);
+    expect((await new RunnerSession(registration, deps).tick()).type).toBe('idle');
+    expect(stdins).toHaveLength(0);
+  });
+
+  it('does not start a second wake while one is running', async () => {
+    const h = harness([{ notifications: [decision('n1')], requests: [] }, { notifications: [decision('n1'), decision('n2')], requests: [] }]);
+    h.holdWakes();
+    const session = new RunnerSession(registration, h.deps);
+    const first = session.tick();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect((await session.tick()).type).toBe('busy');
+    expect(h.stdins).toHaveLength(1);
+    h.release();
+    expect((await first).type).toBe('woken');
+  });
+
+  it('gives an unacknowledged notification one more wake, then stops and says so once', async () => {
+    const { deps, events, stdins } = harness([{ notifications: [decision('n1')], requests: [] }]);
+    const session = new RunnerSession(registration, deps);
+    expect((await session.tick()).type).toBe('woken');
+    expect((await session.tick()).type).toBe('woken');
+    expect((await session.tick()).type).toBe('idle');
+    expect((await session.tick()).type).toBe('idle');
+    expect(stdins).toHaveLength(2);
+    expect(events.filter((event) => event.type === 'undelivered')).toEqual([
+      expect.objectContaining({ keys: ['notification:n1'], registration: 'involute-claude' }),
+    ]);
+  });
+
+  it('forgets a notification once it is acknowledged, and wakes for a new one', async () => {
+    const { deps, stdins } = harness([
+      { notifications: [decision('n1')], requests: [] },
+      { notifications: [], requests: [{ id: 'r1', body: 'Which one?' }] },
+    ]);
+    const session = new RunnerSession(registration, deps);
+    await session.tick();
+    expect((await session.tick()).type).toBe('woken');
+    expect(JSON.parse(stdins[1]!).requests).toEqual([{ id: 'r1', body: 'Which one?' }]);
+    expect(session.attempts).toEqual({ 'request:r1': 1 });
+  });
+
+  it('counts a failure streak and ends it on the next success', async () => {
+    const { deps, events } = harness(
+      [{ notifications: [decision('n1')], requests: [] }, { notifications: [decision('n1')], requests: [] }, { notifications: [decision('n2')], requests: [] }],
+      [3, new Error('spawn ENOENT'), 0],
+    );
+    const session = new RunnerSession(registration, deps);
+    await session.tick();
+    await session.tick();
+    expect(session.failures).toBe(2);
+    expect(events.filter((event) => event.type === 'wake-failed').map((event) => event.failures)).toEqual([1, 2]);
+    await session.tick();
+    expect(session.failures).toBe(0);
+    expect(events.some((event) => event.type === 'recovered')).toBe(true);
+  });
+
+  it('keeps going when the inbox cannot be read', async () => {
+    const { deps, events } = harness([{ notifications: [], requests: [] }]);
+    deps.inbox = async () => { throw new Error('503'); };
+    expect((await new RunnerSession(registration, deps).tick()).type).toBe('inbox-failed');
+    expect(events[0]).toMatchObject({ type: 'inbox-failed' });
+  });
+
+  it('resumes from saved attempts after a restart', async () => {
+    const { deps, stdins } = harness([{ notifications: [decision('n1')], requests: [] }]);
+    const session = new RunnerSession(registration, deps, { 'notification:n1': 2 });
+    expect((await session.tick()).type).toBe('idle');
+    expect(stdins).toHaveLength(0);
+  });
+});
+
+describe('runner registrations', () => {
+  it('stores a private file holding no token', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'involute-runner-'));
+    await writeRegistration(dir, registration);
+    const [file] = await readdir(join(dir, 'registrations'));
+    const path = join(dir, 'registrations', file!);
+    expect((await stat(path)).mode & 0o077).toBe(0);
+    expect(Object.keys(JSON.parse(await readFile(path, 'utf8'))).sort()).toEqual(['command', 'cwd', 'name', 'repository', 'version']);
+    expect(await readRegistrations(dir)).toEqual([registration]);
+    expect(await removeRegistration(dir, registration.name)).toBe(true);
+    expect(await readRegistrations(dir)).toEqual([]);
+  });
+
+  it('refuses a wake command that carries an agent token', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'involute-runner-'));
+    await expect(writeRegistration(dir, { ...registration, command: ['env', 'INVOLUTE_TOKEN=inv_agent_abc', 'claude'] }))
+      .rejects.toThrow(/token/i);
+  });
+
+  it('refuses a relative folder, an empty command and a bad name', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'involute-runner-'));
+    await expect(writeRegistration(dir, { ...registration, cwd: 'repo' })).rejects.toThrow(/absolute/);
+    await expect(writeRegistration(dir, { ...registration, command: [] })).rejects.toThrow(/command/);
+    await expect(writeRegistration(dir, { ...registration, name: '../x' })).rejects.toThrow(/name/);
+  });
+});
+
+describe('spawnWake', () => {
+  it('runs the command without a shell and passes stdin through', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'involute-runner-'));
+    const output = join(dir, 'out.log');
+    const code = await spawnWake(
+      { ...registration, cwd: dir, command: [process.execPath, '-e', 'process.stdin.pipe(process.stdout); process.stdout.write(process.env.INVOLUTE_WAKE_RUN + ";$HOME;")'] },
+      '{"notifications":[]}',
+      output,
+    );
+    expect(code).toBe(0);
+    expect(await readFile(output, 'utf8')).toBe('1;$HOME;{"notifications":[]}');
+  });
+
+  it('reports a non-zero exit', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'involute-runner-'));
+    expect(await spawnWake({ ...registration, cwd: dir, command: [process.execPath, '-e', 'process.exit(3)'] }, '{}', join(dir, 'out.log'))).toBe(3);
+  });
+});

@@ -16,6 +16,7 @@ import { registerBundleCommand } from './commands/bundle.js';
 import { registerDoctorCommand } from './commands/doctor.js';
 import { registerExportCommand } from './commands/export.js';
 import { registerExecutorCommand, createExecutorMcpClient } from './commands/executor.js';
+import { registerRunnerCommand } from './commands/runner.js';
 import { registerImportCommand } from './commands/import.js';
 import { registerSyncCommand } from './commands/sync.js';
 
@@ -1710,6 +1711,13 @@ export function createProgram(): Command {
     const config = await readConfig(getConfigPath());
     if (!config['server-url'] || !config.token) throw new CliError('Configure server-url and an agent token before running an executor.');
     return createExecutorMcpClient(config['server-url'], config.token);
+  });
+  registerRunnerCommand(program, async () => {
+    const config = await readConfig(getConfigPath());
+    const serverUrl = process.env.INVOLUTE_SERVER_URL?.trim() || config['server-url'];
+    const token = (process.env.INVOLUTE_TOKEN ?? process.env.INVOLUTE_AGENT_TOKEN)?.trim() || config.token;
+    if (!serverUrl || !token) throw new CliError('Configure server-url and an agent token before starting the runner.');
+    return createExecutorMcpClient(serverUrl, token);
   });
   registerExportCommand(program);
   registerImportCommand(program);
